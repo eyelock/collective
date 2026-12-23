@@ -38,6 +38,7 @@ ALLOWLIST=(
   "73-primary-skill-classification.sh"  # internal ADR-0159 R3 coverage; no separate tutorial page yet
   "74-routing-candidates.sh"   # internal ADR-0159 R2 coverage; no separate tutorial page yet
   "75-inbound-webhook-trust.sh"  # ADR-0093 inbound trust rule; no separate tutorial page
+  "76-workspace-ownership.sh"    # workspace ownership checks; no separate tutorial page
 )
 
 python3 - "$E2E_DIR" "$ORDER_YAML" "${ALLOWLIST[@]}" <<'PYEOF'

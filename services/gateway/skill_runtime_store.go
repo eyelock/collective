@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
 // pgxSkillRuntimeStore is the Postgres-backed skillRuntimeStore (ADR-0036 seam:
 // SQL moved verbatim, covered by E2E chapter 60, not unit tests).
-type pgxSkillRuntimeStore struct{ pool *pgxpool.Pool }
+type pgxSkillRuntimeStore struct{ pool rowQuerier }
+
+// rowQuerier is what the store needs of a pool.
+type rowQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
 
 func (s pgxSkillRuntimeStore) EnabledSkillsForAgent(ctx context.Context, agentID string) ([]skillRuntimeRow, error) {
 	rows, err := s.pool.Query(ctx, `
