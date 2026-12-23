@@ -17,6 +17,10 @@ Withdrawing an agent atomically:
 5. Notifies every partner who previously interacted with the agent via an `agent_withdrawn`
    notification.
 
+The agent also leaves its plugin's bundle. A new `git clone` and a new ZIP from the plugin's install
+address contain neither the agent nor the skills only it used. A skill stays if another agent in the
+bundle uses it, or if it is attached to the plugin itself. Copies already installed do not change.
+
 Withdrawal is **terminal** — there is no reactivation endpoint. The owner creates a new agent if
 they wish to resume service.
 
