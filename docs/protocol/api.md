@@ -467,6 +467,8 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `POST /v1/workspaces/{slug}/skills` | `skill:write` | Standalone workspace skill |
 | `GET /v1/workspaces/{slug}/skills` | `skill:read` | Workspace skill library (rows may carry `plugin_id`/`plugin_name`) |
 
+The gateway's skill routes (evals, description improvement, Gold, routing candidates, security scans, and `POST /v1/skills/draft-from-transcript` in `append` mode) share one permission check. Reading needs `skill:read` on the skill's workspace. Changing anything, spending money or returning model output based on the skill needs `skill:write` on that workspace, or `collective:admin`. A refusal answers **404**. A run or scan is readable only through the skill it belongs to. Where a collective's routing sweeps are platform-approved, accepting a sweep needs platform model admin instead.
+
 ### Publishing + marketplace
 
 | Route | Auth | Behaviour |

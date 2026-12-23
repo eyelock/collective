@@ -196,7 +196,7 @@ func TestSkillContentHash_DeterministicAndSensitive(t *testing.T) {
 // ---- handlers -----------------------------------------------------------------
 
 func goldServer(gold goldStore) *server {
-	return &server{logger: quietLogger(), collectives: happyResolver(), gold: gold}
+	return allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold})
 }
 
 func goldReq(method, path, body, skillID string) *http.Request {
@@ -537,7 +537,7 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 	}
 	silver := &fakeSilverStore{insertID: "run-1"}
 	jobs := &fakeEvalJobs{}
-	s := &server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs}
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()
@@ -551,7 +551,7 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 }
 
 func TestHandleGoldRunTargetNow_NotFound(t *testing.T) {
-	s := &server{logger: quietLogger(), collectives: happyResolver(), gold: &fakeGoldStore{getTargetOK: false}}
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: &fakeGoldStore{getTargetOK: false}})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/missing/run", "", vUUID)
 	req.SetPathValue("target_id", "missing")
 	w := httptest.NewRecorder()
@@ -571,7 +571,7 @@ func TestHandleGoldRunTargetNow_OverCapRefuses(t *testing.T) {
 		spendCents:  map[string]int{vUUID: 100},
 	}
 	jobs := &fakeEvalJobs{}
-	s := &server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: &fakeSilverStore{}, evalJobs: jobs}
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: &fakeSilverStore{}, evalJobs: jobs})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()

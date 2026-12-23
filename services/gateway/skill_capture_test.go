@@ -9,13 +9,13 @@ import (
 )
 
 func captureServer(loader evalSkillLoader, llm *LLMClient, ob *fakeOutboxStore) *server {
-	return &server{
+	return allowSkill(&server{
 		logger:      quietLogger(),
 		collectives: happyResolver(),
 		evalLoader:  loader,
 		llm:         llm,
 		outbox:      ob,
-	}
+	})
 }
 
 func captureReq(body string) *http.Request {

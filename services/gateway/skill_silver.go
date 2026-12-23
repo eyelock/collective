@@ -129,7 +129,7 @@ type silverStore interface {
 	CurrentContentHash(ctx context.Context, skillID, collectiveID string) (hash string, found bool, err error)
 	InsertEvalCase(ctx context.Context, runID string, c evalCaseRow) error
 	ListRuns(ctx context.Context, skillID, collectiveID string) ([]runListItem, error)
-	GetRun(ctx context.Context, runID, collectiveID string) (runDetail, bool, error)
+	GetRun(ctx context.Context, skillID, runID, collectiveID string) (runDetail, bool, error)
 	GetRunCases(ctx context.Context, runID string) ([]caseDetail, error)
 	CollectiveEvalSettings(ctx context.Context, collectiveID string) (threshold float64, minCases int, found bool, err error)
 	PartnerEvalSettings(ctx context.Context, partnerID string) (threshold float64, found bool, err error)
@@ -235,6 +235,9 @@ func (s *server) handleGetEvals(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
+		return
+	}
 	raw, ok, err := s.silver.GetEvalsJSON(r.Context(), skillID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load evals"})
@@ -267,6 +270,9 @@ func (s *server) handlePutEvals(w http.ResponseWriter, r *http.Request) {
 	skillID := r.PathValue("id")
 	if _, err := uuid.Parse(skillID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
+		return
+	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 	var body struct {
@@ -313,6 +319,9 @@ func (s *server) handleSuggestEvals(w http.ResponseWriter, r *http.Request) {
 	skillID := r.PathValue("id")
 	if _, err := uuid.Parse(skillID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
+		return
+	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 	sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
@@ -400,6 +409,9 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 	skillID := r.PathValue("id")
 	if _, err := uuid.Parse(skillID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
+		return
+	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 
@@ -506,6 +518,9 @@ func (s *server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
+		return
+	}
 	runs, err := s.silver.ListRuns(r.Context(), skillID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not list runs"})
@@ -525,12 +540,16 @@ func (s *server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	if collectiveID == "" {
 		return
 	}
+	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
+		return
+	}
 	runID := r.PathValue("run_id")
 	if _, err := uuid.Parse(runID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid run id"})
 		return
 	}
-	run, ok, err := s.silver.GetRun(r.Context(), runID, collectiveID)
+	run, ok, err := s.silver.GetRun(r.Context(), skillID, runID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load run"})
 		return

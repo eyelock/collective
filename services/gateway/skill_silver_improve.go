@@ -42,6 +42,9 @@ func (s *server) handleImproveDescription(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 
 	sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
 	if !ok {

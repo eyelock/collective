@@ -41,7 +41,7 @@ func (f *fakeSkillEvalStore) CurrentContentHash(_ context.Context, _, _ string) 
 
 // bronzeServer wires the minimum handleSkillBronze needs.
 func bronzeServer(loader evalSkillLoader, evals skillEvalStore, llm *LLMClient, cap nativeCapChecker) *server {
-	return &server{
+	return allowSkill(&server{
 		logger:      quietLogger(),
 		collectives: happyResolver(),
 		evalLoader:  loader,
@@ -49,7 +49,7 @@ func bronzeServer(loader evalSkillLoader, evals skillEvalStore, llm *LLMClient, 
 		llm:         llm,
 		nativeCap:   cap,
 		outbox:      &fakeOutboxStore{},
-	}
+	})
 }
 
 // bronzeReq builds a POST /v1/skills/{id}/bronze request with caller context.
