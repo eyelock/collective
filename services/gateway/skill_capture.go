@@ -64,6 +64,9 @@ func (s *server) handleDraftFromTranscript(w http.ResponseWriter, r *http.Reques
 			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "append mode requires a valid skill_id"})
 			return
 		}
+		if _, ok := s.requireSkillAccess(w, r, body.SkillID, collectiveID, skillWriteAccess); !ok {
+			return
+		}
 		sk, ok := s.evalLoader.loadSkillForEval(r.Context(), body.SkillID, collectiveID)
 		if !ok {
 			httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})

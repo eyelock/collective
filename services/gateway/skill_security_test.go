@@ -25,9 +25,10 @@ func testSecuritySigner(t *testing.T) *auth.Signer {
 // ---- fakes ------------------------------------------------------------------
 
 type fakeSecurityScanStore struct {
-	insertID  string
-	insertErr error
-	adapters  []string
+	scanSkillID string // skill the stored scan belongs to; empty matches any
+	insertID    string
+	insertErr   error
+	adapters    []string
 
 	completed        map[string]AdapterResult // adapter -> result
 	pending          int
@@ -70,7 +71,10 @@ func (f *fakeSecurityScanStore) FinalizeScan(_ context.Context, _ string) error 
 func (f *fakeSecurityScanStore) ListScans(_ context.Context, _, _ string) ([]securityScanListItem, error) {
 	return f.list, f.listErr
 }
-func (f *fakeSecurityScanStore) GetScan(_ context.Context, _, _ string) (securityScanDetail, bool, error) {
+func (f *fakeSecurityScanStore) GetScan(_ context.Context, skillID, _, _ string) (securityScanDetail, bool, error) {
+	if f.scanSkillID != "" && skillID != f.scanSkillID {
+		return securityScanDetail{}, false, nil
+	}
 	return f.get, f.getOK, f.getErr
 }
 
@@ -85,14 +89,14 @@ func (f *fakeSecurityJobEnqueuer) enqueueSecurityScan(_ context.Context, args Se
 }
 
 func securityServer(store securityScanStore, jobs securityJobEnqueuer, scanner *skillspectorAdapter, loader evalSkillLoader) *server {
-	return &server{
+	return allowSkill(&server{
 		logger:          quietLogger(),
 		collectives:     happyResolver(),
 		securityScans:   store,
 		securityJobs:    jobs,
 		securityScanner: scanner,
 		evalLoader:      loader,
-	}
+	})
 }
 
 // ---- aggregateScan (pure) -----------------------------------------------------

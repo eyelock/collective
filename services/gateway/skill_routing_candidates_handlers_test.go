@@ -179,8 +179,8 @@ func TestHandleAcceptSweep_PlatformBearerRequiresPlatformAdmin(t *testing.T) {
 	s := routingServer(rc, &fakePerms{allow: true}, admins, &fakeSilverStore{}, &fakeEvalJobs{})
 	w := httptest.NewRecorder()
 	s.handleAcceptSweep(w, routingReq(http.MethodPost, "/v1/skills/s1/routing-candidate/accept-sweep", "", vUUID))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 (platform bearer, caller is not a platform model admin), body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (platform bearer, caller is not a platform model admin), body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -219,8 +219,8 @@ func TestHandleAcceptSweep_CollectiveBearerRequiresSkillWriteOrAdmin(t *testing.
 	s := routingServer(rc, perms, fakePlatformModelAdminStore{allow: false}, &fakeSilverStore{}, &fakeEvalJobs{})
 	w := httptest.NewRecorder()
 	s.handleAcceptSweep(w, routingReq(http.MethodPost, "/v1/skills/s1/routing-candidate/accept-sweep", "", vUUID))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 (neither skill:write nor collective:admin), body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (neither skill:write nor collective:admin), body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -302,8 +302,8 @@ func TestHandleAcceptDial_DeniedWithoutSkillWriteOrAdmin(t *testing.T) {
 	s := routingServer(rc, &fakePerms{allow: false}, fakePlatformModelAdminStore{}, &fakeSilverStore{}, &fakeEvalJobs{})
 	w := httptest.NewRecorder()
 	s.handleAcceptDial(w, routingReq(http.MethodPost, "/v1/skills/s1/routing-candidate/accept-dial", "", vUUID))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403, body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body=%s", w.Code, w.Body.String())
 	}
 	if rc.acceptDialBy != "" {
 		t.Fatalf("must never write the dial flip without authz")
