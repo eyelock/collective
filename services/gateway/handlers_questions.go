@@ -20,7 +20,7 @@ import (
 //	@Tags         inbox
 //	@Produce      json
 //	@Security     BearerAuth
-//	@Param        include  query     string  false  "Pass 'all' to include resolved/declined items"
+//	@Param        include  query     string  false  "Pass 'all' to add open items the caller opened"
 //	@Success      200      {object}  map[string]interface{}
 //	@Router       /v1/inbox [get]
 func (s *server) handleInbox(w http.ResponseWriter, r *http.Request) {
@@ -34,14 +34,14 @@ func (s *server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	questions, err := s.questions.ListInboxQuestions(r.Context(), collectiveID, callerID)
+	includeAll := r.URL.Query().Get("include") == "all"
+	questions, err := s.questions.ListInboxQuestions(r.Context(), collectiveID, callerID, includeAll)
 	if err != nil {
 		s.logger.Error("inbox question query failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "query failed"})
 		return
 	}
 
-	includeAll := r.URL.Query().Get("include") == "all"
 	reviews, err := s.reviews.ListInboxReviews(r.Context(), collectiveID, callerID, includeAll)
 	if err != nil {
 		s.logger.Error("inbox review query failed", "err", err)

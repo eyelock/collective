@@ -54,7 +54,7 @@ type fakeQuestions struct {
 func (fakeQuestions) GetQuestion(_ context.Context, _, _ string) ([]questions.QuestionView, error) {
 	return nil, nil
 }
-func (fakeQuestions) ListInboxQuestions(_ context.Context, _, _ string) ([]questions.QuestionView, error) {
+func (fakeQuestions) ListInboxQuestions(_ context.Context, _, _ string, _ bool) ([]questions.QuestionView, error) {
 	return nil, nil
 }
 func (fakeQuestions) LoadQuestionForAnswer(_ context.Context, _, _ string) (target, asker, agentID, status string, err error) {

@@ -120,8 +120,8 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 }
 
 // agentAnswerCount returns how many recent asks the caller's OWN agents answered —
-// the rows on GET /v1/me/interactions whose owner_partner is the caller (D5, the
-// identity moment). Best-effort: a read failure or no session returns 0, which
+// the successful rows on GET /v1/me/interactions whose owner_partner is the
+// caller (D5, the identity moment). Best-effort: a read failure or no session returns 0, which
 // omits the strip rather than erroring the page.
 func (s *server) agentAnswerCount(ctx context.Context, sess *session) int {
 	if sess == nil || sess.PartnerID == "" {
@@ -133,7 +133,7 @@ func (s *server) agentAnswerCount(ctx context.Context, sess *session) int {
 	}
 	n := 0
 	for _, in := range rows {
-		if str(in["owner_partner"]) == sess.PartnerID {
+		if str(in["owner_partner"]) == sess.PartnerID && str(in["status"]) == "ok" {
 			n++
 		}
 	}
@@ -229,7 +229,7 @@ func (s *server) handleSetListPageSize(w http.ResponseWriter, r *http.Request) {
 
 // matchesMine applies the primary "mine" filter:
 //   - needs:   the ball is in my court (NeedsMe).
-//   - waiting:  I originated it and it's now on someone else (FromMe && !NeedsMe).
+//   - waiting:  I originated it, or replied to it, and it's now on someone else.
 //   - yours:    self / standalone (no counterparty), my own drafts, or an
 //     agent-handled ask (ADR-0074) — my agent's activity / my own asking.
 //
@@ -240,7 +240,7 @@ func (s *server) handleSetListPageSize(w http.ResponseWriter, r *http.Request) {
 func matchesMine(c Collab, show string) bool {
 	switch show {
 	case "waiting":
-		return c.FromMe && !c.NeedsMe
+		return (c.FromMe || c.Replied) && !c.NeedsMe
 	case "yours":
 		return c.Kind == "ask" || c.With == "" || c.State == "draft" || c.Summary == "draft"
 	default: // needs

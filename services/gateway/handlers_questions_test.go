@@ -68,3 +68,15 @@ func TestHandleInbox(t *testing.T) {
 		}
 	})
 }
+
+// The caller's own open questions are listed only when include=all asks for them.
+func TestHandleInbox_includeAllAsksForOwnQuestions(t *testing.T) {
+	for path, want := range map[string]bool{"/v1/inbox": false, "/v1/inbox?include=all": true} {
+		q := &fakeQuestionStore{}
+		rec := httptest.NewRecorder()
+		inboxServer(q, &fakeReviewStore{}, happyResolver()).handleInbox(rec, ctxReq(http.MethodGet, path, "", vCaller, vSlug, nil))
+		if rec.Code != http.StatusOK || q.includeAsked != want {
+			t.Errorf("%s: status %d, includeAsked %v, want %v", path, rec.Code, q.includeAsked, want)
+		}
+	}
+}

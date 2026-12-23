@@ -138,7 +138,7 @@ Everything awaiting the caller's attention — no longer just questions:
 }
 ```
 
-Open items by default; `?include=all` adds resolved ones.
+Open items asked of the caller by default; `?include=all` adds the open items the caller opened (questions, reviews and consultancy proposals).
 
 #### `GET /v1/questions/{id}`
 
@@ -169,7 +169,7 @@ Threads are **opened and turned via `POST /v1/interactions` with `engagement_lev
 
 | Route | Behaviour |
 |---|---|
-| `GET /v1/reviews[?status=open\|resolved\|expired]` | `[{ thread_id, asker_partner, asker_username, target_partner, target_username, agent_id, agent_name, topic, status, opened_at, last_activity_at, resolved_at?, turn_count, source_kind?, source_id? }]` — bare array (ADR-0139), caller's threads only, paginated via `?limit=`/`?offset=` + `Link: rel="next"` |
+| `GET /v1/reviews[?status=open\|resolved\|expired]` | `[{ thread_id, asker_partner, asker_username, target_partner, target_username, agent_id, agent_name, topic, status, opened_at, last_activity_at, resolved_at?, turn_count, source_kind?, source_id?, last_turn_author? }]` — bare array (ADR-0139), caller's threads only, paginated via `?limit=`/`?offset=` + `Link: rel="next"` |
 | `GET /v1/reviews/{id}` | Thread summary + `turns: [{ turn_id, author_partner, author_username, body, posted_at }]`. Non-participants **404** (silent) |
 | `POST /v1/reviews/{id}/resolve` | Either participant. 200 `{ status, thread_id }`; 404 silent; 409 already resolved |
 
