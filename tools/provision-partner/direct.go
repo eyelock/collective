@@ -61,7 +61,7 @@ func runDirect(ctx context.Context, args []string) error {
 		displayName     = fs.String("display-name", "", "the new Partner's display name (split into first/last for Keycloak)")
 		email           = fs.String("email", "", "the new Partner's email")
 		password        = fs.String("password", "", "set this password instead of generating one")
-		passwordFile    = fs.String("password-file", "", "new file, readable only by its owner, to write the generated password to (required without --password)")
+		outPath         = fs.String("password-file", "", "new file, readable only by its owner, to write the generated password to (required without --password)")
 		collectiveAdmin = fs.Bool("collective-admin", false, "grant collective.admin to the new Partner (use for the first owner of a fresh collective)")
 		forceReset      = fs.Bool("force-password-reset", false, "force the user to set their own password at first login (UPDATE_PASSWORD); the supplied/generated password then works exactly once")
 	)
