@@ -10,7 +10,7 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.22.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "fastify": "^5.12.10",
     "jose": "^6.3.1"
