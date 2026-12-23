@@ -91,7 +91,7 @@ func TestPgxPluginStoreStaysInWorkspace(t *testing.T) {
 		}
 	}
 
-	// A link to another workspace's skill, planted directly, is not assembled.
+	// A link to another workspace's skill, written directly, is not assembled.
 	link := `INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) VALUES ($1, $2, $3, true)`
 	exec(link, cid, lead, foreign)
 	assembled, err := store.ListEnabledSkillsForAgent(ctx, lead)
@@ -128,7 +128,7 @@ func TestPgxPluginStoreStaysInWorkspace(t *testing.T) {
 		t.Errorf("primary agent = %s, want the lead %s", got, lead)
 	}
 
-	// An agent already placed in a plugin of another workspace is neither listed
+	// An agent recorded in a plugin of another workspace is neither listed
 	// nor assembled there, and gets its own plugin back.
 	exec(`UPDATE agents SET plugin_id = $2 WHERE id = $1`, outsider, pluginID)
 	if moved, err := store.SetAgentPlugin(ctx, member, pluginID); err != nil || !moved {

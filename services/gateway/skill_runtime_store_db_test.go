@@ -23,7 +23,7 @@ func TestPgxSkillRuntimeStore_OwnWorkspaceUsableSkillsOnly(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	// Everything is planted in a transaction that is never committed.
+	// Everything is written in a transaction that is never committed.
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatalf("begin: %v", err)
