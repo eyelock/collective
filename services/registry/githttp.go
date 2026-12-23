@@ -453,9 +453,8 @@ func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Stream packfile via sideband channel 1 in chunks.
-	const chunkSize = 65515
-	for i := 0; i < len(packData); i += chunkSize {
-		end := i + chunkSize
+	for i := 0; i < len(packData); i += maxSideBandData {
+		end := i + maxSideBandData
 		if end > len(packData) {
 			end = len(packData)
 		}
