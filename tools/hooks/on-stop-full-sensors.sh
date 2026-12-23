@@ -6,6 +6,10 @@
 # so it lands in the agent's next-turn context — the agent is expected
 # to bring red sensors back to green before the user has to ask.
 #
+# Inside `ynh agent run` (YNH_AGENT_SESSION is set) the heavy sensors are left
+# to the run's own gate, which checks every turn; running them here as well
+# only spends the hook's time limit.
+#
 # Sensors run (in cheap-to-expensive order, capping at ~15s wall clock):
 #
 #   build        make build              (fast — already done by after-edit hook)
@@ -75,7 +79,10 @@ has_code_changes() {
 CUR_FP=$(code_fingerprint)
 RUN_HEAVY=true
 SKIP_REASON=""
-if ! has_code_changes; then
+if [ -n "${YNH_AGENT_SESSION:-}" ]; then
+  RUN_HEAVY=false
+  SKIP_REASON="ynh agent run: its gate runs build/lint/unit-tests/coverage after each turn"
+elif ! has_code_changes; then
   RUN_HEAVY=false
   SKIP_REASON="no uncommitted code changes — skipped build/lint/unit-tests/coverage"
 elif [ -n "$CUR_FP" ] && [ -f "$LAST/.fingerprint" ] && [ -f "$LAST/.heavy-results" ] \
@@ -156,7 +163,7 @@ fi
 else
   # Heavy run skipped — replay cached results when we have them (a fresh worktree
   # with no WIP has none, and that is fine: nothing to report but the cheap ones).
-  if [ -f "$LAST/.heavy-results" ]; then
+  if [ -z "${YNH_AGENT_SESSION:-}" ] && [ -f "$LAST/.heavy-results" ]; then
     while IFS= read -r r; do [ -n "$r" ] && results+=("$r"); done <"$LAST/.heavy-results"
   fi
 fi
