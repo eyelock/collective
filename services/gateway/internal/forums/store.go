@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/eyelock/collective/services/gateway/internal/inbound"
+	"github.com/eyelock/collective/services/gateway/internal/safeguards"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -442,10 +443,12 @@ const messageScanSelect = `
 	       COALESCE(m.author_agent::text, ''), COALESCE(a.name, ''),
 	       COALESCE(m.author_external, ''),
 	       m.body, m.chain_depth, m.posted_at,
-	       m.inbound_personal, COALESCE(m.inbound_owner_id::text, '')
+	       m.inbound_personal, COALESCE(m.inbound_owner_id::text, ''),
+	       COALESCE(a.owner_partner::text, ''), COALESCE(ap.username, '')
 	FROM discussion_messages m
 	LEFT JOIN partners pp ON pp.id = m.author_partner
 	LEFT JOIN agents   a  ON a.id  = m.author_agent
+	LEFT JOIN partners ap ON ap.id = a.owner_partner
 `
 
 func scanMessages(rows pgx.Rows) ([]MessageView, error) {
@@ -454,13 +457,22 @@ func scanMessages(rows pgx.Rows) ([]MessageView, error) {
 	for rows.Next() {
 		var v MessageView
 		var postedAt time.Time
+		var ownerPartner, ownerUsername string
 		if err := rows.Scan(&v.ID, &v.AuthorPartner, &v.AuthorUsername,
 			&v.AuthorAgent, &v.AuthorAgentName, &v.AuthorExternal, &v.Body, &v.ChainDepth, &postedAt,
-			&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID); err != nil {
+			&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID,
+			&ownerPartner, &ownerUsername); err != nil {
 			return nil, err
 		}
 		v.postedAt = postedAt.UTC()
 		v.PostedAt = v.postedAt.Format(time.RFC3339)
+		if v.AuthorAgent != "" {
+			sg := safeguards.ApplySafeguards(safeguards.Agent{
+				ID: v.AuthorAgent, Name: v.AuthorAgentName,
+				OwnerPartner: ownerPartner, OwnerUsername: ownerUsername,
+			})
+			v.Safeguards = &sg
+		}
 		out = append(out, v)
 	}
 	return out, rows.Err()

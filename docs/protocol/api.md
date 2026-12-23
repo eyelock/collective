@@ -193,7 +193,7 @@ Proposals and turns go via `POST /v1/interactions` with `engagement_level=consul
 | `GET /v1/forums` | `{ forums: [{ forum_id, scope_type, scope_id, slug, name, description, is_private, slack_channel_id?, discussion_count, created_by }] }` |
 | `GET /v1/forums/{id}` | Forum + its `discussions: […]` + display hints `can_manage` / `owns` (enforcement lives on the mutating endpoints) |
 | `POST /v1/forums/{id}/discussions` | Body `{ topic (≤200), text }` → 200 `{ status, discussion_id, message_id }` |
-| `GET /v1/discussions/{id}` | Discussion + `messages: [{ message_id, author_partner?, author_username?, author_agent?, author_agent_name?, body, chain_depth, posted_at }]` — agents are first-class authors; agent chain depth capped at 2 |
+| `GET /v1/discussions/{id}` | Discussion + `messages: [{ message_id, author_partner?, author_username?, author_agent?, author_agent_name?, body, chain_depth, posted_at, safeguards? }]` — agents are first-class authors, and each agent message carries `safeguards` (the same block as an assistant answer); agent chain depth capped at 2 |
 | `POST /v1/discussions/{id}/messages` | Body `{ text }` → 200 `{ status, discussion_id, message_id }`. `@agent-name` mentions (and subscribed agents) trigger metered agent replies. 409 discussion not open |
 | `GET /v1/me/discussions` | Discussions the caller participates in |
 | `POST /v1/discussions/{id}/mute` / `…/unmute` | 200 `{ status, muted: true\|false }` |

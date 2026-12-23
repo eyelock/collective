@@ -282,7 +282,7 @@ func (s *server) handleDiscussionDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	page.Discussion = resp
-	page.Messages = listFromMap(resp, "messages")
+	page.Messages = discussionMessages(resp)
 	page.NextCursor, _ = resp["next_cursor"].(string)
 	page.PollSeconds = pollSecondsFrom(resp)
 	// #601: the initial load is capped server-side (discussionPageSize) —
@@ -290,6 +290,18 @@ func (s *server) handleDiscussionDetail(w http.ResponseWriter, r *http.Request) 
 	page.HasOlder, _ = resp["has_older"].(bool)
 	page.OlderCursor, _ = resp["prev_cursor"].(string)
 	s.render(w, "discussion_detail.html", page)
+}
+
+// discussionMessages reads a discussion response's messages, turning each
+// agent reply's safeguards into the shape the ai_safeguards partial renders.
+func discussionMessages(resp map[string]any) []map[string]any {
+	messages := listFromMap(resp, "messages")
+	for _, m := range messages {
+		if sg, ok := m["safeguards"].(map[string]any); ok {
+			m["safeguards"] = parseAgentSafeguards(sg)
+		}
+	}
+	return messages
 }
 
 // ---- GET /discussions/{id}/messages/older?before= -------------------------
@@ -312,7 +324,7 @@ func (s *server) handleDiscussionMessagesOlder(w http.ResponseWriter, r *http.Re
 	}
 	frag := discussionOlderFragment{
 		DiscussionID: discussionID,
-		Messages:     listFromMap(resp, "messages"),
+		Messages:     discussionMessages(resp),
 	}
 	frag.HasOlder, _ = resp["has_older"].(bool)
 	frag.OlderCursor, _ = resp["prev_cursor"].(string)
@@ -338,7 +350,7 @@ func (s *server) handleDiscussionMessagesFragment(w http.ResponseWriter, r *http
 	frag := discussionMessagesFragment{
 		OOB:          true,
 		DiscussionID: discussionID,
-		Messages:     listFromMap(resp, "messages"),
+		Messages:     discussionMessages(resp),
 		PollSeconds:  pollSecondsFrom(resp),
 	}
 	frag.NextCursor, _ = resp["next_cursor"].(string)

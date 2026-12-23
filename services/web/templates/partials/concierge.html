@@ -164,13 +164,7 @@
         {{end}}
       {{else if eq .Role "concierge"}}
         <div class="col-concierge-bubble">{{.Text | markdown}}</div>
-        {{with .Safeguards}}
-        <aside class="col-concierge-safeguards" aria-label="AI safeguards">
-          {{if .AIDeclaration}}<p class="col-concierge-ai-decl">⚠️ {{.AIDeclaration}}</p>{{end}}
-          {{if .GuidanceDisclaimer}}<p>{{.GuidanceDisclaimer}}</p>{{end}}
-          {{if .Escalation}}<p>{{.Escalation}}</p>{{end}}
-        </aside>
-        {{end}}
+        {{with .Safeguards}}{{template "ai_safeguards" .}}{{end}}
       {{else}}
         <p>{{.Text}}</p>
       {{end}}

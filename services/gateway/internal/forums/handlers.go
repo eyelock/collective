@@ -20,6 +20,7 @@ import (
 
 	"github.com/eyelock/collective/domain/discussion"
 	"github.com/eyelock/collective/libs/httpx"
+	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
 	"github.com/eyelock/collective/services/gateway/internal/collective"
 	"github.com/eyelock/collective/services/gateway/internal/externalauthors"
@@ -56,6 +57,8 @@ type meteringResult struct {
 	Agent  outboxemit.Agent
 	Result json.RawMessage
 	Usage  *outboxemit.Usage
+	// Safeguards goes on the audit event, as it does for other agent answers.
+	Safeguards apitypes.Safeguards
 }
 
 // AccessResolver resolves an agent + the caller's ACL decision, mirroring
