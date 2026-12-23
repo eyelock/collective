@@ -31,7 +31,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -328,14 +327,12 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 	}
 
 	req := apitypes.InteractRequest{AgentID: agent.ID, EngagementLevel: rec.EngagementLevel, Payload: rec.RequestPayload}
-	interactionID, err := s.emitOutbox(ctx, collectiveID, "interaction.executed", agent, rec.RequesterPartner, req, result, invocationStatus, safeguards, llmResp)
+	// emitOutbox also records the model usage (one llm.usage event per call).
+	_, err = s.emitOutbox(ctx, collectiveID, "interaction.executed", agent, rec.RequesterPartner, req, result, invocationStatus, safeguards, llmResp)
 	if err != nil {
 		s.logger.Error("outbox emit failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, ConfirmationDecisionResponse{Status: "error", Reason: "outbox write failed"})
 		return
-	}
-	if llmResp != nil {
-		s.emitLLMUsage(ctx, collectiveID, interactionID, agent, rec.RequesterPartner, time.Now().UTC().Format(time.RFC3339Nano), llmResp)
 	}
 	s.logger.Info("discovery hand-off confirmed", "confirmation_id", rec.ID, "requester", rec.RequesterPartner, "agent", agent.Name, "status", invocationStatus)
 	httpx.RespondJSON(w, http.StatusOK, ConfirmationDecisionResponse{
