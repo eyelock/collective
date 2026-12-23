@@ -50,9 +50,9 @@ type Store interface {
 	// GetQuestion returns the question rows matching id within the collective.
 	// Zero rows (not one) when absent — the caller decides 404 vs authz.
 	GetQuestion(ctx context.Context, collectiveID, id string) ([]QuestionView, error)
-	// ListInboxQuestions returns the caller's open questions as target, newest
-	// asked first.
-	ListInboxQuestions(ctx context.Context, collectiveID, partnerID string) ([]QuestionView, error)
+	// ListInboxQuestions returns the open questions asked of the caller, newest
+	// asked first. includeAsked adds the open questions the caller asked.
+	ListInboxQuestions(ctx context.Context, collectiveID, partnerID string, includeAsked bool) ([]QuestionView, error)
 	// LoadQuestionForAnswer fetches the routing fields the answer handler needs
 	// to authorize the caller. A non-nil error (incl. pgx.ErrNoRows) maps to
 	// "question not found".
@@ -125,8 +125,12 @@ func (s PgxStore) GetQuestion(ctx context.Context, collectiveID, id string) ([]Q
 	return scanQuestionViews(rows)
 }
 
-func (s PgxStore) ListInboxQuestions(ctx context.Context, collectiveID, partnerID string) ([]QuestionView, error) {
-	rows, err := s.Pool.Query(ctx, questionsQuery+` WHERE q.collective_id = $1 AND q.target_partner = $2 AND q.status = 'open' ORDER BY q.asked_at DESC LIMIT 100`, collectiveID, partnerID)
+func (s PgxStore) ListInboxQuestions(ctx context.Context, collectiveID, partnerID string, includeAsked bool) ([]QuestionView, error) {
+	scopeSQL := `q.target_partner = $2`
+	if includeAsked {
+		scopeSQL = `(q.target_partner = $2 OR q.asker_partner = $2)`
+	}
+	rows, err := s.Pool.Query(ctx, questionsQuery+` WHERE q.collective_id = $1 AND `+scopeSQL+` AND q.status = 'open' ORDER BY q.asked_at DESC LIMIT 100`, collectiveID, partnerID)
 	if err != nil {
 		return nil, err
 	}

@@ -40,7 +40,7 @@ type fakeStore struct {
 func (f *fakeStore) GetQuestion(_ context.Context, _, _ string) ([]QuestionView, error) {
 	return f.get, f.getErr
 }
-func (f *fakeStore) ListInboxQuestions(_ context.Context, _, _ string) ([]QuestionView, error) {
+func (f *fakeStore) ListInboxQuestions(_ context.Context, _, _ string, _ bool) ([]QuestionView, error) {
 	return f.inbox, f.inboxErr
 }
 func (f *fakeStore) LoadQuestionForAnswer(_ context.Context, _, _ string) (target, asker, agentID, status string, err error) {

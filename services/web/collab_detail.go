@@ -194,9 +194,11 @@ func (d CollabDetail) Path() string {
 
 // CanStatus / CanResolve / CanAccept report which header dials apply, so the
 // template can branch without re-deriving the kind. Exported for html/template.
-func (d CollabDetail) CanStatus() bool  { return d.Kind == "task" }
-func (d CollabDetail) CanResolve() bool { return d.Kind == "review" || d.Kind == "consultancy" }
-func (d CollabDetail) CanAccept() bool  { return d.Kind == "consultancy" && d.ConPending }
+func (d CollabDetail) CanStatus() bool { return d.Kind == "task" }
+func (d CollabDetail) CanResolve() bool {
+	return !d.Superseded && ((d.Kind == "review" && d.State == "open") || (d.Kind == "consultancy" && d.State == "accepted"))
+}
+func (d CollabDetail) CanAccept() bool { return d.Kind == "consultancy" && d.ConPending }
 
 // HasConversation/HasTasks/HasSync let the template branch on payload
 // presence without a non-nil-vs-empty dance (html/template can't call len on a

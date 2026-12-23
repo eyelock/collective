@@ -130,6 +130,9 @@ type ReviewThreadSummary struct {
 	LastActivityAt string `json:"last_activity_at"`
 	ResolvedAt     string `json:"resolved_at,omitempty"`
 	TurnCount      int    `json:"turn_count"`
+	// LastTurnAuthor is the partner who posted the newest turn: the other
+	// participant has the next move.
+	LastTurnAuthor string `json:"last_turn_author,omitempty"`
 	// Source* (ADR-0074) is the optional linkage back to the rung this review
 	// deepened out of (an ask). Empty for a standalone review. The unified
 	// stream reads it to hide a superseded predecessor (the deepest rung wins).

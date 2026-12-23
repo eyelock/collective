@@ -129,8 +129,8 @@
       {{range .Collabs}}
         <tr data-search-item>
           <td>
-            <span class="col-stream-dot {{if .NeedsMe}}is-needs{{else if .FromMe}}is-waiting{{end}}"
-                  data-tooltip="{{if .NeedsMe}}Your move — this needs a response from you{{else if .FromMe}}Waiting on others — you started this, someone/something else has it{{else}}Nothing pending — settled{{end}}" aria-hidden="true"></span>
+            <span class="col-stream-dot {{if .NeedsMe}}is-needs{{else if or .FromMe .Replied}}is-waiting{{end}}"
+                  data-tooltip="{{if .NeedsMe}}Your move — this needs a response from you{{else if .FromMe}}Waiting on others — you started this, someone/something else has it{{else if .Replied}}Waiting on others — you replied, the next move is theirs{{else}}Nothing pending — settled{{end}}" aria-hidden="true"></span>
           </td>
           <td class="col-stream-person">{{with .Asker}}{{.}}{{else}}<span class="col-stream-faded">you</span>{{end}}</td>
           <td class="col-stream-person">

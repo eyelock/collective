@@ -31,6 +31,7 @@ type Collab struct {
 	Agents  []string // table display: the agent(s) that handled this row, each linkable to /people/<name>; empty when human-answered or not agent-mediated
 	FromMe  bool     // I/my agent originated it
 	NeedsMe bool     // the ball is in my court (drives the "needs you" filter)
+	Replied bool     // I posted last on someone else's review: now their move
 	Media   []string // subset of {"talk","tasks","store"}
 	Depth   string   // the preset label shown to the user
 	State   string   // human status: "open","resolved","todo","in_progress","done","draft","active"…
@@ -109,7 +110,8 @@ func (c Collab) HasMedium(m string) bool {
 // It never returns an error: a dead source just contributes no rows and a note.
 //
 // Heuristics / simplifications (read-only composition, no new backend signal):
-//   - NeedsMe: questions are "open"/"unanswered"; reviews are "open"; consultancy
+//   - NeedsMe: questions asked of me are "open"/"unanswered"; reviews are open
+//     and the other side posted last; consultancy
 //     is anything not yet resolved; tasks are mine-and-not-done. Discussions and
 //     projects have no per-caller "ball in your court" signal in their list
 //     projections, so NeedsMe=false for them.
@@ -141,39 +143,10 @@ func (s *server) streamForMe(ctx context.Context, sess *session) ([]Collab, []st
 	// 1) Inbox: questions + reviews + consultancy, all directed at me.
 	if resp, err := s.gatewayGetJSON(ctx, sess, "/v1/inbox"); err == nil {
 		for _, q := range listFromMap(resp, "questions") {
-			st, _ := q["status"].(string)
-			out = append(out, Collab{
-				ID:      "q:" + str(q["id"]),
-				Kind:    "question",
-				Title:   firstNonEmpty(str(q["question"]), "Question"),
-				With:    str(q["asker_username"]),
-				Asker:   str(q["asker_username"]),
-				FromMe:  false, // inbox questions are asked OF me
-				NeedsMe: isOpenQuestion(st),
-				Media:   []string{"talk"},
-				Depth:   "question",
-				State:   firstNonEmpty(st, "open"),
-				Updated: firstNonEmpty(str(q["asked_at"]), str(q["answered_at"])),
-				Href:    collabHref("q", str(q["id"])),
-			})
+			out = append(out, questionCollab(q, myPartner))
 		}
 		for _, rv := range listFromMap(resp, "reviews") {
-			st, _ := rv["status"].(string)
-			out = append(out, Collab{
-				ID:      "rev:" + str(rv["thread_id"]),
-				Kind:    "review",
-				Title:   firstNonEmpty(str(rv["topic"]), "Review"),
-				With:    str(rv["asker_username"]),
-				Asker:   str(rv["asker_username"]),
-				FromMe:  false, // inbox reviews are directed at me (my agent's owner)
-				NeedsMe: st == "open",
-				Media:   reviewMedia(rv),
-				Depth:   "review",
-				State:   firstNonEmpty(st, "open"),
-				Summary: turnsSummary(rv["turn_count"]),
-				Updated: firstNonEmpty(str(rv["last_activity_at"]), str(rv["opened_at"])),
-				Href:    collabHref("rev", str(rv["thread_id"])),
-			})
+			out = append(out, reviewCollab(rv, myPartner))
 		}
 		for _, cn := range listFromMap(resp, "consultancy") {
 			st, _ := cn["status"].(string)
@@ -202,6 +175,14 @@ func (s *server) streamForMe(ctx context.Context, sess *session) ([]Collab, []st
 		}
 	} else {
 		notes = append(notes, "Your queue is unavailable right now.")
+	}
+
+	// 1b) The open questions and reviews I started. The default inbox holds only
+	// what is asked of me.
+	if resp, err := s.gatewayGetJSON(ctx, sess, "/v1/inbox?include=all"); err == nil {
+		out = append(out, askedByMe(resp, myPartner, out)...)
+	} else {
+		notes = append(notes, "What you have asked is unavailable right now.")
 	}
 
 	// 2) Tasks — assigned to me OR any of my agents (ADR-0072). Two gateway calls,
@@ -299,6 +280,87 @@ func (s *server) streamForMe(ctx context.Context, sess *session) ([]Collab, []st
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated > out[j].Updated })
 
 	return out, notes
+}
+
+// questionCollab projects one inbox question. Its asker waits; the Partner it
+// was asked of has the next move while it is open.
+func questionCollab(q map[string]any, myPartner string) Collab {
+	st, _ := q["status"].(string)
+	c := Collab{
+		ID:      "q:" + str(q["id"]),
+		Kind:    "question",
+		Title:   firstNonEmpty(str(q["question"]), "Question"),
+		With:    str(q["asker_username"]),
+		Asker:   str(q["asker_username"]),
+		NeedsMe: isOpenQuestion(st),
+		Media:   []string{"talk"},
+		Depth:   "question",
+		State:   firstNonEmpty(st, "open"),
+		Updated: firstNonEmpty(str(q["asked_at"]), str(q["answered_at"])),
+		Href:    collabHref("q", str(q["id"])),
+	}
+	if myPartner != "" && str(q["asker_partner"]) == myPartner && str(q["target_partner"]) != myPartner {
+		c.With, c.Asker, c.FromMe, c.NeedsMe = str(q["target_username"]), "you", true, false
+	}
+	return c
+}
+
+// reviewCollab projects one inbox review. While it is open, the next move is
+// with whoever did not post the newest turn.
+func reviewCollab(rv map[string]any, myPartner string) Collab {
+	st, _ := rv["status"].(string)
+	open := st == "open"
+	fromMe := myPartner != "" && str(rv["asker_partner"]) == myPartner
+	mine := myPartner != "" && str(rv["last_turn_author"]) == myPartner
+	c := Collab{
+		ID:      "rev:" + str(rv["thread_id"]),
+		Kind:    "review",
+		Title:   firstNonEmpty(str(rv["topic"]), "Review"),
+		With:    str(rv["asker_username"]),
+		Asker:   str(rv["asker_username"]),
+		FromMe:  fromMe,
+		NeedsMe: open && !mine,
+		Replied: open && mine && !fromMe,
+		Media:   reviewMedia(rv),
+		Depth:   "review",
+		State:   firstNonEmpty(st, "open"),
+		Summary: turnsSummary(rv["turn_count"]),
+		Updated: firstNonEmpty(str(rv["last_activity_at"]), str(rv["opened_at"])),
+		Href:    collabHref("rev", str(rv["thread_id"])),
+	}
+	if fromMe {
+		c.With, c.Asker = str(rv["target_username"]), "you"
+	}
+	return c
+}
+
+// askedByMe picks the questions and reviews I started out of an include=all
+// inbox read, skipping any row already listed.
+func askedByMe(resp map[string]any, myPartner string, listed []Collab) []Collab {
+	if myPartner == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, c := range listed {
+		seen[c.ID] = true
+	}
+	var out []Collab
+	add := func(c Collab) {
+		if !seen[c.ID] {
+			out = append(out, c)
+		}
+	}
+	for _, q := range listFromMap(resp, "questions") {
+		if str(q["asker_partner"]) == myPartner {
+			add(questionCollab(q, myPartner))
+		}
+	}
+	for _, rv := range listFromMap(resp, "reviews") {
+		if str(rv["asker_partner"]) == myPartner {
+			add(reviewCollab(rv, myPartner))
+		}
+	}
+	return out
 }
 
 // bookingCollab projects one /v1/bookings hold row into a stream row. The

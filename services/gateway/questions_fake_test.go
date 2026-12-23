@@ -25,6 +25,8 @@ type fakeQuestionStore struct {
 
 	inbox    []questions.QuestionView
 	inboxErr error
+	// includeAsked records what the last inbox read asked for.
+	includeAsked bool
 
 	answered     []questions.QuestionView
 	answeredList error
@@ -36,7 +38,8 @@ type fakeQuestionStore struct {
 func (f *fakeQuestionStore) GetQuestion(_ context.Context, _, _ string) ([]questions.QuestionView, error) {
 	return f.get, f.getErr
 }
-func (f *fakeQuestionStore) ListInboxQuestions(_ context.Context, _, _ string) ([]questions.QuestionView, error) {
+func (f *fakeQuestionStore) ListInboxQuestions(_ context.Context, _, _ string, includeAsked bool) ([]questions.QuestionView, error) {
+	f.includeAsked = includeAsked
 	return f.inbox, f.inboxErr
 }
 func (f *fakeQuestionStore) ListAnsweredQuestions(_ context.Context, _, _ string) ([]questions.QuestionView, error) {
