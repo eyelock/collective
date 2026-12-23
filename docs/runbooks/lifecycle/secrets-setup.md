@@ -358,8 +358,8 @@ JWT validation + ACL resolution + agent invocation + outbox writes + the interna
 (`REVIEW_EXPIRY`, `CONSULTANCY_PROPOSAL_EXPIRY`, `EXPIRY_TICK_INTERVAL`).
 Email delivery and IMAP inbound are configured via the collective's designated
 notification sender integration (ADR-0102 §6) — no env-var SMTP/IMAP credentials.
-Projects interactions → notifications; sends to external channels; routes inbound replies back to the
-gateway.
+Projects interactions → notifications; sends to external channels; sends inbound email that carries the
+`X-Collective-Subject-ID` header to the gateway.
 
 ### meter (:7300)
 **Reads:** `DATABASE_URL`, `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `METER_PORT`.
