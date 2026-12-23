@@ -87,9 +87,9 @@ func runDirect(ctx context.Context, args []string) error {
 	pass := strings.TrimSpace(*password)
 	generated := pass == ""
 	switch {
-	case generated && *passwordFile == "":
+	case generated && *outPath == "":
 		return fmt.Errorf("--password-file is required when the tool generates the password (or supply --password)")
-	case !generated && *passwordFile != "":
+	case !generated && *outPath != "":
 		return fmt.Errorf("--password-file is only for a generated password: drop it or --password")
 	}
 	if err := cfg.requireAdminPass(); err != nil {
@@ -140,12 +140,12 @@ func runDirect(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := writePasswordFile(*passwordFile, pass); err != nil {
+		if err := writePasswordFile(*outPath, pass); err != nil {
 			return err
 		}
 		defer func() {
 			if !keepPasswordFile {
-				_ = os.Remove(*passwordFile)
+				_ = os.Remove(*outPath)
 			}
 		}()
 	}
@@ -205,11 +205,11 @@ func runDirect(ctx context.Context, args []string) error {
 	fmt.Printf("  workspace  : %s\n", row.WorkspaceID)
 	switch {
 	case *forceReset && generated:
-		fmt.Printf("\n  one-time password written to %s (%q sets their own at first login)\n\n", *passwordFile, uname)
+		fmt.Printf("\n  one-time password written to %s (%q sets their own at first login)\n\n", *outPath, uname)
 	case *forceReset:
 		fmt.Printf("\n  password: (the one you supplied) — one-time; %q sets their own at first login\n\n", uname)
 	case generated:
-		fmt.Printf("\n  password written to %s — store it, then delete the file\n\n", *passwordFile)
+		fmt.Printf("\n  password written to %s — store it, then delete the file\n\n", *outPath)
 	default:
 		fmt.Print("\n  password: (the one you supplied)\n\n")
 	}
