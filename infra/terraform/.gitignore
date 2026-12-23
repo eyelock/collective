@@ -1,0 +1,31 @@
+# OpenTofu / Terraform — never commit state or secrets.
+# State lives in the bootstrap S3 bucket (encrypted); only code + examples here.
+
+# State + local backups (bootstrap uses local state; providers use remote).
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform.tfstate.lock.info
+
+# Provider plugins + init cache.
+.terraform/
+.terraform.lock.hcl
+
+# Secret var files are NEVER committed. Secrets now live out-of-band in SSM
+# (put-parameter; #249, ADR-0110) — any *.auto.tfvars is at most an escape hatch.
+*.auto.tfvars
+# Per-box values kept out of git, passed explicitly after the committed var-file.
+prod.local.tfvars
+*.local.tfvars
+# Non-secret config IS committed so it travels with every checkout: the per-box
+# <installation>.tfvars (region/domain/SSH *public* key/sizing) and the per-box
+# <installation>.backend.hcl is NOT committed: it holds the tfstate bucket name, which
+# carries the AWS account id (ADR-0111). Commit <installation>.backend.hcl.example.
+!*.tfvars.example
+
+# Real backend files stay local; only the .example files are tracked.
+*.backend.hcl
+backend.hcl
+
+# Saved plans.
+*.tfplan

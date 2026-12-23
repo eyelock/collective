@@ -1,0 +1,42 @@
+{{define "content"}}{{end}}
+
+{{define "fragment_bundle"}}
+<div class="card">
+<section>
+  <h3>Get this agent locally</h3>
+  <p class="col-panel-help">
+    Use <code>ynh</code> to install this agent's bundle on your machine.
+    The bundle contains the agent definition and all attached skills, ready to use with Claude Code.
+  </p>
+
+  <label class="label">Install command</label>
+  <div class="col-copyrow">
+    <code id="bundle-install-cmd">ynh install "{{.GitURL}}"</code>
+    <button type="button" class="btn-sm-outline"
+            onclick="navigator.clipboard.writeText('ynh install &quot;{{.GitURL}}&quot;').then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
+            aria-label="Copy install command">{{icon "copy"}} Copy</button>
+  </div>
+  <p class="col-panel-help">
+    The endpoint uses HTTP Basic auth — your Collective username and a Personal Access Token as the password.
+  </p>
+  {{template "cred_hint" .GitURL}}
+
+  <p>
+    <a href="{{.PatURL}}">Create or manage Personal Access Tokens →</a>
+  </p>
+
+  <details>
+    <summary><small>No <code>ynh</code>? Download as ZIP instead.</small></summary>
+    <p class="col-panel-help" style="margin-top:0.5rem">
+      Download the bundle as a ZIP archive (no git required).
+      You'll still need a PAT for the <code>Authorization</code> header.
+    </p>
+    <pre><code>curl -u "&lt;username&gt;:&lt;pat&gt;" \
+  "{{.ZipURL}}" \
+  -o bundle.zip</code></pre>
+  </details>
+</section>
+</div>
+{{end}}
+
+{{define "plugin_bundle.html"}}{{template "base" .}}{{end}}

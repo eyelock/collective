@@ -1,0 +1,90 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+  <hgroup>
+    <h1>{{index .Discussion "topic"}}</h1>
+    <p>
+      {{statusPill (index .Discussion "status")}}
+      &nbsp;·&nbsp; in <a href="/forums/{{index .Discussion "forum_id"}}">{{index .Discussion "forum_name"}}</a>
+      &nbsp;·&nbsp; started by <code>{{if index .Discussion "started_by_username"}}{{index .Discussion "started_by_username"}}{{else}}{{index .Discussion "started_by_external"}}{{end}}</code>{{with index .Discussion "started_by_source"}} <span class="col-pill">{{.}}</span>{{end}}
+    </p>
+  </hgroup>
+
+  {{/* Live updates (ADR-0141). The sse-connect parent is stable so the SSE
+       connection survives the poller's out-of-band swaps. #live-poller fetches new
+       messages on an SSE ping (instant) or every {{.PollSeconds}}s (fallback). The
+       indicator shows Live (SSE) → Polling (SSE down, timer still updating) →
+       Offline (neither) so the reader is never silently stale. */}}
+  <div hx-ext="sse" sse-connect="/discussions/{{.DiscussionID}}/stream">
+    <section id="messages">
+      {{template "load_older_control" .}}
+      {{range .Messages}}{{template "discussion_message" .}}{{end}}
+    </section>
+    {{/* The indicator is OUTSIDE the poller so the poller's out-of-band swaps
+         (one per fetch) don't reset it — only the script repaints it. */}}
+    <p id="live-status" class="col-live" data-live="connecting" role="status">
+      <span class="col-live-dot" aria-hidden="true"></span> Connecting…
+    </p>
+    {{template "live_poller" .}}
+  </div>
+
+  <script>
+    (function () {
+      var sseUp = false, pollOk = true;
+      function paint() {
+        var s = document.getElementById("live-status");
+        if (!s) return;
+        var state = sseUp ? "live" : (pollOk ? "polling" : "stale");
+        s.dataset.live = state;
+        s.className = "col-live " + (state === "stale" ? "col-live-off" : "col-live-on");
+        s.innerHTML = '<span class="col-live-dot" aria-hidden="true"></span> ' +
+          (state === "live" ? "Live" : state === "polling" ? "Live · polling" : "Offline — refresh to see the latest");
+      }
+      function forPoller(e, fn) { if (e.detail.elt && e.detail.elt.id === "live-poller") fn(); }
+      document.body.addEventListener("htmx:sseOpen", function () { sseUp = true; paint(); });
+      document.body.addEventListener("htmx:sseError", function () { sseUp = false; paint(); });
+      document.body.addEventListener("htmx:afterRequest", function (e) { forPoller(e, function () { pollOk = e.detail.successful; paint(); }); });
+      document.body.addEventListener("htmx:sendError", function (e) { forPoller(e, function () { pollOk = false; paint(); }); });
+      document.body.addEventListener("htmx:timeout", function (e) { forPoller(e, function () { pollOk = false; paint(); }); });
+
+      // #601 — "Load older messages" prepends content above the viewport,
+      // which the browser doesn't scroll-anchor on its own (unlike appending
+      // below, which never moves what's on screen). Capture the page height
+      // right before the swap and shift scroll by the delta it grew, so the
+      // reader's view holds steady on what they were already reading instead
+      // of jumping to the top of the newly-inserted older messages.
+      var anchorHeight = null;
+      document.body.addEventListener("htmx:beforeRequest", function (e) {
+        if (e.detail.elt && e.detail.elt.classList && e.detail.elt.classList.contains("col-scroll-anchor")) {
+          anchorHeight = document.documentElement.scrollHeight;
+        }
+      });
+      document.body.addEventListener("htmx:afterSwap", function () {
+        if (anchorHeight === null) return;
+        window.scrollBy(0, document.documentElement.scrollHeight - anchorHeight);
+        anchorHeight = null;
+      });
+    })();
+  </script>
+
+  {{if eq (index .Discussion "status") "open"}}
+    <div class="card">
+    <section>
+      <h3>Reply</h3>
+      <form class="form" action="/discussions/{{.DiscussionID}}/messages" method="post">
+        <div class="field">
+          <label class="label" for="discussion-reply">Your message</label>
+          <textarea class="textarea" id="discussion-reply" name="text" rows="3" required data-rich="minimal" placeholder="Reply…"></textarea>
+        </div>
+        <button type="submit" class="btn">{{icon "send"}} Post message</button>
+      </form>
+    </section>
+    </div>
+  {{else}}
+    {{/* status line — kept lightweight; the Alert pass (#8) will style it properly. */}}
+    <p><strong>Discussion is {{index .Discussion "status"}}.</strong></p>
+  {{end}}
+{{end}}
+{{end}}
+{{define "discussion_detail.html"}}{{template "base" .}}{{end}}

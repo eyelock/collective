@@ -1,0 +1,33 @@
+# Realm-import overlay for the PROD stack (Phase 5 B4).
+#
+# Layered on compose.yml to import the hardened prod realms. Run gen-realms.sh
+# first to stamp realm-c0.json + realm-c1.json from the template into
+# keycloak/import/, then deploy with this overlay.
+#
+# compose.yml keeps realm import OFF by default (B4 invariant: prod must never
+# silently import the dev realm JSON). This overlay is the deliberate opt-in:
+#   - switches the keycloak command to add --import-realm
+#   - mounts infra/prod/keycloak/import — the GENERATED files only. Keycloak
+#     imports EVERY *.json in the mounted dir, so the raw template (whose realm
+#     name is a literal ${KC_REALM_NAME}) must never be mounted: its '$' fails
+#     ReservedCharValidator and crashes the server on every boot.
+#
+# gen-realms.sh expands realm-template-prod.json into keycloak/import/
+# realm-${slug}.json per collective. Generated files are gitignored (they
+# contain the real installation domain).
+#
+# Keycloak imports a realm only if it does NOT already exist, so leaving this
+# overlay on across restarts is harmless (re-imports are skipped) — and since
+# ADR-0123 realm data lives in the `keycloak` Postgres schema (compose.yml), so
+# imported realms survive container recreation AND ride pgBackRest. Keep the
+# overlay enabled as belt-and-suspenders: a fresh/empty schema re-imports
+# automatically. After a first import, run `provision-partner realm-init` once
+# to set unmanagedAttributePolicy=ADMIN_EDIT (the import cannot carry it). See
+# docs/runbooks/lifecycle/realm-hardening.md.
+services:
+  keycloak:
+    command:
+      - "start-dev"
+      - "--import-realm"
+    volumes:
+      - ./keycloak/import:/opt/keycloak/data/import:ro

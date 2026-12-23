@@ -1,0 +1,124 @@
+# Tutorial 64 — Gold Grade: continuous regression (🥇)
+
+**E2E:** `tests/e2e/64-gold-regression.sh`
+**ADR:** [0146](../architecture/adr/0146-gold-continuous-regression-drift-alerting.md), builds on [0140](../architecture/adr/0140-silver-grade-on-demand-eval-loop.md), [0156](../architecture/adr/0156-bronze-smoke-run-eval-engine.md), [0133](../architecture/adr/0133-skills-ide-medallion-grades-and-marketplace.md)
+**PRD:** FR65
+
+---
+
+## What this covers
+
+The top rung of the Medallion ladder: **🥇 Gold — continuously proven.** Where
+Silver proves a skill beats the baseline *once*, Gold re-proves it *on a
+schedule*, against a **set of models a Partner explicitly chooses to watch**,
+and alerts if a watched model regresses. It's the model-side twin of OWASP
+AST07 (update-drift): a skill tuned against one model release can quietly stop
+working as the underlying model changes.
+
+Gold reuses Silver's exact run engine — the same `evals/evals.json`, the same
+with/without-skill comparison, the same River job. What Gold adds is *when* it
+runs and *what it costs to find out*.
+
+---
+
+## Watching a set of models, not one
+
+Enrollment names **one or more target models** (e.g. `anthropic/claude-sonnet-5`
+*and* `openai/gpt-5`), each scheduled and hash-gated independently. The skill's
+🥇 Gold badge requires **every** watched model to be currently passing — a
+skill enrolled against three models that's silently broken on one shows 🥈
+Silver, not a falsely-green Gold badge, until the failing target is fixed or
+removed.
+
+This is deliberately asymmetric with Silver, which pins **at most one** model
+per run (an optional override on the silver-tier `POST …/evals/runs`) — a one-off proof
+only ever asks about one model at a time; watching several over time is
+exactly the case enrollment exists for.
+
+---
+
+## Spend only when something changed
+
+A cadence tick is a **free check**, not an automatic re-purchase of the same
+answer. An hourly sweep compares each watched target's current content hash
+(`sha256(skill body + evals_json)`) against the hash from its last completed
+run:
+
+| Sweep finds | Result |
+|---|---|
+| **Unchanged** | Writes a zero-cost `skill_evals` row (`kind=gold`, `status=skipped`) and advances the schedule. No model call. |
+| **Changed** (edited skill/evals, or a target's first-ever check) | Enqueues a real run — Silver's engine, pinned to that target's model. |
+| **Changed, but the skill's monthly Gold cap is exhausted** | Skips the run and notifies the enrolling Partner (`skill.gold.cap_reached`) instead of silently overspending. |
+
+The eval-history table shows `skipped` rows explicitly — "checked on schedule,
+spent nothing" is a visible feature of the cost discipline, not a hidden
+implementation detail.
+
+One known gap: a vendor can reweight a "stable" model release without a new
+published id — the content-hash gate can't see that, since nothing on the
+platform side changed. The enrolled cadence is the deliberate, coarser backstop
+for this case (ADR-0146 §2).
+
+---
+
+## Regression
+
+Scored per target, against that target's *own* history:
+
+```
+regressed := previous_pass_rate - current_pass_rate >= 0.15
+           OR (previous_status == "passed" AND current_status != "passed")
+```
+
+A regressed run still earns/keeps its grade if it clears the pass floor —
+regression is a distinct alert (`skill.gold.regressed`, landing in the
+Partner's inbox via the existing ADR-0122 notification rail), not a new status
+value.
+
+---
+
+## API surface
+
+```
+POST   /v1/skills/{id}/gold/enroll                  {targets:[{vendor,model},…], cadence_days?, spend_cap_cents?}
+PATCH  /v1/skills/{id}/gold/enroll                  {paused?, cadence_days?, spend_cap_cents?}
+DELETE /v1/skills/{id}/gold/enroll
+POST   /v1/skills/{id}/gold/targets                 {vendor, model}   — add one model to a live enrollment
+DELETE /v1/skills/{id}/gold/targets/{target_id}
+GET    /v1/skills/{id}/gold                         → {enrollment, targets:[{vendor,model,next_check_at,last_status,last_pass_rate,regressed}]}
+```
+
+Enrollment requires a prior passing Silver row — Gold has nothing to build on
+otherwise. Every eval run at every tier (Bronze/Silver/Gold) now records which
+`vendor`/`model` produced it, so the shared eval-history table can tell runs
+against different models apart.
+
+---
+
+## Walkthrough
+
+```bash
+# Enroll a proven skill against two target models
+curl -sX POST "$GATEWAY/v1/skills/<id>/gold/enroll" -H "Authorization: Bearer $TOKEN" \
+  -d '{"targets":[{"vendor":"anthropic","model":"claude-sonnet-5"},{"vendor":"openai","model":"gpt-5"}],
+       "cadence_days":7,"spend_cap_cents":500}'
+
+# Check status — each target's own schedule + last result
+curl "$GATEWAY/v1/skills/<id>/gold" -H "Authorization: Bearer $TOKEN"
+# → {"enrollment":{"cadence_days":7,"spend_cap_cents":500,"paused":false},
+#    "targets":[{"vendor":"anthropic","model":"claude-sonnet-5","next_check_at":"…","last_status":"passed","last_pass_rate":0.9,"regressed":false}, …]}
+```
+
+The Skill editor's **Tests** tab gains a fourth accordion panel (🥇, alongside
+🥉 Bronze / 🥈 Silver / 🛡 Security) with the same shape: pick target models,
+set cadence + a shared monthly cap, watch per-target status, un-enroll without
+losing history.
+
+---
+
+## What's next
+
+Configurable regression thresholds and per-target spend caps are deferred
+(ADR-0146 §12) — no signal yet a real collective needs either. **S8** builds
+the internal collective marketplace on top of the grade + 🛡 shield this
+Medallion ladder now fully computes.

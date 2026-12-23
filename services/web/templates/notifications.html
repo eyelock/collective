@@ -1,0 +1,191 @@
+{{define "content"}}
+{{/* Notifications — the standard list-page pattern (hgroup + .col-page-actions
+     count/search/bulk-action row + table), with common list-management added: a
+     master select-all checkbox, per-row checkboxes, "Mark selected as seen", and
+     "Mark all as seen". Reuses the shared classes (col-page-actions /
+     col-list-search / col-row-actions / col-btn-sm) — no bespoke styling. Bulk
+     actions post to /notifications/seen (selected ids) and
+     /notifications/mark-all-seen. */}}
+<hgroup>
+  <h1 style="margin:0">Notifications <span class="badge-secondary col-count">{{len .Notifications}}</span></h1>
+</hgroup>
+<div class="col-page-actions">
+  {{if .Notifications}}<input type="search" class="input col-list-search" data-list-search="#notifications-table" data-search-empty="#notifications-empty" placeholder="Search notifications…" aria-label="Search notifications">{{end}}
+  {{if .Notifications}}
+  <form class="form" method="post" action="/notifications/mark-all-seen" style="margin:0">
+    <input type="hidden" name="include_seen" value="{{if .IncludeSeen}}true{{end}}">
+    <button type="submit" class="btn-sm">{{icon "check"}} Mark all as seen</button>
+  </form>
+  {{end}}
+</div>
+<p class="col-muted">
+  {{if .IncludeSeen}}
+    Showing all · <a href="/notifications">unseen only</a>
+  {{else}}
+    Unseen only · <a href="/notifications?include_seen=true">show all</a>
+  {{end}}
+</p>
+
+{{/* Live "new notifications" banner (ADR-0141). Piggybacks on the self-polling
+     bell rather than auto-replacing the list — the table has checkboxes, a
+     select-all, and a live search that an auto-refresh would wipe mid-triage.
+     When the bell's unseen count rises above the page-load baseline, reveal a
+     non-disruptive "refresh to see them" prompt. */}}
+<div id="notif-new-banner" class="alert" role="status" style="display:none;margin-bottom:0.8rem">
+  {{icon "bell"}}<section><p><a href="/notifications{{if .IncludeSeen}}?include_seen=true{{end}}"><span id="notif-new-count">0</span> new notification(s)</a> — refresh to see them.</p></section>
+</div>
+<script>
+  (function () {
+    function bellCount() {
+      var b = document.querySelector("#col-bell .col-bell-badge");
+      return b ? (parseInt(b.textContent, 10) || 0) : 0;
+    }
+    var baseline = bellCount();
+    var banner = document.getElementById("notif-new-banner");
+    var countEl = document.getElementById("notif-new-count");
+    // The bell self-polls and swaps itself; after any htmx swap, compare the live
+    // unseen count to the baseline captured at page load.
+    document.body.addEventListener("htmx:afterSwap", function () {
+      var delta = bellCount() - baseline;
+      if (delta > 0) {
+        countEl.textContent = delta;
+        banner.style.display = "";
+      }
+    });
+  })();
+</script>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+{{if .Notifications}}
+  <form class="form" method="post" action="/notifications/seen" id="notifications-form">
+    <input type="hidden" name="include_seen" value="{{if .IncludeSeen}}true{{end}}">
+
+    {{/* Bulk action bar — same idiom as a row's action group. */}}
+    <div class="col-row-actions" style="margin-bottom:0.8rem">
+      <button type="submit" class="btn-sm-outline" data-notif-mark>{{icon "check"}} Mark selected as seen</button>
+    </div>
+
+    <div class="card col-notif-card">
+    <section>
+    <div class="overflow-x-auto">
+    <table id="notifications-table" class="table col-notif-table">
+      <colgroup>
+        <col class="col-notif-col-check">
+        <col class="col-notif-col-type">
+        <col class="col-notif-col-title">
+        <col class="col-notif-col-from">
+        <col>{{/* Preview: no explicit width — table-layout:fixed gives every
+                   unconstrained column an equal share of whatever space is left
+                   over once the others claim theirs; this is the only such
+                   column, so it gets ALL of it. This is what makes it a real
+                   dynamic fill instead of a hardcoded cap. */}}
+        <col class="col-notif-col-created">
+        <col class="col-notif-col-seen">
+        <col class="col-notif-col-action">
+      </colgroup>
+      <thead>
+        <tr>
+          <th><input type="checkbox" data-notif-all aria-label="Select all"></th>
+          <th>Type</th>
+          <th>Title</th>
+          <th>From</th>
+          <th>Preview</th>
+          <th>Created</th>
+          <th>Seen</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Notifications}}
+          {{$type := index . "notification_type"}}
+          {{$sid  := index . "subject_id"}}
+          <tr>
+            <td>
+              {{if not (index . "seen_at")}}
+                <input type="checkbox" name="ids" value="{{index . "id"}}" data-notif-row aria-label="Select this notification">
+              {{end}}
+            </td>
+            <td class="col-notif-nowrap"><code>{{$type}}</code></td>
+            <td class="col-notif-title">{{if index . "title"}}{{index . "title"}}{{else}}<span class="col-muted">—</span>{{end}}</td>
+            <td class="col-notif-from">
+              {{if index . "actor_name"}}
+                <span class="col-avatar">{{initials (index . "actor_name")}}</span>
+                {{index . "actor_name"}}
+                {{if index . "actor_is_agent"}}<span class="badge-secondary col-notif-agent-badge" title="Agent">{{icon "bot"}}</span>{{end}}
+              {{else}}<span class="col-muted">—</span>{{end}}
+            </td>
+            <td class="col-notif-trunc col-muted" title="{{index . "preview"}}">{{index . "preview"}}</td>
+            <td class="col-notif-nowrap"><small title="{{index . "created_at"}}">{{relTime (index . "created_at")}}</small></td>
+            <td class="col-notif-nowrap">
+              {{if index . "seen_at"}}
+                <small title="{{index . "seen_at"}}">{{relTime (index . "seen_at")}}</small>
+              {{else}}
+                <em class="col-notif-unseen">unseen</em>
+              {{end}}
+            </td>
+            <td class="col-notif-nowrap">
+              {{if $sid}}
+                {{if or (eq $type "review_opened") (eq $type "review_turn") (eq $type "review_resolved")}}
+                  <a href="/collab/review/{{$sid}}" role="button" class="btn-sm-outline">Open thread →</a>
+                {{else if or (eq $type "consultancy_proposed") (eq $type "consultancy_turn") (eq $type "consultancy_resolved") (eq $type "consultancy_accepted") (eq $type "consultancy_declined")}}
+                  <a href="/collab/consultancy/{{$sid}}" role="button" class="btn-sm-outline">Open consultancy →</a>
+                {{else if or (eq $type "discussion_message") (eq $type "discussion_mention")}}
+                  <a href="/collab/discussion/{{$sid}}" role="button" class="btn-sm-outline">Open discussion →</a>
+                {{else if eq $type "ask_answered"}}
+                  {{/* ADR-0074 C2 — owner's agent answered an ask; link to the ask thread. */}}
+                  <a href="/collab/ask/{{$sid}}" role="button" class="btn-sm-outline">Open thread →</a>
+                {{else if eq $type "ask_conversation_answered"}}
+                  {{/* ADR-0078 — owner's agent answered in a conversation; subject is the
+                       conversation_id, link to the stitched conversation page. */}}
+                  <a href="/collab/conversation/{{$sid}}" role="button" class="btn-sm-outline">Open conversation →</a>
+                {{else if or (eq $type "question_received") (eq $type "question_answered")}}
+                  <a href="/" role="button" class="btn-sm-outline">{{icon "eye"}} View on Home →</a>
+                {{else if or (eq $type "booking_hold") (eq $type "booking_confirmed") (eq $type "booking_declined") (eq $type "booking_cancelled")}}
+                  {{/* ADR-0162 — the schedule spine's hold/lifecycle notifications. */}}
+                  <a href="/bookings/{{$sid}}" role="button" class="btn-sm-outline">Open booking →</a>
+                {{end}}
+              {{end}}
+            </td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    <section id="notifications-empty" class="empty" style="display:none"><header><h3>No notifications match your search.</h3></header></section>
+    </section>
+    </div>
+  </form>
+
+{{if .NextURL}}
+<div style="text-align:center;margin-top:1rem">
+  <a href="{{.NextURL}}" class="btn-sm-outline">Load more notifications →</a>
+</div>
+{{end}}
+
+  {{/* Select-all / select-none via the header master checkbox (the standard list
+       idiom); kept in sync as individual rows are toggled. Self-contained. */}}
+  <script>
+    (function () {
+      var form = document.getElementById('notifications-form');
+      if (!form) return;
+      var master = form.querySelector('[data-notif-all]');
+      var rows = function () { return Array.prototype.slice.call(form.querySelectorAll('[data-notif-row]')); };
+      if (master) {
+        master.addEventListener('change', function () {
+          rows().forEach(function (c) { c.checked = master.checked; });
+        });
+      }
+      form.addEventListener('change', function (e) {
+        if (e.target && e.target.matches('[data-notif-row]') && master) {
+          var rs = rows();
+          master.checked = rs.length > 0 && rs.every(function (c) { return c.checked; });
+        }
+      });
+    })();
+  </script>
+{{else}}
+  <div class="card"><section class="empty"><header><h3>No notifications.</h3></header></section></div>
+{{end}}
+{{end}}
+{{define "notifications.html"}}{{template "base" .}}{{end}}

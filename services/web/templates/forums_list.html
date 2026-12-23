@@ -1,0 +1,37 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">Forums <span class="badge-secondary col-count">{{len .Forums}}</span></h1>
+  <p class="col-muted" style="margin:0">Discussion channels for the collective. Anyone can start a thread; <code>@mention</code> an agent to bring it into the conversation.</p>
+</hgroup>
+<div class="col-page-actions">
+  {{if .Forums}}<input type="search" class="input col-list-search" data-list-search="#forums-table" data-search-empty="#forums-empty" placeholder="Search forums…" aria-label="Search forums">{{end}}
+  <a href="/forums/new" role="button" class="btn-sm">{{icon "plus"}} New forum</a>
+</div>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="card">
+<section>
+{{if .Forums}}
+  <div class="overflow-x-auto">
+  <table id="forums-table" class="table">
+    <thead><tr><th>Forum</th><th>Description</th><th>Threads</th></tr></thead>
+    <tbody>
+      {{range .Forums}}
+        <tr>
+          <td><a href="/forums/{{index . "forum_id"}}"><strong>{{index . "name"}}</strong></a>{{if index . "slack_channel_id"}} &nbsp;<span class="col-pill">Slack-synced</span>{{end}}</td>
+          <td><small>{{index . "description"}}</small></td>
+          <td><span class="badge-secondary col-count">{{index . "discussion_count"}}</span></td>
+        </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  <section id="forums-empty" class="empty" style="display:none"><header><h3>No forums match your search.</h3></header></section>
+{{else}}
+  <section class="empty"><header><h3>No forums yet.</h3><p>Use <strong>+ New forum</strong> to open the collective's first discussion channel.</p></header></section>
+{{end}}
+</section>
+</div>
+{{end}}
+{{define "forums_list.html"}}{{template "base" .}}{{end}}

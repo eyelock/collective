@@ -1,0 +1,291 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Collective</title>
+  {{/* Dark mode (ADR-0124, #472): Basecoat themes via a `.dark` class on <html>,
+       not prefers-color-scheme. Set it before first paint to avoid a flash —
+       honour an explicit light/dark choice in localStorage ('colTheme'), else
+       follow the system preference. No stored value (or 'system') means follow
+       the OS; see static/js/theme.js for the toggle that writes this key. */}}
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('colTheme');
+        var dark = pref === 'dark'
+          || (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+    // Strip a #panel-id fragment (e.g. /profile#data, a deep link into a tab
+    // — see tabs-hash.js) from the URL as early as possible, before the browser
+    // ever gets to process it. Every non-first tabpanel starts `hidden`, so the
+    // spec's "scroll to the fragment" step finds nothing to scroll to on this
+    // first pass and keeps *retrying* until the document finishes loading —
+    // right up until tabs-hash.js unhides the panel a moment later, at which
+    // point it finally succeeds and jumps the page deep past the tab bar. Doing
+    // this here, before <body> even starts parsing, means that retry never has
+    // a fragment to find in the first place. tabs-hash.js reads the stashed
+    // value once startup settles and re-adds the hash to the URL on the next
+    // real tab click — history.replaceState never triggers a scroll, only an
+    // actual navigation/hash-set does, so that's safe.
+    if (location.hash) {
+      window.__colInitialHash = location.hash.slice(1);
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  </script>
+  <link rel="stylesheet" href="/static/vendor/basecoat/basecoat.cdn.min.css">
+  {{/* Combobox (#329): not yet in the pinned basecoat.cdn.min.css bundle
+       (basecoat-css 0.3.11 predates it) — vendored as a separate file from a
+       newer release, see scripts/vendor-assets.sh. */}}
+  <link rel="stylesheet" href="/static/vendor/basecoat/basecoat-combobox.cdn.min.css">
+  <link rel="stylesheet" href="/static/vendor/fontawesome/all.min.css">
+  <link rel="stylesheet" href="/static/vendor/easymde.min.css">
+  <link rel="stylesheet" href="/static/collective.css?v={{assetVer}}">
+  <script src="/static/vendor/htmx.min.js"></script>
+  <script src="/static/vendor/sse.js"></script>{{/* htmx 1.9 SSE extension — live updates (ADR-0141) */}}
+  <script src="/static/vendor/basecoat/basecoat-all.min.js" defer></script>
+  <script src="/static/vendor/basecoat/basecoat-combobox.min.js" defer></script>
+  <script src="/static/vendor/easymde.min.js"></script>
+</head>
+<body class="col-app{{if .Me}} col-with-sidebar{{end}}">
+  {{if .Me}}
+  {{/* Idle-tab liveness poll: a tab left open with no clicks and no other
+       htmx activity never issues a request, so a session that expires while
+       it just sits there was never noticed (see handleSessionPing). This
+       polls a no-op endpoint purely to give requireAuth a periodic chance to
+       redirect once the session/token is no longer valid. */}}
+  <div hx-get="/session/ping" hx-trigger="every 60s" hx-swap="none" hidden></div>
+  {{end}}
+  <a href="#col-main" class="col-skip">Skip to main content</a>
+  <header class="col-topbar">
+    <div class="col-topbar-inner">
+      {{if .Me}}
+      <button type="button" class="col-navtoggle" id="col-navtoggle"
+              aria-label="Open navigation" aria-controls="col-sidebar" aria-expanded="false"
+              onclick="colNavToggle()">
+        {{/* Inline SVG, not a FontAwesome glyph: the vendored fa-solid webfont is
+             a SUBSET built from icons already in use, so a newly-added fa-* (here
+             fa-bars) renders blank. SVG sidesteps the subset entirely. */}}
+        <svg class="col-navtoggle-icon" viewBox="0 0 24 24" width="22" height="22"
+             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             aria-hidden="true" focusable="false">
+          <line x1="3" y1="6" x2="21" y2="6"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+          <line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
+      {{end}}
+      <a href="/" class="col-brand">Collective</a>
+      <span class="col-spacer"></span>
+      {{/* Theme toggle (#472): System/Light/Dark, always visible (incl. logged
+           out) since it applies to the login page too. Basecoat dropdown-menu
+           (basecoatui.com/components/dropdown-menu); static/js/theme.js owns
+           applying the choice and marking the active item. */}}
+      <div class="dropdown-menu" id="col-thememenu">
+        <button type="button" id="col-thememenu-trigger" class="btn-sm-ghost col-theme-trigger"
+                aria-haspopup="menu" aria-controls="col-thememenu-menu"
+                aria-expanded="false" aria-label="Toggle theme" data-tooltip="Theme">
+          <svg class="col-theme-icon" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+        <div id="col-thememenu-popover" data-popover aria-hidden="true" style="min-width: 9rem">
+          <div role="menu" id="col-thememenu-menu" aria-labelledby="col-thememenu-trigger">
+            <button type="button" role="menuitemradio" data-col-theme="system">System</button>
+            <button type="button" role="menuitemradio" data-col-theme="light">Light</button>
+            <button type="button" role="menuitemradio" data-col-theme="dark">Dark</button>
+          </div>
+        </div>
+      </div>
+      {{if .Me}}
+        {{/* Stable sse-connect wrapper (ADR-0141): the bell self-swaps inside it,
+             so the EventSource isn't torn down on each badge refresh. */}}
+        <span hx-ext="sse" sse-connect="/notifications/stream">{{template "bell" .}}</span>
+        <a href="/help/" target="_blank" rel="noopener"
+           class="btn-sm-ghost" data-tooltip="Open the docs in a new tab">Help</a>
+        <button type="button" class="btn-sm-outline col-concierge-open"
+                hx-post="/concierge/toggle" hx-target="#col-concierge" hx-swap="outerHTML">
+          Ask the Concierge
+        </button>
+        {{/* Basecoat dropdown-menu (basecoatui.com/components/dropdown-menu):
+             trigger button + [data-popover] > [role=menu], vendored JS owns
+             open/close, click-outside, Escape and arrow-key navigation.
+             data-align="end": Basecoat has no viewport collision detection —
+             alignment is author-set, and the default (left:0) overflows past
+             the window edge for a trigger this close to the right of the
+             topbar. "end" (right:0) hangs the menu leftward instead. */}}
+        <div class="dropdown-menu" id="col-usermenu">
+          <button type="button" id="col-usermenu-trigger" class="col-userchip"
+                  aria-haspopup="menu" aria-controls="col-usermenu-menu"
+                  aria-expanded="false"><span class="col-userchip-name">{{.Me.Username}}</span> <span aria-hidden="true">▾</span></button>
+          <div id="col-usermenu-popover" data-popover data-align="end" aria-hidden="true" style="min-width: 12rem">
+            <div role="menu" id="col-usermenu-menu" aria-labelledby="col-usermenu-trigger">
+              {{/* Partner self-edit + collective surfaces. A member session (ADR-0077
+                   Associate) has no workspace and these all 403/404, so it sees only
+                   its own home and logout. */}}
+              {{if .Me.IsMember}}
+              <a role="menuitem" href="/associate">Home</a>
+              {{else}}
+              <a role="menuitem" href="/profile?edit=1">{{icon "user"}}Profile</a>
+              {{/* Direct scent trail to the FR74–76 data-rights surface — a fresh
+                   Partner looking for "privacy" shouldn't have to guess it lives
+                   behind "Profile". */}}
+              <a role="menuitem" href="/profile?tab=data">{{icon "shield"}}Data &amp; privacy</a>
+              {{/* Costs moved here from the sidebar (ADR-0176-era admin IA pass) to
+                   make room for the new "Collective admin" sidebar section below —
+                   it's a personal-account surface (your own spend), same tier as
+                   Settings, not a collective-admin one. */}}
+              <a role="menuitem" href="/costs">{{icon "dollar"}}Costs</a>
+              <a role="menuitem" href="/workspace/settings">{{icon "settings"}}Settings</a>
+              {{end}}
+              <hr role="separator">
+              <a role="menuitem" href="/about">{{icon "info"}}About</a>
+              <a role="menuitem" href="/logout">{{icon "logout"}}Log out</a>
+            </div>
+          </div>
+        </div>
+      {{else}}
+        <a href="/login" class="col-link">Log in</a>
+      {{end}}
+    </div>
+  </header>
+
+  <div class="col-shell">
+    {{if .Me}}
+      {{/* Basecoat Sidebar (basecoatui.com/components/sidebar): the aside IS the
+           mobile scrim (fixed, full-viewport, dimmed) when open — no separate
+           backdrop element needed. data-breakpoint matches our existing 768px
+           mobile cutover. The vendored JS toggles via a basecoat:sidebar custom
+           event (navdrawer.js), not the newer .toggle() method some docs show. */}}
+      <aside class="sidebar" id="col-sidebar" data-side="left" data-breakpoint="768">
+        <nav aria-label="Primary">
+          <header>
+            <button type="button" class="col-sidebar-close" aria-label="Close navigation"
+                    onclick="colNavClose()">&times;</button>
+          </header>
+          <section class="scrollbar-sm">
+          {{if .Me.IsMember}}
+          {{/* Associate-scoped chrome (ADR-0077 §5): a member session has no
+               workspace, agents, or collective surfaces — the Partner sections all
+               403/404 for them. Offer only their own read-only face. */}}
+          <div role="group" aria-labelledby="nav-grp-work">
+            <h3 id="nav-grp-work">Your work</h3>
+            <ul>
+              <li><a href="/associate"{{if eq .Section "associate"}} aria-current="page"{{end}}>Home</a></li>
+            </ul>
+          </div>
+          {{else}}
+          <div role="group" aria-labelledby="nav-grp-expertise" class="col-nav-hue col-nav-hue-expertise">
+            <h3 id="nav-grp-expertise">Your expertise</h3>
+            <ul>
+              <li><a href="/"{{if eq .Section "home"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Dashboard</a></li>
+              <li><a href="/schedule"{{if eq .Section "schedule"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Schedule</a></li>
+              <li><a href="/workspace/agents"{{if eq .Section "agents"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Agents</a></li>
+              <li><a href="/workspace/skills"{{if eq .Section "skills"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></svg>Skills</a></li>
+              <li><a href="/workspace/spines"{{if eq .Section "spines"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M8 5l4-3 4 3M8 10.5l4-1.5 4 1.5M8 16l4-1.5 4 1.5M8 21l4-1.5 4 1.5"/></svg>Spines</a></li>
+            </ul>
+          </div>
+          <div role="group" aria-labelledby="nav-grp-collective" class="col-nav-hue col-nav-hue-collective">
+            <h3 id="nav-grp-collective">Your collective</h3>
+            <ul>
+              <li><a href="/discover"{{if eq .Section "discover"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Discover</a></li>
+              <li><a href="/directory"{{if eq .Section "directory"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>Directory</a></li>
+              <li><a href="/forums"{{if eq .Section "forums"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg>Forums</a></li>
+              <li><a href="/network"{{if eq .Section "network"}} aria-current="page"{{end}}><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>Network</a></li>
+            </ul>
+          </div>
+          {{/* The "Insights" navgroup is gone — its items were relocated:
+               Recognition + "Looking for" → /me tabs; Billing + Cost distribution
+               → /costs; Analytics → Admin → Analytics tab; Capability gaps →
+               Discover → "Opportunities to fill". Their old URLs redirect.
+               Costs itself later moved again, off this group into the user
+               menu (ADR-0176-era admin IA pass) — it's a personal-spend view,
+               same tier as Settings, not a "your collective" navigation item. */}}
+          {{if .Me.IsCollectiveAdmin}}
+          {{/* Collective admin — was a user-menu entry, now its own sidebar
+               section (ADR-0176-era admin IA pass, #10): a flat 10-tab /admin
+               page doesn't work on mobile, so it's regrouped into People /
+               Agents / Governance / Comms, each its own /admin group with only
+               2-3 tabs (see admin.html). Admin-only, so it's visually set apart
+               with a dashed border + lock glyph rather than blending into the
+               groups every Partner sees. */}}
+          <div role="group" aria-labelledby="nav-grp-admin" class="col-nav-hue col-nav-hue-admin">
+            <h3 id="nav-grp-admin"><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Collective admin</h3>
+            {{/* aria-current on the People/Agents/Governance/Comms links can't be
+                 decided server-side — all four routes are the same page/Section
+                 ("admin"), only the URL fragment tells them apart. data-sync-panel
+                 names the outer group tabpanel each link points at; sidebar-
+                 nav-sync.js toggles aria-current based on which one is actually
+                 visible right now, keyed off the SAME hidden-attribute state
+                 tabs-hash.js already maintains. */}}
+            <ul>
+              <li><a href="/admin#members" data-sync-panel="admin-group-people"><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>People</a></li>
+              <li><a href="/admin#agents-collective" data-sync-panel="admin-group-agents"><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Agents</a></li>
+              <li><a href="/admin#audit" data-sync-panel="admin-group-governance"><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v6c0 5.25 3.75 9.5 9 11 5.25-1.5 9-5.75 9-11V7z"/></svg>Governance</a></li>
+              <li><a href="/admin#channels" data-sync-panel="admin-group-comms"><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Comms</a></li>
+              <li><a href="/admin#credentials" data-sync-panel="admin-group-spines"><svg class="col-nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M8 5l4-3 4 3M8 10.5l4-1.5 4 1.5M8 16l4-1.5 4 1.5M8 21l4-1.5 4 1.5"/></svg>Spines</a></li>
+            </ul>
+          </div>
+          {{end}}
+          {{end}}
+          </section>
+        </nav>
+      </aside>
+    {{end}}
+
+    {{/* data-nav-group carries the sidebar section's hue into the page itself
+         — navGroup maps .Section to "expertise"/"collective"/"admin". Omitted
+         entirely (not rendered as ="") for anything ungrouped (Associate-only
+         pages, /profile, /about, ...) — collective.css's rules key off the
+         attribute's mere presence, so a page with no group must not have it
+         at all, or it would inherit the admin/expertise/collective styling by
+         accident. */}}
+    <main class="col-main" id="col-main" tabindex="-1"{{with navGroup .Section}} data-nav-group="{{.}}"{{end}}>
+      {{if and .Me .Me.HasNewAnnouncements}}
+      <div class="alert alert-info" role="alert">
+        {{icon "info"}}<section><p>There are new announcements since your last visit. <a href="/forums?announcements=1">View announcements →</a></p></section>
+        <form method="post" action="/announcements/seen" style="margin:0"><button type="submit" class="btn-sm-ghost">Dismiss</button></form>
+      </div>
+      {{end}}
+      {{template "content" .}}
+    </main>
+  </div>
+
+  {{if and .Me (not .HideConcierge)}}{{template "concierge_drawer" .}}{{end}}
+
+  <footer class="col-footer">
+    <small>© {{currentYear}} Eyelock · <a href="/profile?tab=data#data">Privacy</a></small>
+  </footer>
+
+  {{/* Toast region (ADR-0124). Basecoat owns the toaster; flash-toast.js reads
+       the hidden carriers below — populated centrally by injectFlashes from each
+       page's flash fields — and dispatches one Basecoat toast per flash. Errors
+       are sticky (data-duration=-1, require dismiss); the rest auto-dismiss. */}}
+  <div class="toaster" id="toaster"></div>
+  {{with .Flashes}}
+  <div id="col-flashes" hidden>
+    {{range .}}<div class="col-flash" data-category="{{.Category}}" data-description="{{.Msg}}"{{if .Sticky}} data-duration="-1"{{end}}></div>{{end}}
+  </div>
+  {{end}}
+
+  <script defer src="/static/js/theme.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/navdrawer.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/mention.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/binding-picker.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/concierge.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/form-controls.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/richtext.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/integration-fields.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/spines.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/store-backend.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/tabs-hash.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/sidebar-nav-sync.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/flash-toast.js?v={{assetVer}}"></script>
+  <script defer src="/static/js/tooltip.js?v={{assetVer}}"></script>
+</body>
+</html>{{end}}

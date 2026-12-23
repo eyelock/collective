@@ -1,0 +1,34 @@
+# Template for a box's non-secret config. Copy to <installation>.tfvars (the live
+# `prod` box is committed as prod.tfvars) and pass it EXPLICITLY — there is no
+# auto-loaded terraform.tfvars, so each box stays isolated (ADR-0111):
+#   tofu init  -backend-config=<installation>.backend.hcl   # key=aws/<installation>/box.tfstate
+#   tofu apply -var-file=<installation>.tfvars
+# Committed + non-secret (the SSH key is the PUBLIC half; #249, ADR-0110). Secret
+# VALUES never go in any .tfvars — they live out-of-band in SSM, per box's prefix
+# (see secrets.auto.tfvars.example).
+
+# AWS region for the box + bucket. us-east-1 is cheapest for a drill; pick an
+# EU region for a real EU collective (but note: AWS EU is US-parented under the
+# CLOUD Act — Hetzner remains the EU-sovereign default, ADR-0083).
+region = "us-east-1"
+
+# Your operator SSH PUBLIC key. The matching private key is what the deploy
+# pipeline (DEPLOY_SSH_KEY) and your `ssh` use. Generate with:
+#   ssh-keygen -t ed25519 -C collective-deploy -f ~/.ssh/collective_deploy
+# then paste the .pub contents here.
+ssh_public_key = "ssh-ed25519 AAAA...REPLACE_ME collective-deploy"
+
+# Lock SSH to your IP. Find it: curl -s https://checkip.amazonaws.com
+# Leaving the open default ["0.0.0.0/0"] is only sane behind a bastion/VPN.
+allowed_ssh_cidrs = ["YOUR.IP.ADD.RESS/32"]
+
+# Defaults below are the contract defaults — uncomment to override.
+# name              = "collective"
+# instance_size     = "t3a.large"    # ~$0.068/hr in us-east-1; sized for two collectives
+# deploy_user       = "deploy"
+# root_volume_gb    = 40
+# vpc_id            = "vpc-0abc123..."  # set if the account has no default VPC
+
+# DNS stays OFF until you're ready to go live (ADR-0076). When you are:
+# enable_dns = true
+# domain     = "collectives.eyelock.net"

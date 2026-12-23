@@ -1,0 +1,124 @@
+// Outbound notification delivery (ADR-0122).
+//
+// The notifier owns the channel_deliveries queue, retries, and status — but it
+// never holds credentials. To send one notification over one route it POSTs
+// here; the gateway decrypts the route's integration creds (the same
+// resolveCredentials path the forum fan-out uses), builds the adapter, sends,
+// and returns the StatusOK/Retry/PermanentFailure verdict. Credentials never
+// leave the gateway.
+//
+// Auth is call-token-only (ADR-0071), distinct audience from the inbound hop:
+// the notifier mints a short-lived JWT for collective:internal/deliver; we
+// verify signature + issuer + audience against our own JWKS. Fail closed.
+// Network isolation (ADR-0031) keeps this endpoint off the public surface.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/eyelock/collective/adapters/channels"
+	"github.com/eyelock/collective/libs/auth"
+	"github.com/eyelock/collective/libs/httpx"
+	"github.com/eyelock/collective/libs/outbound"
+	"github.com/eyelock/collective/services/gateway/internal/integrations"
+)
+
+// internalDeliverAudience is the call-token `aud` for the outbound-delivery hop.
+// Deliberately distinct from internalDispatchAudience (the inbound reply hop).
+const internalDeliverAudience = "collective:internal/deliver"
+
+// deliverRequest is the POST /v1/internal/deliver body sent by the notifier.
+// integration_id names the carrier (the route's, already collective-scoped on
+// the notifier side); the rest is the adapter payload. No credentials cross.
+type deliverRequest struct {
+	CollectiveID   string `json:"collective_id"`
+	IntegrationID  string `json:"integration_id"`
+	Adapter        string `json:"adapter"`
+	Address        string `json:"address"`
+	Type           string `json:"type"`
+	SubjectID      string `json:"subject_id"`
+	Preview        string `json:"preview"`
+	RecipientName  string `json:"recipient_name"`
+	CollectiveSlug string `json:"collective_slug"`
+	DeepLink       string `json:"deep_link"`
+}
+
+// deliverResponse returns the adapter verdict. Status is one of the
+// channels.Status* values on a delivery attempt, or "denied" on auth/validation
+// failure (the notifier treats non-Status* as a permanent failure).
+type deliverResponse struct {
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
+	rawToken := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	claims, errMsg := auth.VerifyCallToken(rawToken, s.signer.PublicJWKS(), s.signer.Issuer(), internalDeliverAudience)
+	if errMsg != "" {
+		httpx.RespondJSON(w, http.StatusUnauthorized, deliverResponse{Status: "denied", Error: "internal service auth failed"})
+		return
+	}
+
+	var req deliverRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, deliverResponse{Status: "denied", Error: "invalid JSON body: " + err.Error()})
+		return
+	}
+	if _, err := uuid.Parse(req.IntegrationID); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, deliverResponse{Status: "denied", Error: "integration_id must be a UUID"})
+		return
+	}
+	if req.Adapter == "" || req.Address == "" {
+		httpx.RespondJSON(w, http.StatusBadRequest, deliverResponse{Status: "denied", Error: "adapter and address are required"})
+		return
+	}
+	// Tenant guard: the call-token's collective must own the dispatch. The
+	// notifier only ever sends its own collective's routes, so a mismatch is a
+	// bug or a forged token — fail closed.
+	if claims.CollectiveID != "" && req.CollectiveID != "" && claims.CollectiveID != req.CollectiveID {
+		httpx.RespondJSON(w, http.StatusForbidden, deliverResponse{Status: "denied", Error: "collective mismatch"})
+		return
+	}
+
+	creds, err := s.partnerIntegrations.GetPartnerIntegrationCreds(r.Context(), req.IntegrationID)
+	if err != nil {
+		// A vanished carrier can't be fixed by retrying (re-enroll); a transient
+		// store/decrypt error can. Classify so the notifier's attempt ceiling
+		// doesn't burn retries on a permanently dead route.
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.RespondJSON(w, http.StatusOK, deliverResponse{Status: channels.StatusPermanentFailure, Error: "carrier integration not found"})
+			return
+		}
+		if errors.Is(err, integrations.ErrOwnerDeactivated) {
+			httpx.RespondJSON(w, http.StatusOK, deliverResponse{Status: channels.StatusPermanentFailure, Error: "carrier integration owner deactivated"})
+			return
+		}
+		s.logger.Warn("deliver: creds resolve failed", "integration", req.IntegrationID, "err", err)
+		httpx.RespondJSON(w, http.StatusOK, deliverResponse{Status: channels.StatusRetry, Error: "could not resolve carrier credentials"})
+		return
+	}
+
+	status, derr := s.delivery.Dispatch(r.Context(), req.Adapter, creds, channels.DeliveryRequest{
+		Address:        req.Address,
+		Type:           req.Type,
+		SubjectID:      req.SubjectID,
+		Preview:        req.Preview,
+		RecipientName:  req.RecipientName,
+		CollectiveSlug: req.CollectiveSlug,
+		DeepLink:       req.DeepLink,
+	})
+	resp := deliverResponse{Status: status}
+	if errors.Is(derr, outbound.ErrRefused) {
+		derr = outbound.ErrRefused // never pass on what the address resolved to
+	}
+	if derr != nil {
+		resp.Error = derr.Error()
+	}
+	httpx.RespondJSON(w, http.StatusOK, resp)
+}

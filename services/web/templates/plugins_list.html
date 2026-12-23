@@ -1,0 +1,62 @@
+{{define "content"}}
+<hgroup>
+  <h1>Bundles</h1>
+  <p>Package your agents and their skills so they can run anywhere — your own machine, your own
+     infrastructure — and so others you permit can take them too.</p>
+</hgroup>
+<div class="tabs w-full" id="agents-bundles-tabs">
+<nav role="tablist" aria-label="Agents sections">
+  <a role="tab" aria-selected="false" href="/workspaces/{{.Slug}}/agents">Agents</a>
+  <a role="tab" aria-selected="true" href="/workspace/plugins">Bundles</a>
+</nav>
+</div>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+{{if .Plugins}}
+<div class="overflow-x-auto">
+<table class="table">
+  <thead>
+    <tr><th>Name</th><th>Version</th><th>Description</th><th></th></tr>
+  </thead>
+  <tbody>
+    {{range .Plugins}}
+    <tr>
+      <td><strong><a href="/workspaces/{{$.Slug}}/plugins/{{index . "id"}}">{{index . "name"}}</a></strong></td>
+      <td><code>{{index . "version"}}</code></td>
+      <td class="col-mddesc">{{markdown (index . "description")}}</td>
+      <td><a href="/workspaces/{{$.Slug}}/plugins/{{index . "id"}}">Manage →</a></td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+  <p class="col-panel-help">No bundles yet. Create one below to start packaging your agents and skills.</p>
+{{end}}
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3>Create a bundle</h3>
+  <form class="form" action="/workspaces/{{.Slug}}/plugins" method="post">
+    <div class="field">
+      <label class="label" for="plugin-name">Name (required)</label>
+      <input class="input" id="plugin-name" type="text" name="name" required maxlength="100" placeholder="my-agent-bundle">
+    </div>
+    <div class="field">
+      <label class="label" for="plugin-description">Description</label>
+      <textarea class="textarea" data-rich="minimal" id="plugin-description" name="description" rows="2" maxlength="500" placeholder="What this bundle is for"></textarea>
+    </div>
+    <div class="field">
+      <label class="label" for="plugin-version">Version</label>
+      <input class="input" id="plugin-version" type="text" name="version" maxlength="20" placeholder="0.1.0">
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Create bundle</button>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{define "plugins_list.html"}}{{template "base" .}}{{end}}

@@ -1,0 +1,208 @@
+# Local acceptance overlay for the prod stack (ADR-0076 slice-1 parity proof).
+#
+# Layered on top of compose.yml for the LOCAL e2e run only — never on the box:
+#   docker compose -f infra/prod/compose.yml -f infra/prod/compose.acceptance.yml up -d
+#
+# What it changes vs prod, and why:
+#   - Publishes the service + Keycloak + Postgres ports on the host so the e2e
+#     harness (which runs on the host and talks to localhost:<port>) can reach
+#     them. Prod exposes only Caddy 80/443; these ports stay internal there.
+#   - Reads the env-file from a LOCAL path (./env.acceptance) instead of
+#     /etc/collective/env, so no root file is needed to run the suite.
+#   - Forces Caddy into HTTP-only localhost mode (CADDY_SITE_ADDRESS=:80).
+#
+# Issuer consistency: services validate the token `iss` against OIDC_ISSUER_URL.
+# Without pinning, Keycloak (start-dev) stamps `iss` from the request host, so
+# host-minted tokens (localhost:8080) and container-validated issuers
+# (keycloak:8080) diverge. KC_HOSTNAME_URL pins the issuer to keycloak:8080
+# regardless of how the token endpoint is reached — the host e2e needs no
+# /etc/hosts mapping. See docs/runbooks/change/containerized-acceptance.md.
+
+# All interpolation-time vars (POSTGRES_PASSWORD, KEYCLOAK_ADMIN_PASSWORD,
+# DATABASE_URL, CADDY_*, …) come from `--env-file env.acceptance` — see the
+# runbook. Only the multi-line signing PEM is exported through the shell.
+services:
+  postgres:
+    env_file: !override [./env.acceptance]
+    # Pin archiving ON for the parity proof. The base compose defaults
+    # archive_mode OFF (ADR-0108: prod only archives after deploy.sh proves the
+    # S3 repo); acceptance has a guaranteed-good LOCAL posix repo, so it archives
+    # unconditionally and the whole archive/backup/restore cycle is exercised.
+    command:
+      - "postgres"
+      - "-c"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_command=pgbackrest --stanza=collective archive-push %p"
+      - "-c"
+      - "archive_timeout=60"
+    ports:
+      - "5432:5432"
+    volumes:
+      # Local pgBackRest repo: env.acceptance flips repo1-type to posix so the
+      # whole archive/backup/restore cycle is exercisable with no bucket. Both
+      # the archiving postgres and the sidecar mount the same repo volume.
+      - pgbackrest-repo:/var/lib/pgbackrest
+
+  pgbackrest:
+    env_file: !override [./env.acceptance]
+    # Mirror the pinned-on archive mode so the sidecar runs its normal
+    # stanza-create/check/baseline path (not the ADR-0108 degraded idle).
+    environment:
+      COLLECTIVE_ARCHIVE_MODE: "on"
+    volumes:
+      - pgbackrest-repo:/var/lib/pgbackrest
+
+  keycloak:
+    # Acceptance needs the `collective` realm. Prod keeps realm import OFF (B4
+    # owns the hardened realm), so the overlay turns it on and mounts the dev
+    # realm for the local run only. The relative path resolves from infra/prod/.
+    command:
+      - "start-dev"
+      - "--import-realm"
+    environment:
+      # Pin the issuer so host-minted tokens match what the services validate
+      # (no /etc/hosts mapping needed on the host).
+      KC_HOSTNAME_URL: http://keycloak:8080
+    volumes:
+      - ../keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "8080:8080"
+
+  # --- acceptance-only services (never in prod compose) ----------------------
+  # greenmail: chapters 18/20/52 exercise email delivery (SMTP :1025) and
+  # inbound poll (IMAP :3143). Auth disabled for acceptance convenience.
+  greenmail:
+    image: greenmail/standalone:2.1.2
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.smtp.hostname=0.0.0.0
+        -Dgreenmail.smtp.port=1025
+        -Dgreenmail.imap.hostname=0.0.0.0
+        -Dgreenmail.imap.port=3143
+        -Dgreenmail.auth.disabled
+    ports:
+      - "1025:1025"
+      - "3143:3143"
+
+  # minio: chapter 47 (ADR-0079 s3 backend) exercises the s3 Store backend against
+  # a real S3-compatible bucket. The registry reaches it at minio:9000 in-network;
+  # the host probes/seeds it on the published port. Credentials are the well-known
+  # dev pair (NOT secret — acceptance-only, never prod). minio-init seeds the
+  # bucket the chapter writes into so the first list/put has somewhere to land.
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 minioadmin minioadmin &&
+      mc mb -p local/collective-store || true;
+      mc anonymous set none local/collective-store || true;
+      echo 'minio seeded: bucket collective-store ready'
+      "
+    restart: "no"
+
+  # mock-runtime: chapter 27 exercises the partner-hosted dispatch path
+  # (ADR-0038). The gateway reaches it at mock-runtime:7600 in-network; the
+  # host probes it on the published port.
+  mock-runtime:
+    image: collective-mock-runtime:dev
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7600/health
+      # Verify call-tokens against the in-network gateway; audience must match
+      # the runtime_url the chapter registers (mock-runtime:7600).
+      GATEWAY_JWKS_URL: http://gateway:7100/v1/.well-known/jwks.json
+      MOCK_RUNTIME_PUBLIC_URL: http://mock-runtime:7600
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    ports:
+      - "7600:7600"
+
+  registry:
+    env_file: !override [./env.acceptance]
+    ports:
+      - "7101:7101"
+
+  gateway:
+    env_file: !override [./env.acceptance]
+    # Multi-line PEM can't live in an env_file (single-line KEY=value only), so
+    # it comes through compose interpolation from the host shell. The runbook
+    # exports COLLECTIVE_SIGNING_KEY_PEM="$(cat infra/dev/collective-signing.pem)"
+    # before `up`. Must match the notifier's value (ADR-0071).
+    environment:
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem — see the runbook}
+      HEALTHCHECK_URL: http://127.0.0.1:7100/health
+    ports:
+      - "7100:7100"
+
+  logger:
+    env_file: !override [./env.acceptance]
+
+  meter:
+    env_file: !override [./env.acceptance]
+    ports:
+      - "7300:7300"
+
+  notifier:
+    env_file: !override [./env.acceptance]
+    # Same signing key as the gateway (the dispatch hop), via host interpolation.
+    environment:
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem — see the runbook}
+      HEALTHCHECK_URL: http://127.0.0.1:7400/health
+    ports:
+      - "7400:7400"
+
+  collective-mcp:
+    env_file: !override [./env.acceptance]
+    ports:
+      - "7201:7201"
+
+  concierge:
+    env_file: !override [./env.acceptance]
+    ports:
+      - "7200:7200"
+
+  web:
+    env_file: !override [./env.acceptance]
+    ports:
+      - "7500:7500"
+
+  caddy:
+    environment:
+      CADDY_SITE_ADDRESS: ":80"
+
+volumes:
+  pgbackrest-repo:
+  # The durable volumes are `external: true` in the base (ADR-0130) so the box
+  # can never recreate them. Acceptance has no EBS data volume and wants a fresh,
+  # disposable DB each run, so flip them back to compose-managed here: `up`
+  # auto-creates them and `down -v` removes them. The base pins their `name:`, so
+  # these stay `collective-prod_<vol>` — exactly what `down -v` drops.
+  postgres-data:
+    external: false
+  caddy-data:
+    external: false
+  caddy-config:
+    external: false

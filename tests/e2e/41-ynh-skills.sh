@@ -1,0 +1,518 @@
+#!/usr/bin/env bash
+# 41 — Skills + YNH Integration (ADR-0062, Track D).
+#
+# Exercises the full plugin/skill flow:
+#   collective plugin create / list
+#   collective plugin skill create / list / attach / detach
+#   spec conformance (ADR-0081): bad frontmatter 400s, name auto-kebabs,
+#     warnings are surfaced, non-conformant export is blocked with 422
+#   collective workspace token create / list / revoke
+#   git clone via HTTP Basic + PAT
+#   bundle content: plugin.json, AGENTS.md, SKILL.md, CHECKSUMS.sha256, .sig
+#   runtime stores (ADR-0082 binding, narrowed by ADR-0085): a store bound to the agent
+#     is the RUNTIME grain — it does NOT travel in the bundle (no agents/<slug>/references/);
+#     packaging moved to the skill grain (asserted in ch47); the binding still unbinds
+#   encryption at rest (body_encrypted is not plaintext)
+#   expired PAT returns 401
+
+set -uo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091
+. "$HERE/lib.sh"
+ROOT=$(cd "$HERE/../.." && pwd)
+
+echo "=== Tutorial 41 — Skills + YNH Integration ========================="
+
+# One per-run scratch directory holds the CLI binary, per-user config dirs, the
+# skill body file, and the git clone. A single mktemp -d (whose suffix IS the
+# trailing randomised component) plus one EXIT trap avoids two foot-guns that
+# made this chapter flake when the suite ran repeatedly:
+#   1. `mktemp /tmp/skill-XXXXXX.md` does NOT randomise on BSD/macOS — the X's
+#      must be the trailing characters, so the literal ".md" suffix makes mktemp
+#      emit "skill-XXXXXX.md" once and then fail "File exists" on every later run.
+#   2. Multiple `trap ... EXIT` statements clobber each other (only the last
+#      survives), so earlier temp paths leaked and accumulated across runs.
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-41-XXXXXX")
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+# Build the CLI once.
+BIN_DIR="$WORK_DIR/bin"
+mkdir -p "$BIN_DIR"
+BIN="$BIN_DIR/collective"
+
+# Kai's tell-me-a-joke COPY, used by the bundle-signature steps. ADR-0095:
+# the fixed UUID …0001 is a collective TEMPLATE now; Kai's own copy (fresh
+# UUID, backfilled) is what he can publish/sign. Resolved via SQL — this
+# chapter has no bearer token in scope at this point.
+JOKE_ID=$(psql_exec -c "SELECT a.id FROM agents a JOIN partners p ON p.id = a.owner_partner WHERE p.username = 'kai' AND a.name = 'tell-me-a-joke';" | tr -d '[:space:]')
+
+step "T41.0" "Registry is reachable on $REGISTRY_URL"
+if [ "$(http_status "$REGISTRY_URL/health")" = "200" ]; then
+  pass
+else
+  fail "registry not reachable at $REGISTRY_URL — start it via 'make dev' (mprocs proc 'registry')"
+  print_summary; exit 1
+fi
+
+step "T41.0b" "Build the collective CLI from source"
+if (cd "$ROOT/clients/cli" && go build -o "$BIN" .) 2>/dev/null; then
+  pass
+else
+  fail "go build failed"
+  print_summary; exit 1
+fi
+
+# Idempotency: plugin and skill names are unique within a workspace, so a prior
+# run's rows (which survive — skills are workspace-scoped, not plugin-scoped, so
+# they do not cascade with the plugin) make `plugin create` / `skill create`
+# fail with a duplicate-key 500 on the next run. Clear this chapter's test rows
+# in Kai's workspace on entry so repeated suite runs are deterministic.
+#   • Detach any agent from the test plugin FIRST: the composite FK
+#     agents(collective_id,plugin_id)→plugins is ON DELETE SET NULL, which would
+#     try to NULL the NOT NULL collective_id and abort the plugin delete. Nulling
+#     plugin_id alone (single column) sidesteps that.
+#   • Skills are workspace-scoped (unique on (workspace_id,name)) and do not
+#     cascade with the plugin, so delete them explicitly.
+#   • PATs are unique on token_hash (not name) — they accumulate harmlessly.
+KAI_WS_ID=$(psql_exec -c "SELECT id FROM workspaces WHERE slug='kai';" | tr -d '[:space:]')
+if [ -n "$KAI_WS_ID" ]; then
+  psql_exec -c "UPDATE agents SET plugin_id=NULL WHERE plugin_id IN (SELECT id FROM plugins WHERE name='property-advisor' AND workspace_id='$KAI_WS_ID');" >/dev/null
+  # Conformance-test skills (ADR-0081) are workspace-scoped too; clear any that a
+  # failed prior run left behind so name-unique inserts below stay deterministic.
+  psql_exec -c "DELETE FROM skills WHERE workspace_id='$KAI_WS_ID' AND name IN ('property-law','property-notes','warns-skill','legacy-broken');" >/dev/null
+  psql_exec -c "DELETE FROM plugins WHERE name='property-advisor' AND workspace_id='$KAI_WS_ID';" >/dev/null
+  # ADR-0082 grounding store (+ its items/bindings cascade): clear so a re-run binds fresh.
+  psql_exec -c "DELETE FROM stores WHERE name='Grounding Store' AND workspace_id='$KAI_WS_ID';" >/dev/null
+fi
+
+declare -A LOGGED_IN
+cli_as() {
+  local user="$1"; shift
+  local dir="$BIN_DIR/$user"
+  if [ -z "${LOGGED_IN[$user]:-}" ]; then
+    COLLECTIVE_CONFIG_DIR="$dir" KEYCLOAK_URL="$KEYCLOAK_URL" REALM="$REALM" \
+      CLIENT_ID="$CLIENT_ID" "$BIN" login -user "$user" -password dev >/dev/null 2>&1
+    LOGGED_IN[$user]=1
+  fi
+  COLLECTIVE_CONFIG_DIR="$dir" REGISTRY_URL="$REGISTRY_URL" "$BIN" "$@"
+}
+
+# ---- Create plugin ----------------------------------------------------------
+
+step "T41.1" "Kai creates a plugin in her workspace"
+PLUGIN=$(cli_as kai plugin create -name "property-advisor" -description "Property expertise")
+PLUGIN_ID=$(jpath "$PLUGIN" "['id']")
+assert_nonempty "$PLUGIN_ID"
+
+step "T41.2" "Plugin list shows the new plugin"
+LIST=$(cli_as kai plugin list)
+assert_eq "property-advisor" "$(jpython "$LIST" "next(p['name'] for p in d['plugins'] if p['id']=='$PLUGIN_ID')")"
+
+# ---- Create skill -----------------------------------------------------------
+
+step "T41.3" "Kai creates a skill with a body file"
+BODY_FILE="$WORK_DIR/skill-body.md"
+cat > "$BODY_FILE" <<'SKILLEOF'
+Search for and answer questions about New Zealand property law and market conditions.
+
+## Key topics
+- LIM reports and title searches
+- Auction and tender processes
+
+## Gotchas
+- Regulations differ by council; always confirm the relevant territorial authority.
+SKILLEOF
+
+FM='{"description":"Property law and market expertise for NZ buyers","license":"Proprietary","compatibility":["claude"],"x-custom-key":"round-tripped"}'
+SKILL=$(cli_as kai plugin skill create \
+  -plugin "$PLUGIN_ID" \
+  -name "property-law" \
+  -body-file "$BODY_FILE" \
+  -frontmatter "$FM")
+SKILL_ID=$(jpath "$SKILL" "['id']")
+assert_nonempty "$SKILL_ID"
+
+step "T41.4" "Body is stored encrypted (not plaintext in DB)"
+RAW=$(psql_exec -c "SELECT encode(body_encrypted,'escape') FROM skills WHERE id='$SKILL_ID'")
+# The encrypted blob should not contain the literal phrase from the body
+if echo "$RAW" | grep -q "property law"; then
+  fail "body_encrypted appears to contain plaintext"
+else
+  pass
+fi
+
+step "T41.5" "Skill list shows the new skill with frontmatter"
+SKILLS=$(cli_as kai plugin skill list -plugin "$PLUGIN_ID")
+assert_eq "property-law" "$(jpython "$SKILLS" "next(s['name'] for s in d['skills'] if s['id']=='$SKILL_ID')")"
+
+# Verify unknown key round-trips through frontmatter
+assert_eq "round-tripped" "$(jpython "$SKILLS" "next(s['frontmatter'].get('x-custom-key','') for s in d['skills'] if s['id']=='$SKILL_ID')")"
+
+# ---- Spec conformance (ADR-0081) -------------------------------------------
+# The registry validates every skill against the agentskills.io conformance set
+# on create/update. Errors → 400 with the failing field named; warnings → saved
+# but returned; a mechanically-off name is auto-corrected (kebab-cased).
+
+step "T41.5a" "A skill with no description is rejected, naming the field"
+BAD_OUT=$(cli_as kai plugin skill create \
+  -plugin "$PLUGIN_ID" \
+  -name "no-desc" \
+  -body-file "$BODY_FILE" \
+  -frontmatter '{"license":"MIT"}' 2>&1 || true)
+# CLI exits non-zero on 400 and prints the findings envelope; the message must
+# name the offending field honestly (no jargon dump).
+if echo "$BAD_OUT" | grep -qi "description"; then
+  pass
+else
+  fail "expected a 'description' finding, got: $BAD_OUT"
+fi
+
+step "T41.5b" "A non-kebab name is auto-corrected rather than rejected"
+KEBAB=$(cli_as kai plugin skill create \
+  -plugin "$PLUGIN_ID" \
+  -name "Property Notes" \
+  -body-file "$BODY_FILE" \
+  -frontmatter '{"description":"Short notes on property"}')
+KEBAB_ID=$(jpath "$KEBAB" "['id']")
+assert_eq "property-notes" "$(jpath "$KEBAB" "['name']")"
+# Clean up so re-runs stay idempotent (workspace-scoped unique name).
+psql_exec -c "DELETE FROM skills WHERE id='$KEBAB_ID';" >/dev/null
+
+step "T41.5c" "An overlong description saves but returns a warning"
+LONG_DESC=$(python3 -c "print('x'*200)")
+WARN=$(cli_as kai plugin skill create \
+  -plugin "$PLUGIN_ID" \
+  -name "warns-skill" \
+  -body-file "$BODY_FILE" \
+  -frontmatter "{\"description\":\"$LONG_DESC\"}")
+WARN_ID=$(jpath "$WARN" "['id']")
+assert_nonempty "$WARN_ID"
+# The success response surfaces the warning, keyed by field.
+if echo "$WARN" | grep -qi "warning\|description"; then
+  pass
+else
+  fail "expected a warning surfaced in the response, got: $WARN"
+fi
+# Confirm it really persisted (warning is not a rejection), then clean up.
+WARN_LIST=$(cli_as kai plugin skill list -plugin "$PLUGIN_ID")
+assert_eq "warns-skill" "$(jpython "$WARN_LIST" "next((s['name'] for s in d['skills'] if s['id']=='$WARN_ID'), '')")"
+psql_exec -c "DELETE FROM skills WHERE id='$WARN_ID';" >/dev/null
+
+# ---- Get agent ID and assign it to the plugin --------------------------------
+
+AGENT_LIST=$(cli_as kai workspace agent list)
+AGENT_ID=$(jpython "$AGENT_LIST" "d['agents'][0]['agent_id']")
+assert_nonempty "$AGENT_ID"
+
+# Assign the agent to the plugin so it appears in bundle assembly.
+cli_as kai plugin set-agent -plugin "$PLUGIN_ID" -agent "$AGENT_ID" >/dev/null
+
+# ---- Attach / detach skill --------------------------------------------------
+
+step "T41.6" "Attach skill to agent"
+ATTACH=$(cli_as kai plugin skill attach -agent "$AGENT_ID" -skill "$SKILL_ID")
+assert_eq "ok" "$(jpath "$ATTACH" "['status']")"
+
+step "T41.7" "Attach is idempotent (second attach succeeds)"
+ATTACH2=$(cli_as kai plugin skill attach -agent "$AGENT_ID" -skill "$SKILL_ID")
+assert_eq "ok" "$(jpath "$ATTACH2" "['status']")"
+
+step "T41.8" "Detach skill from agent"
+DETACH=$(cli_as kai plugin skill detach -agent "$AGENT_ID" -skill "$SKILL_ID")
+assert_eq "ok" "$(jpath "$DETACH" "['status']")"
+
+step "T41.9" "Detach of already-detached skill returns 404"
+if cli_as kai plugin skill detach -agent "$AGENT_ID" -skill "$SKILL_ID" >/dev/null 2>&1; then
+  fail "expected non-zero exit for detach of non-attached skill"
+else
+  pass
+fi
+
+# Re-attach so the git bundle has a skill to render.
+cli_as kai plugin skill attach -agent "$AGENT_ID" -skill "$SKILL_ID" >/dev/null
+
+# ---- Runtime store (ADR-0082 binding, narrowed by ADR-0085) -----------------
+# A store bound to the agent is now the RUNTIME grain: it is available to the agent live
+# at runtime and does NOT travel in the bundle download (the packaging grain is the skill,
+# ADR-0085). The binding lifecycle still works; the bundle assertions (T41.16b) prove the
+# agent bundle no longer carries agents/<slug>/references/.
+step "T41.5b" "Kai creates a store, adds a file, and binds it to the agent (runtime grain)"
+GC=$(cli_as kai store create -name "Grounding Store")
+GC_ID=$(jpath "$GC" "['store_id']")
+assert_nonempty "$GC_ID"
+GC_BODY="$WORK_DIR/grounding-ref.md"
+cat > "$GC_BODY" <<'GROUNDEOF'
+# Auckland zoning quick-reference
+Single House Zone vs Mixed Housing Urban — what a buyer must check.
+GROUNDEOF
+cli_as kai store upload -store "$GC_ID" -file "$GC_BODY" >/dev/null
+cli_as kai store link   -store "$GC_ID" -url "https://www.aucklandcouncil.govt.nz/unitary-plan" -title "Unitary Plan" >/dev/null
+# Bind the store to the agent BY NAME (the -agent flag resolves name -> id; no UUIDs).
+AGENT_NAME=$(jpython "$AGENT_LIST" "d['agents'][0]['name']")
+BIND_OUT=$(cli_as kai store bind -store "$GC_ID" -agent "$AGENT_NAME")
+assert_eq "ok" "$(jpath "$BIND_OUT" "['status']")"
+
+step "T41.5c" "Kai packages the same store WITH THE SKILL (ADR-0085, by name)"
+# The packaging grain: the store's items ship in every bundle that carries the skill,
+# flat under skills/<name>/references/. -skill resolves name -> id (no UUIDs).
+SKILL_BIND=$(cli_as kai store bind -store "$GC_ID" -skill "property-law")
+assert_eq "ok" "$(jpath "$SKILL_BIND" "['status']")"
+
+# ---- PAT issuance -----------------------------------------------------------
+
+step "T41.10" "Create a PAT"
+PAT_RESP=$(cli_as kai workspace token create -name "ci-clone-token")
+PAT_VALUE=$(jpath "$PAT_RESP" "['token']")
+PAT_ID=$(jpath "$PAT_RESP" "['id']")
+assert_nonempty "$PAT_VALUE"
+# Token must begin with the cpt_ prefix
+if [[ "$PAT_VALUE" != cpt_* ]]; then
+  fail "PAT does not start with cpt_ prefix: $PAT_VALUE"
+fi
+pass
+
+step "T41.11" "Token list shows the new token (value masked)"
+TLIST=$(cli_as kai workspace token list)
+assert_nonempty "$(jpython "$TLIST" "next(t['id'] for t in d['tokens'] if t['id']=='$PAT_ID')")"
+
+# ---- Expired PAT returns 401 ------------------------------------------------
+
+# Collective slug is fixed in seed data; workspace slug matches Kai's username.
+COLLECTIVE_SLUG="c0"
+KAI_WS_SLUG="kai"
+
+step "T41.12" "Expired PAT is rejected with 401"
+PAST="2020-01-01T00:00:00Z"
+EXP_RESP=$(cli_as kai workspace token create -name "expired-token" -expires "$PAST")
+EXP_VALUE=$(jpath "$EXP_RESP" "['token']")
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+  -u "kai:$EXP_VALUE" \
+  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/info/refs?service=git-upload-pack")
+assert_eq "401" "$HTTP_CODE"
+
+# ---- Export conformance gate (ADR-0081) -------------------------------------
+# A signed bundle must never ship a non-conformant skill. We plant a skill that
+# bypasses the create-handler gate (inserted straight into the DB, as a legacy /
+# pre-validation row would be) — valid ciphertext copied from property-law but
+# frontmatter with no description — attach it, and confirm the export is BLOCKED
+# with 422 rather than shipping a broken SKILL.md. Then we remove it so the rest
+# of the chapter's clone (conformant skill only) still succeeds.
+
+step "T41.12a" "Export is blocked (422) when a skill is non-conformant"
+# Insert without RETURNING (its trailing INSERT command-tag would contaminate a
+# -tA capture), then read the id back by its unique name.
+psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, 'legacy-broken', '{}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
+BAD_SKILL_ID=$(psql_exec -c "SELECT id FROM skills WHERE name='legacy-broken' AND workspace_id='$KAI_WS_ID';" | tr -d '[:space:]')
+psql_exec -c "INSERT INTO agent_skills (agent_id, skill_id, enabled) VALUES ('$AGENT_ID', '$BAD_SKILL_ID', true);" >/dev/null
+EXPORT_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+  -u "kai:$PAT_VALUE" \
+  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG?format=zip")
+assert_eq "422" "$EXPORT_CODE"
+
+step "T41.12b" "The block names the offending skill and field"
+EXPORT_BODY=$(curl -s -u "kai:$PAT_VALUE" "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG?format=zip")
+if echo "$EXPORT_BODY" | grep -qi "legacy-broken" && echo "$EXPORT_BODY" | grep -qi "description"; then
+  pass
+else
+  fail "expected the 422 body to name the skill and the field, got: $EXPORT_BODY"
+fi
+
+# Remove the planted skill so the conformant-only bundle clones below.
+psql_exec -c "DELETE FROM agent_skills WHERE skill_id='$BAD_SKILL_ID';" >/dev/null
+psql_exec -c "DELETE FROM skills WHERE id='$BAD_SKILL_ID';" >/dev/null
+
+# ---- Git clone --------------------------------------------------------------
+
+step "T41.13" "Git clone via HTTP Basic with valid PAT succeeds"
+CLONE_DIR="$WORK_DIR/clone"
+mkdir -p "$CLONE_DIR"
+# Use http.extraHeader to bypass credential-helper interference in CI.
+GIT_B64=$(printf 'kai:%s' "$PAT_VALUE" | base64 | tr -d '\n')
+GIT_OUT=$(GIT_TERMINAL_PROMPT=0 git \
+  -c credential.helper="" \
+  -c "http.extraHeader=Authorization: Basic $GIT_B64" \
+  clone "http://${REGISTRY_URL#http://}/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG" "$CLONE_DIR/bundle" 2>&1)
+if [ -d "$CLONE_DIR/bundle" ] && [ -n "$(ls -A "$CLONE_DIR/bundle" 2>/dev/null)" ]; then
+  pass
+else
+  fail "git clone failed: $GIT_OUT"
+  print_summary; exit 1
+fi
+
+step "T41.13b" "A shallow clone works too (ynh installs with --depth 1)"
+if GIT_OUT=$(GIT_TERMINAL_PROMPT=0 git \
+  -c credential.helper="" \
+  -c "http.extraHeader=Authorization: Basic $GIT_B64" \
+  clone --depth 1 "http://${REGISTRY_URL#http://}/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG" "$CLONE_DIR/shallow" 2>&1) \
+  && [ -f "$CLONE_DIR/shallow/plugin.json" ]; then
+  pass
+else
+  fail "git clone --depth 1 failed: $GIT_OUT"
+fi
+
+# ---- Bundle content ---------------------------------------------------------
+
+step "T41.14" "plugin.json is present and well-formed"
+if [ -f "$CLONE_DIR/bundle/plugin.json" ]; then
+  python3 -c "import json,sys; json.load(open('$CLONE_DIR/bundle/plugin.json'))"
+  pass
+else
+  fail "plugin.json missing from bundle"
+fi
+
+step "T41.15" "AGENTS.md names an agent"
+if [ -f "$CLONE_DIR/bundle/AGENTS.md" ]; then
+  if grep -q "agent" "$CLONE_DIR/bundle/AGENTS.md" 2>/dev/null; then
+    pass
+  else
+    fail "AGENTS.md exists but appears empty"
+  fi
+else
+  fail "AGENTS.md missing from bundle"
+fi
+
+echo "  [debug] bundle contents: $(find "$CLONE_DIR/bundle" -type f | sort | tr '\n' ' ')"
+step "T41.16" "skills/property-law/SKILL.md is present and decrypted"
+SKILL_MD="$CLONE_DIR/bundle/skills/property-law/SKILL.md"
+if [ -f "$SKILL_MD" ]; then
+  if grep -q "property law" "$SKILL_MD"; then
+    pass
+  else
+    fail "SKILL.md does not contain expected plaintext"
+  fi
+else
+  fail "skills/property-law/SKILL.md missing from bundle"
+fi
+
+step "T41.17" "SKILL.md frontmatter contains known keys"
+if grep -q "description:" "$SKILL_MD" && grep -q "compatibility:" "$SKILL_MD"; then
+  pass
+else
+  fail "SKILL.md missing expected frontmatter keys"
+fi
+
+step "T41.18" "Unknown frontmatter key passes through verbatim"
+if grep -q "x-custom-key: round-tripped" "$SKILL_MD"; then
+  pass
+else
+  fail "unknown frontmatter key not round-tripped in SKILL.md"
+fi
+
+# ---- The agent bundle no longer carries agents/<slug>/references/ (ADR-0085) -
+# The store→agent binding is the RUNTIME grain now: nothing travels in the agent's bundle.
+# Packaging moved to the skill grain (asserted in ch47). The whole agents/*/references/
+# tree must be ABSENT from a fresh clone.
+step "T41.16b" "The agent bundle has NO agents/<slug>/references/ (packaging moved to skills)"
+if find "$CLONE_DIR/bundle/agents" -path '*/references/*' 2>/dev/null | grep -q .; then
+  fail "agents/<slug>/references/ must be GONE — the agent grain no longer materialises in the bundle"
+else
+  pass
+fi
+
+# ---- The skill-packaged store travels FLAT under skills/<name>/references/ (ADR-0085) -
+# The store bound to the skill (T41.5c) materialises its file FLAT — skills/property-law/
+# references/grounding-ref.md, with NO store-name segment (provenance lives in the binding).
+step "T41.16d" "The packaged store's FILE travels as skills/property-law/references/grounding-ref.md (FLAT)"
+SKILL_REF="$CLONE_DIR/bundle/skills/property-law/references/grounding-ref.md"
+if [ -f "$SKILL_REF" ] && grep -q "Auckland zoning quick-reference" "$SKILL_REF"; then
+  pass
+else
+  fail "skill reference file missing or content not round-tripped at skills/property-law/references/grounding-ref.md"
+fi
+
+step "T41.16e" "  …the store name NEVER appears as a path segment under references/"
+if find "$CLONE_DIR/bundle/skills/property-law/references" -path '*Grounding Store*' 2>/dev/null | grep -q .; then
+  fail "store name leaked into a bundle path — references/ must be flat"
+else
+  pass
+fi
+
+step "T41.16f" "The packaged store's LINK travels as one merged skills/property-law/references/links.md"
+SKILL_LINKS="$CLONE_DIR/bundle/skills/property-law/references/links.md"
+if [ -f "$SKILL_LINKS" ] && grep -q "unitary-plan" "$SKILL_LINKS"; then
+  pass
+else
+  fail "skill links.md manifest missing or does not list the bound link"
+fi
+
+step "T41.19" "CHECKSUMS.sha256 is present"
+if [ -f "$CLONE_DIR/bundle/CHECKSUMS.sha256" ]; then
+  pass
+else
+  fail "CHECKSUMS.sha256 missing from bundle"
+fi
+
+step "T41.20" "CHECKSUMS.sha256.sig is present (bundle signing, NFR12)"
+# Signing key is optional — skip when COLLECTIVE_SIGNING_PRIVATE_KEY is not set.
+PUB_B64=$(curl -sf "$REGISTRY_URL/git/.well-known/signing-key" 2>/dev/null || echo "")
+if [ -z "$PUB_B64" ]; then
+  skip "signing key not configured — bundle signing skipped"
+elif [ -f "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" ]; then
+  pass
+else
+  fail "CHECKSUMS.sha256.sig missing from bundle"
+fi
+
+step "T41.21" "Signature verifies against /git/.well-known/signing-key"
+if [ -z "$PUB_B64" ]; then
+  skip "signing key not configured"
+else
+  python3 - "$CLONE_DIR/bundle/CHECKSUMS.sha256" "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" "$PUB_B64" <<'PYEOF'
+import sys, base64
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+checksum_path, sig_path, pub_b64 = sys.argv[1], sys.argv[2], sys.argv[3]
+pub_bytes = base64.b64decode(pub_b64)
+pub = Ed25519PublicKey.from_public_bytes(pub_bytes)
+sig = base64.b64decode(open(sig_path).read().strip())
+data = open(checksum_path, 'rb').read()
+try:
+    pub.verify(sig, data)
+    print("signature ok")
+except Exception as e:
+    print(f"FAIL: {e}", file=sys.stderr)
+    sys.exit(1)
+PYEOF
+  if [ $? -eq 0 ]; then pass; else fail "signature verification failed"; fi
+fi
+
+# ---- API bundle signature (NFR12 — X-Collective-Signature header) -----------
+
+step "T41.22" "GET /v1/agents/{id}/bundle returns X-Collective-Signature when key configured"
+SIG_HEADER=$(curl -s -D - "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
+  | grep -i "^x-collective-signature:" | tr -d '\r\n' | cut -d: -f2- | xargs)
+if [ -n "$PUB_B64" ] && [ -n "$SIG_HEADER" ]; then
+  pass
+elif [ -z "$PUB_B64" ]; then
+  skip "signing key not configured — API bundle signing skipped"
+else
+  fail "X-Collective-Signature header missing from bundle API response"
+fi
+
+step "T41.23" "collective bundle verify CLI reports OK for signed bundle"
+if [ -z "$PUB_B64" ]; then
+  skip "signing key not configured"
+else
+  VERIFY=$(cli_as kai bundle verify "$JOKE_ID" 2>&1 || true)
+  echo "$VERIFY" | grep -qi "OK\|verified\|UNSIGNED" && pass || fail "bundle verify: $VERIFY"
+fi
+
+# ---- The runtime binding is listable + unbindable (ADR-0082, narrowed) -------
+step "T41.23b" "The store→agent binding is listed (runtime grain) and unbinds cleanly"
+GC_BINDING=$(jpython "$(cli_as kai store bindings -store "$GC_ID")" \
+  "next(b['binding_id'] for b in d['bindings'] if b['context_kind']=='agent')")
+UNBIND=$(cli_as kai store unbind -binding "$GC_BINDING")
+assert_eq "ok" "$(jpath "$UNBIND" "['status']")"
+
+# ---- Revoke PAT -------------------------------------------------------------
+
+step "T41.24" "Revoke the PAT"
+REV=$(cli_as kai workspace token revoke -id "$PAT_ID")
+assert_eq "ok" "$(jpath "$REV" "['status']")"
+
+step "T41.25" "Revoked PAT returns 401 on git clone"
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+  -u "kai:$PAT_VALUE" \
+  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/info/refs?service=git-upload-pack")
+assert_eq "401" "$HTTP_CODE"
+
+print_summary

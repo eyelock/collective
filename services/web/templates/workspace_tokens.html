@@ -1,0 +1,80 @@
+{{define "content"}}
+<hgroup>
+  <h1>Personal Access Tokens</h1>
+  <p>PATs authenticate <code>ynh install</code> and ZIP downloads of your plugin bundles. <a href="/workspaces/{{.Slug}}/plugins">← back to plugins</a></p>
+</hgroup>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+{{if .NewToken}}
+<article class="col-panel" style="border-left: 4px solid var(--pico-primary); padding: 1rem; margin-bottom: 1.5rem">
+  <strong>Token created — copy it now, it won't be shown again:</strong>
+  <div class="col-copyrow" style="margin-top:0.5rem">
+    <code id="new-token-value">{{.NewToken}}</code>
+    <button type="button" class="btn-sm-outline"
+            onclick="navigator.clipboard.writeText(document.getElementById('new-token-value').textContent).then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
+            aria-label="Copy token">Copy</button>
+  </div>
+</article>
+{{end}}
+
+<div class="card">
+<section>
+{{if .Tokens}}
+<div class="overflow-x-auto">
+<table class="table">
+  <thead>
+    <tr><th>Name</th><th>Scope</th><th>Created</th><th>Expires</th><th></th></tr>
+  </thead>
+  <tbody>
+    {{range .Tokens}}
+    <tr>
+      <td><strong>{{index . "name"}}</strong></td>
+      <td><code>{{index . "scope"}}</code></td>
+      <td>{{index . "created_at"}}</td>
+      <td>{{if index . "expires_at"}}{{index . "expires_at"}}{{else}}Never{{end}}</td>
+      <td>
+        <form class="form" action="/workspaces/{{$.Slug}}/tokens/{{index . "id"}}/revoke" method="post" style="display:inline"
+              onsubmit="return confirm('Revoke token «{{index . "name"}}»?')">
+          <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Revoke</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+  <section class="empty"><header><h3>No tokens yet.</h3></header></section>
+{{end}}
+</section>
+</div>
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3>Create a token</h3>
+  <form class="form" action="/workspaces/{{.Slug}}/tokens" method="post">
+    <div class="field">
+      <label class="label" for="token-name">Name (required)</label>
+      <input class="input" id="token-name" type="text" name="name" required maxlength="100" placeholder="e.g. laptop-work">
+    </div>
+    <div class="field">
+      <label class="label" for="token-scope">Scope</label>
+      <select class="select" id="token-scope" name="scope">
+        <option value="workspace:read">workspace:read (default)</option>
+        <option value="workspace:write">workspace:write</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="token-expires">Expires at (optional, RFC3339)</label>
+      <input class="input" id="token-expires" type="text" name="expires_at" maxlength="30" placeholder="2027-01-01T00:00:00Z">
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Create token</button>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{define "workspace_tokens.html"}}{{template "base" .}}{{end}}

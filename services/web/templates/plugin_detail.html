@@ -1,0 +1,363 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+
+{{/* .Notice → toast (injectFlashes) */}}
+
+<hgroup>
+  <h1>{{index .Plugin "name"}}</h1>
+  <p>
+    <code>v{{index .Plugin "version"}}</code>
+    &nbsp;·&nbsp; <a href="/workspaces/{{.Slug}}/plugins">← back to bundles</a>
+  </p>
+</hgroup>
+
+{{if index .Plugin "description"}}
+  <div class="col-mddesc">{{markdown (index .Plugin "description")}}</div>
+{{end}}
+
+<!-- Bundle install section -->
+<div class="card">
+<section>
+  <h3>Install this plugin</h3>
+  <p class="col-panel-help">
+    Use <code>ynh</code> to install this plugin on your machine. All agents and skills are included.
+  </p>
+  <label class="label">Install command</label>
+  <div class="col-copyrow">
+    <code id="bundle-install-cmd">ynh install "{{.GitURL}}"</code>
+    <button type="button" class="btn-sm-outline"
+            onclick="navigator.clipboard.writeText('ynh install &quot;{{.GitURL}}&quot;').then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
+            aria-label="Copy install command">{{icon "copy"}} Copy</button>
+  </div>
+  <p>
+    <a href="{{.PatURL}}">Create or manage Personal Access Tokens →</a>
+  </p>
+  <details>
+    <summary><small>No <code>ynh</code>? Download as ZIP instead.</small></summary>
+    <pre><code>curl -u "&lt;username&gt;:&lt;pat&gt;" \
+  "{{.ZipURL}}" \
+  -o bundle.zip</code></pre>
+  </details>
+</section>
+</div>
+
+<!-- Edit plugin metadata -->
+<div class="card">
+<section>
+  <h3>Plugin details</h3>
+  <form class="form" action="/workspaces/{{.Slug}}/plugins/{{.PluginID}}" method="post">
+    <div class="field">
+      <label class="label" for="plugin-name">Name</label>
+      <input class="input" id="plugin-name" type="text" name="name" value="{{index .Plugin "name"}}" required maxlength="100">
+    </div>
+    <div class="field">
+      <label class="label" for="plugin-description">Description</label>
+      <textarea class="textarea" data-rich="minimal" id="plugin-description" name="description" rows="2" maxlength="500">{{index .Plugin "description"}}</textarea>
+    </div>
+    <div class="field">
+      <label class="label" for="plugin-version">Version</label>
+      <input class="input" id="plugin-version" type="text" name="version" value="{{index .Plugin "version"}}" maxlength="20">
+    </div>
+    <button type="submit" class="btn">{{icon "check"}} Save</button>
+  </form>
+</section>
+</div>
+
+<!-- Primary agent -->
+{{if .Agents}}
+<div class="card">
+<section>
+  <h3>Primary agent</h3>
+  <p class="col-panel-help">The primary agent is the entry point shown to ynh users installing this plugin.</p>
+  <form class="form" action="/workspaces/{{.Slug}}/plugins/{{.PluginID}}/primary-agent" method="post">
+    <div class="field">
+      <label class="label" for="primary-agent-id">Agent</label>
+      <select class="select" id="primary-agent-id" name="agent_id">
+        <option value="">(none)</option>
+        {{range .Agents}}
+        <option value="{{index . "agent_id"}}"
+          {{if eq (index . "agent_id") (index $.Plugin "primary_agent_id")}}selected{{end}}>
+          {{index . "name"}}
+        </option>
+        {{end}}
+      </select>
+    </div>
+    <button type="submit" class="btn">Set primary agent</button>
+  </form>
+</section>
+</div>
+{{end}}
+
+<!-- Skills from agents (read-only) -->
+<div class="card">
+<section>
+  <h3>Skills from agents</h3>
+  <p class="col-panel-help">
+    These ship in the bundle automatically — the enabled skills of this bundle's agents.
+    Edit them on each agent's <strong>Skills</strong> tab, not here.
+  </p>
+  {{if .AgentSkills}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Skill</th><th>From agent</th></tr></thead>
+    <tbody>
+      {{range .AgentSkills}}
+      <tr>
+        <td><strong>{{index . "skill_name"}}</strong></td>
+        <td><a href="/workspaces/{{$.Slug}}/agents/{{index . "agent_id"}}">{{index . "agent_name"}}</a></td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help">No agents in this bundle have enabled skills yet.</p>
+  {{end}}
+</section>
+</div>
+
+<!-- Additional skills (editable, plugin-level extras) -->
+<div class="card">
+<section>
+  <h3>Additional skills
+    <a href="/workspaces/{{.Slug}}/plugins/{{.PluginID}}/skills/new"
+       role="button" class="btn-sm" style="float:right">{{icon "plus"}} New skill</a>
+  </h3>
+  <p class="col-panel-help">
+    Extra skills attached directly to this bundle, on top of the agents' skills above.
+    They ship in the bundle too.
+  </p>
+  {{if .Skills}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Frontmatter keys</th><th></th></tr></thead>
+    <tbody>
+      {{range .Skills}}
+      <tr>
+        <td><strong>{{index . "name"}}</strong></td>
+        <td><code class="col-panel-help">{{index . "frontmatter_keys"}}</code></td>
+        <td>
+          <a href="/workspaces/{{$.Slug}}/plugins/{{$.PluginID}}/skills/{{index . "id"}}/edit">Edit</a>
+          &nbsp;
+          <form class="form" action="/workspaces/{{$.Slug}}/plugins/{{$.PluginID}}/skills/{{index . "id"}}/delete"
+                method="post" style="display:inline"
+                onsubmit="return confirm('Delete skill «{{index . "name"}}»?')">
+            <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Delete</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help">No extra skills yet. <a href="/workspaces/{{.Slug}}/plugins/{{.PluginID}}/skills/new">Add one →</a></p>
+  {{end}}
+</section>
+</div>
+
+{{end}}{{/* end if not error */}}
+{{end}}
+
+{{define "fragment_agent_skills"}}
+<div class="card">
+<section>
+  <h3>Skills</h3>
+  {{if .AgentSkills}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Skill</th><th>Enabled</th><th></th></tr></thead>
+    <tbody>
+      {{range .AgentSkills}}
+      <tr>
+        <td><strong>{{index . "name"}}</strong></td>
+        <td>{{if index . "enabled"}}Yes{{else}}No{{end}}</td>
+        <td>
+          <form class="form" action="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/skill-toggle"
+                method="post"
+                hx-post="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/skill-toggle"
+                hx-target="#agent-skills-section"
+                hx-swap="innerHTML">
+            <input type="hidden" name="skill_id" value="{{index . "id"}}">
+            {{if index . "enabled"}}
+              <input type="hidden" name="enabled" value="false">
+              <button type="submit" class="btn-sm-outline">{{icon "ban"}} Disable</button>
+            {{else}}
+              <input type="hidden" name="enabled" value="true">
+              <button type="submit" class="btn-sm">{{icon "check"}} Enable</button>
+            {{end}}
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help">No skills attached to this agent yet. <a href="/workspace/skills/new">Create a skill →</a> in your workspace library, then enable it here.</p>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+{{define "fragment_agent_bundle"}}
+{{if .CanInstall}}
+<div class="card">
+<section>
+  <h3>Get this agent locally</h3>
+  <p class="col-panel-help">
+    Use <code>ynh</code> to install this agent's bundle on your machine.
+    The bundle contains the agent definition and all its enabled skills, ready to use with Claude Code.
+  </p>
+
+  <label class="label">Install command</label>
+  <div class="col-copyrow">
+    <code id="agent-bundle-install-cmd">ynh install "{{.GitURL}}"</code>
+    <button type="button" class="btn-sm-outline"
+            onclick="navigator.clipboard.writeText('ynh install &quot;{{.GitURL}}&quot;').then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
+            aria-label="Copy install command">{{icon "copy"}} Copy</button>
+  </div>
+  <p class="col-panel-help">
+    The endpoint uses HTTP Basic auth — your Collective username and a Personal Access Token as the password.
+  </p>
+  {{template "cred_hint" .GitURL}}
+
+  <p>
+    <a href="{{.PatURL}}">Create or manage Personal Access Tokens →</a>
+  </p>
+
+  <details>
+    <summary><small>No <code>ynh</code>? Download as ZIP instead.</small></summary>
+    <p class="col-panel-help" style="margin-top:0.5rem">
+      Download the bundle as a ZIP archive (no git required).
+      You'll still need a PAT for the <code>Authorization</code> header.
+    </p>
+    <pre><code>curl -u "&lt;username&gt;:&lt;pat&gt;" \
+  "{{.ZipURL}}" \
+  -o bundle.zip</code></pre>
+  </details>
+</section>
+</div>
+{{end}}
+<div class="card">
+<section>
+  <h3>Bundle</h3>
+  <p class="col-panel-help">
+    Other agents bundled with this one. They share the same plugin configuration
+    and will be installed together via <code>ynh install</code>.
+  </p>
+
+  {{if .BundleAgents}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Agent</th><th></th></tr></thead>
+    <tbody>
+      {{range .BundleAgents}}
+      <tr>
+        <td><a href="/workspaces/{{$.Slug}}/agents/{{index . "id"}}">{{index . "name"}}</a></td>
+        <td>
+          <form class="form" action="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/bundle/remove/{{index . "id"}}"
+                method="post"
+                hx-post="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/bundle/remove/{{index . "id"}}"
+                hx-target="#agent-bundle-section"
+                hx-swap="innerHTML">
+            <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help">No other agents bundled yet.</p>
+  {{end}}
+
+  {{if .WorkspaceAgents}}
+  <form class="form" action="/workspaces/{{.Slug}}/agents/{{.AgentID}}/bundle/add"
+        method="post"
+        hx-post="/workspaces/{{.Slug}}/agents/{{.AgentID}}/bundle/add"
+        hx-target="#agent-bundle-section"
+        hx-swap="innerHTML"
+        style="margin-top:1rem;display:flex;gap:0.5rem;align-items:center">
+    <select class="select" name="agent_id" style="margin-bottom:0">
+      <option value="">— select agent —</option>
+      {{range .WorkspaceAgents}}
+      <option value="{{index . "agent_id"}}">{{index . "name"}}</option>
+      {{end}}
+    </select>
+    <button type="submit" class="btn-sm" style="white-space:nowrap">{{icon "plus"}} Add agent</button>
+  </form>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+{{define "fragment_agent_grounding"}}
+<div class="card">
+<section>
+  <h3>Runtime stores</h3>
+  <p class="col-panel-help">
+    Stores whose items are available to this agent live at runtime — they don't travel
+    in the bundle download. To ship reference files inside the bundle, bind a store to a
+    skill instead. Only you (the owner) see this; it's curation, not sharing.
+  </p>
+
+  {{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+  {{if .Bound}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Store</th><th>Backend</th><th>Items</th><th></th></tr></thead>
+    <tbody>
+      {{range .Bound}}
+      <tr>
+        <td><a href="/workspace/stores/{{index . "store_id"}}"><strong>{{index . "name"}}</strong></a></td>
+        <td>{{index . "backend"}}</td>
+        <td>{{index . "item_count"}}</td>
+        <td>
+          <form class="form" action="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/grounding/unbind"
+                method="post"
+                hx-post="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/grounding/unbind"
+                hx-target="#agent-grounding-section"
+                hx-swap="innerHTML">
+            <input type="hidden" name="binding_id" value="{{index . "binding_id"}}">
+            <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help">No stores are available to this agent at runtime yet.</p>
+  {{end}}
+
+  {{if .StoreOptions}}
+  <form class="form" action="/workspaces/{{.Slug}}/agents/{{.AgentID}}/grounding/bind"
+        method="post"
+        hx-post="/workspaces/{{.Slug}}/agents/{{.AgentID}}/grounding/bind"
+        hx-target="#agent-grounding-section"
+        hx-swap="innerHTML"
+        style="margin-top:1rem;display:flex;gap:0.5rem;align-items:center">
+    <select class="select" name="store_id" style="margin-bottom:0">
+      <option value="">— select a store —</option>
+      {{range .StoreOptions}}
+      <option value="{{.Value}}">{{.Label}}</option>
+      {{end}}
+    </select>
+    <button type="submit" class="btn-sm" style="white-space:nowrap">{{icon "plus"}} Make available at runtime</button>
+  </form>
+  {{else}}
+    <p class="col-panel-help" style="margin-top:0.75rem">
+      No more stores to bind. <a href="/workspace/stores">Manage your stores →</a>
+    </p>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+{{define "plugin_detail.html"}}{{template "base" .}}{{end}}

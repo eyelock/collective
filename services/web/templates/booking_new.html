@@ -1,0 +1,122 @@
+{{define "content"}}
+{{/* Booking flow (ADR-0162 §3/§7): pick a day, pick a discrete slot, write the
+     required purpose, optionally attach an existing collaboration by name.
+     Slot times are rendered client-side in the viewer's own timezone — the raw
+     UTC timestamps travel in hidden fields so the create POST is unambiguous. */}}
+<hgroup>
+  <p style="margin:0"><a href="/people/{{.Handle}}?from=home" class="col-stream-faded">← {{.DisplayName}}</a></p>
+  <h1 style="margin:0.2rem 0 0">Book time with {{.DisplayName}}</h1>
+</hgroup>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="card">
+<section>
+  <h3>Pick a slot</h3>
+  <p class="col-panel-help">Times shown in your own timezone (converted in your browser). Showing the two weeks from <strong>{{.From}}</strong>.</p>
+  <div class="col-row-actions" style="margin-bottom:0.6rem">
+    {{if .PrevFrom}}<a class="btn-sm-outline" href="?from={{.PrevFrom}}">{{icon "chevronLeft"}} Earlier</a>{{end}}
+    {{if .NextFrom}}<a class="btn-sm-outline" href="?from={{.NextFrom}}">Later {{icon "chevronRight"}}</a>{{end}}
+  </div>
+  <form class="form col-inline-form col-row-actions" method="get" style="margin-bottom:1rem">
+    <input class="input" type="date" name="from" value="{{.From}}" style="width:auto">
+    <button type="submit" class="btn-outline">Go to date</button>
+  </form>
+  {{if .Days}}
+  {{range .Days}}
+  <div style="margin-bottom:1rem">
+    <p style="margin:0 0 0.3rem"><strong>{{.Label}}</strong></p>
+    <div class="col-row-actions" style="flex-wrap:wrap">
+      {{range .Slots}}
+      <button type="button" class="btn-sm-outline js-slot-pick"
+              data-starts="{{index . "starts_at"}}" data-ends="{{index . "ends_at"}}">
+        <span class="js-local-time" data-iso="{{index . "starts_at"}}">{{index . "starts_at"}}</span>
+      </button>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+  {{else}}
+  <section class="empty"><header><h3>No bookable time in this window.</h3><p>{{.DisplayName}} hasn't opened any availability here, or it's fully booked — try Earlier/Later.</p></header></section>
+  {{end}}
+</section>
+</div>
+
+<div class="card" style="margin-top:1rem">
+<section>
+  <h3>Your request</h3>
+  <p id="booking-selected-slot" class="col-panel-help">No slot selected yet — pick one above.</p>
+  <form class="form" method="post" action="/bookings" id="booking-form">
+    <input type="hidden" name="handle" value="{{.Handle}}">
+    <input type="hidden" name="bookee_partner_id" value="{{.BookeeID}}">
+    <input type="hidden" name="starts_at" id="booking-starts-at" required>
+    <input type="hidden" name="ends_at" id="booking-ends-at" required>
+    <div class="field">
+      <label class="label" for="purpose">Purpose <small>(what's this time for — {{.DisplayName}} sees this when deciding)</small></label>
+      <textarea class="textarea" data-rich id="purpose" name="purpose" rows="4" required placeholder="What would you like to talk through?"></textarea>
+    </div>
+    {{if .Links}}
+    <div class="field">
+      <label class="label" for="link-combobox">Link to an existing collaboration <small>(optional)</small></label>
+      <div id="link-combobox" class="combobox">
+        <div class="input-group">
+          <input type="text" role="combobox" placeholder="— none —"
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="link-listbox" aria-label="Link to an existing collaboration">
+          <button type="button" data-clear aria-label="Clear collaboration link" hidden>{{icon "x"}}</button>
+        </div>
+        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+             viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+          <path d="m6 9 6 6 6-6"/>
+        </svg>
+        <div id="link-popover" data-popover aria-hidden="true">
+          <div role="listbox" id="link-listbox" aria-orientation="vertical" data-empty="No matches.">
+            {{range .Links}}<div role="option" data-value="{{.Value}}">{{.Label}}</div>{{end}}
+          </div>
+        </div>
+        <input type="hidden" name="link">
+      </div>
+    </div>
+    {{end}}
+    <button type="submit" class="btn" id="booking-submit" disabled>{{icon "check"}} Request this time</button>
+    <noscript><p class="col-panel-help">Slot selection needs JavaScript enabled.</p></noscript>
+  </form>
+  <p class="col-panel-help" style="margin-top:0.6rem">This creates a hold — {{.DisplayName}} confirms or declines from their inbox; you'll be notified either way.</p>
+</section>
+</div>
+
+<script>
+(function () {
+  // Render every slot button's raw UTC ISO timestamp in the browser's own
+  // timezone (Intl does the heavy lifting; no server-side TZ math needed for
+  // display — only the raw ISO travels back to the server on submit).
+  document.querySelectorAll('.js-local-time').forEach(function (el) {
+    var d = new Date(el.getAttribute('data-iso'));
+    if (!isNaN(d.getTime())) el.textContent = d.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
+  });
+  var startsEl = document.getElementById('booking-starts-at');
+  var endsEl = document.getElementById('booking-ends-at');
+  var submitEl = document.getElementById('booking-submit');
+  var selectedEl = document.getElementById('booking-selected-slot');
+  document.querySelectorAll('.js-slot-pick').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.js-slot-pick').forEach(function (b) { b.classList.remove('btn-sm'); b.classList.add('btn-sm-outline'); });
+      btn.classList.remove('btn-sm-outline'); btn.classList.add('btn-sm');
+      startsEl.value = btn.getAttribute('data-starts');
+      endsEl.value = btn.getAttribute('data-ends');
+      submitEl.disabled = false;
+      // The button itself only shows a bare time now (the day/date lives in
+      // its section heading), so the confirmation line needs the full date
+      // back — it's the only place left the picked day is still visible.
+      var picked = new Date(startsEl.value);
+      var full = isNaN(picked.getTime()) ? btn.querySelector('.js-local-time').textContent
+        : picked.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      selectedEl.textContent = 'Selected: ' + full;
+    });
+  });
+})();
+</script>
+{{end}}
+{{define "booking_new.html"}}{{template "base" .}}{{end}}

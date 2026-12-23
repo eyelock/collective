@@ -1,0 +1,78 @@
+{{/* ── Forum live-update fragments (ADR-0141, Slice 1a: polling rung) ──────────
+     discussion_message  — one message card, extracted from discussion_detail.html
+                            so the poll endpoint can render a single new message
+                            and append it to the thread.
+     live_poller         — the element that polls /discussions/{id}/messages?since=
+                            every N seconds and appends new messages. Re-rendered
+                            out-of-band on each poll so its `since` cursor advances.
+     discussion_messages_fragment — the poll response: new message cards + the OOB
+                            poller carrying the advanced cursor.
+     Like every templates/partials/*.html file these are parsed into every page's
+     template set, so both the page and the htmx fragment endpoint render them. */}}
+
+{{define "discussion_message"}}
+  <article class="col-turn">
+    <div>
+      {{if index . "author_agent_name"}}
+        <span class="col-turn-author"><code>{{index . "author_agent_name"}}</code> <span class="col-pill col-pill-agent">agent</span></span>
+      {{else if index . "author_username"}}
+        <span class="col-turn-author"><code>{{index . "author_username"}}</code></span>
+      {{else}}
+        {{/* Inbound stub from a still-unmapped external author (ADR-0066): show the
+             handle with a sourced badge (ADR-0135). A handle that resolves to a
+             member arrives as author_username above. */}}
+        <span class="col-turn-author"><code>{{index . "author_external"}}</code> <span class="col-pill">{{with index . "author_source"}}{{.}}{{else}}external{{end}}</span></span>
+      {{end}}
+      <span class="col-turn-time">{{index . "posted_at"}}</span>
+    </div>
+    <div class="col-turn-body">{{markdown (index . "body")}}</div>
+  </article>
+{{end}}
+
+{{define "live_poller"}}
+  {{/* sse:message = instant fetch on a live-update ping (ADR-0141); every Ns is
+       the automatic fallback when SSE is unavailable. Both use the same cursor,
+       so a redundant fire just returns no new messages. */}}
+  {{/* Invisible: just the hx machinery. The visible indicator (#live-status)
+       lives outside this element so the OOB swaps don't reset it. */}}
+  <div id="live-poller"{{if .OOB}} hx-swap-oob="true"{{end}}
+       hx-get="/discussions/{{.DiscussionID}}/messages?since={{.NextCursor}}"
+       hx-trigger="sse:message, every {{.PollSeconds}}s"
+       hx-target="#messages"
+       hx-swap="beforeend"></div>
+{{end}}
+
+{{define "discussion_messages_fragment"}}
+{{range .Messages}}{{template "discussion_message" .}}{{end}}
+{{template "live_poller" .}}
+{{end}}
+
+{{/* ── "Load older messages" (#601) ─────────────────────────────────────────
+     Independent of the live-poll cursor above: a manual click, backward
+     direction, own ?before= cursor. load_older_control renders either from
+     DiscussionDetailPage (the initial page render) or discussionOlderFragment
+     (a click's response) — both carry DiscussionID/HasOlder/OlderCursor.
+     Clicking replaces itself (outerHTML) with a new control + the older
+     cards, so the control always stays the FIRST child of #messages — every
+     click loads one page further back. col-scroll-anchor (collective.css)
+     marks the trigger for the small JS scroll-anchor fix in
+     discussion_detail.html (prepending content above the viewport would
+     otherwise jump the reader's scroll position). */}}
+{{define "load_older_control"}}
+  {{if .HasOlder}}
+    <div id="load-older" class="col-load-older">
+      <button type="button" class="btn-sm-outline col-scroll-anchor"
+              hx-get="/discussions/{{.DiscussionID}}/messages/older?before={{.OlderCursor}}"
+              hx-target="#load-older" hx-swap="outerHTML">
+        {{icon "chevronUp"}} Load older messages
+      </button>
+    </div>
+  {{else}}
+    <div id="load-older" class="col-load-older-end"><small>Start of conversation</small></div>
+  {{end}}
+{{end}}
+
+{{define "discussion_older_fragment"}}
+{{template "load_older_control" .}}
+{{range .Messages}}{{template "discussion_message" .}}{{end}}
+{{end}}

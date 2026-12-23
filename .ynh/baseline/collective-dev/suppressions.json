@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "harness": "collective-dev",
+  "sensor": "suppressions",
+  "recorded_at": "2026-08-30T13:58:27Z",
+  "status": "fail",
+  "count": 17,
+  "total": 22,
+  "fingerprints": [
+    "146e5f0c91a6",
+    "2d0b2ccde8e9",
+    "45f91e224898",
+    "49d05d9e5b52",
+    "4d4e9896bf8b",
+    "5c63ebd6ba65",
+    "6d86c7432193",
+    "72a49d75e6b9",
+    "8c8188a30928",
+    "9800f9721b90",
+    "b5d76d8a5bec",
+    "bb8164735fe9",
+    "cb8f6296d6f2",
+    "d221f325d1d3",
+    "f5780130b5dc",
+    "f7962142a787",
+    "fa613f7daa02"
+  ]
+}

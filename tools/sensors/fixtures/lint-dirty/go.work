@@ -1,0 +1,5 @@
+go 1.25.0
+
+// Its own workspace, so Go resolves this fixture against itself rather than
+// walking up to the repository's go.work and refusing the module.
+use ./badpkg

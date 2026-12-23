@@ -1,0 +1,89 @@
+{{define "content"}}
+{{/* Context directory (ADR-0096) — find a context to open. ONE filterable list
+     of every openable context: members (Partner / Associate, ADR-0077) and live
+     agents (partner-owned or collective-scoped, ADR-0094). Filters navigate
+     (?filter=) over one body — no separate panel per filter (the ADR-0092
+     one-surface lesson) — styled as Basecoat tabs. Built from the
+     live registry, so every row resolves by construction — no dead links.
+
+     This is NOT the Network page: Network curates your private rolodex +
+     associate edges (management verbs); this is read-only "open a context". They
+     cross-link, never merge — contractor cards live on Network. */}}
+
+<hgroup>
+  <h1 style="margin:0">Directory <span class="col-stream-faded">· find a context to open</span></h1>
+  <p class="col-muted" style="margin:0">Everyone and everything you can open a context with — the
+  collective's Partners and Associates, and every live agent. To curate your own
+  relationships — contacts, associate notes, bringing people on board — head to
+  <a href="/network">Network</a>.</p>
+</hgroup>
+<div class="col-page-actions">
+  <input type="search" class="input col-list-search" data-list-search="#directory-list"
+         data-search-empty="#directory-empty" placeholder="Search by name…"
+         aria-label="Search the directory">
+  <span class="badge-secondary col-count">{{len .Entries}}</span>
+</div>
+
+{{range .Notes}}<div class="alert alert-warning" role="note">{{icon "warning"}}<section><p>{{.}}</p></section></div>{{end}}
+
+{{/* The unfiltered "All" view is a defensive-cap render (#599, CONTRIBUTING.md):
+     first page of each source, no page-N nav. A single-tier filter (below)
+     pages the full set for real — this note points there instead of pretending
+     "All" is complete. */}}
+{{if .Capped}}
+<p class="col-muted">Showing the first page of people and agents. For the full,
+paged list, use the <a href="/directory?filter=partners">Partners</a>,
+<a href="/directory?filter=associates">Associates</a>, or
+<a href="/directory?filter=agents">Agents</a> filter.</p>
+{{end}}
+
+{{/* Filter row: type/tier as navigating tabs that set ?filter=. Each shows
+     its live count. */}}
+<div class="tabs w-full" id="directory-filter-tabs">
+<nav role="tablist" aria-label="Filter the directory">
+  <a role="tab" aria-selected="{{if eq .Filter ""}}true{{else}}false{{end}}" href="/directory">All <span class="badge-secondary col-count">{{.CountAll}}</span></a>
+  <a role="tab" aria-selected="{{if eq .Filter "partners"}}true{{else}}false{{end}}" href="/directory?filter=partners">Partners <span class="badge-secondary col-count">{{.CountPartners}}</span></a>
+  <a role="tab" aria-selected="{{if eq .Filter "associates"}}true{{else}}false{{end}}" href="/directory?filter=associates">Associates <span class="badge-secondary col-count">{{.CountAssociates}}</span></a>
+  <a role="tab" aria-selected="{{if eq .Filter "agents"}}true{{else}}false{{end}}" href="/directory?filter=agents">Agents <span class="badge-secondary col-count">{{.CountAgents}}</span></a>
+</nav>
+</div>
+
+<div class="card">
+<section>
+<div id="directory-list">
+{{range .Entries}}
+  {{/* Every row links to its opened context (Href is built server-side):
+       people → /people/<handle>, agents → /agents/<owner|collective>/<name>
+       (ADR-0098). ?from=directory marks this page as the provenance. */}}
+  <article data-search-item class="col-directory-row">
+    <div class="col-directory-main">
+      <a href="{{.Href}}?from=directory" class="col-directory-name"><strong>{{.Display}}</strong></a>
+      {{if eq .Kind "agent"}}
+        {{if eq .Tier "collective"}}
+          <small class="col-muted">collective agent</small>
+        {{else if .Owner}}
+          <small class="col-muted">agent · by {{.Owner}}</small>
+        {{else}}
+          <small class="col-muted">agent</small>
+        {{end}}
+      {{end}}
+    </div>
+    <span class="col-directory-badge">
+      {{if eq .Kind "person"}}
+        {{tierBadge .Tier}}
+      {{else}}
+        {{if eq .Tier "collective"}}<span class="col-pill col-pill-collective">Collective agent</span>
+        {{else}}<span class="col-pill col-pill-agent">Agent</span>{{end}}
+      {{end}}
+    </span>
+  </article>
+{{else}}
+  <section class="empty"><header><h3>Nothing to open yet.</h3><p>When the collective has members or live agents you can open a context with, they'll appear here.</p></header></section>
+{{end}}
+</div>
+{{template "pager" .Pager}}
+<section id="directory-empty" class="empty" style="display:none"><header><h3>No one matches your search.</h3></header></section>
+</section>
+</div>
+{{end}}
+{{define "directory.html"}}{{template "base" .}}{{end}}

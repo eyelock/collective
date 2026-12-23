@@ -1,0 +1,308 @@
+// Bronze smoke-run eval engine (ADR-0156, S2b). The gateway owns this because it
+// already owns the metered agent runtime (ADR-0061/0117), the workspace-key
+// decryption, and the ADR-0137 skill injection — a Bronze run is those three
+// composed, not a new execution path.
+//
+// Bronze = the skill passes libs/skillspec (ADR-0081) AND one live smoke run on a
+// neutral eval-harness persona, with ONLY the graded skill injected, loads the
+// skill and returns a sensible (non-empty, non-error) result. On-demand (the
+// Partner clicks Run), Partner-billed via the normal ADR-0119 resolution.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/eyelock/collective/libs/httpx"
+	"github.com/eyelock/collective/libs/skillspec"
+	"github.com/eyelock/collective/services/gateway/internal/authctx"
+)
+
+// handleEvalRunSubmit dispatches POST /v1/skills/{id}/evals/runs on the body's
+// tier field (ADR-0157 wave 4 — the tier is an attribute of the run being
+// created, not a sub-collection). The body is re-wrapped before delegating so
+// the tier handlers can still read their own fields (silver's optional model
+// pin rides the same body).
+//
+//	@Summary      Submit an eval run
+//	@Description  Body {"tier": "bronze"|"silver", ...}. Bronze runs synchronously (200 with the result); silver enqueues a background run (202).
+//	@Tags         skills
+//	@Accept       json
+//	@Produce      json
+//	@Security     BearerAuth
+//	@Param        id  path  string  true  "skill id"
+//	@Router       /v1/skills/{id}/evals/runs [post]
+func (s *server) handleEvalRunSubmit(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "unreadable body"})
+		return
+	}
+	var req struct {
+		Tier string `json:"tier"`
+	}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &req)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	switch req.Tier {
+	case "bronze":
+		s.handleSkillBronze(w, r)
+	case "silver":
+		s.handleSilverRun(w, r)
+	default:
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": `tier is required: "bronze" or "silver"`})
+	}
+}
+
+// evalHarnessPrompt is the neutral persona the smoke run uses, so the grade
+// reflects the SKILL, not whatever agent persona it happens to ride.
+const evalHarnessPrompt = "You are a skill evaluation harness. Apply the skill you have been given to the user's request and respond as that skill directs."
+
+// skillEvalRow is one skill_evals attempt written by a Bronze run.
+type skillEvalRow struct {
+	SkillID      string
+	CollectiveID string
+	Kind         string
+	Status       string
+	SkillLoaded  bool
+	Prompt       string
+	Output       string
+	Detail       string
+	TotalTokens  int
+	KeySource    string
+	RunBy        string
+	// Vendor/Model are the resolved LLM that produced this run (ADR-0146 §4 —
+	// every eval row, at every tier, records which model backed it).
+	Vendor string
+	Model  string
+	// ContentHash is the skill's content hash (libs/skills.ContentHash) as of
+	// this run — the grade staleness check compares it to the skill's current
+	// hash to flag a passing badge that no longer reflects the skill as it
+	// stands (ADR-0148 §1).
+	ContentHash string
+}
+
+// skillEvalStore persists eval attempts. A seam so the Bronze handler can be
+// unit-tested without Postgres.
+type skillEvalStore interface {
+	InsertSkillEval(ctx context.Context, row skillEvalRow) (string, error)
+	// CurrentContentHash reads the skill's content hash right now (ADR-0148
+	// §1) — a seam (not a direct s.db call) so Bronze stays unit-testable
+	// with a fake, matching ADR-0036.
+	CurrentContentHash(ctx context.Context, skillID, collectiveID string) (hash string, found bool, err error)
+}
+
+// evalSkillLoader loads + decrypts one skill for the Bronze eval. A seam so the
+// handler can be unit-tested without Postgres.
+type evalSkillLoader interface {
+	loadSkillForEval(ctx context.Context, skillID, collectiveID string) (evalSkillData, bool)
+}
+
+// evalSkillData is the decrypted skill a Bronze run needs.
+type evalSkillData struct {
+	ID          string
+	Name        string
+	Body        string
+	WorkspaceID string
+	RuntimeMode string
+	Frontmatter json.RawMessage
+}
+
+// smokePrompt derives a generic exercise from the skill's description, so the run
+// is representative without the author scripting one. Falls back to a neutral ask.
+func smokePrompt(frontmatter json.RawMessage) string {
+	var fm struct {
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(frontmatter, &fm)
+	if d := strings.TrimSpace(fm.Description); d != "" {
+		return "A user needs help with the following. Use your skill to respond.\n\n" + d
+	}
+	return "Demonstrate this skill on a representative task."
+}
+
+// BronzeResult is the JSON the Bronze endpoint returns + the shape the web panel
+// renders ("here's what it did").
+type BronzeResult struct {
+	Status      string `json:"status"` // passed | failed | error
+	SkillLoaded bool   `json:"skill_loaded"`
+	Prompt      string `json:"prompt"`
+	Output      string `json:"output"`
+	Detail      string `json:"detail"`
+	Model       string `json:"model"`
+	Vendor      string `json:"vendor"`
+	TotalTokens int    `json:"total_tokens"`
+	KeySource   string `json:"key_source"`
+	EvalID      string `json:"eval_id"`
+}
+
+// handleSkillBronze runs an on-demand Bronze smoke run for a skill (ADR-0156).
+//
+// POST /v1/skills/{id}/bronze
+func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
+	callerID := authctx.PartnerID(r.Context())
+	if callerID == "" {
+		httpx.RespondJSON(w, http.StatusInternalServerError, BronzeResult{Status: "error", Detail: "no caller identity"})
+		return
+	}
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	if _, err := uuid.Parse(skillID); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, BronzeResult{Status: "error", Detail: "invalid skill id"})
+		return
+	}
+
+	sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
+	if !ok {
+		httpx.RespondJSON(w, http.StatusNotFound, BronzeResult{Status: "error", Detail: "skill not found in this collective"})
+		return
+	}
+
+	// Gate 1 — skillspec conformance (the "valid" half of Bronze, ADR-0081).
+	var fm map[string]any
+	_ = json.Unmarshal(sk.Frontmatter, &fm)
+	res := skillspec.ValidateParts(sk.Name, fm, []byte(sk.Body), sk.Name)
+	if !res.OK() {
+		out := BronzeResult{Status: "failed", Detail: "Doesn't pass the skill spec yet: " + res.Summary()}
+		out.EvalID = s.recordEval(r.Context(), sk, collectiveID, callerID, out, smokePrompt(sk.Frontmatter))
+		httpx.RespondJSON(w, http.StatusOK, out)
+		return
+	}
+
+	// Gate 2 — one live smoke run on the neutral harness with ONLY this skill
+	// injected (ADR-0137), exactly as a real run would compose it.
+	prompt := smokePrompt(sk.Frontmatter)
+	skillsContext := composeOneSovereignSkill(r.Context(), sk, authctx.CollectiveSlug(r.Context()), s.nativeCap)
+
+	harness := registryAgent{
+		Name:          "skill-eval-harness",
+		OwnerPartner:  callerID, // bill + model-resolve to the triggering Partner
+		SystemPrompt:  evalHarnessPrompt,
+		ResponseField: "answer",
+	}
+	resolved := s.resolveLLM(r.Context(), harness, collectiveID, callerID, "")
+	payload, _ := json.Marshal(map[string]string{"query": prompt})
+	body, status, llmResp := invokeAgent(r.Context(), s.llm, s.logger, harness, payload, resolved, skillsContext)
+
+	out := BronzeResult{Prompt: prompt, SkillLoaded: skillsContext != ""}
+	switch {
+	case status != "ok" || llmResp == nil:
+		out.Status = "error"
+		out.Detail = "The smoke run couldn't complete — " + extractEvalError(body)
+	case !out.SkillLoaded:
+		// The skill resolved to a non-injected mode (e.g. Native, deferred) — it
+		// can't be smoke-run on the Sovereign path yet.
+		out.Status = "failed"
+		out.Detail = "The skill didn't load into the run (its runtime mode isn't executable on-platform yet)."
+	default:
+		out.Status = "passed"
+		out.Output = firstN(extractEvalText(body, "answer"), 1200)
+		out.Model, out.Vendor = llmResp.Model, llmResp.Vendor
+		out.TotalTokens = llmResp.Tokens.Total
+		out.KeySource = llmResp.KeySource
+	}
+
+	// Meter the spend (ADR-0117) when the model actually ran.
+	if llmResp != nil {
+		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, sk.ID, "bronze", llmResp)
+	}
+	out.EvalID = s.recordEval(r.Context(), sk, collectiveID, callerID, out, prompt)
+	httpx.RespondJSON(w, http.StatusOK, out)
+}
+
+// recordEval persists the attempt; best-effort (a storage miss still returns the
+// run result to the Partner — the grade just won't stick).
+func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID, callerID string, out BronzeResult, prompt string) string {
+	if s.skillEvals == nil {
+		return ""
+	}
+	hash, _, herr := s.skillEvals.CurrentContentHash(ctx, sk.ID, collectiveID)
+	if herr != nil {
+		s.logger.Warn("eval: content hash lookup failed", "err", herr, "skill", sk.Name)
+	}
+	id, err := s.skillEvals.InsertSkillEval(ctx, skillEvalRow{
+		SkillID: sk.ID, CollectiveID: collectiveID, Kind: "bronze",
+		Status: out.Status, SkillLoaded: out.SkillLoaded, Prompt: prompt,
+		Output: out.Output, Detail: out.Detail, TotalTokens: out.TotalTokens,
+		KeySource: out.KeySource, RunBy: callerID,
+		Vendor: out.Vendor, Model: out.Model, ContentHash: hash,
+	})
+	if err != nil {
+		s.logger.Error("eval: record skill_eval failed", "err", err, "skill", sk.Name)
+		return ""
+	}
+	return id
+}
+
+// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117). Mirrors the
+// concierge emit; agent/owner left NULL (the cost is the Partner's eval click).
+// skillID/evalKind (ADR-0146 amends 0117/0118) let the Gold spend cap query
+// per-skill, per-tier eval spend — omit (empty string) where the skill/kind
+// isn't known or doesn't apply.
+func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, skillID, evalKind string, resp *LLMResponse) {
+	id := uuid.New().String()
+	payload := map[string]any{
+		"outbox_id":          id,
+		"collective_id":      collectiveID,
+		"source":             "eval",
+		"vendor":             resp.Vendor,
+		"model":              resp.Model,
+		"key_source":         resp.KeySource,
+		"input_tokens":       resp.Tokens.Input,
+		"cache_write_tokens": resp.Tokens.CacheWrite,
+		"cache_read_tokens":  resp.Tokens.CacheRead,
+		"output_tokens":      resp.Tokens.Output,
+		"caller_partner":     callerID,
+		"occurred_at":        time.Now().UTC().Format(time.RFC3339Nano),
+		"skill_id":           skillID,
+		"eval_kind":          evalKind,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	if err := s.outbox.InsertOutbox(ctx, id, collectiveID, "llm.usage", b); err != nil {
+		s.logger.Error("eval llm.usage emit failed", "err", err)
+	}
+}
+
+func firstN(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+// extractEvalText pulls the response field out of invokeAgent's JSON body.
+func extractEvalText(body json.RawMessage, field string) string {
+	var m map[string]any
+	if json.Unmarshal(body, &m) != nil {
+		return ""
+	}
+	if v, ok := m[field].(string); ok {
+		return v
+	}
+	return ""
+}
+
+// extractEvalError pulls a human error out of invokeAgent's error body.
+func extractEvalError(body json.RawMessage) string {
+	var m map[string]any
+	if json.Unmarshal(body, &m) == nil {
+		if e, ok := m["error"].(string); ok && e != "" {
+			return e
+		}
+	}
+	return "the model returned no usable result"
+}

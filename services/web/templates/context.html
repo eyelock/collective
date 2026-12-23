@@ -1,0 +1,167 @@
+{{define "content"}}
+{{/* Screen 2 — a Context, opened (ADR-0073): a person you step into. Their public
+     side (published agents) sits beside every collaboration between you two, each
+     summarising its payload. The rows reuse the shared .col-stream grid (without
+     the Person column — every row here is the same person), so columns line up
+     with Home. Read-only prototype; the "Start something ▾" button is
+     presentational, the within-context medium chips are real links. */}}
+<style>
+  .col-ctx-sub { color:var(--pico-muted-color); margin:0.1rem 0 0; }
+  .col-ctx-bio { color:var(--pico-muted-color); max-width:60ch; margin:0.4rem 0 0; }
+  .col-ctx-section-title { margin:1.5rem 0 0.5rem; font-size:1rem; color:var(--pico-muted-color); text-transform:uppercase; letter-spacing:0.05em; }
+  .col-ctx-public { list-style:none; padding:0; margin:0; }
+  .col-ctx-public li { padding:0.5rem 0.2rem; border-bottom:1px solid var(--pico-muted-border-color); }
+  .col-ctx-public li:first-child { border-top:1px solid var(--pico-muted-border-color); }
+  .col-ctx-public .name { font-weight:600; }
+  .col-ctx-public .desc { color:var(--pico-muted-color); font-size:var(--col-fs-sm); }
+</style>
+
+<hgroup>
+  {{/* Back to wherever the user came from — the ?from= provenance (ADR-0098). */}}
+  <p style="margin:0"><a href="{{.From.BackHref}}" class="col-stream-faded">← {{.From.BackLabel}}</a></p>
+  <h1 style="margin:0.2rem 0 0">
+    {{with .View.DisplayName}}{{.}}{{else}}{{.View.Handle}}{{end}}
+    {{if .View.DisplayName}}<span class="col-stream-faded" style="font-weight:400">· {{.View.Handle}}</span>{{end}}
+  </h1>
+  <p class="col-ctx-sub">{{len .View.Collabs}} collaboration{{if ne (len .View.Collabs) 1}}s{{end}}</p>
+</hgroup>
+<div class="col-page-actions">
+  {{/* Schedule spine (ADR-0162): book time directly against this person's
+       availability. */}}
+  {{if .View.Found}}<a href="/people/{{.View.Handle}}/book" class="btn-sm-outline">{{icon "check"}} Book time</a>{{end}}
+  {{/* Real "Start something" menu, pre-selecting this person as counterparty. */}}
+  {{template "start-menu" dict "With" .View.Handle}}
+</div>
+
+{{range .Notes}}<div class="alert alert-warning" role="note">{{icon "warning"}}<section><p>{{.}}</p></section></div>{{end}}
+
+{{if not .View.Found}}
+  <div class="card">
+  <section>
+    <section class="empty"><header><h3>We couldn't find “{{.View.Handle}}”.</h3><p>They may not be a member of this collective, or their profile is private.
+      <a href="{{.From.BackHref}}">Back to {{.From.BackLabel}} →</a></p></header></section>
+  </section>
+  </div>
+{{else}}
+
+  {{with .View.Bio}}<p class="col-ctx-bio">{{.}}</p>{{end}}
+
+  {{/* Our relationship — the durable associate edge (ADR-0077), managed where the
+       relationship lives (ADR-0073: navigate by who it's about). Only when the
+       VIEWER brought this person on board. */}}
+  {{if .Rel}}
+  <section id="relationship" style="margin-top:1.5rem">
+    <h2 class="col-ctx-section-title">Our relationship</h2>
+    <div class="card" style="padding:1rem 1.2rem">
+    <section>
+      <p class="col-muted" style="margin:0 0 0.6rem">
+        Associate since {{shortDate (index .Rel "created_at")}} — a durable relationship; it persists across projects.
+        {{with index .Rel "projects"}}{{if .}}Together on
+          {{range $i, $p := .}}{{if $i}}, {{end}}<a href="/projects/{{index $p "slug"}}">{{index $p "display_name"}}</a>{{end}}.{{end}}{{end}}
+        {{with index .Rel "shared_agents"}}{{if .}}Agents shared:
+          {{range .}}<span class="col-pill col-pill-agent">{{index . "agent_name"}}</span> {{end}}{{end}}{{end}}
+      </p>
+
+      <form class="form" method="post" action="/network/edges/{{index .Rel "edge_id"}}/annotate" style="margin:0 0 0.8rem">
+        <input type="hidden" name="return_to" value="/people/{{.View.Handle}}?from={{.From.Token}}#relationship">
+        <div class="field">
+          <label class="label" for="rel-annotation">Your private note <small>(only you see this)</small></label>
+          <textarea class="textarea" id="rel-annotation" name="annotation" rows="2" placeholder="how you work together">{{index .Rel "annotation"}}</textarea>
+        </div>
+        <button type="submit" class="btn-sm">{{icon "check"}} Save note</button>
+        <a href="/network/edges/{{index .Rel "edge_id"}}/messages" role="button" class="btn-sm-outline">Messages →</a>
+      </form>
+
+      <details>
+        <summary class="col-muted">Nominate as Partner…</summary>
+        <form class="form" method="post" action="/network/nominate" style="margin-top:0.6rem">
+          <input type="hidden" name="username" value="{{.View.Handle}}">
+          <input type="hidden" name="return_to" value="/people/{{.View.Handle}}?from={{.From.Token}}#relationship">
+          <div class="field">
+            <label class="label" for="nominate-rationale">Why should {{with .View.DisplayName}}{{.}}{{else}}they{{end}} become a Partner?</label>
+            <textarea class="textarea" id="nominate-rationale" name="rationale" rows="2" placeholder="what they bring to the collective"></textarea>
+          </div>
+          <button type="submit" class="btn-sm">{{icon "userPlus"}} Nominate</button>
+          <small class="col-muted">Nominations are reviewed on the <a href="/nominations">nominations page</a>.</small>
+        </form>
+      </details>
+
+      <details style="margin-top:0.6rem">
+        <summary class="col-muted">Remove from my network…</summary>
+        <form class="form" method="post" action="/network/edges/{{index .Rel "edge_id"}}/remove"
+              onsubmit="return confirm('Remove {{with .View.DisplayName}}{{.}}{{else}}{{.View.Handle}}{{end}} from your network? This is a relationship-level act — it revokes everything you granted them.')"
+              style="margin-top:0.6rem">
+          <input type="hidden" name="return_to" value="/network">
+          <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove from my network</button>
+        </form>
+      </details>
+    </section>
+    </div>
+  </section>
+  {{end}}
+
+  {{/* Publicly — their published agents. */}}
+  <h2 class="col-ctx-section-title">Publicly</h2>
+  <div class="card">
+  <section>
+  {{if .View.PublicAgents}}
+    <ul class="col-ctx-public">
+      {{range .View.PublicAgents}}
+        <li>
+          <span class="name">{{.name}}</span>
+          {{with .description}}<div class="desc col-mddesc">{{markdown .}}</div>{{end}}
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <section class="empty"><header><h3>Nothing public yet.</h3><p>When {{.View.Handle}} publishes an agent, it shows up here.</p></header></section>
+  {{end}}
+  </section>
+  </div>
+
+  {{/* Between you & them — the shared collaborations, as home-style rows. */}}
+  <h2 class="col-ctx-section-title">Between you &amp; {{.View.Handle}}</h2>
+
+  {{/* Within-context medium filter. Navigating tabs that set ?medium= (and
+       clear it when the active tab is re-clicked). Each carries from=
+       through so filtering never resets provenance (ADR-0098). */}}
+  <div class="tabs w-full col-tabs-labeled" id="context-medium-tabs" style="margin:0.5rem 0;" data-no-hash>
+  <span class="col-stream-faded">within {{.View.Handle}}:</span>
+  <nav role="tablist" aria-label="Filter by medium">
+    <a role="tab" aria-selected="{{if eq .Medium "talk"}}true{{else}}false{{end}}"
+       href="/people/{{.View.Handle}}?from={{.From.Token}}{{if ne .Medium "talk"}}&medium=talk{{end}}">💬 Discuss</a>
+    <a role="tab" aria-selected="{{if eq .Medium "tasks"}}true{{else}}false{{end}}"
+       href="/people/{{.View.Handle}}?from={{.From.Token}}{{if ne .Medium "tasks"}}&medium=tasks{{end}}">☑ Tasks</a>
+    <a role="tab" aria-selected="{{if eq .Medium "store"}}true{{else}}false{{end}}"
+       href="/people/{{.View.Handle}}?from={{.From.Token}}{{if ne .Medium "store"}}&medium=store{{end}}">🗃 Store</a>
+    <a role="tab" aria-selected="{{if eq .Medium "schedule"}}true{{else}}false{{end}}"
+       href="/people/{{.View.Handle}}?from={{.From.Token}}{{if ne .Medium "schedule"}}&medium=schedule{{end}}">📅 Schedule</a>
+  </nav>
+  </div>
+
+  {{if .View.Collabs}}
+    <ul class="col-stream is-nopers">
+      {{range .View.Collabs}}
+        <li class="col-stream-row" data-search-item>
+          <span class="col-stream-dot {{if .NeedsMe}}is-needs{{else if .FromMe}}is-waiting{{end}}"
+                data-tooltip="{{if .NeedsMe}}Your move{{else if .FromMe}}Waiting on others{{else}}—{{end}}" aria-hidden="true"></span>
+          <span class="col-stream-title"><a href="{{.Href}}"><strong>{{.Title}}</strong></a></span>
+          <span class="col-stream-media" aria-label="media">
+            {{if .HasMedium "talk"}}💬{{end}}{{if .HasMedium "tasks"}}☑{{end}}{{if .HasMedium "store"}}🗃{{end}}{{if .HasMedium "schedule"}}📅{{end}}
+          </span>
+          <span class="col-stream-depth">{{.Depth}}</span>
+          <span class="col-stream-state">{{statusPill .State}}</span>
+          <span class="col-stream-when" data-tooltip="{{.Updated}}">{{shortDate .Updated}}</span>
+          <span class="col-stream-meta">{{.Summary}}</span>
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <section class="empty"><header><h3>Nothing between you yet.</h3><p>
+      {{if .Medium}}No {{.Medium}} with {{.View.Handle}} — try another medium above.
+      {{else}}When you start a question, review, task or project with {{.View.Handle}}, it collects here.{{end}}</p></header></section>
+  {{end}}
+
+{{end}}
+{{end}}
+{{define "context.html"}}{{template "base" .}}{{end}}

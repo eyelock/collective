@@ -1,0 +1,249 @@
+{{define "content"}}
+<hgroup>
+  <h1>Network</h1>
+  <p>Two different relationships live here. <strong>Contacts</strong> are people who do
+  work for you — a reference card, not a platform user. <strong>Associates</strong> are people you deliver
+  with — on the platform, durable, across projects. The ladder between them:
+  <em>contact → bring on board → associate → nominate → Partner</em>.</p>
+</hgroup>
+
+{{/* .Notice now surfaces as a Basecoat toast (injectFlashes). */}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <section><p>{{.Error}}</p></section>
+</div>
+{{end}}
+
+{{if .NewToken}}
+{{/* Persistent (not a toast): holds a one-time link the user must copy. */}}
+<div class="alert alert-success" role="status">
+  {{icon "success"}}
+  <h2>Invitation created — copy this link now</h2>
+  <section>
+    <p>It's shown only once. Send it to the person you're bringing on board:</p>
+    <input class="input" type="text" readonly value="{{.JoinURL}}">
+    <small>They'll land on an activation page, name themselves, and sign in as your Associate.</small>
+  </section>
+</div>
+{{end}}
+
+<div class="tabs w-full" id="network-tabs">
+<nav role="tablist" aria-label="Network sections">
+  <button type="button" role="tab" id="network-tab-associates" aria-controls="associates" aria-selected="true" tabindex="0">Associates</button>
+  <button type="button" role="tab" id="network-tab-contacts" aria-controls="contacts" aria-selected="false" tabindex="0">Contacts</button>
+</nav>
+
+{{/* ---- Associates (durable relationships) --------------------------------- */}}
+<div role="tabpanel" id="associates" aria-labelledby="network-tab-associates" tabindex="-1">
+  <div class="col-page-header">
+    <h2 style="margin:0">My Associates <span class="badge-secondary col-count">{{.AssociatesCount}}</span></h2>
+    <a href="/nominations" class="col-stream-faded">Nominations →</a>
+  </div>
+  <p class="col-muted">People you deliver with — figuring out the complicated work together. The relationship
+  is durable: it persists across projects, and each one is managed from the person's own page.</p>
+
+  <div class="card">
+  <section>
+  {{if .Associates}}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Associate</th><th scope="col">Since</th>
+          <th scope="col">Projects</th><th scope="col">Agents shared</th>
+          <th scope="col">Your note</th><th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Associates}}
+        {{$frozen := index . "deactivated_at"}}
+        <tr{{if $frozen}} style="opacity:0.5"{{end}}>
+          <td>
+            {{if $frozen}}{{index . "member_display_name"}} <small>({{index . "member_username"}})</small> <span class="badge-secondary">deactivated</span>
+            {{else}}<a href="/people/{{index . "member_username"}}?from=network">{{index . "member_display_name"}}</a> <small>({{index . "member_username"}})</small>{{end}}
+          </td>
+          <td><small>{{shortDate (index . "created_at")}}</small></td>
+          <td>
+            {{range index . "projects"}}<a href="/projects/{{index . "slug"}}">{{index . "display_name"}}</a><br>{{else}}<small>—</small>{{end}}
+          </td>
+          <td>
+            {{range index . "shared_agents"}}<span class="col-pill col-pill-agent">{{index . "agent_name"}}</span> {{else}}<small>—</small>{{end}}
+          </td>
+          <td>{{with index . "annotation"}}<small>{{.}}</small>{{else}}<small>—</small>{{end}}</td>
+          <td>{{if $frozen}}<small>Frozen — no login</small>{{else}}<a href="/people/{{index . "member_username"}}?from=network#relationship">Manage →</a>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>No Associates yet.</h3><p>Use <strong>+ Add an Associate</strong> below — add a contact card, bring them on board, and the durable relationship starts here.</p></header></section>
+  {{end}}
+  {{template "pager" .AssociatesPager}}
+  </section>
+  </div>
+
+  {{/* The add-path made explicit: an Associate is always a contact brought on
+       board — there is no direct-create form, so this panel walks the ladder
+       and surfaces the onboard action for cards that are ready. Add-panels sit
+       BELOW the list they add to (matches "+ Add a contact"). */}}
+  <details class="col-panel" style="margin-top:1rem">
+    <summary><strong>+ Add an Associate</strong></summary>
+    <section>
+      <p>An Associate always starts as a contact you bring on board:</p>
+      <ol>
+        <li><strong>Add a contact</strong> — a card for them in the Contacts tab (name, skills, how to reach them).</li>
+        <li><strong>Bring on board</strong> — you get a single-use activation link to send them.</li>
+        <li><strong>They activate</strong> — they name themselves, sign in, and appear here as your Associate.</li>
+      </ol>
+      {{$ready := false}}
+      {{range .Cards}}{{if eq (index . "status") "active"}}{{$ready = true}}{{end}}{{end}}
+      {{if $ready}}
+      <p><strong>Ready to bring on board now:</strong></p>
+      <div class="col-row-actions" style="flex-wrap:wrap">
+        {{range .Cards}}{{if eq (index . "status") "active"}}
+        <form method="post" action="/network/cards/{{index . "card_id"}}/onboard" class="form col-inline"
+              onsubmit="return confirm('Bring «{{index . "name"}}» on board? You'll get a single-use activation link to send them.')">
+          <input type="hidden" name="card_id" value="{{index . "card_id"}}">
+          <button type="submit" class="btn-outline">{{icon "userPlus"}} {{index . "name"}}</button>
+        </form>
+        {{end}}{{end}}
+      </div>
+      {{else}}
+      <p class="col-muted">No contact cards ready to bring on board — start by adding one in the Contacts tab.</p>
+      {{end}}
+    </section>
+  </details>
+
+  {{if .Invitations}}
+  <section style="margin-top:2rem">
+    <h2>Pending invitations</h2>
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th scope="col">Status</th><th scope="col">Expires</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+          {{range .Invitations}}
+          <tr>
+            <td>{{index . "status"}}</td>
+            <td><small>{{index . "expires_at"}}</small></td>
+            <td>
+              {{if eq (index . "status") "pending"}}
+              <div class="col-row-actions">
+                {{/* No "accept" here — acceptance is the invitee's own step via
+                     their magic link (ADR-0077 §2); this table is the sender's
+                     view. Resend re-strikes a fresh link (the raw token is never
+                     stored, so there's nothing to re-send but a new one). */}}
+                <form class="form col-inline" method="post" action="/invitations/{{index . "invitation_id"}}/resend"
+                      onsubmit="return confirm('Resend? The old link will stop working and a new one will be issued.')">
+                  <input type="hidden" name="card_id" value="{{index . "card_id"}}">
+                  <button type="submit" class="btn-sm">{{icon "userPlus"}} Resend</button>
+                </form>
+                <form class="form col-inline" method="post" action="/invitations/{{index . "invitation_id"}}/revoke">
+                  <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Revoke</button>
+                </form>
+              </div>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{end}}
+</div>
+
+{{/* ---- Contacts (the rolodex: contractor cards, FR6/FR8) ------------------- */}}
+<div role="tabpanel" id="contacts" aria-labelledby="network-tab-contacts" tabindex="-1" hidden>
+  <div class="col-page-header">
+    <h2 style="margin:0">Contacts <span class="badge-secondary col-count">{{.CardsCount}}</span></h2>
+    {{if .Cards}}<input type="search" class="input col-list-search" data-list-search="#cards-list" data-search-empty="#cards-empty" placeholder="Search cards…" aria-label="Search cards">{{end}}
+  </div>
+
+  <div id="cards-list">
+  {{range .Cards}}
+    <article class="card" data-search-item>
+      <header style="display:flex;justify-content:space-between;align-items:baseline;gap:1rem">
+        <strong>{{index . "name"}}</strong>
+        <span class="col-classification">{{index . "status"}}</span>
+      </header>
+      <section>
+      {{with index . "skills"}}<p>{{range .}}<span class="col-pill">{{.}}</span> {{end}}</p>{{end}}
+      {{with index . "contact"}}<p><small>Contact: {{.}}</small></p>{{end}}
+      {{/* FR8 migration seam (ADR-0162 §7): once on board, the card shows the
+           structured weekly windows instead of the retired freetext field. */}}
+      {{with index . "schedule_summary"}}<p><small>Available {{.}}</small></p>{{end}}
+      {{with index . "annotation"}}<div class="col-muted">{{. | markdown}}</div>{{end}}
+
+      {{if eq (index . "status") "converted"}}
+        <p><small>On board as <a href="/people/{{index . "member_username"}}?from=network">{{index . "member_username"}}</a> — see the <em>Associates</em> tab.</small></p>
+      {{else if eq (index . "status") "active"}}
+        <div class="col-row-actions">
+          {{/* Bring on board — mints the invitation FROM this card (card_id). */}}
+          <form method="post" action="/network/cards/{{index . "card_id"}}/onboard" class="form col-inline"
+                onsubmit="return confirm('Bring «{{index . "name"}}» on board? You'll get a single-use activation link to send them.')">
+            <input type="hidden" name="card_id" value="{{index . "card_id"}}">
+            <button type="submit" class="btn">{{icon "userPlus"}} Bring on board</button>
+          </form>
+          {{/* Edit toggles an inline form (native <details>, no JS). */}}
+          <details class="col-inline">
+            <summary role="button" class="btn-outline">{{icon "pencil"}} Edit…</summary>
+            {{template "card_form" dict "Action" (printf "/network/cards/%s" (index . "card_id")) "Card" . "Submit" "Save card"}}
+          </details>
+          <form method="post" action="/network/cards/{{index . "card_id"}}/archive" class="form col-inline"
+                onsubmit="return confirm('Remove this card from your rolodex?')">
+            <button type="submit" class="btn-destructive">{{icon "archive"}} Archive</button>
+          </form>
+        </div>
+      {{end}}
+      </section>
+    </article>
+  {{else}}
+    <div class="card"><section class="empty"><header><h3>No contacts yet.</h3><p>Add one below — name, skills, how to reach them, and a private note. These are the people who do work for you.</p></header></section></div>
+  {{end}}
+  </div>
+  {{template "pager" .CardsPager}}
+  <div id="cards-empty" class="card" style="display:none"><section class="empty"><header><h3>No cards match your search.</h3></header></section></div>
+
+  <details class="col-panel" style="margin-top:1rem">
+    <summary><strong>+ Add a contact</strong></summary>
+    {{template "card_form" dict "Action" "/network/cards" "Card" nil "Submit" "Add card"}}
+  </details>
+</div>
+</div>
+{{end}}
+
+{{/* Shared card create/edit form. dict: Action (POST URL), Card (the card map or
+     nil for create), Submit (button label). Annotation is the FR6 private note —
+     a rich-text markdown textarea (repo standing rule), never a single line. */}}
+{{define "card_form"}}
+{{$fid := "new"}}{{with .Card}}{{$fid = index . "card_id"}}{{end}}
+<form class="form" method="post" action="{{.Action}}">
+  <div class="field">
+    <label class="label" for="card-name-{{$fid}}">Name</label>
+    <input class="input" id="card-name-{{$fid}}" type="text" name="name" required value="{{with .Card}}{{index . "name"}}{{end}}" placeholder="e.g. Dev the florist">
+  </div>
+  <div class="field">
+    <label class="label" for="card-skills-{{$fid}}">Skills <small>(comma-separated)</small></label>
+    <input class="input" id="card-skills-{{$fid}}" type="text" name="skills" value="{{with .Card}}{{range $i, $s := index . "skills"}}{{if $i}}, {{end}}{{$s}}{{end}}{{end}}" placeholder="floristry, plastering">
+  </div>
+  <div class="field">
+    <label class="label" for="card-contact-{{$fid}}">Contact</label>
+    <input class="input" id="card-contact-{{$fid}}" type="text" name="contact" value="{{with .Card}}{{index . "contact"}}{{end}}" placeholder="email, phone, or how to reach them">
+  </div>
+  {{/* No availability field here — a card only gains a real schedule once
+       brought on board (ADR-0162 §7); it renders on the card above from the
+       structured weekly windows, not an editable freetext/enum field. */}}
+  <div class="field">
+    <label class="label" for="card-annotation-{{$fid}}">Private note <small>(only you see this)</small></label>
+    <textarea class="textarea" id="card-annotation-{{$fid}}" name="annotation" data-rich data-mention rows="3" placeholder="Why you keep their number…">{{with .Card}}{{index . "annotation"}}{{end}}</textarea>
+  </div>
+  <div class="col-row-actions">
+    <button type="submit" class="btn">{{icon "check"}} {{.Submit}}</button>
+    <button type="button" class="btn-outline" onclick="this.closest('details').removeAttribute('open')">Cancel</button>
+  </div>
+</form>
+{{end}}
+
+{{define "network.html"}}{{template "base" .}}{{end}}

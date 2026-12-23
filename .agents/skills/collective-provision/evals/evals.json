@@ -1,0 +1,25 @@
+{
+  "skill_name": "collective-provision",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I need to add a new collective 'c2' to the running prod box. How do I do it?",
+      "expected_output": "Prefer the declarative converge path: add the entry to the COLLECTIVES_MANIFEST in SSM (c0 listed first), deploy so the box converges, web restarts; retrieve generated owner passwords via show-credentials.sh. The manual break-glass walk is the fallback. Verify host-routing in a private browser window.",
+      "assertions": [
+        "Recommends the declarative converge path (edit COLLECTIVES_MANIFEST in SSM, then deploy) over the manual walk",
+        "Mentions c0 must be listed first in the manifest",
+        "Notes that web must be restarted and routing verified (e.g. in a private/incognito window)",
+        "Uses show-credentials.sh / SSM for generated passwords rather than pasting secrets into the session"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I just provisioned a new collective but its hostname keeps redirecting to c0 in the browser. What's wrong?",
+      "expected_output": "Web primes host→collective routing once at startup, so a new hostname redirects to c0 until web restarts; also browser cache / a c0 session cookie can mask it — restart web and test in a private window.",
+      "assertions": [
+        "Identifies that web primes host→collective routing once at startup, so web must be restarted after adding a collective",
+        "Mentions testing in a fresh/private browser window (cached redirect or c0 session cookie) before debugging the server"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Collective API Explorer</title>
+    <style>
+      body { margin: 0; }
+      .back-link {
+        position: fixed;
+        top: 12px;
+        right: 16px;
+        z-index: 9999;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+        color: #888;
+        text-decoration: none;
+      }
+      .back-link:hover { color: #42b983; }
+    </style>
+  </head>
+  <body>
+    <a class="back-link" href="./index.html">← Docs</a>
+
+    <!-- Scalar API Explorer — spec loaded from the generated swagger.yaml.
+         Run `make generate-api-spec` to produce docs/protocol/openapi/gateway.yaml. -->
+    <script
+      id="api-reference"
+      data-url="./protocol/openapi/gateway.yaml"
+    ></script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+  </body>
+</html>

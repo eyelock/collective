@@ -1,0 +1,280 @@
+{{define "content"}}
+{{/* Me — your tabbed personal home: everything ABOUT you in one place. Profile
+     (who you are + the agents you run by NAME + your presence), Activity (your
+     usage rollup + recent errors), Costs (your own spend), Recognition (badges +
+     milestone), and "Looking for" (what you've searched for that the collective
+     can't serve yet). Basecoat tabs switched by the global script + Basecoat JS.
+     NOT your work stream (that's Home, /). */}}
+<style>
+  .col-me-sub { color:var(--pico-muted-color); margin:0.1rem 0 0; }
+  .col-me-bio { max-width:60ch; margin:0.6rem 0 0; }
+  .col-me-section-title { margin:1.5rem 0 0.5rem; font-size:1rem; color:var(--pico-muted-color); text-transform:uppercase; letter-spacing:0.05em; }
+  .col-me-agents { list-style:none; padding:0; margin:0; }
+  .col-me-agents li { padding:0.55rem 0.2rem; border-bottom:1px solid var(--pico-muted-border-color); }
+  .col-me-agents li:first-child { border-top:1px solid var(--pico-muted-border-color); }
+  .col-me-agents .name { font-weight:600; }
+  .col-me-agents .desc { color:var(--pico-muted-color); font-size:var(--col-fs-sm); }
+  .col-me-faded { color:var(--pico-muted-color); }
+</style>
+
+<hgroup>
+  <h1 style="margin:0">{{.DisplayName}}
+    {{if ne .DisplayName .Me.Username}}<span class="col-me-faded" style="font-weight:400">· {{.Me.Username}}</span>{{end}}
+  </h1>
+  <p class="col-me-sub">This is you — your profile, activity, recognition, and what you've been looking for.</p>
+</hgroup>
+<div class="col-page-actions">
+  {{template "start-menu" dict "With" ""}}
+  <a href="/profile" role="button" class="btn-sm-outline">{{icon "pencil"}} Edit profile</a>
+</div>
+
+{{range .Notes}}<div class="alert alert-warning" role="note">{{icon "warning"}}<section><p>{{.}}</p></section></div>{{end}}
+
+{{/* Tab bar — left-aligned. */}}
+<div class="tabs w-full" id="me-tabs">
+<nav role="tablist" aria-label="Your sections">
+  <button type="button" role="tab" id="me-tab-profile" aria-controls="profile" aria-selected="true" tabindex="0">Profile</button>
+  <button type="button" role="tab" id="me-tab-activity" aria-controls="activity" aria-selected="false" tabindex="0">Activity</button>
+  <button type="button" role="tab" id="me-tab-costs" aria-controls="costs" aria-selected="false" tabindex="0">Costs</button>
+  <button type="button" role="tab" id="me-tab-recognition" aria-controls="recognition" aria-selected="false" tabindex="0">Recognition</button>
+  <button type="button" role="tab" id="me-tab-looking-for" aria-controls="looking-for" aria-selected="false" tabindex="0">Looking for</button>
+</nav>
+
+{{/* ── TAB: Profile ─────────────────────────────────────────────────────── */}}
+<div role="tabpanel" id="profile" aria-labelledby="me-tab-profile" tabindex="-1">
+  {{/* Bio — multi-line rich text rendered as markdown. */}}
+  <div class="card">
+  <section>
+  {{if .Bio}}
+    <div class="col-me-bio col-bio-display">{{markdown .Bio}}</div>
+  {{else}}
+    <section class="empty"><header><h3>No bio yet.</h3><p>Tell the collective who you are and what you do. <a href="/profile">Add a bio →</a></p></header></section>
+  {{end}}
+  </section>
+  </div>
+
+  {{/* The agents you run — by NAME, never a raw id. */}}
+  <h2 class="col-me-section-title">Your agents</h2>
+  <div class="card">
+  <section>
+  {{if .MyAgents}}
+    <ul class="col-me-agents">
+      {{range .MyAgents}}
+        <li>
+          <span class="name">{{.name}}</span>
+          {{with .description}}<div class="desc col-mddesc">{{markdown .}}</div>{{end}}
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <section class="empty"><header><h3>You don't run any agents yet.</h3><p><a href="/workspace/agents/new">Build your first agent →</a></p></header></section>
+  {{end}}
+  </section>
+  </div>
+
+  {{/* Your presence — how others see you (your published agents). */}}
+  <h2 class="col-me-section-title">Your presence</h2>
+  <div class="card">
+  <section>
+  {{if .PublishedAgents}}
+    <p class="col-me-faded" style="margin:0 0 0.4rem;font-size:var(--col-fs-sm)">What the collective can see — your published agents.</p>
+    <ul class="col-me-agents">
+      {{range .PublishedAgents}}
+        <li>
+          <span class="name">{{.name}}</span>
+          {{with .description}}<div class="desc col-mddesc">{{markdown .}}</div>{{end}}
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <section class="empty"><header><h3>Nothing public yet.</h3><p>When you publish an agent, it becomes part of how the collective sees you.</p></header></section>
+  {{end}}
+  </section>
+  </div>
+</div>
+
+{{/* ── TAB: Activity ────────────────────────────────────────────────────── */}}
+<div role="tabpanel" id="activity" aria-labelledby="me-tab-activity" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Usage rollup <span class="badge-secondary col-count">{{len .Usage}}</span></h3>
+    <p class="col-panel-help">
+      Per (caller, agent, day, status) aggregate from the meter — same data as
+      <code>make usage</code> / Tutorial 3, scoped to your interactions.
+    </p>
+    {{if .Usage}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th scope="col">Day</th><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Count</th></tr></thead>
+        <tbody>
+          {{range .Usage}}
+            <tr>
+              <td><code>{{index . "period_day"}}</code></td>
+              <td>
+                {{$owner := index . "owner_username"}}
+                {{$aid := index . "agent_id"}}
+                {{if and $owner $aid}}
+                  <a href="/workspaces/{{$owner}}/agents/{{$aid}}">{{index . "agent_name"}}</a>
+                {{else}}
+                  {{index . "agent_name"}}
+                {{end}}
+              </td>
+              <td>
+                {{interactionStatusPill (index . "status")}}
+              </td>
+              <td>{{index . "interaction_count"}}</td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else}}
+      <section class="empty"><header><h3>No interactions yet.</h3><p>Make a call via the CLI or an agent detail page and it'll roll up here.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  {{if .RecentErrors}}
+  <div class="card">
+  <section>
+    <h3>Recent errors <span class="badge-secondary col-count">{{len .RecentErrors}}</span></h3>
+    <p class="col-panel-help">The 20 most recent non-ok interactions you triggered, newest first.</p>
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th scope="col">When</th><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead>
+      <tbody>
+        {{range .RecentErrors}}
+          <tr>
+            <td><code>{{index . "occurred_at"}}</code></td>
+            <td>
+              {{$owner := index . "owner_username"}}
+              {{$aid := index . "agent_id"}}
+              {{if and $owner $aid}}
+                <a href="/workspaces/{{$owner}}/agents/{{$aid}}">{{index . "agent_name"}}</a>
+              {{else}}
+                {{index . "agent_name"}}
+              {{end}}
+            </td>
+            <td>{{interactionStatusPill (index . "status")}}</td>
+            <td><small>{{index . "error_detail"}}</small></td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  </div>
+  {{end}}
+</div>
+
+{{/* ── TAB: Costs ───────────────────────────────────────────────────────── */}}
+<div role="tabpanel" id="costs" aria-labelledby="me-tab-costs" tabindex="-1" hidden>
+  <p class="col-panel-help">
+    Your own spend — the interactions attributed to you and what they cost. This is
+    the personal view; the collective total and (for admins) the per-Partner
+    breakdown live on the shared <a href="/costs">Costs page</a>.
+  </p>
+  <div class="col-stats">
+    <article class="card">
+      <section>
+      <h6>Your interactions</h6>
+      <strong>{{.CostInteractions}}</strong>
+      </section>
+    </article>
+    <article class="card">
+      <section>
+      <h6>Your cost</h6>
+      {{if .HasCost}}
+        <strong>{{printf "%.2f" .CostAmount}} {{if .CostCurrency}}{{.CostCurrency}}{{end}}</strong>
+      {{else}}
+        <strong>—</strong>
+        <p><small>No cost attributed to you yet.</small></p>
+      {{end}}
+      </section>
+    </article>
+  </div>
+</div>
+
+{{/* ── TAB: Recognition ─────────────────────────────────────────────────── */}}
+<div role="tabpanel" id="recognition" aria-labelledby="me-tab-recognition" tabindex="-1" hidden>
+  <p class="col-panel-help">
+    Your standing in the collective, as a byproduct of what you've already done — no separate
+    scoring, no new tracking. Badges light up from real signals; the rest show what they're waiting on.
+  </p>
+
+  <div class="col-stats">
+    <article class="card">
+      <section>
+      <h6>Milestone</h6>
+      <strong>{{.Milestone}}</strong>
+      <p><small>{{.Signals.InteractionsServed}} interactions served by your agents · {{.Signals.PublishedAgents}} published · {{.Signals.AnsweredQuestions}} questions answered · {{.Signals.ReviewsParticipated}} reviews joined</small></p>
+      </section>
+    </article>
+  </div>
+
+  {{range .Categories}}
+  <div class="card">
+  <section>
+    <h3>{{.Name}}</h3>
+    <div class="col-badges">
+      {{range .Badges}}
+      <div class="col-badge {{if .Earned}}is-earned{{else if not .Tracked}}is-untracked{{end}}">
+        <strong>{{.Name}}{{if .Tier}} — {{.Tier}}{{end}}</strong>
+        {{if .Tracked}}
+          <p><small>{{.Detail}}{{if not .Earned}} · keep going{{end}}</small></p>
+        {{else}}
+          <p><small>Not yet tracked — {{.Detail}}.</small></p>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </section>
+  </div>
+  {{end}}
+
+  {{if .Warnings}}
+    <div class="alert alert-warning" role="note">
+      {{icon "warning"}}
+      <section>
+        <p><small>Some signals couldn't be loaded, so a few badges may read low:</small></p>
+        <ul>{{range .Warnings}}<li><small>{{.}}</small></li>{{end}}</ul>
+      </section>
+    </div>
+  {{end}}
+</div>
+
+{{/* ── TAB: Looking for ─────────────────────────────────────────────────── */}}
+<div role="tabpanel" id="looking-for" aria-labelledby="me-tab-looking-for" tabindex="-1" hidden>
+  <p class="col-panel-help">
+    What <em>you've</em> been searching for that the collective can't serve yet. Optional prompts —
+    nothing here happens automatically; they're just ideas worth considering.
+  </p>
+
+  {{if .Suggestions}}
+    {{range .Suggestions}}
+    <div class="card">
+    <section>
+      <p>{{index . "prompt"}}</p>
+      <p><small>Seen {{index . "occurrences"}}× · last {{index . "last_seen"}}</small></p>
+      {{$matches := index . "matching_agents"}}
+      {{if $matches}}
+        <p><strong>Agents you haven't tried that may cover this:</strong></p>
+        <ul class="col-me-agents">
+          {{range $matches}}
+            <li><span class="name">{{index . "name"}}</span><div class="desc">{{index . "description"}}</div></li>
+          {{end}}
+        </ul>
+        <a href="/workspace/agents" role="button" class="btn-sm-outline">Browse agents</a>
+      {{else}}
+        <a href="/workspace/agents/new" role="button" class="btn-sm-outline">Build an agent for this</a>
+      {{end}}
+    </section>
+    </div>
+    {{end}}
+  {{else}}
+    <div class="card"><section class="empty"><header><h3>Nothing here yet.</h3><p>When you repeatedly search for something the collective can't serve, it'll show up here as a prompt.</p></header></section></div>
+  {{end}}
+</div>
+</div>
+{{end}}
+{{define "me.html"}}{{template "base" .}}{{end}}

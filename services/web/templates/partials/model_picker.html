@@ -1,0 +1,121 @@
+{{/* model_picker — the shared vendor/model select (ADR-0119). Choose by
+     display_name; the option value carries "vendor|model" so both typed columns
+     are written. Context: Name (form field), Models (catalogue rows), CurVendor
+     + CurModel (current pin, for preselect). Empty = inherit the next tier. */}}
+{{define "model_picker"}}
+<select class="select" name="{{.Name}}">
+  <option value=""{{if eq .CurModel ""}} selected{{end}}>{{if .InheritLabel}}{{.InheritLabel}}{{else}}Platform default (inherit){{end}}</option>
+  {{range .Models}}
+  <option value="{{.vendor}}|{{.model}}"{{if and (eq $.CurVendor .vendor) (eq $.CurModel .model)}} selected{{end}}>{{.display_name}}</option>
+  {{end}}
+</select>
+{{end}}
+
+{{/* required_model_picker — same catalogue select, but with NO "inherit /
+     platform default" option (ADR-0149 §3: Gold never inherits a silent
+     default — every enrolled target is an explicit, named choice). The first
+     option is a disabled placeholder so an accidental submit is caught by
+     the browser's own `required` validation, not just the server. Context:
+     Name, Models — same shape as model_picker. */}}
+{{define "required_model_picker"}}
+<select class="select" name="{{.Name}}" required>
+  <option value="" disabled selected>Choose a model…</option>
+  {{range .Models}}
+  <option value="{{.vendor}}|{{.model}}">{{.display_name}} ({{.vendor}})</option>
+  {{end}}
+</select>
+{{end}}
+
+{{/* model_rate_table — the shared catalogue rate card (ADR-0119). Context:
+     Models (catalogue rows incl. price-book rate), MarkVendor + MarkModel +
+     MarkLabel (pill the matching row, e.g. "collective default" / "your default"),
+     CanManageRetirement (ADR-0149 — admin-only: adds a Retire action + inline
+     replacement picker per row, sourced from this same active-model list). */}}
+{{define "model_rate_table"}}
+{{if .Models}}
+<div class="overflow-x-auto">
+  <table class="table">
+    <caption>Model rate card</caption>
+    <thead>
+      <tr>
+        <th>Model</th><th>Vendor</th><th style="text-align:right">Context</th><th>Tools</th>
+        <th style="text-align:right">Input</th><th style="text-align:right">Output</th><th style="text-align:right">Cache read</th>
+        {{if .CanManageRetirement}}<th>Actions</th>{{end}}
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Models}}
+      {{$row := .}}
+      <tr>
+        <td><strong>{{.display_name}}</strong>{{if and (eq .vendor $.MarkVendor) (eq .model $.MarkModel)}} <span class="col-pill">{{$.MarkLabel}}</span>{{end}}</td>
+        <td>{{.vendor}}</td>
+        <td style="text-align:right">{{printf "%.0f" .context_window}}</td>
+        <td>{{if .supports_tools}}✓{{else}}—{{end}}</td>
+        <td style="text-align:right">${{printf "%.2f" .input_per_mtok}}</td>
+        <td style="text-align:right">${{printf "%.2f" .output_per_mtok}}</td>
+        <td style="text-align:right">${{printf "%.2f" .cache_read_per_mtok}}</td>
+        {{if $.CanManageRetirement}}
+        <td>
+          <form method="post" action="/admin/llm-models/{{$row.id}}/action" class="col-inline-form">
+            <select class="select" name="replacement_model_id">
+              <option value="">no replacement</option>
+              {{range $.Models}}
+              {{if ne .id $row.id}}<option value="{{.id}}">{{.display_name}}</option>{{end}}
+              {{end}}
+            </select>
+            <button type="submit" name="intent" value="set_replacement" class="btn-sm-outline">Save replacement</button>
+            <button type="submit" name="intent" value="retire" class="btn-sm-outline">Retire</button>
+          </form>
+        </td>
+        {{end}}
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+<small class="col-panel-help">Prices are $ per million tokens (USD). Cache write ≈ 1.25× input. A model with no price-book entry is hidden — its cost couldn't be metered.</small>
+{{else}}
+<p class="col-panel-help">No models are enabled in the catalogue yet — only the platform default is available.</p>
+{{end}}
+{{end}}
+
+{{/* model_rate_table_retired — the collapsed "Retired models" section
+     (ADR-0149). Context: Models (retired catalogue rows), CanManageRetirement
+     (admin-only: adds an Un-retire action + the same replacement picker,
+     since a replacement may be changed while retired). */}}
+{{define "model_rate_table_retired"}}
+<div class="overflow-x-auto">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Model</th><th>Vendor</th><th>Retired</th><th>Replacement</th>
+        {{if .CanManageRetirement}}<th>Actions</th>{{end}}
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Models}}
+      <tr>
+        <td><strong>{{.display_name}}</strong></td>
+        <td>{{.vendor}}</td>
+        <td>{{shortDate .retired_at}}</td>
+        <td>{{if .replacement_display_name}}→ {{.replacement_display_name}}{{else}}<em>no replacement</em>{{end}}</td>
+        {{if $.CanManageRetirement}}
+        <td>
+          <form method="post" action="/admin/llm-models/{{.id}}/action" class="col-inline-form">
+            <select class="select" name="replacement_model_id">
+              <option value="">no replacement</option>
+              {{range $.AllActiveModels}}
+              <option value="{{.id}}">{{.display_name}}</option>
+              {{end}}
+            </select>
+            <button type="submit" name="intent" value="set_replacement" class="btn-sm-outline">Save replacement</button>
+            <button type="submit" name="intent" value="unretire" class="btn-sm">Un-retire model</button>
+          </form>
+        </td>
+        {{end}}
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

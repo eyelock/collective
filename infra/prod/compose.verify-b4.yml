@@ -1,0 +1,76 @@
+# B4 live-verification overlay — local prod-realm proof on ALTERNATE ports.
+#
+# Layered ON TOP of compose.yml + compose.realm-prod.yml so the HARDENED prod
+# realm is imported, but with host ports shifted into the 17xxx / 18080 / 15432
+# range so it never collides with a running dev session (which holds 8080 / 5432
+# / etc.). Used only by docs/runbooks/lifecycle/realm-hardening.md's verification run:
+#
+#   export COLLECTIVE_SIGNING_KEY_PEM="$(cat infra/dev/collective-signing.pem)"
+#   docker compose -p collective-verifyb4 \
+#     -f compose.yml -f compose.realm-prod.yml -f compose.verify-b4.yml \
+#     --env-file env.verify-b4 up -d
+#
+# Tear down with `down -v` on the same -p project. Never deployed.
+services:
+  postgres:
+    ports:
+      - "15432:5432"
+
+  keycloak:
+    # Pin the issuer so host-minted tokens (via the published alt port) match what
+    # the in-container services validate — same trick as the acceptance overlay.
+    environment:
+      KC_HOSTNAME_URL: http://keycloak:8080
+    ports:
+      - "18080:8080"
+
+  registry:
+    env_file: !override [./env.verify-b4]
+    ports:
+      - "17101:7101"
+
+  gateway:
+    env_file: !override [./env.verify-b4]
+    environment:
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem}
+      HEALTHCHECK_URL: http://127.0.0.1:7100/health
+    ports:
+      - "17100:7100"
+
+  logger:
+    env_file: !override [./env.verify-b4]
+
+  meter:
+    env_file: !override [./env.verify-b4]
+    ports:
+      - "17300:7300"
+
+  notifier:
+    env_file: !override [./env.verify-b4]
+    environment:
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem}
+      HEALTHCHECK_URL: http://127.0.0.1:7400/health
+    ports:
+      - "17400:7400"
+
+  collective-mcp:
+    env_file: !override [./env.verify-b4]
+    ports:
+      - "17201:7201"
+
+  concierge:
+    env_file: !override [./env.verify-b4]
+    ports:
+      - "17200:7200"
+
+  web:
+    env_file: !override [./env.verify-b4]
+    ports:
+      - "17500:7500"
+
+  caddy:
+    environment:
+      CADDY_SITE_ADDRESS: ":80"
+    ports:
+      - "1880:80"
+      - "18443:443"

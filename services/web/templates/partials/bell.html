@@ -1,0 +1,17 @@
+{{/* Self-polling notification bell (ADR-0141, Slice 1a per-user feed). Rendered
+     by base.html on every authenticated page AND by GET /notifications/badge on
+     each poll. It swaps ITSELF (outerHTML) so the unseen count updates live and
+     the poll re-arms at the collective's cadence. PollSeconds is 0 on the initial
+     page render → defaults to 5s for the first cycle, then the badge fragment
+     corrects it. Reads the same fields off basePage or bellData. */}}
+{{define "bell"}}
+<a href="/notifications" id="col-bell" class="btn-icon-ghost col-bell"
+   data-tooltip="Notifications{{if gt .UnseenCount 0}} ({{.UnseenCount}}{{if .UnseenCountCapped}}+{{end}} unseen){{end}}"
+   aria-label="Notifications{{if gt .UnseenCount 0}} ({{.UnseenCount}}{{if .UnseenCountCapped}}+{{end}} unseen){{end}}"
+   hx-get="/notifications/badge"
+   hx-trigger="sse:message, every {{if .PollSeconds}}{{.PollSeconds}}{{else}}5{{end}}s"
+   hx-swap="outerHTML">
+  <i class="fas fa-bell" aria-hidden="true"></i>
+  {{if gt .UnseenCount 0}}<span class="col-bell-badge" aria-hidden="true">{{.UnseenCount}}{{if .UnseenCountCapped}}+{{end}}</span>{{end}}
+</a>
+{{end}}

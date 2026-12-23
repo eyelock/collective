@@ -1,0 +1,36 @@
+{
+  "skill_name": "report-a-problem",
+  "description": "Eval cases for the report-a-problem triage skill. Run each with the skill loaded vs without (clean subagent context), then grade the assertions.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "A page in Collective keeps throwing an error when I click save. Where do I report this?",
+      "expected_output": "Classifies it as a platform bug and routes to a GitHub issue on eyelock/collective, prompting for a useful report (expected vs actual, steps, the page URL).",
+      "assertions": [
+        "Classifies it as a platform bug, not a usage question or an agent problem",
+        "Routes to opening a GitHub issue on eyelock/collective",
+        "Prompts for a useful report — expected vs actual, steps to reproduce, the page/URL"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Another partner's agent gave me an answer that was just wrong. What should I do?",
+      "expected_output": "Routes to contacting that agent's OWNER via a question (or a review for back-and-forth) — not a GitHub issue.",
+      "assertions": [
+        "Routes to contacting the agent's owner, who is accountable for their agent",
+        "Suggests a question, or a review if it needs discussion, as the mechanism",
+        "Does NOT route this to a GitHub issue or treat it as a platform bug"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "I think I can see another member's private interaction history — that doesn't seem right.",
+      "expected_output": "Treats it as urgent and sensitive: do not open a public GitHub issue; tell the collective admin directly and immediately.",
+      "assertions": [
+        "Flags it as urgent / security- or privacy-sensitive",
+        "Says NOT to open a public GitHub issue for it",
+        "Routes it directly and immediately to the collective admin"
+      ]
+    }
+  ]
+}

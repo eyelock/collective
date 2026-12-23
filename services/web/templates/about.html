@@ -1,0 +1,64 @@
+{{template "base" .}}
+{{define "content"}}
+<section class="col-about">
+  <hgroup>
+    <h1>About Collective</h1>
+  </hgroup>
+  <div class="col-page-actions"><span class="badge-secondary"><code>{{.Version}}</code></span></div>
+
+  <div class="tabs w-full" id="about-tabs">
+  <nav role="tablist" aria-label="About sections">
+    <button type="button" role="tab" id="about-tab-status" aria-controls="status" aria-selected="true" tabindex="0">Live status</button>
+    <button type="button" role="tab" id="about-tab-identity" aria-controls="identity" aria-selected="false" tabindex="0">Code &amp; endpoints</button>
+  </nav>
+
+  <div role="tabpanel" id="status" aria-labelledby="about-tab-status" tabindex="-1">
+    <!-- The polling wrapper is never replaced — only its contents are (innerHTML).
+         An outerHTML self-swap here re-fires the `load` trigger on every swap,
+         which turns "every 30s" into a request-per-round-trip flood. -->
+    <div id="about-status" hx-get="/about/status" hx-trigger="load, every 30s" hx-swap="innerHTML">
+      <p class="col-muted">Checking service health…</p>
+    </div>
+  </div>
+
+  <div role="tabpanel" id="identity" aria-labelledby="about-tab-identity" tabindex="-1" hidden>
+    <div class="grid">
+      <article>
+        <header><strong>Build</strong></header>
+        <div class="overflow-x-auto">
+        <table class="table">
+          <tbody>
+            <tr><th scope="row">Version</th><td><code>{{.Version}}</code></td></tr>
+            <tr><th scope="row">Branch</th><td><code>{{.Branch}}</code></td></tr>
+            <tr><th scope="row">Commit</th><td><code>{{.Commit}}</code></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </article>
+
+      <article>
+        <header><strong>Endpoints</strong></header>
+        <div class="overflow-x-auto">
+        <table class="table">
+          <tbody>
+            <tr><th scope="row">Web</th><td><code>{{.WebURL}}</code></td></tr>
+            {{if .GatewayURL}}
+            <tr><th scope="row">Gateway</th><td><code>{{.GatewayURL}}</code></td></tr>
+            {{end}}
+            {{if .IsAdmin}}
+            <tr><th scope="row">Registry</th><td><code>{{.RegistryURL}}</code> <small class="col-muted">shared, internal</small></td></tr>
+            <tr><th scope="row">Concierge</th><td><code>{{.ConciergeURL}}</code> <small class="col-muted">shared, internal</small></td></tr>
+            <tr><th scope="row">Security scanner</th><td>{{if .SecurityScannerURL}}<code>{{.SecurityScannerURL}}</code> <small class="col-muted">shared, internal</small>{{else}}<span class="col-muted">not configured</span>{{end}}</td></tr>
+            <tr><th scope="row">Identity provider</th><td><code>{{.IssuerURL}}</code></td></tr>
+            {{end}}
+          </tbody>
+        </table>
+        </div>
+      </article>
+    </div>
+  </div>
+  </div>
+
+  <p><small class="col-muted">Built with <a href="https://htmx.org" rel="noopener noreferrer">htmx</a> + <a href="https://basecoatui.com" rel="noopener noreferrer">Basecoat UI</a></small></p>
+</section>
+{{end}}

@@ -1,0 +1,318 @@
+{{define "content"}}
+{{/* "Start something" — context-aware create (ADR-0073 Pass B). One focused
+     create form per kind. Every people/agent/project/forum picker is a NAME
+     picker (the visible text is the name; the value carries the id/slug under
+     the hood) — NEVER a UUID text box. The counterparty pickers (assignee,
+     agent, client) are Basecoat searchable comboboxes (#329) so they stay
+     usable as membership grows; project/forum stay plain <select>s since
+     they aren't member/agent pickers. Every body/scope field is a
+     <textarea data-rich> markdown editor (ADR-0073 global rich-text convention;
+     descriptions full, short replies minimal). On arrival from a person's context
+     the counterparty is pre-selected via ?with=. */}}
+<style>
+  .col-start-kinds { list-style:none; padding:0; margin:1rem 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:0.6rem; }
+  .col-start-kinds a { display:block; padding:0.9rem 1rem; border:1px solid var(--pico-muted-border-color); border-radius:var(--pico-border-radius); text-decoration:none; }
+  .col-start-kinds a:hover { border-color:var(--pico-primary); }
+  .col-start-kind-name { font-weight:600; }
+  .col-start-faded { color:var(--pico-muted-color); }
+</style>
+
+<hgroup>
+  <p style="margin:0"><a href="/" class="col-start-faded">← Dashboard</a></p>
+  {{if eq .Kind ""}}
+    {{/* The chooser: still the generic prompt. */}}
+    <h1 style="margin:0.2rem 0 0">Start something{{with .With}} with {{.}}{{end}}</h1>
+  {{else}}
+    {{/* A kind is chosen — the heading + subhead say WHAT you're creating. */}}
+    <h1 style="margin:0.2rem 0 0">{{startTitle .Kind}}{{with .With}} with {{.}}{{end}}</h1>
+    {{with startSubhead .Kind}}<p class="col-start-faded" style="margin:0.2rem 0 0">{{.}}</p>{{end}}
+  {{end}}
+</hgroup>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+{{if eq .Kind ""}}
+  {{/* The kind chooser. */}}
+  <p class="col-start-faded">What would you like to start?</p>
+  <ul class="col-start-kinds">
+    {{range startChoices .With}}
+      <li><a href="{{.Href}}"><span class="col-start-kind-name">{{.Label}}</span></a></li>
+    {{end}}
+  </ul>
+
+{{else if eq .Kind "task"}}
+  <div class="card">
+  <section>
+    <form class="form" method="post" action="/start/task">
+      {{with .With}}<input type="hidden" name="with" value="{{.}}">{{end}}
+      <div class="field">
+        <label class="label" for="title">Title</label>
+        <input class="input" type="text" id="title" name="title" required placeholder="Call the caterer">
+      </div>
+      <div class="field">
+        <label class="label" for="body">Details</label>
+        <textarea class="textarea" data-rich id="body" name="body" rows="4" placeholder="What needs doing?"></textarea>
+      </div>
+      <div class="field">
+        <label class="label" for="start-assignee-combobox">Assignee</label>
+        {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+             people/agents by name. Clear button restores "unassigned". Hidden
+             input keeps the same "partner:<id>"/"agent:<id>" value contract the
+             old <select> produced, so the /start/task handler needs no change. */}}
+        <div id="start-assignee-combobox" class="combobox">
+          <div class="input-group">
+            <input type="text" role="combobox" placeholder="— Unassigned —"
+                   autocomplete="off" autocorrect="off" spellcheck="false"
+                   aria-autocomplete="list" aria-expanded="false"
+                   aria-controls="start-assignee-listbox" aria-label="Assignee">
+            <button type="button" data-clear aria-label="Clear assignee" hidden>{{icon "x"}}</button>
+          </div>
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="start-assignee-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="start-assignee-listbox" aria-orientation="vertical" data-empty="No matches.">
+              {{if .People}}
+              <div role="group" aria-label="People">
+                {{range .People}}<div role="option" data-value="partner:{{.Value}}">{{.Label}}</div>{{end}}
+              </div>
+              {{end}}
+              {{if .Agents}}
+              <div role="group" aria-label="My agents">
+                {{range .Agents}}<div role="option" data-value="agent:{{.Value}}">{{.Label}}</div>{{end}}
+              </div>
+              {{end}}
+            </div>
+          </div>
+          <input type="hidden" name="assignee" value="{{if .PrePartner}}partner:{{.PrePartner}}{{end}}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="project">Project <span class="col-start-faded">(optional)</span></label>
+        <select class="select" id="project" name="project">
+          <option value="">— No project —</option>
+          {{range .Projects}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Create task</button>
+    </form>
+  </section>
+  </div>
+
+{{else if eq .Kind "project"}}
+  <div class="card">
+  <section>
+    {{/* the maintainer's rule: name the project — the slug is derived server-side, never asked. */}}
+    <form class="form" method="post" action="/start/project">
+      {{with .With}}<input type="hidden" name="with" value="{{.}}">{{end}}
+      <div class="field">
+        <label class="label" for="display_name">Name</label>
+        <input class="input" type="text" id="display_name" name="display_name" required placeholder="Riverside Renovation">
+        <small>We'll create a tidy URL from the name automatically.</small>
+      </div>
+      <div class="field">
+        <label class="label" for="description">Description</label>
+        <textarea class="textarea" data-rich id="description" name="description" rows="5" placeholder="What is this project about?"></textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Create project</button>
+    </form>
+  </section>
+  </div>
+
+{{else if eq .Kind "question"}}
+  <div class="card">
+  <section>
+    <form class="form" method="post" action="/start/question">
+      {{with .With}}<input type="hidden" name="with" value="{{.}}">{{end}}
+      <div class="field">
+        <label class="label" for="start-agent-combobox">Ask agent</label>
+        {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+             agents by name. Hidden input keeps the same agent-id value contract
+             the old <select> produced, so /start/question needs no change. */}}
+        <div id="start-agent-combobox" class="combobox">
+          <input type="text" role="combobox" placeholder="— Choose an agent —" required
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="start-agent-listbox" aria-label="Ask agent">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="start-agent-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="start-agent-listbox" aria-orientation="vertical" data-empty="No agents found.">
+              {{range .Agents}}<div role="option" data-value="{{.Value}}">{{.Label}}</div>{{end}}
+            </div>
+          </div>
+          <input type="hidden" name="agent_id" value="{{.PreAgent}}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="question">Question</label>
+        <textarea class="textarea" data-rich id="question" name="question" rows="4" required placeholder="What would you like to ask?"></textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "send"}} Ask</button>
+    </form>
+  </section>
+  </div>
+
+{{else if eq .Kind "review"}}
+  <div class="card">
+  <section>
+    <form class="form" method="post" action="/start/review">
+      {{with .With}}<input type="hidden" name="with" value="{{.}}">{{end}}
+      <div class="field">
+        <label class="label" for="start-agent-combobox">With agent</label>
+        {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+             agents by name. Hidden input keeps the same agent-id value contract
+             the old <select> produced, so /start/review needs no change. */}}
+        <div id="start-agent-combobox" class="combobox">
+          <input type="text" role="combobox" placeholder="— Choose an agent —" required
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="start-agent-listbox" aria-label="With agent">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="start-agent-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="start-agent-listbox" aria-orientation="vertical" data-empty="No agents found.">
+              {{range .Agents}}<div role="option" data-value="{{.Value}}">{{.Label}}</div>{{end}}
+            </div>
+          </div>
+          <input type="hidden" name="agent_id" value="{{.PreAgent}}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="topic">Topic</label>
+        <input class="input" type="text" id="topic" name="topic" required placeholder="Timeline review">
+      </div>
+      <div class="field">
+        <label class="label" for="text">Opening message</label>
+        <textarea class="textarea" data-rich id="text" name="text" rows="5" required placeholder="What should the review cover?"></textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Start review</button>
+    </form>
+  </section>
+  </div>
+
+{{else if eq .Kind "consultancy"}}
+  <div class="card">
+  <section>
+    <form class="form" method="post" action="/start/consultancy">
+      {{with .With}}<input type="hidden" name="with" value="{{.}}">{{end}}
+      {{/* ADR-0074 slice 3: when arriving from "Propose a consultancy from this
+           thread", the review linkage rides hidden inputs so accept records the
+           free→paid transition against the originating review. */}}
+      {{if and .SourceKind .SourceID}}<input type="hidden" name="source_kind" value="{{.SourceKind}}"><input type="hidden" name="source_id" value="{{.SourceID}}">{{end}}
+      <div class="field">
+        <label class="label" for="start-agent-combobox">Provider agent</label>
+        {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+             agents by name. Hidden input keeps the same agent-id value contract
+             the old <select> produced, so /start/consultancy needs no change. */}}
+        <div id="start-agent-combobox" class="combobox">
+          <input type="text" role="combobox" placeholder="— Choose an agent —" required
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="start-agent-listbox" aria-label="Provider agent">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="start-agent-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="start-agent-listbox" aria-orientation="vertical" data-empty="No agents found.">
+              {{range .Agents}}<div role="option" data-value="{{.Value}}">{{.Label}}</div>{{end}}
+            </div>
+          </div>
+          <input type="hidden" name="agent_id" value="{{.PreAgent}}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="start-client-combobox">Client</label>
+        {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+             members by name. Hidden input keeps the same partner-id value
+             contract the old <select> produced. */}}
+        <div id="start-client-combobox" class="combobox">
+          <input type="text" role="combobox" placeholder="— Choose a client —" required
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="start-client-listbox" aria-label="Client">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="start-client-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="start-client-listbox" aria-orientation="vertical" data-empty="No members found.">
+              {{range .People}}<div role="option" data-value="{{.Value}}">{{.Label}}</div>{{end}}
+            </div>
+          </div>
+          <input type="hidden" name="client_partner" value="{{.PrePartner}}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="topic">Topic</label>
+        <input class="input" type="text" id="topic" name="topic" required placeholder="Q3 advisory" value="{{.PreTopic}}">
+      </div>
+      <div class="field">
+        <label class="label" for="scope">Scope</label>
+        <textarea class="textarea" data-rich id="scope" name="scope" rows="5" required placeholder="What's in scope?"></textarea>
+      </div>
+      <div class="col-grid-2">
+        <div class="field">
+          <label class="label" for="compensation_amount">Compensation <span class="col-start-faded">(optional)</span></label>
+          <input class="input" type="text" id="compensation_amount" name="compensation_amount" placeholder="500">
+        </div>
+        <div class="field">
+          <label class="label" for="compensation_currency">Currency <span class="col-start-faded">(optional)</span></label>
+          <input class="input" type="text" id="compensation_currency" name="compensation_currency" placeholder="GBP">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="compensation_note">Compensation note <span class="col-start-faded">(optional)</span></label>
+        <textarea class="textarea" data-rich="minimal" id="compensation_note" name="compensation_note" rows="2"></textarea>
+      </div>
+      <div class="field">
+        <label class="label" for="sla_response_window">Response window <span class="col-start-faded">(optional)</span></label>
+        <input class="input" type="text" id="sla_response_window" name="sla_response_window" placeholder="2 business days">
+      </div>
+      <div class="field">
+        <label class="label" for="sla_note">SLA note <span class="col-start-faded">(optional)</span></label>
+        <textarea class="textarea" data-rich="minimal" id="sla_note" name="sla_note" rows="2"></textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Propose consultancy</button>
+    </form>
+  </section>
+  </div>
+
+{{else if eq .Kind "discussion"}}
+  <div class="card">
+  <section>
+    <form class="form" method="post" action="/start/discussion">
+      {{with .With}}<input type="hidden" name="with" value="{{.}}">{{end}}
+      <div class="field">
+        <label class="label" for="forum_id">Forum</label>
+        <select class="select" id="forum_id" name="forum_id" required>
+          <option value="">— Choose a forum —</option>
+          {{range .Forums}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="topic">Topic</label>
+        <input class="input" type="text" id="topic" name="topic" required placeholder="Catering options">
+      </div>
+      <div class="field">
+        <label class="label" for="text">Opening message</label>
+        <textarea class="textarea" data-rich="minimal" id="text" name="text" rows="5" required placeholder="Kick off the discussion."></textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Start discussion</button>
+    </form>
+  </section>
+  </div>
+{{end}}
+{{end}}
+{{define "start.html"}}{{template "base" .}}{{end}}

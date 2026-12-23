@@ -1,0 +1,100 @@
+# INFRA-layer box overlay (ADR-0163) — the prod-hardening of compose.infra.yml:
+# pgBackRest sidecar + WAL archiving. Born as the two-channel drill's overlay
+# (compose.infra.drill.yml), promoted to the box shape at the #519 close-out —
+# it has run production since the 2026-07-06 cutover; the drill layers this
+# SAME file, so rehearsal and production cannot drift.
+#
+#   COLLECTIVE_COMPOSE_OVERLAY=/opt/collective/compose.infra.box.yml \
+#     restore.sh <tag>                       # postgres only, pre-transform
+#   docker compose -f compose.infra.yml -f compose.infra.box.yml \
+#     --env-file /etc/collective/infra.env up -d   # rest of the infra layer
+#
+# On a data-volume box, layer compose.infra.data-volume.yml AFTER this file so
+# the durable volumes resolve to the external EBS-backed set (ADR-0130).
+#
+# What this changes vs compose.infra.yml, and why (evolves compose.drill.yml's
+# single-stack pattern to the split infra layer — see that file's header for
+# the parts this deliberately does NOT repeat):
+#
+#   - Adds a `pgbackrest` sidecar. compose.infra.yml has none — S2 deferred it
+#     ("pgbackrest is prod-hardening orthogonal to the split"), correct for a
+#     fresh box, but D1's entire point is restoring FROM the real repo, which
+#     needs pgbackrest's binary + stanza config against THIS layer's
+#     postgres-data volume. Ported from compose.yml's `pgbackrest` service
+#     (backup-scheduler command, same image family, same env-file convention).
+#     Read-only repo role — same posture as compose.drill.yml: this box can
+#     restore from the real archive but must NEVER write throwaway WAL back
+#     into the production chain (RESTORE_SKIP_ARCHIVE_CHECK=1 at restore time).
+#
+#   - Caddy STAYS ENABLED, with NO overlay override needed. Exercising real
+#     Caddy host-routing is D1's reason to exist (brief problem 5) —
+#     restore-drill.sh's single-stack drill deliberately parks Caddy in
+#     `disabled-in-drill`; this overlay deliberately does not. The base
+#     Caddyfile already ships a `:80` catch-all block (its "local acceptance /
+#     CI" section) that Host-header-routes to c0/c1 with NO real DNS or TLS
+#     needed — reach it as `curl -H 'Host: c1.collectives.eyelock.net'
+#     http://<box-ip>/...` (prod) / `-H 'Host: c0.collectives.eyelock.net'`
+#     (edge). This is the runbook's documented HTTP fallback (fidelity table),
+#     generalized from "Caddy disabled" to "Caddy real, TLS/DNS not proven
+#     this round" — it exercises the real container + real host-routing rules
+#     (the actual thing D1 is adding) without touching real DNS. Real TLS/ACME
+#     stays an explicit follow-up (would need a scratch DNS record pointed at
+#     the throwaway box for the run) — OPEN QUESTION for the checkpoint:
+#     whether D1's first run does that or defers it.
+#
+#   - Keycloak: NO CHANGE from compose.infra.yml. It already ships with no
+#     realm import (S2 invariant) — the restored `keycloak` database (see
+#     restore-transform.sh) carries the real realms, same as a real recovery.
+#
+#   - postgres-data / pgbackrest-spool stay MANAGED (not external) — same
+#     throwaway-run posture as compose.drill.yml; this box is destroyed at
+#     the end regardless of what the volume looks like.
+services:
+  postgres:
+    # compose.infra.yml gives this container no env_file at all (pgbackrest was
+    # deferred there — see that file's header). archive_command/restore_command
+    # below run INSIDE this container via postgres's own recovery machinery, not
+    # via the pgbackrest sidecar, so without this the container has none of the
+    # PGBACKREST_* repo settings and archive-get fails looking for a local repo
+    # that was never configured (FileMissingError: archive.info) — the sidecar's
+    # `pgbackrest info` preflight (which DOES have this env_file) passes anyway,
+    # since it runs in a different container, masking the gap until WAL replay.
+    env_file: ["${INFRA_ENV_FILE:?set INFRA_ENV_FILE=/etc/collective/infra.env}"]
+    command:
+      - "postgres"
+      - "-c"
+      # Posture-aware (#519 catch #8): a read-only box (COLLECTIVE_ARCHIVE_WRITE
+      # =false → deploy-infra exports COLLECTIVE_ARCHIVE_MODE=off) must not run
+      # archive_mode=on — every push 403s, WAL hoards toward disk-full, and the
+      # verify stanza check reds. Default stays on: a real box archives.
+      - "archive_mode=${COLLECTIVE_ARCHIVE_MODE:-on}"
+      - "-c"
+      - "archive_command=pgbackrest --stanza=collective archive-push %p"
+      - "-c"
+      - "archive_timeout=60"
+
+  pgbackrest:
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
+    user: postgres
+    command: ["backup-scheduler"]
+    env_file: ["${INFRA_ENV_FILE:?set INFRA_ENV_FILE=/etc/collective/infra.env}"]
+    environment:
+      COLLECTIVE_ARCHIVE_MODE: "on"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - postgres-run:/var/run/postgresql
+      - pgbackrest-spool:/var/spool/pgbackrest
+    networks:
+      collective-shared: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/pgbackrest-ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+
+volumes:
+  pgbackrest-spool:

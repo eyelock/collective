@@ -1,0 +1,646 @@
+// githttp.go — workspace git smart HTTP endpoint (ADR-0062, Slice 4).
+//
+// Serves a synthetic, read-only git repository for each plugin. The repository
+// is assembled on the fly from the live DB state: skill bodies are decrypted,
+// frontmatter is serialised to YAML, and a checksum file is signed with the
+// collective Ed25519 key.
+//
+// Routes:
+//
+//	GET  /git/.well-known/signing-key                       (public)
+//	GET  /git/{username}/{slug}/info/refs?service=git-upload-pack
+//	POST /git/{username}/{slug}/git-upload-pack
+//	GET  /git/{username}/{slug}?format=zip                  (ZIP download)
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/google/uuid"
+	"gopkg.in/yaml.v3"
+
+	"github.com/eyelock/collective/libs/skills"
+	"github.com/eyelock/collective/libs/skillspec"
+)
+
+// --- bundle types ------------------------------------------------------------
+
+// bundleFile is one file in the synthetic tree.
+type bundleFile struct {
+	path    string // slash-separated, no leading slash
+	content []byte
+}
+
+// errSkillNotConformant is the sentinel a skill render returns when the skill
+// fails the spec; assembleBundle promotes it to a bundleConformanceError.
+var errSkillNotConformant = errors.New("skill not spec-conformant")
+
+// bundleConformanceError marks a bundle that could not be assembled because one
+// of its skills fails the spec (ADR-0081). Handlers surface its message to the
+// client so the failure is actionable, rather than a generic 500.
+type bundleConformanceError struct{ msg string }
+
+func (e *bundleConformanceError) Error() string { return e.msg }
+
+// --- bundle assembly ---------------------------------------------------------
+
+// assembleBundle builds all files for the plugin's synthetic git tree.
+// It decrypts skill bodies, generates frontmatter YAML, and produces
+// plugin.json, AGENTS.md, per-agent agent.md, and per-skill SKILL.md.
+// Per-skill packaging stores (ADR-0085) are materialised flat under
+// skills/<name>/references/. Checksums and signature are appended last.
+func (s *server) assembleBundle(ctx context.Context, collectiveID string, workspaceID uuid.UUID, plugin pluginRow, agents []agentRow, agentSkills map[string][]skillRow, pluginSkills []skillRow) ([]bundleFile, error) {
+	var files []bundleFile
+
+	// The skills that ship: every agent's enabled skills (agent order, primary
+	// first) followed by the plugin's extra skills, deduplicated by skill ID.
+	// This single set drives plugin.json, the SKILL.md files, and packaging.
+	seenSkillIDs := map[string]bool{}
+	var distinctSkills []skillRow
+	addSkill := func(sk skillRow) {
+		if seenSkillIDs[sk.ID] {
+			return
+		}
+		seenSkillIDs[sk.ID] = true
+		distinctSkills = append(distinctSkills, sk)
+	}
+	for _, a := range agents {
+		for _, sk := range agentSkills[a.ID] {
+			addSkill(sk)
+		}
+	}
+	for _, sk := range pluginSkills {
+		addSkill(sk)
+	}
+
+	// plugin.json
+	agentPaths := make([]string, 0, len(agents))
+	for _, a := range agents {
+		agentPaths = append(agentPaths, fmt.Sprintf("agents/%s/agent.md", a.Slug))
+	}
+	skillPaths := make([]string, 0, len(distinctSkills))
+	for _, sk := range distinctSkills {
+		skillPaths = append(skillPaths, fmt.Sprintf("skills/%s/SKILL.md", sk.Name))
+	}
+	pluginJSON, _ := json.MarshalIndent(map[string]any{
+		"name":        plugin.Name,
+		"version":     plugin.Version,
+		"description": plugin.Description,
+		"agents":      agentPaths,
+		"skills":      skillPaths,
+	}, "", "  ")
+	files = append(files, bundleFile{"plugin.json", pluginJSON})
+
+	// AGENTS.md
+	var agentsMD strings.Builder
+	agentsMD.WriteString("# Agents in this plugin\n\n")
+	if len(agents) > 0 {
+		primary := agents[0]
+		var desc string
+		var fm map[string]any
+		if json.Unmarshal(primary.Frontmatter, &fm) == nil {
+			if d, ok := fm["description"].(string); ok {
+				desc = d
+			}
+		}
+		fmt.Fprintf(&agentsMD, "Primary agent: %s\n", primary.Name)
+		if desc != "" {
+			agentsMD.WriteString(desc + "\n")
+		}
+		if len(agents) > 1 {
+			agentsMD.WriteString("\nAdditional agents:\n")
+			for _, a := range agents[1:] {
+				fmt.Fprintf(&agentsMD, "- %s\n", a.Name)
+			}
+		}
+	}
+	files = append(files, bundleFile{"AGENTS.md", []byte(agentsMD.String())})
+
+	// Per-agent agent.md
+	for _, a := range agents {
+		md, err := renderAgentMD(a)
+		if err != nil {
+			return nil, fmt.Errorf("agent %s: %w", a.Name, err)
+		}
+		files = append(files, bundleFile{fmt.Sprintf("agents/%s/agent.md", a.Slug), md})
+	}
+
+	// Per-skill SKILL.md, over the unified ship set computed above.
+	for _, sk := range distinctSkills {
+		body, err := skills.Decrypt(ctx, workspaceID, sk.BodyEncrypted, sk.BodyIV, s.keyStore)
+		if err != nil {
+			return nil, fmt.Errorf("skill %s: decrypt: %w", sk.Name, err)
+		}
+		md, err := renderSkillMD(sk, body)
+		if err != nil {
+			if errors.Is(err, errSkillNotConformant) {
+				return nil, &bundleConformanceError{msg: err.Error()}
+			}
+			return nil, fmt.Errorf("skill %s: render: %w", sk.Name, err)
+		}
+		files = append(files, bundleFile{fmt.Sprintf("skills/%s/SKILL.md", sk.Name), md})
+		// evals/evals.json (ADR-0140): materialise the authored eval cases as a
+		// virtual file when present, so a cloned workspace can run the lap-top
+		// runner against the same suite. A nil evals_json ships no file (the same
+		// way a skill with no scripts ships no scripts/ content).
+		if len(sk.EvalsJSON) > 0 && string(sk.EvalsJSON) != "null" {
+			files = append(files, bundleFile{fmt.Sprintf("skills/%s/evals/evals.json", sk.Name), evalsJSONPretty(sk.EvalsJSON)})
+		}
+		// Directory stubs.
+		for _, dir := range []string{"scripts", "references", "assets"} {
+			files = append(files, bundleFile{fmt.Sprintf("skills/%s/%s/.gitkeep", sk.Name, dir), []byte{}})
+		}
+	}
+
+	// Per-skill packaging stores (ADR-0085): each skill's bound stores' items become
+	// skills/<name>/references/<item> — FLAT, no store-name segment. Kept as a separate
+	// call so the merge with the parallel skill-validation export work stays trivial. A
+	// packaging fetch failure (unreachable backend / decrypt error / size cap), or an
+	// item-name collision across two of a skill's stores, fails the whole export rather
+	// than shipping a partial harness.
+	packagingFiles, err := s.appendSkillPackaging(ctx, collectiveID, workspaceID, distinctSkills)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, packagingFiles...)
+
+	// CHECKSUMS.sha256
+	checksums := buildChecksums(files)
+	files = append(files, bundleFile{"CHECKSUMS.sha256", checksums})
+
+	// CHECKSUMS.sha256.sig (Ed25519 signature if key is configured)
+	if s.signingKey != nil {
+		sig := ed25519.Sign(s.signingKey, checksums)
+		files = append(files, bundleFile{"CHECKSUMS.sha256.sig", []byte(base64.StdEncoding.EncodeToString(sig))})
+	}
+
+	return files, nil
+}
+
+// evalsJSONPretty indents the stored evals_json for the bundle file, falling
+// back to the raw bytes if it isn't re-indentable.
+func evalsJSONPretty(raw json.RawMessage) []byte {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, raw, "", "  "); err != nil {
+		return raw
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes()
+}
+
+// renderAgentMD produces agent.md with YAML frontmatter + system_prompt body.
+func renderAgentMD(a agentRow) ([]byte, error) {
+	var fm map[string]any
+	if err := json.Unmarshal(a.Frontmatter, &fm); err != nil {
+		fm = map[string]any{}
+	}
+	// Ensure name is present.
+	if _, ok := fm["name"]; !ok {
+		fm["name"] = a.Slug
+	}
+	fmYAML, err := yaml.Marshal(fm)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	buf.WriteString("---\n")
+	buf.Write(fmYAML)
+	buf.WriteString("---\n\n")
+	buf.WriteString(a.SystemPrompt)
+	if !strings.HasSuffix(a.SystemPrompt, "\n") {
+		buf.WriteByte('\n')
+	}
+	return buf.Bytes(), nil
+}
+
+// renderSkillMD produces SKILL.md with YAML frontmatter + decrypted body.
+// All JSONB frontmatter keys pass through verbatim (spec-compliant + extensible).
+//
+// Export is a conformance gate (ADR-0081): a signed bundle must never ship a
+// skill that a downstream YNH harness would choke on, so a skill with error-level
+// findings fails the whole bundle with an actionable message naming the skill and
+// its problems — rather than silently shipping or silently dropping it.
+func renderSkillMD(sk skillRow, body []byte) ([]byte, error) {
+	var fm map[string]any
+	if err := json.Unmarshal(sk.Frontmatter, &fm); err != nil {
+		fm = map[string]any{}
+	}
+	if _, ok := fm["name"]; !ok {
+		fm["name"] = sk.Name
+	}
+
+	if res := skillspec.ValidateParts(sk.Name, fm, body, sk.Name); !res.OK() {
+		return nil, fmt.Errorf("%w: skill %q cannot be exported — %s", errSkillNotConformant, sk.Name, res.Summary())
+	}
+
+	fmYAML, err := yaml.Marshal(fm)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	buf.WriteString("---\n")
+	buf.Write(fmYAML)
+	buf.WriteString("---\n\n")
+	buf.Write(body)
+	if len(body) > 0 && body[len(body)-1] != '\n' {
+		buf.WriteByte('\n')
+	}
+	return buf.Bytes(), nil
+}
+
+// buildChecksums returns the content of CHECKSUMS.sha256 —
+// one "sha256  path" line per file.
+func buildChecksums(files []bundleFile) []byte {
+	var buf bytes.Buffer
+	for _, f := range files {
+		sum := sha256.Sum256(f.content)
+		fmt.Fprintf(&buf, "%x  %s\n", sum, f.path)
+	}
+	return buf.Bytes()
+}
+
+// --- git tree builder --------------------------------------------------------
+
+// buildGitTree converts a flat file list into a nested git object tree.
+// Returns all pack entries (blobs + subtrees + root tree) and the root tree ID.
+func buildGitTree(files []bundleFile) ([]packEntry, gitObjectID) {
+	type dirEntry struct {
+		mode string
+		name string
+		id   gitObjectID
+	}
+	dirs := map[string][]dirEntry{}
+
+	var packs []packEntry
+
+	// Seed blobs and leaf directory entries.
+	for _, f := range files {
+		data := f.content
+		id := blobID(data)
+		packs = append(packs, packEntry{3, data})
+		parts := strings.Split(f.path, "/")
+		name := parts[len(parts)-1]
+		dir := strings.Join(parts[:len(parts)-1], "/")
+		dirs[dir] = append(dirs[dir], dirEntry{"100644", name, id})
+	}
+
+	// Collect ALL non-root directory paths (including intermediate ones by
+	// inspecting every file path), then sort deepest-first so child trees
+	// are built before their parents are referenced.
+	seen := map[string]bool{}
+	for _, f := range files {
+		parts := strings.Split(f.path, "/")
+		for i := 1; i < len(parts); i++ {
+			d := strings.Join(parts[:i], "/")
+			seen[d] = true
+		}
+	}
+	allDirs := make([]string, 0, len(seen))
+	for d := range seen {
+		allDirs = append(allDirs, d)
+	}
+	sort.Slice(allDirs, func(i, j int) bool {
+		return strings.Count(allDirs[i], "/") > strings.Count(allDirs[j], "/")
+	})
+
+	for _, dir := range allDirs {
+		entries := dirs[dir]
+		treeEntries := make([]gitTreeEntry, len(entries))
+		for i, e := range entries {
+			treeEntries[i] = gitTreeEntry(e)
+		}
+		td := treeData(treeEntries)
+		id := hashObject("tree", td)
+		packs = append(packs, packEntry{2, td})
+
+		parent := ""
+		if idx := strings.LastIndex(dir, "/"); idx >= 0 {
+			parent = dir[:idx]
+		}
+		name := dir
+		if idx := strings.LastIndex(dir, "/"); idx >= 0 {
+			name = dir[idx+1:]
+		}
+		dirs[parent] = append(dirs[parent], dirEntry{"40000", name, id})
+	}
+
+	// Root tree.
+	rootEntries := dirs[""]
+	treeEntries := make([]gitTreeEntry, len(rootEntries))
+	for i, e := range rootEntries {
+		treeEntries[i] = gitTreeEntry(e)
+	}
+	td := treeData(treeEntries)
+	rootID := hashObject("tree", td)
+	packs = append(packs, packEntry{2, td})
+
+	return packs, rootID
+}
+
+// --- HTTP handlers -----------------------------------------------------------
+
+// GET /git/.well-known/signing-key
+// Returns the Ed25519 public key as raw bytes (base64-encoded body).
+func (s *server) handleGitSigningKey(w http.ResponseWriter, r *http.Request) {
+	if s.signingPublicKey == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString(s.signingPublicKey)))
+}
+
+// writeBundleError surfaces a bundle-load failure. A spec-conformance failure is
+// the client's to fix, so it is returned as 422 with the actionable message; any
+// other failure is an opaque 500.
+func (s *server) writeBundleError(w http.ResponseWriter, err error) {
+	var ce *bundleConformanceError
+	if errors.As(err, &ce) {
+		s.logger.Warn("githttp: bundle blocked by non-conformant skill", "err", err)
+		http.Error(w, ce.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	s.logger.Error("githttp: load bundle", "err", err)
+	http.Error(w, "bundle assembly failed", http.StatusInternalServerError)
+}
+
+// GET /git/{username}/{slug}/info/refs?service=git-upload-pack
+func (s *server) handleGitInfoRefs(w http.ResponseWriter, r *http.Request) {
+	files, commitHash, _, err := s.loadBundle(r)
+	if err != nil {
+		s.writeBundleError(w, err)
+		return
+	}
+	if files == nil {
+		w.Header().Set("WWW-Authenticate", `Basic realm="collective"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+	w.Header().Set("Cache-Control", "no-cache")
+
+	_ = pktLine(w, "# service=git-upload-pack\n")
+	_ = pktFlush(w)
+
+	caps := "multi_ack_detailed thin-pack side-band side-band-64k ofs-delta shallow no-progress include-tag agent=collective/1.0"
+	_ = pktLine(w, fmt.Sprintf("%s HEAD\x00%s symref=HEAD:refs/heads/main\n", commitHash, caps))
+	_ = pktLine(w, fmt.Sprintf("%s refs/heads/main\n", commitHash))
+	_ = pktFlush(w)
+}
+
+// POST /git/{username}/{slug}/git-upload-pack
+func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
+	files, _, commitMsg, err := s.loadBundle(r)
+	if err != nil {
+		s.writeBundleError(w, err)
+		return
+	}
+	if files == nil {
+		w.Header().Set("WWW-Authenticate", `Basic realm="collective"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	req, err := readUploadRequest(r)
+	if err != nil {
+		http.Error(w, "malformed upload-pack request", http.StatusBadRequest)
+		return
+	}
+
+	var packData []byte
+	if req.done {
+		packData, err = buildPackData(files, commitMsg)
+		if err != nil {
+			s.logger.Error("githttp: build packdata", "err", err)
+			http.Error(w, "packfile assembly failed", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+	w.Header().Set("Cache-Control", "no-cache")
+	// A client that asked for a depth reads the shallow section first. It is
+	// always empty: the one commit has no parent, so every depth is complete.
+	if req.deepen {
+		if err := pktFlush(w); err != nil {
+			return
+		}
+	}
+	// Without "done" this is one round of a longer negotiation (stateless
+	// HTTP): answer NAK to a batch of haves and send no pack yet.
+	if !req.done {
+		if req.haves {
+			_ = pktLine(w, "NAK\n")
+		}
+		return
+	}
+	if err := pktLine(w, "NAK\n"); err != nil {
+		return
+	}
+	// Stream packfile via sideband channel 1 in chunks.
+	const chunkSize = 65515
+	for i := 0; i < len(packData); i += chunkSize {
+		end := i + chunkSize
+		if end > len(packData) {
+			end = len(packData)
+		}
+		if err := pktSideBand1(w, packData[i:end]); err != nil {
+			return
+		}
+	}
+	_ = pktFlush(w)
+}
+
+// uploadRequest is what a git-upload-pack request asks for, as far as a
+// repository of one parentless commit needs to know.
+type uploadRequest struct {
+	deepen bool // a depth was asked for (git clone or fetch --depth)
+	haves  bool // the client offered commits it already holds
+	done   bool // negotiation is over: send the pack
+}
+
+// maxUploadRequest bounds the negotiation read, after decompression.
+const maxUploadRequest = 10 << 20
+
+// readUploadRequest reads a protocol v0 upload-pack request: want and deepen
+// lines up to a flush, then "have" batches, then "done". git gzips the larger
+// ones.
+func readUploadRequest(r *http.Request) (uploadRequest, error) {
+	var req uploadRequest
+	var body io.Reader = r.Body
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return req, err
+		}
+		defer func() { _ = zr.Close() }()
+		body = zr
+	}
+	body = io.LimitReader(body, maxUploadRequest)
+
+	wants, err := readPktLines(body)
+	for _, l := range wants {
+		req.deepen = req.deepen || strings.HasPrefix(l, "deepen ")
+	}
+	for err == nil {
+		var lines []string
+		lines, err = readPktLines(body)
+		for _, l := range lines {
+			req.haves = req.haves || strings.HasPrefix(l, "have ")
+			req.done = req.done || strings.TrimSuffix(l, "\n") == "done"
+		}
+	}
+	if errors.Is(err, io.EOF) { // "done" has no flush after it
+		err = nil
+	}
+	return req, err
+}
+
+// GET /git/{username}/{slug}?format=zip
+func (s *server) handleGitZip(w http.ResponseWriter, r *http.Request) {
+	files, _, _, err := s.loadBundle(r)
+	if err != nil {
+		s.writeBundleError(w, err)
+		return
+	}
+	if files == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	slug := r.PathValue("slug")
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, slug))
+
+	zw := zip.NewWriter(w)
+	for _, f := range files {
+		zf, err := zw.Create(f.path)
+		if err != nil {
+			return
+		}
+		if _, err := zf.Write(f.content); err != nil {
+			return
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return
+	}
+}
+
+// loadBundle authenticates the request, resolves the plugin, and assembles
+// the bundle. Returns (nil, "", "", nil) when auth fails (caller handles 401).
+// Returns files, commit hex SHA1, and the commit message on success.
+func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, error) {
+	// HTTP Basic auth — username ignored, password is the PAT.
+	_, pat, ok := r.BasicAuth()
+	if !ok || pat == "" {
+		return nil, "", "", nil
+	}
+	sum := sha256.Sum256([]byte(pat))
+	tokenHash := hex.EncodeToString(sum[:])
+	callerID, err := s.tokens.LookupToken(r.Context(), tokenHash)
+	if err != nil || callerID == "" {
+		return nil, "", "", err
+	}
+
+	slug := r.PathValue("slug")
+
+	// Resolve collective from the PAT owner's membership — the {collective}
+	// URL segment is cosmetic; trust follows the token, not the URL.
+	collectiveID, err := s.partnerCollective(r.Context(), callerID)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("resolve collective: %w", err)
+	}
+
+	// Authorise: caller must have plugin:read on the workspace.
+	wsID, err := s.plugins.GetWorkspaceID(r.Context(), collectiveID, slug)
+	if err != nil {
+		return nil, "", "", nil // workspace not found → auth failure
+	}
+	allowed, err := s.rbac.HasPermission(r.Context(), collectiveID, callerID, "plugin:read", "workspace", wsID)
+	if err != nil || !allowed {
+		return nil, "", "", err
+	}
+
+	// Workspace slug == owner username in this system.
+	plugin, err := s.plugins.ResolvePluginForWorkspace(r.Context(), collectiveID, slug, slug)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("resolve plugin: %w", err)
+	}
+
+	agents, err := s.plugins.ListPluginAgents(r.Context(), plugin.ID)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("list agents: %w", err)
+	}
+
+	agentSkills := map[string][]skillRow{}
+	for _, a := range agents {
+		sks, err := s.plugins.ListEnabledSkillsForAgent(r.Context(), a.ID)
+		if err != nil {
+			return nil, "", "", fmt.Errorf("list skills for agent %s: %w", a.ID, err)
+		}
+		agentSkills[a.ID] = sks
+	}
+
+	// Extra skills attached directly to the plugin (plugin_skills) ship alongside
+	// the agent-derived ones, deduplicated by skill ID at assembly.
+	pluginSkills, err := s.plugins.ListSkillsForPluginWithBody(r.Context(), plugin.ID)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("list plugin skills: %w", err)
+	}
+
+	wsUUID, err := uuid.Parse(wsID)
+	if err != nil {
+		return nil, "", "", err
+	}
+
+	files, err := s.assembleBundle(r.Context(), collectiveID, wsUUID, plugin, agents, agentSkills, pluginSkills)
+	if err != nil {
+		return nil, "", "", err
+	}
+
+	// Build the git tree and commit to get the commit SHA.
+	// commitMsg is also returned so upload-pack can build an identical packfile.
+	_, rootTreeID := buildGitTree(files)
+	commitMsg := fmt.Sprintf("Plugin %s v%s", plugin.Name, plugin.Version)
+	cd := commitData(rootTreeID, commitMsg)
+	commitID := hashObject("commit", cd)
+
+	return files, commitID.hex(), commitMsg, nil
+}
+
+// buildPackData assembles the full packfile for the given file list and commit message.
+// The message must match exactly what was used when computing the commit hash in info/refs.
+func buildPackData(files []bundleFile, commitMsg string) ([]byte, error) {
+	packEntries, rootTreeID := buildGitTree(files)
+
+	cd := commitData(rootTreeID, commitMsg)
+	packEntries = append(packEntries, packEntry{1, cd})
+
+	return buildPackfile(packEntries)
+}
+
+// resolveCollectiveForPartner returns the collective_id for the given partner.
+func (s *server) resolveCollectiveForPartner(ctx context.Context, partnerID string) (string, error) {
+	var cid string
+	err := s.db.QueryRow(ctx,
+		`SELECT collective_id::text FROM partners WHERE id = $1`,
+		partnerID,
+	).Scan(&cid)
+	return cid, err
+}

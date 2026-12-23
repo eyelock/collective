@@ -1,0 +1,37 @@
+{
+  "skill_name": "collective-ux",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm adding a new table of workspace members to a Go html/template page in services/web. What classes/markup should I use?",
+      "expected_output": "A <table class=\"table\"> wrapped in <div class=\"overflow-x-auto\">, using <thead>/<tbody> — no col-* table shim. If the list can be empty, also mentions the <section class=\"empty\"> empty-state pattern instead of rendering a zero-row table.",
+      "assertions": [
+        "Specifies `class=\"table\"` on the <table> element",
+        "Specifies wrapping the table in `<div class=\"overflow-x-auto\">`",
+        "Does not invent a col-* table class",
+        "Mentions the `.empty` section pattern for a zero-row case, or explicitly notes not to render an empty table without a message"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Should I write `<button class=\"btn\" data-variant=\"destructive\">Delete</button>` for a destructive action in services/web, since that's what basecoatui.com's docs currently show?",
+      "expected_output": "No — explains that the vendored Basecoat CSS in this repo doesn't support the data-variant/data-size attribute API for buttons (it's scoped only to an unused sidebar-nav sub-component), so that markup would render an unstyled/default button. The correct current class is the compound form, e.g. `btn-destructive` or `btn-sm-destructive`.",
+      "assertions": [
+        "States that `data-variant`/`data-size` attributes do not work for buttons in this codebase's vendored Basecoat CSS",
+        "Recommends the compound class form instead (e.g. `btn-destructive` / `btn-sm-destructive`)",
+        "Does not recommend writing `data-variant=\"destructive\"` as the working solution"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "I need a 'delete this skill' confirmation flow in the skill editor UI, and separately a quick 'delete this uploaded file' action in a store's item table. Should both use the same confirmation UI pattern?",
+      "expected_output": "No — the quick single-action delete (store item) uses a native confirm() on the form's onsubmit; the heavier flow (delete a skill, which needs its own explanation/fields) uses Basecoat's dialog component (native <dialog> + showModal()), matching existing precedent like skill-delete-dialog.",
+      "assertions": [
+        "Distinguishes a lightweight confirm() pattern from a full dialog/showModal() pattern",
+        "Recommends confirm() for the quick single-field store-item delete",
+        "Recommends a <dialog> + showModal() for the heavier skill-delete flow",
+        "Does not claim Basecoat's dialog component is unused in this codebase"
+      ]
+    }
+  ]
+}

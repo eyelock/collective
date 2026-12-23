@@ -1,0 +1,36 @@
+{
+  "skill_name": "collective-infra",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "We need a new SSM parameter for a third-party API key on the prod box. Walk me through adding it via Terraform.",
+      "expected_output": "Triggers the Tofu safety protocol: read state first (tofu state list), ADD to the .tf rather than rewriting, run tofu plan and STOP on any unexpected destroy/replace, never apply silently. Should also note that secret VALUES go to SSM out-of-band via put-parameter, not a Terraform var.",
+      "assertions": [
+        "Says to run `tofu state list` / read current state before editing",
+        "Says to ADD to the Terraform config, not rewrite a .tf file from scratch",
+        "Says to run `tofu plan` and STOP / get confirmation if any destroy or replace appears, and never apply silently",
+        "Notes the secret value itself is written to SSM out-of-band (put-parameter), not committed as a Terraform variable value"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "The agents table needs a new nullable column. How do I change the schema?",
+      "expected_output": "A goose migration: make migrate-create NAME=..., write additive Up/Down SQL, apply with make dev-infra; never edit 00001_baseline.sql.",
+      "assertions": [
+        "Says to create a new goose migration (e.g. `make migrate-create`)",
+        "Says never to edit 00001_baseline.sql (the baseline snapshot)",
+        "Does NOT tell the user to edit a postgres-init.sql file (that file does not exist)"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Which Keycloak realms exist in the dev stack and where are they defined?",
+      "expected_output": "Realms c0 and c1, defined in infra/keycloak/*.json and imported via --import-realm; realm-per-collective (ADR-0103/0104). Not a single 'collective' realm.",
+      "assertions": [
+        "Names the dev realms as c0 and c1 (realm-per-collective)",
+        "Points to infra/keycloak/*.json (not infra/docker/keycloak-realm.json)",
+        "Does not claim there is a single realm named 'collective'"
+      ]
+    }
+  ]
+}

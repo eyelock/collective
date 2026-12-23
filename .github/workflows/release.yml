@@ -1,0 +1,277 @@
+name: release
+
+# Tag-driven release pipeline (ADR-0076). A tag builds and publishes the images
+# to GHCR and creates a GitHub Release. The box converges to a tag via SSM
+# (/collective/{prod,edge}/DESIRED_VERSION → autoupdate.sh → deploy.sh
+# --channel; ADR-0163) on its own polling timer — that part needs no CI
+# trigger. What CI adds (ADR-0125/0126): if the op-release-ci role is
+# configured, this workflow also actively WRITES DESIRED_VERSION via GitHub
+# OIDC at release time, so the box picks the new tag up within ~5 min instead
+# of waiting for a human to run `aws ssm put-parameter` by hand. No SSH, no
+# stored AWS key — that role can write ONLY the release SSM params. See the
+# collective-release skill and docs/runbooks/change/channel-promotion.md.
+#
+# Tags:
+#   vX.Y.Z        stable release (prod channel via /collective/prod/DESIRED_VERSION)
+#   vX.Y.Z-rc.N   pre-release candidate (edge channel via /collective/edge/DESIRED_VERSION)
+#
+# The trigger job is gated on the AWS_RELEASE_ROLE_ARN repository variable:
+# unset => build+push+announce still run, the trigger skips with a notice
+# (images on GHCR, box not actively pulled — falls back to its own polling
+# timer, or a human sets DESIRED_VERSION by hand). Roll back by dispatching
+# with the prior good tag — the box forward-deploys it (the older migration
+# set is a no-op; old code is forward-compatible with the newer schema).
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to (re)build images + GitHub Release for (and, if AWS_RELEASE_ROLE_ARN is set, make the desired version), e.g. v0.5.0 or v0.6.0-rc.1. To roll back, dispatch with the prior good tag — the box forward-deploys it (older migration set is a no-op; old code is forward-compatible with the newer schema).'
+        required: true
+        type: string
+
+# Least privilege: read the repo, write packages (GHCR). The announce job
+# overrides contents to write so it can create GitHub Releases.
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # GHCR namespace. Images are ghcr.io/eyelock/collective-<service> (ADR-0076).
+  REGISTRY: ghcr.io
+  IMAGE_NAMESPACE: ${{ github.repository_owner }}/collective
+
+jobs:
+  # Resolve the tag once (push event vs manual dispatch) and dereference it to a
+  # commit SHA, so the SHA image tag is the real release commit for both paths.
+  resolve:
+    name: resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.r.outputs.tag }}
+      sha: ${{ steps.r.outputs.sha }}
+      prerelease: ${{ steps.r.outputs.prerelease }}
+    steps:
+      - name: Resolve tag + commit SHA
+        id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          # Dereference annotated tags (object.type == tag) to the commit they point at.
+          REF=$(gh api "repos/${{ github.repository }}/git/refs/tags/$TAG")
+          if [ "$(echo "$REF" | jq -r '.object.type')" = "tag" ]; then
+            SHA=$(gh api "repos/${{ github.repository }}/git/tags/$(echo "$REF" | jq -r '.object.sha')" --jq '.object.sha')
+          else
+            SHA=$(echo "$REF" | jq -r '.object.sha')
+          fi
+          PRE=false
+          [[ "$TAG" =~ -(rc|beta|alpha)\. ]] && PRE=true
+          echo "tag=$TAG"     >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA"     >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "Resolved $TAG -> $SHA (prerelease=$PRE)"
+
+  # Build + push the deployable images. mock-runtime is acceptance-only and
+  # is deliberately NOT in this matrix — it is built locally by `make images`
+  # for the e2e parity run, never published.
+  build-push:
+    name: build + push
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: gateway
+            dockerfile: services/gateway/Dockerfile
+          - service: registry
+            dockerfile: services/registry/Dockerfile
+          - service: logger
+            dockerfile: services/logger/Dockerfile
+          - service: meter
+            dockerfile: services/meter/Dockerfile
+          - service: notifier
+            dockerfile: services/notifier/Dockerfile
+          - service: web
+            dockerfile: services/web/Dockerfile
+          - service: concierge
+            dockerfile: services/concierge/Dockerfile
+          # The MCP HTTP adapter publishes as collective-collective-mcp, matching
+          # the compose service name `collective-mcp` and `make images`.
+          - service: collective-mcp
+            dockerfile: adapters/collective-mcp/Dockerfile
+          - service: migrate
+            dockerfile: tools/migrate/Dockerfile
+          # Operator one-shot for COLLECTIVE_ROOT_KEY rotation (ADR-0101) —
+          # `docker run` on the box during a rotation window, not in the stack.
+          - service: rewrap-root-key
+            dockerfile: tools/rewrap-root-key/Dockerfile
+          # Tenant provisioning / convergence one-shot (ADR-0112) — provision.sh
+          # `docker run`s it each deploy to reconcile collectives to the manifest.
+          - service: provision-partner
+            dockerfile: tools/provision-partner/Dockerfile
+          # Demo-seed one-shot ("c0 at day 60", ADR-0100/0112 P4) — seed.sh
+          # `docker run`s it on the box to seed the demo collective.
+          - service: demo-seed
+            dockerfile: tools/demo-seed/Dockerfile
+          # postgres:16 + pgvector + pgbackrest — archive_command needs the binary inside
+          # the postgres container (B2 slice 4).
+          - service: postgres
+            dockerfile: infra/prod/postgres/Dockerfile
+          # Security shield sidecar (ADR-0145, S6) — bakes in the SkillSpector
+          # CLI; the gateway reaches it over plain internal HTTP, never Docker.
+          - service: security-scanner
+            dockerfile: services/security-scanner/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+
+      # QEMU emulation lets buildx build the linux/arm64 leg on this amd64
+      # runner. The Go images cross-compile natively instead (--platform=
+      # $BUILDPLATFORM + GOARCH=$TARGETARCH in each Go Dockerfile) — QEMU only
+      # carries the Node/Python/Postgres legs, which install arch-correct
+      # native deps under emulation (S8, 0.6-closeout #435).
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          # Native token — no PAT to manage; packages:write is granted above.
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tag every image with both the release tag and the commit SHA, so a deploy
+      # can pin either. Build context is the repo root for all images (Go replace
+      # directives + the pnpm workspace) — see the Makefile `images` target.
+      - name: Build + push ${{ matrix.service }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          # Multi-arch (S8, 0.6-closeout #435): the prerequisite for the
+          # t4g.large Graviton cutover (infra/terraform/providers/aws/prod.tfvars,
+          # apply gated — see docs/runbooks/change/aws-cost-reduction.md). Every
+          # matrix leg builds both archs; GHCR stores one multi-arch manifest
+          # per tag, so `docker pull` on either instance type resolves correctly
+          # with no compose/deploy-script changes.
+          platforms: linux/amd64,linux/arm64
+          # Only the web Dockerfile declares these ARGs (it ldflags-stamps the
+          # About page). Stamping them release-side is what makes prod show the
+          # real tag/commit instead of the Dockerfile `dev`/`unknown` defaults
+          # (#242). GIT_BRANCH is `main` by construction — release tags are only
+          # ever cut from main HEAD (collective-release discipline, step 5). For
+          # every other matrix leg these expand to empty lines, which the action
+          # skips, so no "build-arg not consumed" warnings.
+          build-args: |
+            ${{ matrix.service == 'web' && format('GIT_VERSION={0}', needs.resolve.outputs.tag) || '' }}
+            ${{ matrix.service == 'web' && format('GIT_COMMIT={0}', needs.resolve.outputs.sha) || '' }}
+            ${{ matrix.service == 'web' && 'GIT_BRANCH=main' || '' }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}-${{ matrix.service }}:${{ needs.resolve.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}-${{ matrix.service }}:${{ needs.resolve.outputs.sha }}
+          # GitHub Actions layer cache, scoped per service so the matrix legs
+          # don't clobber each other's cache.
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+
+  # Generate release notes from conventional commits, create a GitHub Release,
+  # and (when the ANNOUNCE_* pair for this release's kind is configured) post a
+  # discussion to the collective's announcement forum. Runs in parallel with
+  # deploy — the release notes don't depend on the box being up. ADR-0169:
+  # stable releases post to the prod-channel gateway; pre-releases post to the
+  # edge-channel gateway (edge is the only channel running an RC).
+  announce:
+    name: announce release
+    needs: [resolve, build-push]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # create GitHub Releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          # Full history so git log between tags produces the correct diff.
+          fetch-depth: 0
+
+      - name: Create GitHub Release + post forum announcement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
+          # Forum posting (optional) — each pair must be set to enable that
+          # channel's post (ADR-0169). Prod pair used for stable releases, edge
+          # pair used for pre-releases.
+          ANNOUNCE_GATEWAY_URL: ${{ vars.ANNOUNCE_GATEWAY_URL }}
+          ANNOUNCE_TOKEN: ${{ secrets.ANNOUNCE_TOKEN }}
+          ANNOUNCE_GATEWAY_URL_EDGE: ${{ vars.ANNOUNCE_GATEWAY_URL_EDGE }}
+          ANNOUNCE_TOKEN_EDGE: ${{ secrets.ANNOUNCE_TOKEN_EDGE }}
+        run: bash tools/announce-release.sh
+
+  # Trigger the deploy by setting DESIRED_VERSION in SSM (ADR-0126). The box's
+  # autoupdate timer compares it to the running VERSION and pulls the release
+  # tarball (its versioned deploy.sh/compose.yml/Caddyfile) + runs the deploy.
+  # The workflow assumes op-release-ci via GitHub OIDC — no SSH, no stored AWS
+  # key — and that role can write ONLY the release SSM params. Gated on
+  # AWS_RELEASE_ROLE_ARN: unset => skip with a notice (build+push still green,
+  # images on GHCR, box simply not pulled).
+  release:
+    name: set desired version
+    needs: [resolve, build-push]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The OIDC trust pins this environment (ADR-0126); it also gives you an
+    # optional deploy-approval gate via the environment's protection rules.
+    environment: production
+    permissions:
+      id-token: write # exchange the GitHub OIDC token for short-lived STS creds
+      contents: read
+    steps:
+      - name: Gate on AWS_RELEASE_ROLE_ARN
+        id: gate
+        env:
+          ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::notice title=Release trigger skipped::AWS_RELEASE_ROLE_ARN is not set — images are on GHCR but DESIRED_VERSION was not updated, so the box will not auto-pull. Set the AWS_RELEASE_ROLE_ARN repository variable to the op-release-ci role ARN (terraform output release_ci_role_arn) to enable the SSM trigger. See docs/runbooks/deploy-and-rollback.md."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assume the release role (GitHub OIDC)
+        if: steps.gate.outputs.configured == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Set DESIRED_VERSION
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          SSM_PREFIX: ${{ vars.SSM_PREFIX || '/collective/prod' }}
+        run: |
+          set -euo pipefail
+          aws ssm put-parameter \
+            --name "$SSM_PREFIX/DESIRED_VERSION" \
+            --value "$TAG" --type String --overwrite
+          echo "::notice title=Desired version set::DESIRED_VERSION=$TAG — the box's autoupdate timer pulls + deploys within ~5 min. Watch it with 'aws logs tail $SSM_PREFIX/box --follow' (if log shipping is on), or via Support·Operate (journalctl -u collective-autoupdate / tail /var/log/collective/autoupdate.log). If it does not pull, run deploy.sh on the box as a fallback."

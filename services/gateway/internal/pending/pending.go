@@ -1,0 +1,195 @@
+// Package pending is the data-access seam for the FR31 interaction approval
+// gate (ADR-0054). Handlers depend on the Store interface, not on
+// *pgxpool.Pool, so the ownership + status-guard branches in approval.go are
+// unit-testable with a fake. PgxStore is the production impl; per ADR-0036
+// the SQL seam is E2E-covered, the decision logic in approval.go is
+// unit-covered (ADR-0176 Tier 1).
+//
+// InteractionInsert/Record/View is the deferred-invocation state (mirrors
+// review_threads / consultancy_engagements). Each transition emits one
+// interaction.executed outbox event so the meter / logger / notifier
+// projections work unchanged; this table holds the state the gateway
+// approves or stops.
+package pending
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Store is the data-access seam for the FR31 interaction approval gate.
+type Store interface {
+	// Park inserts a pending_interactions row (status='pending_approval') and
+	// the pending_approval outbox event, atomically. The outbox event's id is
+	// the row id (ins.ID), so the caller's interaction_id maps to the projected
+	// pending_approval interaction.
+	Park(ctx context.Context, ins InteractionInsert, payloadJSON []byte) error
+	// LoadForDecision returns the fields the approve/stop handlers need to
+	// re-invoke + authorise. pgx.ErrNoRows when the row is absent.
+	LoadForDecision(ctx context.Context, collectiveID, id string) (Record, error)
+	// Approve transitions pending_approval→approved (guarded), records the
+	// decision + result_outbox_id, and emits the real interaction.executed
+	// event, atomically. Returns rows affected (0 = lost the race / not
+	// pending) without emitting in that case.
+	Approve(ctx context.Context, collectiveID, id, decidedBy, resultOutboxID string, payloadJSON []byte) (int64, error)
+	// Stop transitions pending_approval→stopped (guarded) and emits the stopped
+	// event, atomically. Returns rows affected (0 = lost the race / not pending).
+	Stop(ctx context.Context, collectiveID, id, decidedBy, outboxID string, payloadJSON []byte) (int64, error)
+	// ListPendingForOwner lists pending_approval interactions awaiting the
+	// caller's decision (caller is the agent owner), newest first, bounded by
+	// limit/offset (ADR-0139).
+	ListPendingForOwner(ctx context.Context, collectiveID, ownerPartner string, limit, offset int) ([]InteractionView, error)
+}
+
+// InteractionInsert carries the columns for parking an interaction.
+type InteractionInsert struct {
+	ID              string
+	CollectiveID    string
+	AgentID         string
+	AgentName       string
+	CallerPartner   string
+	OwnerPartner    string
+	EngagementLevel string
+	RequestPayload  []byte // raw JSON; replayed verbatim on approve
+	AgentSnapshot   []byte // raw JSON registryAgent; the invoke config as-of-request
+}
+
+// Record is what the approve/stop handlers load to re-invoke + authorise.
+type Record struct {
+	ID              string
+	CollectiveID    string
+	AgentID         string
+	AgentName       string
+	CallerPartner   string
+	OwnerPartner    string
+	EngagementLevel string
+	Status          string
+	RequestPayload  []byte
+	AgentSnapshot   []byte
+}
+
+// InteractionView is the read shape for GET /v1/interactions?status=pending_approval.
+type InteractionView struct {
+	ID              string `json:"interaction_id"`
+	AgentID         string `json:"agent_id"`
+	AgentName       string `json:"agent_name"`
+	CallerPartner   string `json:"caller_partner"`
+	CallerUsername  string `json:"caller_username"`
+	OwnerPartner    string `json:"owner_partner"`
+	EngagementLevel string `json:"engagement_level"`
+	Status          string `json:"status"`
+	CreatedAt       string `json:"created_at"`
+}
+
+// PgxStore is the Postgres-backed Store.
+type PgxStore struct{ Pool *pgxpool.Pool }
+
+func (s PgxStore) Park(ctx context.Context, ins InteractionInsert, payloadJSON []byte) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO pending_interactions
+		  (id, collective_id, agent_id, agent_name, caller_partner, owner_partner,
+		   engagement_level, request_payload, agent_snapshot)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`, ins.ID, ins.CollectiveID, ins.AgentID, ins.AgentName, ins.CallerPartner, ins.OwnerPartner,
+		ins.EngagementLevel, ins.RequestPayload, ins.AgentSnapshot); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO outbox_events (id, collective_id, event_type, payload) VALUES ($1, $2, $3, $4)
+	`, ins.ID, ins.CollectiveID, "interaction.executed", payloadJSON); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s PgxStore) LoadForDecision(ctx context.Context, collectiveID, id string) (Record, error) {
+	var r Record
+	err := s.Pool.QueryRow(ctx, `
+		SELECT id::text, collective_id::text, agent_id::text, agent_name,
+		       caller_partner::text, owner_partner::text, engagement_level, status,
+		       request_payload, agent_snapshot
+		FROM pending_interactions WHERE collective_id = $1 AND id = $2
+	`, collectiveID, id).Scan(&r.ID, &r.CollectiveID, &r.AgentID, &r.AgentName,
+		&r.CallerPartner, &r.OwnerPartner, &r.EngagementLevel, &r.Status,
+		&r.RequestPayload, &r.AgentSnapshot)
+	return r, err
+}
+
+func (s PgxStore) Approve(ctx context.Context, collectiveID, id, decidedBy, resultOutboxID string, payloadJSON []byte) (int64, error) {
+	return s.transition(ctx, collectiveID, id, "approved", decidedBy, resultOutboxID, payloadJSON)
+}
+
+func (s PgxStore) Stop(ctx context.Context, collectiveID, id, decidedBy, outboxID string, payloadJSON []byte) (int64, error) {
+	return s.transition(ctx, collectiveID, id, "stopped", decidedBy, outboxID, payloadJSON)
+}
+
+// transition flips a pending_approval row to toStatus (guarded), stamps the
+// decision + result_outbox_id, and emits the lifecycle event in one tx. For
+// stopped, outboxID is the stopped event; for approved it is the real
+// interaction.executed (result) event id.
+func (s PgxStore) transition(ctx context.Context, collectiveID, id, toStatus, decidedBy, outboxID string, payloadJSON []byte) (int64, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE pending_interactions
+		SET status = $1, decided_at = now(), decided_by = $2, result_outbox_id = $3
+		WHERE collective_id = $4 AND id = $5 AND status = 'pending_approval'
+	`, toStatus, decidedBy, outboxID, collectiveID, id)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() == 0 {
+		// Lost the race — already decided. Don't emit the event.
+		return 0, nil
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO outbox_events (id, collective_id, event_type, payload) VALUES ($1, $2, $3, $4)`,
+		outboxID, collectiveID, "interaction.executed", payloadJSON); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (s PgxStore) ListPendingForOwner(ctx context.Context, collectiveID, ownerPartner string, limit, offset int) ([]InteractionView, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT pi.id::text, pi.agent_id::text, pi.agent_name,
+		       pi.caller_partner::text, cp.username,
+		       pi.owner_partner::text, pi.engagement_level, pi.status, pi.created_at
+		FROM pending_interactions pi
+		JOIN partners cp ON cp.id = pi.caller_partner
+		WHERE pi.collective_id = $1 AND pi.owner_partner = $2 AND pi.status = 'pending_approval'
+		ORDER BY pi.created_at DESC
+		LIMIT $3 OFFSET $4
+	`, collectiveID, ownerPartner, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []InteractionView{}
+	for rows.Next() {
+		var v InteractionView
+		var createdAt time.Time
+		if err := rows.Scan(&v.ID, &v.AgentID, &v.AgentName, &v.CallerPartner, &v.CallerUsername,
+			&v.OwnerPartner, &v.EngagementLevel, &v.Status, &createdAt); err != nil {
+			return nil, err
+		}
+		v.CreatedAt = createdAt.UTC().Format(time.RFC3339)
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

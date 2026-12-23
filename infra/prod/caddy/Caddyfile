@@ -1,0 +1,113 @@
+# Caddy reverse proxy for the Collective platform (ADR-0076, ADR-0103,
+# ADR-0163 S4).
+#
+# Lives in the INFRA layer (compose.infra.yml) and fronts BOTH channels from
+# one place. Installation model (ADR-0103): one shared web container serves
+# ALL collectives; each collective is a separate virtual host. ADR-0163 adds
+# exactly one new fact on top of that: c0's host routes to the EDGE channel,
+# every other host routes to the PROD channel (c0-routes.conf vs
+# c1-routes.conf / the default shape — see their headers). Caddy itself does
+# not know "channel" as a concept; it only ever imports a <slug>-routes.conf,
+# and that file's reverse_proxy targets are channel-qualified aliases
+# (${CHANNEL}-gateway / -web / -registry, compose.channel.yml) on the
+# collective-shared network Caddy and both channels all join.
+#
+# Route map (applied top-to-bottom, first match wins), per <slug>-routes.conf:
+#   /auth/realms, /auth/resources
+#            → Keycloak (sign-in only; browsers follow KC redirects here).
+#              The master realm and everything else under /auth, the admin
+#              console included, answer 404.
+#   /v1/*    → Gateway (direct API — CLI, partner runtime, MCP clients)
+#   /health  → Gateway (health probes)
+#   /git/*   → Registry (skill bundle clone, ZIP and signing key only)
+#   *        → Web (BFF + server-rendered UI)
+#
+# Keycloak needs X-Forwarded-* so it builds the correct issuer URL
+# (e.g. https://c0.collectives.eyelock.net/auth/realms/c0, not localhost:8080).
+# KC_HTTP_RELATIVE_PATH=/auth in compose.infra.yml restores the /auth context
+# root. Keycloak is shared infra, NOT channel-scoped (ADR-0163 §6) — c0's
+# realm stays right where every other realm lives; only the app data and the
+# routing below are channel-scoped.
+#
+# Each host block gets its own HTTP-01 certificate automatically (stock Caddy
+# image, no DNS plugin required). To add a collective: provision it, add its
+# hostname here, add a <slug>-routes.conf pointing at prod-* (no Caddy-core
+# change — the routing engine below is untouched), and reload Caddy. A new route
+# file must carry c1-routes.conf's @keycloak, @auth_closed and @internal blocks:
+# neither the Keycloak admin console nor /v1/internal is public.
+#
+# Per-collective route files live alongside this Caddyfile (./caddy/).
+# suspend-c0.sh overwrites c0-routes.conf with a 503-only block to kill
+# public access without touching any containers.
+{
+	email {$CADDY_ACME_EMAIL:ops@collective.example.com}
+	# TLS posture (#519 catch #10). A box that boots BEFORE public DNS points
+	# at it can never complete ACME — pending posture (tls-mode-pending.conf,
+	# `local_certs`) issues internal certificates so the FULL ingress path
+	# (TLS handshake, host-routing, channel proxying) is provable pre-flip;
+	# the deploy verify gate accepts the internal issuer only in this posture.
+	# live posture (the default) imports an empty file: stock ACME behaviour.
+	# COLLECTIVE_INGRESS_TLS comes from bootstrap.conf via the caddy service
+	# env (compose.infra.yml); flipping it to "live" + the next autoupdate
+	# tick recreates Caddy and ACME issues real certificates.
+	import tls-mode-{$COLLECTIVE_INGRESS_TLS:live}.conf
+}
+
+# Production: explicit per-collective host blocks (HTTP-01 ACME, auto-TLS).
+# Each imports its own routes file so individual collectives can be suspended.
+c0.collectives.eyelock.net {
+	import c0-routes.conf
+
+	encode gzip
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+c1.collectives.eyelock.net {
+	import c1-routes.conf
+
+	encode gzip
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Local acceptance / CI: plain HTTP, no ACME, no domain needed — Host header
+# takes the place of SNI. Same one new fact as the two blocks above, proven by
+# Host header instead of TLS: c0's host -> c0-routes.conf (edge), every other
+# host (including no Host match at all) -> c1-routes.conf (prod, the
+# default/wildcard shape). This is the host-routing proof up-split-local.sh
+# curls against.
+#
+# @c0 matches the real production hostname PLUS a local-acceptance-only alias
+# (c0.acceptance.local). The alias exists because Caddy's automatic HTTPS
+# installs an implicit 308-to-HTTPS redirect on port 80 for any hostname it
+# manages a certificate for (c0.collectives.eyelock.net, c1.collectives.eyelock
+# .net above) — that redirect fires before this block ever sees the request,
+# no matter what this block's own routing says. A local run has no ACME (no
+# real cert to redirect to), so it must reach this block by a hostname Caddy
+# is NOT auto-managing TLS for. Production traffic is unaffected: it hits the
+# real hostname on 443 via the explicit host blocks above, never this one.
+:80 {
+	@c0 host c0.collectives.eyelock.net c0.acceptance.local
+
+	handle @c0 {
+		import c0-routes.conf
+	}
+
+	handle {
+		import c1-routes.conf
+	}
+
+	encode gzip
+
+	log {
+		output stdout
+		format json
+	}
+}

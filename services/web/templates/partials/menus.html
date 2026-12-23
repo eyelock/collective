@@ -1,0 +1,22 @@
+{{/* "Start something" menu (ADR-0073 Pass B) — a Basecoat dropdown-menu
+     (basecoatui.com/components/dropdown-menu, same shape as base.html's
+     col-usermenu/col-thememenu): trigger button + [data-popover] > [role=menu],
+     vendored JS owns open/close, click-outside, Escape and arrow-key nav.
+     Reused on Home, Me and an opened context; the dict's "With" pre-selects the
+     counterparty, the optional "Agent" (an agent_id) pre-targets that exact
+     agent (the agent context page, ADR-0098). */}}
+{{define "start-menu"}}
+<div class="dropdown-menu" id="col-start-menu">
+  <button type="button" id="col-start-menu-trigger" class="btn-sm-outline"
+          aria-haspopup="menu" aria-controls="col-start-menu-menu"
+          aria-expanded="false">{{icon "plus"}} Start something ▾</button>
+  <div id="col-start-menu-popover" data-popover data-align="start" aria-hidden="true">
+    <div role="menu" id="col-start-menu-menu" aria-labelledby="col-start-menu-trigger">
+      {{range startChoices .With (or .Agent "")}}
+        <a role="menuitem" href="{{.Href}}">{{.Label}}</a>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}
+

@@ -1,0 +1,71 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">Skills <span class="badge-secondary col-count">{{len .Skills}}</span></h1>
+  <p class="col-muted" style="margin:0">Your workspace skill library — reusable prompts you can attach to any agent.</p>
+</hgroup>
+<div class="col-page-actions">
+  {{if .Skills}}<input type="search" class="input col-list-search" data-list-search="#skills-table" data-search-empty="#skills-empty" placeholder="Search skills…" aria-label="Search skills">{{end}}
+  <a href="/workspaces/{{.Slug}}/marketplace" role="button" class="btn-sm-outline">{{icon "eye"}} Browse marketplace</a>
+  <a href="/workspaces/{{.Slug}}/marketplace/requests" role="button" class="btn-sm-outline">Install requests</a>
+  <a href="/workspaces/{{.Slug}}/skills/import" role="button" class="btn-sm-outline">{{icon "download"}} Import from git</a>
+  <a href="/workspaces/{{.Slug}}/skills/new" role="button" class="btn-sm">{{icon "plus"}} New skill</a>
+</div>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+<div class="card">
+<section>
+{{if .Skills}}
+<div class="overflow-x-auto">
+<table id="skills-table" class="table">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Used in plugin</th>
+      <th>Description</th>
+      <th>Marketplace</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Skills}}
+    <tr style="vertical-align:top">
+      <td>
+        <a href="/workspaces/{{$.Slug}}/skills/{{index . "id"}}/edit"><code>{{index . "name"}}</code></a>
+      </td>
+      <td>
+        {{if index . "plugin_name"}}
+          <a href="/workspaces/{{$.Slug}}/plugins/{{index . "plugin_id"}}">{{index . "plugin_name"}}</a>
+        {{else}}
+          <span class="col-muted">—</span>
+        {{end}}
+      </td>
+      <td class="col-muted col-mddesc">{{markdown (index . "description")}}</td>
+      <td>
+        {{if index . "listed"}}
+          <form method="post" action="/workspaces/{{$.Slug}}/skills/{{index . "id"}}/list-toggle" style="display:inline">
+            <input type="hidden" name="listed" value="false">
+            <button type="submit" class="btn-sm-outline">{{icon "check"}} Listed — unlist</button>
+          </form>
+        {{else}}
+          <form method="post" action="/workspaces/{{$.Slug}}/skills/{{index . "id"}}/list-toggle" style="display:inline">
+            <input type="hidden" name="listed" value="true">
+            <button type="submit" class="btn-sm-outline">List in marketplace</button>
+          </form>
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+<section id="skills-empty" class="empty" style="display:none"><header><h3>No skills match your search.</h3></header></section>
+{{else}}
+  <section class="empty"><header><h3>No skills yet.</h3><p>Use <strong>+ New skill</strong> to create your first.</p></header></section>
+{{end}}
+</section>
+</div>
+{{end}}
+
+{{define "skills_list.html"}}{{template "base" .}}{{end}}

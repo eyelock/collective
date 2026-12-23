@@ -1,0 +1,340 @@
+#cloud-config
+# Collective box bootstrap — the SAME user-data every provider implementation
+# feeds to its VM (ADR-0076: cloud-init only; drift is answered by the drill,
+# not config management). Provider-agnostic: written once here, consumed by
+# providers/<name> via templatefile(). After this runs the box is completely
+# ready to receive a `deploy.sh <tag>` call — no SSH required.
+#
+# What it guarantees on first boot:
+#   - docker engine + compose plugin
+#   - non-root deploy user with operator SSH key, in the docker group
+#   - SSH hardened: key-only, no root, no password auth
+#   - /opt/collective populated from the release tarball (deploy.sh, gen-realms.sh,
+#     autoupdate.sh, compose files, …) — the SINGLE copy of those scripts; cloud-init
+#     embeds NONE of them, so nothing can drift from what the release actually ships.
+#   - the ADR-0163 three-layer env layout written by the RELEASE's fetch-secrets.sh
+#     (ENV_LAYOUT=split): /etc/collective/{env,infra.env,prod.env,edge.env} + the
+#     signing PEM — cloud-init writes only /etc/collective/bootstrap.conf (the
+#     non-secret inputs) and calls the tarball's script, so the env assembly cannot
+#     drift from the release either (#519).
+#   - the shared infra layer (postgres 3-DB + Keycloak-own-DB with NO realm import +
+#     Caddy + pgBackRest) converged by the release's deploy-infra.sh; the autoupdate
+#     timer then deploys both channels and re-converges infra every tick.
+#
+# Variables substituted by templatefile():
+#   deploy_user        - the non-root operator account
+#   deploy_user_pubkey - the operator's SSH public key
+#   aws_region         - AWS region for SSM reads
+#   base_domain        - e.g. collectives.eyelock.net
+#   acme_email         - Let's Encrypt contact
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - gettext-base
+  - unattended-upgrades
+  - apt-listchanges
+  - unzip
+
+users:
+  - default
+  - name: ${deploy_user}
+    groups: [docker, sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${deploy_user_pubkey}
+
+write_files:
+%{ if ssm_enabled ~}
+  # Non-secret bootstrap inputs for the split env layout (ADR-0163, #519).
+  # Sourced (exported) by autoupdate.sh on every tick and by the first-boot
+  # bootstrap below; fetch-secrets.sh + deploy-infra.sh read these. Everything
+  # secret comes from SSM at run time — this file carries only shape.
+  - path: /etc/collective/bootstrap.conf
+    permissions: "0644"
+    owner: root:root
+    # Values QUOTED: this file is shell-sourced (runcmd + autoupdate.sh), and an
+    # unquoted space-separated value ("VAR=a.yml b.yml") makes the shell EXECUTE
+    # the second word — which aborted first boot on the first rehearsal box.
+    content: |
+      SECRET_SOURCE="ssm"
+      ENV_LAYOUT="split"
+      INSTALLATION_DOMAIN="${base_domain}"
+      CADDY_ACME_EMAIL="${acme_email}"
+      COLLECTIVE_INFRA_COMPOSE_OVERLAY="/opt/collective/compose.infra.box.yml%{ if data_volume_enabled } /opt/collective/compose.infra.data-volume.yml%{ endif }"
+      COLLECTIVE_ARCHIVE_WRITE="${archive_write}"
+      COLLECTIVE_INGRESS_TLS="${ingress_tls}"
+
+%{ endif ~}
+  - path: /etc/ssh/sshd_config.d/10-collective-hardening.conf
+    permissions: "0644"
+    owner: root:root
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      ChallengeResponseAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      X11Forwarding no
+      MaxAuthTries 3
+
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    owner: root:root
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "3" }
+      }
+
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    owner: root:root
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+  - path: /etc/logrotate.d/collective
+    permissions: "0644"
+    owner: root:root
+    content: |
+      /var/log/collective/*.log {
+        weekly
+        rotate 8
+        compress
+        delaycompress
+        missingok
+        notifempty
+        copytruncate
+      }
+
+  # Auto-updater units. The script they run, /opt/collective/autoupdate.sh, is NOT
+  # embedded here — it is installed from the release tarball by the first-boot
+  # bootstrap in runcmd (below), so the box runs the one copy the release ships and
+  # there is no second copy to drift. The timer then polls DESIRED_VERSION in SSM
+  # every 5 minutes and deploys when it changes — no SSH or GitHub coupling.
+  - path: /etc/systemd/system/collective-update.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Collective auto-update (poll DESIRED_VERSION from SSM)
+      After=network-online.target docker.service
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      User=root
+      ExecStart=/opt/collective/autoupdate.sh
+      StandardOutput=journal
+      StandardError=journal
+
+  - path: /etc/systemd/system/collective-update.timer
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Collective auto-update timer (every 5 minutes)
+
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=5min
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+
+  # §5 Postgres saturation tripwire (ADR-0163). The script it runs,
+  # /opt/collective/pg-saturation-sensor.sh, is installed from the release
+  # tarball by the first-boot bootstrap (below), same as autoupdate.sh — no
+  # embedded copy to drift. Once the three-database split lands, one shared
+  # Postgres serves both channels; this pages the ops SNS topic on SUSTAINED
+  # saturation so an edge-channel load that starves the prod channel is caught
+  # before c1 tenants notice. Shorter cadence than the updater (1 min) so a
+  # runaway is seen within a few samples.
+  - path: /etc/systemd/system/collective-pg-saturation.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Collective Postgres saturation tripwire (ADR-0163 §5)
+      After=network-online.target docker.service
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      User=root
+      ExecStart=/opt/collective/pg-saturation-sensor.sh
+      StandardOutput=journal
+      StandardError=journal
+
+  - path: /etc/systemd/system/collective-pg-saturation.timer
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Collective Postgres saturation tripwire timer (every minute)
+
+      [Timer]
+      OnBootSec=3min
+      OnUnitActiveSec=1min
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  # Install AWS CLI v2 + jq (apt package removed on Noble; use the official installer).
+  # The installer is per-arch, and `uname -m` (x86_64 | aarch64) is exactly AWS's zip
+  # suffix: a hardcoded x86_64 zip cannot run on a Graviton (instance_arch=arm64) box,
+  # which then has no CLI to read SSM and never fetches its secrets or its release.
+  - curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/awscliv2.zip
+  - unzip -q /tmp/awscliv2.zip -d /tmp
+  - /tmp/aws/install
+  - rm -rf /tmp/aws /tmp/awscliv2.zip
+  - apt-get install -y jq
+
+  # Install Docker engine + compose plugin from Docker's official apt repo.
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - >
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc]
+    https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable"
+    > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - >
+    DEBIAN_FRONTEND=noninteractive apt-get install -y
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker ${deploy_user}
+
+  # Create dirs.
+  - mkdir -p /opt/collective /etc/collective /var/log/collective
+  - chmod 0750 /etc/collective
+%{ if awaiting_restore ~}
+  # Restore-target hold (#519): infra converges, channel deploys wait until
+  # restore.sh succeeds and clears this marker (a gateway cannot boot against
+  # an empty cluster — no realms — so deploying channels first just churns).
+  - mkdir -p /var/lib/collective && touch /var/lib/collective/awaiting-restore
+%{ endif ~}
+%{ if data_volume_enabled ~}
+  # Mount the persistent data volume (ADR-0112 P2). It attaches shortly after
+  # launch (a separate aws_volume_attachment), so poll for the device — it is the
+  # only non-root disk — format it on first boot (label collective-data; a rebuild
+  # reuses the existing data), mount it, persist in fstab, and create the bind
+  # targets the compose.data-volume.yml overlay expects. Runs before the deploy.
+  # NOTE: the "only non-root disk" heuristic assumes an EBS-only instance family
+  # (t3a.large). An instance-store family (m5d/i3/…) exposes ephemeral NVMe as a
+  # second non-root disk and would break this — revisit the discovery if that changes.
+  - |
+    set -e
+    MNT="/mnt/collective-data"
+    ROOT_DISK="$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" | head -1)"
+    DATA_DEV=""
+    for i in $(seq 1 60); do
+      for d in $(lsblk -dno NAME,TYPE | awk '$2=="disk"{print $1}'); do
+        [ "$d" = "$ROOT_DISK" ] && continue
+        DATA_DEV="/dev/$d"; break
+      done
+      [ -n "$DATA_DEV" ] && break
+      sleep 2
+    done
+    [ -n "$DATA_DEV" ] || { echo "ADR-0112: data volume device never appeared" >&2; exit 1; }
+    if ! blkid -L collective-data >/dev/null 2>&1 && [ -z "$(lsblk -no FSTYPE "$DATA_DEV")" ]; then
+      mkfs.ext4 -L collective-data "$DATA_DEV"
+    fi
+    mkdir -p "$MNT"
+    grep -q "LABEL=collective-data" /etc/fstab || echo "LABEL=collective-data $MNT ext4 defaults,nofail 0 2" >> /etc/fstab
+    mountpoint -q "$MNT" || mount "$MNT"
+    mkdir -p "$MNT/postgres-data" "$MNT/keycloak-data" "$MNT/caddy-data" "$MNT/caddy-config"
+%{ endif ~}
+
+%{ if ssm_enabled ~}
+  # First-boot bootstrap step 1: install /opt/collective from the release
+  # tarball. This is the ONLY place the box's scripts come from — cloud-init
+  # embeds no copy of autoupdate.sh/deploy.sh/fetch-secrets.sh/etc., so the
+  # bootstrap and the running scripts can never drift (the bug class that
+  # bricked fresh boxes when a stale embedded autoupdate.sh overwrote itself
+  # mid-run). Runs BEFORE the env bootstrap below, because the env assembly
+  # itself now lives in the release (fetch-secrets.sh, #519).
+  - |
+    set -e
+    REGION="${aws_region}"
+    PREFIX="/collective/prod"
+    ssm() { aws ssm get-parameter --region "$REGION" --name "$PREFIX/$1" --with-decryption --query Parameter.Value --output text 2>/dev/null; }
+    # bootstrap_tag (tfvars) overrides the tag for THIS first-boot fetch only —
+    # needed while the bootstrap machinery is newer than prod's DESIRED_VERSION
+    # (#519). The autoupdate timer still converges channels per SSM afterwards.
+    DESIRED="${bootstrap_tag}"
+    [ -n "$DESIRED" ] || DESIRED=$(ssm DESIRED_VERSION || true)
+    TOKEN=$(ssm GITHUB_DEPLOY_TOKEN || true)
+    if [ -n "$DESIRED" ] && [ -n "$TOKEN" ]; then
+      TMP=$(mktemp -d)
+      curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.v3.tarball" \
+        "https://api.github.com/repos/eyelock/collective/tarball/$DESIRED" -o "$TMP/release.tgz"
+      mkdir -p "$TMP/x"
+      tar -xzf "$TMP/release.tgz" -C "$TMP/x"
+      SRC="$TMP/x/$(ls "$TMP/x")/infra/prod"
+      if [ -d "$SRC" ]; then
+        cp -r "$SRC"/. /opt/collective/ && chmod +x /opt/collective/*.sh
+        # Seed the scripts-only-move-forward guard (#519): a channel deploy of
+        # an older tag keeps these scripts and installs only its images.
+        printf '%s\n' "$DESIRED" > /opt/collective/SCRIPTS_VERSION
+      fi
+      rm -rf "$TMP"
+    else
+      echo "cloud-init: DESIRED_VERSION/GITHUB_DEPLOY_TOKEN not in SSM — /opt/collective not populated; the timer will bootstrap once they are set" >&2
+    fi
+
+  # First-boot bootstrap step 2 (ADR-0163 three-layer shape, #519): write the
+  # split env layout from SSM via the RELEASE's fetch-secrets.sh (bootstrap.conf
+  # above carries the non-secret inputs), then converge the shared infra layer —
+  # postgres (3 DBs) + Keycloak on its own DB with NO realm import (the restored
+  # keycloak database is the realm source of truth) + Caddy + pgBackRest. The
+  # autoupdate timer repeats BOTH steps every tick as self-heal, so a box that
+  # boots before the SSM params exist still converges with zero SSH.
+  # NON-FATAL by design: a failure here must never abort runcmd, or the update
+  # timers below never get enabled and the box sits inert instead of self-
+  # healing (the second #519 rehearsal box died exactly this way). autoupdate
+  # repeats both steps every tick, so first boot only has to get CLOSE.
+  - |
+    if [ -x /opt/collective/fetch-secrets.sh ]; then
+      set -a
+      . /etc/collective/bootstrap.conf
+      set +a
+      /opt/collective/fetch-secrets.sh && /opt/collective/deploy-infra.sh \
+        || echo "cloud-init: first-boot env/infra bootstrap incomplete — the autoupdate timer self-heals it" >&2
+    else
+      echo "cloud-init: /opt/collective not populated — the autoupdate timer will bootstrap env + infra on its first successful tick" >&2
+    fi
+
+  - systemctl restart ssh || systemctl restart sshd || true
+
+  # Enable the auto-updater — box deploys itself whenever DESIRED_VERSION changes in SSM.
+  - systemctl daemon-reload
+  - systemctl enable --now collective-update.timer
+  # Enable the §5 Postgres saturation tripwire (ADR-0163). Harmless before the
+  # stack is up (the sensor reports "unreadable" and pages nothing until the
+  # shared Postgres container exists); pages the ops SNS topic on sustained
+  # saturation once it is running.
+  - systemctl enable --now collective-pg-saturation.timer
+%{ endif ~}
+
+  # Breadcrumb cloud-init finished (drill greps for this too). Always runs — the
+  # box is a usable docker host (SSH + docker) regardless of SECRET_SOURCE.
+  - docker compose version && touch /var/log/collective/cloud-init.done
+
+%{ if ssm_enabled ~}
+  # First deploy: if DESIRED_VERSION is already set in SSM, run it now.
+  - systemctl start collective-update.service || true
+%{ endif ~}
+
+final_message: "Collective box ready after $UPTIME s — split env layout from SSM via the release's fetch-secrets.sh, infra layer converged, /opt/collective installed from the release, auto-updater enabled, deploy user '${deploy_user}' provisioned"

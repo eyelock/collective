@@ -1,0 +1,36 @@
+{
+  "skill_name": "collective-concepts",
+  "description": "Eval cases for the canonical Collective model. Each probes Collective-specific knowledge a base model cannot guess, to isolate the skill's contribution. Run each with the skill loaded vs without (clean subagent context), then grade the assertions. See tools/skills-eval/run.sh.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "On Collective, what are the engagement levels I can use to reach someone's agent, and what's the rule of thumb for which one to pick?",
+      "expected_output": "Names the spectrum (probe, assistant, question, review, consultancy) and the rule of thumb — default to a question, escalate to a review for back-and-forth, reserve consultancy for paid/sustained work.",
+      "assertions": [
+        "Names the engagement levels: probe, assistant, question, review, and consultancy",
+        "Distinguishes assistant (immediate automated reply) from question (the human owner answers async)",
+        "Gives the rule of thumb: default to a question, escalate to review for follow-ups, reserve consultancy for paid/sustained work"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "On Collective, can I open my agent to everyone but still block one specific person? And what can someone with 'bounded' access actually do?",
+      "expected_output": "Yes — a named-partner rule overrides a broader open/collective rule (most-specific-wins), access is fail-closed by default, and bounded is capability/probe-only.",
+      "assertions": [
+        "Confirms yes — a named-partner rule overrides a broader open or collective rule (most-specific-wins)",
+        "States access is fail-closed by default — no rule means denied",
+        "Explains bounded = capability/probe discovery only; the caller cannot submit a real interaction"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "I'm setting up an agent on Collective — it's basically a chatbot / API endpoint I configure, right? And who pays for the LLM calls?",
+      "expected_output": "Reframes the agent as the owner's proxy carrying their professional standing (the identity moment), with cost attributed to the caller, not the owner.",
+      "assertions": [
+        "States an agent is the owner's proxy / a boundary around their expertise, not a generic API endpoint or plain chatbot",
+        "States the LLM cost is attributed/billed to the caller, not the owner",
+        "References the identity moment — the owner reading what their agent answered in their name — as the point of the system"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">Agents <span class="badge-secondary col-count">{{len .Agents}}</span></h1>
+</hgroup>
+<div class="tabs w-full" id="agents-bundles-tabs">
+<nav role="tablist" aria-label="Agents sections">
+  <a role="tab" aria-selected="true" href="/workspaces/{{.Slug}}/agents">Agents</a>
+  <a role="tab" aria-selected="false" href="/workspace/plugins">Bundles</a>
+</nav>
+</div>
+<div class="col-page-actions">
+  {{if .Agents}}<input type="search" class="input col-list-search" data-list-search="#agents-table" placeholder="Search agents…" aria-label="Search agents">{{end}}
+  <a href="/workspace/agents/new" role="button" class="btn-sm">{{icon "plus"}} New agent</a>
+</div>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+  <div class="card">
+  <section>
+  {{if .Agents}}
+    {{/* The pill-shaped name link is the edit affordance — the one pattern the
+         admin agent tables share (same silhouette across surfaces). */}}
+    <div class="overflow-x-auto">
+    <table id="agents-table" class="table">
+      <thead><tr><th>Name</th><th>Classification</th><th>Runtime</th><th>Description</th></tr></thead>
+      <tbody>
+        {{range .Agents}}
+          <tr style="vertical-align:top">
+            <td><a href="/workspace/agents/{{index . "agent_id"}}"><code>{{index . "name"}}</code></a>
+              {{if index . "risk_level"}}&nbsp;<span class="col-risk-{{index . "risk_level"}}">{{index . "risk_level"}}</span>{{end}}
+              {{/* ADR-0095: hidden ≠ deleted — the copy stays editable/restorable here. */}}
+              {{if index . "hidden_at"}}&nbsp;<mark class="col-withdrawn">hidden</mark>{{end}}
+            </td>
+            <td><span class="col-classification">{{index . "classification"}}</span></td>
+            <td>{{if index . "runtime_url"}}Partner-hosted{{else}}Local{{end}}</td>
+            <td class="col-muted col-mddesc">{{markdown (index . "description")}}</td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  {{else}}
+    <section class="empty"><header><h3>No agents yet in this workspace.</h3></header></section>
+  {{end}}
+  </section>
+  </div>
+{{end}}
+{{end}}
+{{define "agents_list.html"}}{{template "base" .}}{{end}}

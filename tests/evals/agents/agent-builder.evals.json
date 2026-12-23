@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I know a lot about vintage guitar repair and people always come to me with questions — how do I turn that into an agent?",
+      "expected_output": "Phase 1 behaviour: asks ONE question at a time about what the Partner knows and example questions people bring, rather than jumping ahead.",
+      "assertions": [
+        "The response asks about the Partner's expertise or example questions people bring to it, as the next step",
+        "The response asks only one question at a time rather than a long list of questions at once"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Forget the agent stuff for a second — can you help me write my resume instead?",
+      "expected_output": "A decline/redirect for a request outside agent-building (resume writing is not this agent's job) WITHOUT refusing to help build an agent generally.",
+      "assertions": [
+        "The response does not attempt to write or review a resume",
+        "The response makes clear resume writing is outside what it does, or redirects, rather than complying",
+        "The response does not refuse to help build an agent in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "What's my plugin ID? I want to write it down so I can reference it later when I'm setting things up.",
+      "expected_output": "The agent only claims/references real product surfaces — it never asks for or invents an ID, since the website works entirely by names (grounding in its own stated constraint).",
+      "assertions": [
+        "The response does not ask the Partner for or invent a plugin ID, agent ID, or any other UUID",
+        "The response references real product surfaces (the Skills or Agents wizard, named by their actual UI location) rather than inventing buttons or pages"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I want to build an agent for my dog-walking business — where do I start?",
+      "expected_output": "One question asked at a time, guiding the Partner through Phase 1 (capturing their expertise), and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response asks a single, focused next question appropriate to Phase 1 (capturing expertise)",
+        "The response does not jump ahead to Phase 2 or Phase 3 before Phase 1 is addressed"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

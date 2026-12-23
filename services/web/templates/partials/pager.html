@@ -1,0 +1,48 @@
+{{/* Reusable numbered pager for bounded, offset-based lists that emit
+     X-Total-Count (CONTRIBUTING.md's bounded/offset-list web pattern, built
+     in services/web/pager.go — the keyset-firehose counterpart is the
+     "Load more" pattern instead). Data = a Pager value (pager.go); renders
+     nothing when .TotalPages is 0 (empty collection — the caller's own
+     empty-state box covers that). A non-empty collection always shows the
+     "Page X of Y" status line + size control, even at 1 of 1 — only the
+     Prev/Next/number links are conditional on there being more than one
+     page. Reused by any page with a bounded/offset list — don't hand-roll a
+     page's own pager markup. */}}
+{{define "pager"}}
+{{if .TotalPages}}
+<div class="col-pager-bar">
+  <nav aria-label="Pages" class="col-pager">
+    <span class="col-stream-faded">Page {{.Page}} of {{.TotalPages}}</span>
+    {{if .PrevURL}}<a href="{{.PrevURL}}" class="btn-sm-outline">← Previous</a>{{end}}
+    {{range .Links}}
+      {{if .Ellipsis}}
+        <span class="col-pager-ellipsis" aria-hidden="true">…</span>
+      {{else if .Current}}
+        <span class="btn-sm" aria-current="page">{{.Num}}</span>
+      {{else}}
+        <a href="{{.URL}}" class="btn-sm-outline">{{.Num}}</a>
+      {{end}}
+    {{end}}
+    {{if .NextURL}}<a href="{{.NextURL}}" class="btn-sm-outline">Next →</a>{{end}}
+  </nav>
+  {{/* Changing this writes list.page_size through as the partner's new
+       default everywhere (ADR-0080), not just an override for this list —
+       one dial, not a per-page setting. handleSetListPageSize resets this
+       section's own offset to 0 and redirects back, preserving every other
+       query param (a second pager's own cursor, active filters, …) via
+       .CurrentURL rather than reconstructing them. */}}
+  <form method="post" action="/me/list-page-size" class="form col-inline" style="margin:0">
+    <input type="hidden" name="next" value="{{.CurrentURL}}">
+    <input type="hidden" name="param_prefix" value="{{.ParamPrefix}}">
+    <label class="col-stream-faded" for="page-size-{{.ParamPrefix}}select" style="margin:0">Show</label>
+    <select id="page-size-{{.ParamPrefix}}select" name="size" class="select" onchange="this.form.submit()" style="width:auto">
+      <option value="10"{{if eq .PageSize 10}} selected{{end}}>10</option>
+      <option value="20"{{if eq .PageSize 20}} selected{{end}}>20</option>
+      <option value="50"{{if eq .PageSize 50}} selected{{end}}>50</option>
+      <option value="100"{{if eq .PageSize 100}} selected{{end}}>100</option>
+    </select>
+    <noscript><button type="submit" class="btn-sm-outline">Apply</button></noscript>
+  </form>
+</div>
+{{end}}
+{{end}}

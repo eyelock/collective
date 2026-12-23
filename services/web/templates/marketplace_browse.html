@@ -1,0 +1,92 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">Marketplace <span class="badge-secondary col-count">{{len .Skills}}</span></h1>
+  <p style="margin:0"><a href="/workspaces/{{.Slug}}/skills">← back to your skills</a></p>
+  <p class="col-muted" style="margin:0">Skills other Partners in your collective have opted into sharing. Installing copies a skill into one of your own plugins — the owner approves before it's copied.</p>
+</hgroup>
+<div class="col-page-actions">
+  <a href="/workspaces/{{.Slug}}/marketplace/requests" role="button" class="btn-sm-outline">Install requests</a>
+</div>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+<div class="card">
+<section>
+{{if .Skills}}
+<div class="overflow-x-auto">
+<table class="table">
+  <thead>
+    <tr>
+      <th>Skill</th>
+      <th>Owner</th>
+      <th>Grade</th>
+      <th>Shield</th>
+      <th>This skill can</th>
+      <th>Install</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Skills}}
+    <tr style="vertical-align:top">
+      <td><code>{{index . "name"}}</code></td>
+      <td>
+        {{index . "owner_username"}}
+        {{if ne (index . "owner_username") (index . "workspace_slug")}}
+          <span class="col-muted">/ {{index . "workspace_slug"}}</span>
+        {{end}}
+      </td>
+      <td>
+        {{if index . "grade"}}
+          <span class="badge-secondary">{{index . "grade"}}</span>
+        {{else}}
+          <span class="col-muted">ungraded</span>
+        {{end}}
+      </td>
+      <td>
+        {{if index . "shield_status"}}
+          <span class="badge-secondary">{{index . "shield_status"}}</span>
+        {{else}}
+          <span class="col-muted">not scanned</span>
+        {{end}}
+      </td>
+      <td>
+        {{$card := index . "permission_card"}}
+        {{$verified := index . "capabilities_verified"}}
+        {{if not $verified}}
+          <p class="alert alert-warning" role="alert" style="margin:0 0 0.4em 0;padding:0.4em 0.6em">{{icon "warning"}}<span>Not fully verified — treat the list below as a lower bound.</span></p>
+        {{end}}
+        {{if $card}}
+          <ul class="col-muted" style="margin:0;padding-left:1.1em">
+            {{range $card}}<li>{{.}}</li>{{end}}
+          </ul>
+        {{else}}
+          <span class="col-muted">no declared capabilities</span>
+        {{end}}
+      </td>
+      <td>
+        {{if $.Plugins}}
+        <form method="post" action="/workspaces/{{$.Slug}}/marketplace/skills/{{index . "skill_id"}}/install-requests" class="col-inline-form">
+          <select class="select" name="dest_plugin_id" aria-label="Install into plugin">
+            {{range $.Plugins}}<option value="{{index . "id"}}">{{index . "name"}}</option>{{end}}
+          </select>
+          <button type="submit" class="btn-sm">Request install</button>
+        </form>
+        {{else}}
+          <span class="col-muted">Create a plugin first</span>
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+  <section class="empty"><header><h3>Nothing listed yet.</h3><p>Ask another Partner to list a skill, or list one of your own from the <a href="/workspaces/{{.Slug}}/skills">skills page</a>.</p></header></section>
+{{end}}
+</section>
+</div>
+{{end}}
+
+{{define "marketplace_browse.html"}}{{template "base" .}}{{end}}

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Pre-commit gate: formatting must be clean before a commit lands.
+#
+# Installed by `make hooks` (which sets core.hooksPath=.githooks). This is the
+# fast local mirror of the CI `format` gate; CI additionally runs `make lint`.
+# In a genuine emergency you can bypass with `git commit --no-verify`.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+if ! make fmt-check; then
+  echo
+  echo "✗ pre-commit: formatting is not clean."
+  echo "  Run 'make fmt', re-stage your files, and commit again."
+  exit 1
+fi

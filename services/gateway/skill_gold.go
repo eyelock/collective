@@ -1,0 +1,436 @@
+// Gold grade — continuous regression + drift alerting (ADR-0146, S7). Gold is
+// Silver's exact run engine (runSilver, skill_silver_worker.go) invoked as
+// kind="gold" from a scheduled sweep instead of an HTTP click, against an
+// explicit, Partner-chosen SET of target models rather than the default
+// resolution chain. This file owns enrollment/target management, the pure
+// content-hash-gate and regression logic, and the HTTP handlers; the
+// scheduled sweep + per-target run lives in skill_gold_worker.go; the SQL
+// lives in skill_gold_store.go.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/eyelock/collective/libs/httpx"
+	"github.com/eyelock/collective/libs/skills"
+	"github.com/eyelock/collective/services/gateway/internal/authctx"
+	"github.com/eyelock/collective/services/gateway/internal/evals"
+)
+
+// ---------------------------------------------------------------------------
+// Types.
+// ---------------------------------------------------------------------------
+
+// goldTargetInput is one requested target model on enroll/add.
+type goldTargetInput struct {
+	Vendor string `json:"vendor"`
+	Model  string `json:"model"`
+}
+
+// goldEnrollRequest is the POST /gold/enroll body — at least one target
+// required (ADR-0146 §1/§3: Gold never inherits a silent default).
+type goldEnrollRequest struct {
+	Targets       []goldTargetInput `json:"targets"`
+	CadenceDays   int               `json:"cadence_days"`
+	SpendCapCents int               `json:"spend_cap_cents"`
+}
+
+// goldPatchRequest is the PATCH /gold/enroll body — every field optional.
+type goldPatchRequest struct {
+	Paused        *bool `json:"paused"`
+	CadenceDays   *int  `json:"cadence_days"`
+	SpendCapCents *int  `json:"spend_cap_cents"`
+}
+
+// goldEnrollment is the skill-level Gold settings row.
+type goldEnrollment struct {
+	SkillID       string `json:"skill_id"`
+	EnrolledBy    string `json:"enrolled_by"`
+	CadenceDays   int    `json:"cadence_days"`
+	SpendCapCents int    `json:"spend_cap_cents"`
+	Paused        bool   `json:"paused"`
+	EnrolledAt    string `json:"enrolled_at"`
+}
+
+// goldTarget is one watched model, with its own schedule + last-check state.
+type goldTarget struct {
+	ID           string  `json:"id"`
+	Vendor       string  `json:"vendor"`
+	Model        string  `json:"model"`
+	NextCheckAt  string  `json:"next_check_at"`
+	LastStatus   string  `json:"last_status,omitempty"`
+	LastPassRate float64 `json:"last_pass_rate,omitempty"`
+	Regressed    bool    `json:"regressed,omitempty"`
+}
+
+// goldStatus is the GET /v1/skills/{id}/gold response.
+type goldStatus struct {
+	Enrollment *goldEnrollment `json:"enrollment,omitempty"`
+	Targets    []goldTarget    `json:"targets,omitempty"`
+}
+
+// dueTarget is one (skill, target) pair the sweep found due for a check.
+type dueTarget struct {
+	TargetID      string
+	SkillID       string
+	SkillName     string
+	CollectiveID  string
+	EnrolledBy    string
+	Vendor        string
+	Model         string
+	CadenceDays   int
+	SpendCapCents int
+	LastHash      string
+}
+
+// goldStore is the persistence seam for Gold enrollment/targets + the
+// regression baseline lookup. SQL impl in skill_gold_store.go is E2E-covered
+// (ADR-0036), excluded from unit diff-coverage; the orchestration above it is
+// faked in tests.
+type goldStore interface {
+	GetEnrollment(ctx context.Context, skillID, collectiveID string) (goldEnrollment, []goldTarget, bool, error)
+	// Enroll creates the enrollment row + its initial targets in one
+	// transaction. Fails if the skill has no passing Silver row (ADR-0146 §1).
+	Enroll(ctx context.Context, skillID, collectiveID, enrolledBy string, cadenceDays, spendCapCents int, targets []goldTargetInput) error
+	PatchEnrollment(ctx context.Context, skillID, collectiveID string, patch goldPatchRequest) error
+	Unenroll(ctx context.Context, skillID, collectiveID string) error
+	AddTarget(ctx context.Context, skillID, collectiveID, vendor, model string) (string, error)
+	RemoveTarget(ctx context.Context, skillID, collectiveID, targetID string) error
+	// GetTarget fetches one target regardless of due-ness — the manual "Run
+	// now" path forces a run outside the sweep's own schedule (ADR-0146 §9
+	// follow-up: a Partner shouldn't have to wait for the hourly sweep, or
+	// reach for curl, to prove a specific model right now).
+	GetTarget(ctx context.Context, skillID, collectiveID, targetID string) (dueTarget, bool, error)
+	// ModelExists reports whether (vendor, model) is an enabled catalogue row
+	// (ADR-0119) — enrollment must never pin an unresolvable model string.
+	ModelExists(ctx context.Context, vendor, model string) (bool, error)
+	// DueTargets returns every non-paused enrolled target with next_check_at
+	// <= now — the sweep's per-hour worklist.
+	DueTargets(ctx context.Context, now time.Time) ([]dueTarget, error)
+	// SkillContentHash hashes the skill's current body + evals_json — the
+	// change-detection gate (ADR-0146 §2). found=false if the skill is gone.
+	SkillContentHash(ctx context.Context, skillID, collectiveID string) (hash string, found bool, err error)
+	// MarkTargetSkipped advances next_check_at without a real run (unchanged
+	// content) and records the free skill_evals row, stamped with the
+	// (unchanged) hash the sweep just compared (ADR-0148 §1) so a stale-check
+	// against this row is a no-op, matching reality.
+	MarkTargetSkipped(ctx context.Context, targetID, skillID, collectiveID, vendor, model, hash string, cadenceDays int) error
+	// MarkTargetRun updates a target's hash + schedule after its run
+	// COMPLETES (not at enqueue time) — a crashed job leaves next_check_at
+	// due, so the next sweep retries rather than silently marking it caught up.
+	MarkTargetRun(ctx context.Context, targetID string, newHash string, cadenceDays int) error
+	// GoldSpendCents sums this skill's trailing 30-day eval_kind='gold' spend
+	// in cents (ADR-0146 §6 — the cap can't be enforced without skill_id/
+	// eval_kind on llm_usage, see the ADR-0117/0118 amendment).
+	GoldSpendCents(ctx context.Context, skillID string, since time.Time) (int, error)
+	// PreviousGoldPassRate returns the most recent non-skipped kind='gold'
+	// row's with-skill pass rate for this exact (skill,vendor,model), falling
+	// back to the skill's last passing kind='silver' row (any model) for a
+	// target's first real run (ADR-0146 §5).
+	PreviousGoldPassRate(ctx context.Context, skillID, vendor, model string) (rate float64, status string, found bool, err error)
+	// HasPassingSilver reports whether the skill has ever passed Silver —
+	// enrollment's prerequisite (ADR-0146 §1).
+	HasPassingSilver(ctx context.Context, skillID, collectiveID string) (bool, error)
+	// NotifyPartner inserts one notifications row + fans it out to the
+	// partner's delivery routes (ADR-0122), mirroring the registry's direct-
+	// insert precedent — Gold's alert is a one-shot system event, not a
+	// projection, so it doesn't need the notifier's interaction-driven path.
+	NotifyPartner(ctx context.Context, collectiveID, partnerID, notificationType, preview string) error
+}
+
+// ---------------------------------------------------------------------------
+// Pure logic.
+// ---------------------------------------------------------------------------
+
+// skillContentHash hashes a skill's still-encrypted body + evals_json — the
+// change-detection gate (ADR-0146 §2). Deterministic, no LLM call. Delegates
+// to libs/skills.ContentHash (ADR-0148) so the hash Gold's sweep compares is
+// the exact same one grade/shield staleness compares elsewhere.
+func skillContentHash(bodyEncrypted string, evalsJSON json.RawMessage) string {
+	return skills.ContentHash([]byte(bodyEncrypted), evalsJSON)
+}
+
+// defaultRegressionDelta is the platform constant for S7 (ADR-0146 §5) — not
+// yet configurable; no signal it needs to be.
+const defaultRegressionDelta = 0.15
+
+// goldRegressed implements ADR-0146 §5's regression rule: a meaningful drop
+// vs this target's own history, OR a flip from passing to not-passing.
+func goldRegressed(previousPassRate, currentPassRate float64, previousStatus, currentStatus string) bool {
+	if previousStatus == evals.StatusPassed && currentStatus != evals.StatusPassed {
+		return true
+	}
+	return previousPassRate-currentPassRate >= defaultRegressionDelta
+}
+
+// ---------------------------------------------------------------------------
+// HTTP handlers.
+// ---------------------------------------------------------------------------
+
+// handleGoldEnroll enrolls a skill in Gold with one or more target models.
+//
+// POST /v1/skills/{id}/gold/enroll
+func (s *server) handleGoldEnroll(w http.ResponseWriter, r *http.Request) {
+	callerID := authctx.PartnerID(r.Context())
+	if callerID == "" {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "no caller identity"})
+		return
+	}
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	if _, err := uuid.Parse(skillID); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
+		return
+	}
+
+	var req goldEnrollRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if len(req.Targets) == 0 {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "at least one target model is required — Gold never inherits a silent default"})
+		return
+	}
+	for _, t := range req.Targets {
+		if t.Vendor == "" || t.Model == "" {
+			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "every target needs a vendor and a model"})
+			return
+		}
+		exists, err := s.gold.ModelExists(r.Context(), t.Vendor, t.Model)
+		if err != nil {
+			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check the model catalogue"})
+			return
+		}
+		if !exists {
+			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": t.Vendor + "/" + t.Model + " isn't in the model catalogue"})
+			return
+		}
+	}
+
+	ok, err := s.gold.HasPassingSilver(r.Context(), skillID, collectiveID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check Silver status"})
+		return
+	}
+	if !ok {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "earn Silver first, then enroll this skill in Gold"})
+		return
+	}
+
+	cadence := req.CadenceDays
+	if cadence <= 0 {
+		cadence = 7
+	}
+	cap := req.SpendCapCents
+	if cap <= 0 {
+		cap = 500
+	}
+	if err := s.gold.Enroll(r.Context(), skillID, collectiveID, callerID, cadence, cap, req.Targets); err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not enroll"})
+		return
+	}
+	enr, targets, _, _ := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	httpx.RespondJSON(w, http.StatusCreated, goldStatus{Enrollment: &enr, Targets: targets})
+}
+
+// handleGoldPatch updates cadence/cap/pause on an existing enrollment.
+//
+// PATCH /v1/skills/{id}/gold/enroll
+func (s *server) handleGoldPatch(w http.ResponseWriter, r *http.Request) {
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	var req goldPatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if err := s.gold.PatchEnrollment(r.Context(), skillID, collectiveID, req); err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not update enrollment"})
+		return
+	}
+	enr, targets, _, _ := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	httpx.RespondJSON(w, http.StatusOK, goldStatus{Enrollment: &enr, Targets: targets})
+}
+
+// handleGoldUnenroll removes an enrollment entirely (targets cascade; eval
+// history in skill_evals is untouched).
+//
+// DELETE /v1/skills/{id}/gold/enroll
+func (s *server) handleGoldUnenroll(w http.ResponseWriter, r *http.Request) {
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	if err := s.gold.Unenroll(r.Context(), skillID, collectiveID); err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not un-enroll"})
+		return
+	}
+	httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "unenrolled"})
+}
+
+// handleGoldAddTarget adds one model to an existing enrollment without
+// touching cadence/cap (ADR-0146 §3).
+//
+// POST /v1/skills/{id}/gold/targets
+func (s *server) handleGoldAddTarget(w http.ResponseWriter, r *http.Request) {
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	var t goldTargetInput
+	if err := json.NewDecoder(r.Body).Decode(&t); err != nil || t.Vendor == "" || t.Model == "" {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "vendor and model are required"})
+		return
+	}
+	exists, err := s.gold.ModelExists(r.Context(), t.Vendor, t.Model)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check the model catalogue"})
+		return
+	}
+	if !exists {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": t.Vendor + "/" + t.Model + " isn't in the model catalogue"})
+		return
+	}
+	id, err := s.gold.AddTarget(r.Context(), skillID, collectiveID, t.Vendor, t.Model)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not add target"})
+		return
+	}
+	httpx.RespondJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+// handleGoldRemoveTarget removes one target model. History for it stays in
+// skill_evals (ADR-0146 §1).
+//
+// DELETE /v1/skills/{id}/gold/targets/{target_id}
+func (s *server) handleGoldRemoveTarget(w http.ResponseWriter, r *http.Request) {
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	targetID := r.PathValue("target_id")
+	if err := s.gold.RemoveTarget(r.Context(), skillID, collectiveID, targetID); err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not remove target"})
+		return
+	}
+	httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "removed"})
+}
+
+// handleGoldStatus returns the enrollment + per-target rollup the Tests-tab
+// Gold panel renders (ADR-0146 §9/§11).
+//
+// GET /v1/skills/{id}/gold
+func (s *server) handleGoldStatus(w http.ResponseWriter, r *http.Request) {
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	enr, targets, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load Gold status"})
+		return
+	}
+	if !found {
+		httpx.RespondJSON(w, http.StatusOK, goldStatus{})
+		return
+	}
+	httpx.RespondJSON(w, http.StatusOK, goldStatus{Enrollment: &enr, Targets: targets})
+}
+
+// handleGoldRunTargetNow forces one target to run right now, bypassing both
+// the cadence due-check and the content-hash skip-gate — a manual click is
+// itself the "something changed, or I just want proof" signal, so there is
+// nothing to gate on except the spend cap, which still applies (a Partner's
+// own click shouldn't be able to blow through their own budget guard). Normal
+// partner auth (unlike the sweep-trigger endpoint, which is an ops/test tool
+// behind a static token) — this is a first-class Partner action.
+//
+// POST /v1/skills/{id}/gold/targets/{target_id}/run
+func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) {
+	collectiveID := s.callerCollectiveUUID(r.Context(), w)
+	if collectiveID == "" {
+		return
+	}
+	skillID := r.PathValue("id")
+	targetID := r.PathValue("target_id")
+
+	t, ok, err := s.gold.GetTarget(r.Context(), skillID, collectiveID, targetID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load target"})
+		return
+	}
+	if !ok {
+		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "no such target"})
+		return
+	}
+
+	hash, found, err := s.gold.SkillContentHash(r.Context(), skillID, collectiveID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not hash the skill"})
+		return
+	}
+	if !found {
+		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})
+		return
+	}
+
+	spent, err := s.gold.GoldSpendCents(r.Context(), skillID, time.Now().Add(-goldSpendCapWindow))
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check the spend cap"})
+		return
+	}
+	if spent >= t.SpendCapCents {
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": "this month's Gold spend cap is already reached for this skill"})
+		return
+	}
+
+	runID, err := s.enqueueGoldRun(r.Context(), t, hash)
+	if err != nil {
+		s.logger.Error("gold: manual run enqueue failed", "target", targetID, "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start the run"})
+		return
+	}
+	httpx.RespondJSON(w, http.StatusAccepted, map[string]string{"run_id": runID, "status": "queued"})
+}
+
+// handleGoldSweepNow runs the hourly Gold sweep synchronously, on demand —
+// token-gated and disabled (404) unless GOLD_SWEEP_TOKEN is set, same pattern
+// as releaseAnnounceToken/versionProbeToken. Lets e2e (and ops, via a runbook
+// curl) force a tick instead of waiting for River's PeriodicJob, since a real
+// test can't sit through an hourly cadence.
+//
+// POST /v1/internal/gold-sweep
+func (s *server) handleGoldSweepNow(w http.ResponseWriter, r *http.Request) {
+	if s.goldSweepToken == "" {
+		http.NotFound(w, r)
+		return
+	}
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.goldSweepToken)) != 1 {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.runGoldSweep(r.Context()); err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "sweep failed"})
+		return
+	}
+	httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "swept"})
+}

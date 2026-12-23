@@ -1,0 +1,20 @@
+# Dependencies & build output
+node_modules/
+**/node_modules/
+**/dist/
+bin/
+.coverage/
+
+# Vendored third-party assets (minified, do not touch)
+services/web/static/vendor/
+
+# Go html/template files — no robust Go-template formatter; hand-maintained.
+# Excluded so a bare `prettier .` never tries (and fails) to parse them.
+**/*.html
+
+# Lockfiles
+pnpm-lock.yaml
+
+# Go module checksum files (not prettier-formattable)
+go.work.sum
+**/go.sum

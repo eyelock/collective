@@ -1,0 +1,35 @@
+# Local acceptance overlay for the INFRA layer (ADR-0163 S2).
+#
+# Layered on compose.infra.yml for the local two-channel run only — never on the
+# box. Mirrors compose.acceptance.yml's relationship to compose.yml:
+#   - imports the dev realm (infra/keycloak) so a real `c0` realm exists; the app
+#     gateways fail closed at boot if their OIDC issuer's JWKS 404s
+#     (libs/auth.NewMulti primes-or-dies), so an empty Keycloak cannot produce
+#     the "both channels' gateways healthy" evidence the acceptance test needs.
+#   - publishes Postgres on host 15432 + Keycloak on host 18080 (offset off 5432/8080
+#     so the split coexists with `make dev`) so the run can psql the
+#     three databases and probe the realm directly (the isolation proof reads
+#     table lists per DB; ELEVATED-A applies a live schema change and shows it is
+#     invisible cross-channel).
+#
+# The box keeps realm import OFF (compose.infra.yml base) and uses the hardened-
+# realm overlay instead (compose.realm-prod.yml, Phase B/C).
+services:
+  postgres:
+    ports:
+      # Host side offset to 15432 so the split coexists with `make dev` (5432).
+      - "15432:5432"
+
+  keycloak:
+    command:
+      - "start-dev"
+      - "--import-realm"
+    environment:
+      # Pin the issuer so any host-minted tokens match what services validate
+      # (same reasoning as compose.acceptance.yml — no /etc/hosts mapping needed).
+      KC_HOSTNAME_URL: http://keycloak:8080/auth
+    volumes:
+      - ../keycloak:/opt/keycloak/data/import:ro
+    ports:
+      # Host side offset to 18080 so the split coexists with `make dev` (8080).
+      - "18080:8080"

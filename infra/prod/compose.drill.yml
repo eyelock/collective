@@ -1,0 +1,94 @@
+# Portability-drill overlay (ADR-0076 B2 slice 4) — used ON the drill box only:
+#
+#   COLLECTIVE_COMPOSE_OVERLAY=/opt/collective/compose.drill.yml \
+#     restore.sh / deploy.sh <tag>
+#
+# See docs/runbooks/data/restore-drill.md. What it changes vs prod, and why:
+#   - Imports the DEV realm (kai/noor/sam/priya, realm c0) from ../keycloak — the
+#     same directory the dev compose (docker-compose.yml) and the acceptance
+#     overlay (compose.acceptance.yml) already mount — so the login-proof step
+#     can mint a token even against a from-scratch DB. Since ADR-0123 Keycloak's
+#     realms+users ride the `keycloak` Postgres schema, a REAL restore already
+#     brings the realms back with postgres-data — the drill proves Keycloak data
+#     survives a restore. This dev-realm import is idempotent belt-and-suspenders
+#     (Keycloak skips a realm that already exists), so it's a no-op once the
+#     restored postgres-data already has c0/c1. A REAL recovery on a durably
+#     deployed box layers the hardened realm overlay (compose.realm-prod.yml)
+#     instead — see docs/runbooks/lifecycle/realm-hardening.md.
+#   - Pins KC_HOSTNAME_URL so tokens minted via the published port carry the
+#     in-network issuer the services validate (same trick as acceptance).
+#   - Publishes keycloak + gateway + concierge on the box LOOPBACK only, for the
+#     on-box login-proof (see the runbook's curl steps). The firewall exposes
+#     22/80/443 only; these never leave the box.
+#   - Feeds gateway + notifier the signing PEM via interpolation — deploy.sh
+#     and restore.sh export it from /etc/collective/signing.pem (interim until
+#     B1; multi-line PEM cannot live in the env-file).
+#   - Pins archive_mode=on for postgres + pgbackrest, mirroring
+#     compose.acceptance.yml. Unlike acceptance (a guaranteed-good local posix
+#     repo), the drill points at the REAL S3 repo (env.drill.example's
+#     PGBACKREST_REPO1_* block) — pinning it on (rather than relying on
+#     restore.sh/deploy.sh's reachability probe) means restore.sh's own
+#     post-restore `pgbackrest check` step (proving the restored cluster
+#     archives again) has something to prove against from the first boot.
+services:
+  postgres:
+    command:
+      - "postgres"
+      - "-c"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_command=pgbackrest --stanza=collective archive-push %p"
+      - "-c"
+      - "archive_timeout=60"
+
+  pgbackrest:
+    environment:
+      COLLECTIVE_ARCHIVE_MODE: "on"
+
+  keycloak:
+    command:
+      - "start-dev"
+      - "--import-realm"
+    environment:
+      # Carry the /auth context-root (base compose sets KC_HTTP_RELATIVE_PATH=/auth)
+      # so the pinned issuer matches prod's shape (…/auth/realms/<slug>) — prod
+      # leaves KC_HOSTNAME_URL unset and derives it (with /auth) from the forwarded
+      # request; the drill has no proxy, so it must pin the in-network issuer, and
+      # that pin MUST include /auth or tokens carry an iss the gateway can't serve
+      # JWKS for. Must equal OIDC_ISSUER_URL's host+path prefix in env.drill.example.
+      KC_HOSTNAME_URL: http://keycloak:8080/auth
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  gateway:
+    environment:
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?place the key at /etc/collective/signing.pem — deploy.sh/restore.sh export it}
+    ports:
+      - "127.0.0.1:7100:7100"
+
+  notifier:
+    environment:
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?place the key at /etc/collective/signing.pem — deploy.sh/restore.sh export it}
+
+  concierge:
+    ports:
+      - "127.0.0.1:7200:7200"
+
+  # The security-scanner (skills shield) is not part of what the DR drill proves
+  # — DB + identity recovery — and requiring its image couples the drill to the
+  # scanner's release timeline (it shipped after v0.5.25, so older tags have no
+  # image). Park it in an inactive profile: the drill neither pulls nor starts it.
+  security-scanner:
+    profiles: ["disabled-in-drill"]
+
+  # Caddy is the public TLS/edge reverse proxy — it needs a real domain + a cert,
+  # and a throwaway drill box has neither, so it crash-loops on boot. The drill
+  # proves DB + identity recovery, not the public edge: it publishes gateway,
+  # concierge and keycloak on the box LOOPBACK directly (above) for the on-box
+  # login proof. So park Caddy in the inactive profile too — the drill neither
+  # starts nor health-gates on it. A REAL recovery on a durable box with a real
+  # domain brings Caddy up through the prod overlay (compose.realm-prod.yml).
+  caddy:
+    profiles: ["disabled-in-drill"]

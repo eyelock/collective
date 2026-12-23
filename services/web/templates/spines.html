@@ -1,0 +1,172 @@
+{{define "content"}}
+<div class="col-page-header">
+  <h1 style="margin:0">Spines</h1>
+</div>
+<p class="col-muted">The materials your work travels on — Discuss, Tasks, Store, and Schedule. Each spine keeps a governed record here; connect a credential to sync it with a system you already use.</p>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="tabs w-full" id="spines-tabs">
+<nav role="tablist" aria-label="Spines">
+  <button type="button" role="tab" id="spines-tab-credentials" aria-controls="credentials" aria-selected="true" tabindex="0">🔑 Credentials</button>
+  <button type="button" role="tab" id="spines-tab-discuss" aria-controls="spine-discuss" aria-selected="false" tabindex="0">💬 Discuss</button>
+  <button type="button" role="tab" id="spines-tab-tasks" aria-controls="spine-tasks" aria-selected="false" tabindex="0">☑ Tasks</button>
+  <button type="button" role="tab" id="spines-tab-store" aria-controls="spine-store" aria-selected="false" tabindex="0">🗃 Store</button>
+  <button type="button" role="tab" id="spines-tab-schedule" aria-controls="spine-schedule" aria-selected="false" tabindex="0">📅 Schedule</button>
+</nav>
+
+<div role="tabpanel" id="credentials" aria-labelledby="spines-tab-credentials" tabindex="-1">
+{{template "spines_credentials_tab" (dict
+    "Title"        "Your credentials"
+    "Intro"        "Tokens and keys for systems you own. A credential is stored once, encrypted, and never shown again — spines reference it, they never see it. Each one lists the spines it can back."
+    "AddHelp"      "Belongs to you — only you can attach it to your spines. The type decides which spines it can back; you'll see that before you save."
+    "Credentials"  .Integrations
+    "KindOptions"  .KindOptions
+    "Action"       "/workspace/spines/credentials"
+    "EditBase"     "/workspace/spines/credentials"
+    "DeleteBase"   "/workspace/spines/credentials"
+    "ValidateBase" "/workspace/spines/credentials"
+    "WorkspaceID"  .WorkspaceID
+    "Empty"        "No credentials yet. Add one below — pick a type and, for GitHub, which spines this token can back.")}}
+</div>
+
+<div role="tabpanel" id="spine-discuss" aria-labelledby="spines-tab-discuss" tabindex="-1" hidden>
+{{template "spines_spine_overview_tab" (dict
+    "Title"        "Your Discuss channels"
+    "Intro"        "These credentials can back Discuss. Bind a channel to one from that Forum's own Integrations section — posts then mirror out to Slack or GitHub Discussions, and replies flow back in."
+    "Credentials"  .DiscussCredentials
+    "ValidateBase" "/workspace/spines/credentials"
+    "BindURL"      "/forums"
+    "BindLabel"    "Go to Forums to bind a channel"
+    "EmptyTitle"   "No credentials can back Discuss yet."
+    "EmptyNote"    "Add a Slack or GitHub credential enabled for Discuss.")}}
+</div>
+
+<div role="tabpanel" id="spine-tasks" aria-labelledby="spines-tab-tasks" tabindex="-1" hidden>
+{{template "spines_spine_overview_tab" (dict
+    "Title"        "Your task trackers"
+    "Intro"        "These credentials can back Tasks. Connect a tracker to one from a task's own Integrations section — tasks then mirror to GitHub Issues or Jira, and status flows back."
+    "Credentials"  .TasksCredentials
+    "ValidateBase" "/workspace/spines/credentials"
+    "BindURL"      "/?medium=tasks"
+    "BindLabel"    "Go to your tasks to connect a tracker"
+    "EmptyTitle"   "No credentials can back Tasks yet."
+    "EmptyNote"    "Add a GitHub or Jira credential enabled for Tasks.")}}
+</div>
+
+<div role="tabpanel" id="spine-store" aria-labelledby="spines-tab-store" tabindex="-1" hidden>
+<div class="card">
+<section>
+  <header><strong>Your stores</strong></header>
+  <p class="col-muted">A store holds files and links; bind one to a conversation or project and its parties can read what's inside.</p>
+  {{if .Stores}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Backend</th><th>Items</th><th></th></tr></thead>
+    <tbody>
+      {{range .Stores}}
+      <tr>
+        <td><strong>{{index . "name"}}</strong>{{if index . "is_default"}} <span class="col-pill">default</span>{{end}}</td>
+        <td>
+          {{if eq (index . "backend") "github-repo"}}<span class="col-pill">GitHub repo</span>
+          {{else if eq (index . "backend") "s3"}}<span class="col-pill">S3 bucket</span>
+          {{else}}<span class="col-pill">native</span>{{end}}
+        </td>
+        <td class="col-muted">{{with index . "item_count"}}{{.}}{{else}}—{{end}}</td>
+        <td><a class="btn-sm-outline" href="/workspace/stores/{{index . "store_id"}}">{{icon "eye"}} Open</a></td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>No stores yet.</h3><p>Create your first one below — a native store needs no credential at all.</p></header></section>
+  {{end}}
+</section>
+</div>
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3 style="margin-top:0">Create a store</h3>
+  <form class="form" action="/workspace/stores" method="post">
+    <div class="field">
+      <label class="label" for="spine-store-name">Name (required)</label>
+      <input class="input" id="spine-store-name" type="text" name="name" required maxlength="100" placeholder="e.g. Renovation plans">
+    </div>
+    <div class="field">
+      <label class="label" for="spine-store-backend">Backend</label>
+      <select class="select" id="spine-store-backend" name="backend" onchange="colStoreBackend(this.value)">
+        <option value="native">Native — zero setup, encrypted here (default)</option>
+        <option value="github-repo">GitHub repo — reference a repo you own</option>
+        <option value="s3">S3 bucket — your own S3-compatible storage (MinIO, Hetzner, Backblaze, AWS)</option>
+      </select>
+    </div>
+    <div id="col-gh-fields" style="display:none">
+      {{if .StoreGithubIntegrations}}
+      <div class="field">
+        <label class="label" for="spine-gh-integration">GitHub credential</label>
+        <select class="select" id="spine-gh-integration" name="partner_integration_id" data-backend="github-repo" onchange="colStoreGithubRepos(this.selectedIndex)">
+          {{range .StoreGithubIntegrations}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="col-gh-repo">Repository</label>
+        <select class="select" id="col-gh-repo" name="repo" onchange="colStoreRepoManual()"></select>
+      </div>
+      <div class="field" id="col-gh-repo-manual-wrap" style="display:none">
+        <label class="label" for="col-gh-repo-manual">Repository (owner/name)</label>
+        <input class="input" id="col-gh-repo-manual" type="text" name="repo" maxlength="200" placeholder="octocat/hello-world" disabled>
+      </div>
+      {{else}}
+      <p class="col-muted">No credential can back Store for GitHub yet. <a href="#credentials">Add one</a> — enable it for Store — then come back to reference a repo.</p>
+      {{end}}
+    </div>
+    <div id="col-s3-fields" style="display:none">
+      {{if .StoreS3Integrations}}
+      <div class="field">
+        <label class="label" for="spine-s3-integration">S3 credential</label>
+        <select class="select" id="spine-s3-integration" name="partner_integration_id" data-backend="s3">
+          {{range .StoreS3Integrations}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="spine-store-bucket">Bucket</label>
+        <input class="input" id="spine-store-bucket" type="text" name="bucket" maxlength="200" placeholder="renovation-refs">
+      </div>
+      <div class="field">
+        <label class="label" for="spine-store-prefix">Prefix (optional folder inside the bucket)</label>
+        <input class="input" id="spine-store-prefix" type="text" name="prefix" maxlength="200" placeholder="e.g. 2026/plans">
+      </div>
+      <p class="col-muted">Your files are stored in <strong>your</strong> bucket — Collective brokers access, it never keeps a copy.</p>
+      {{else}}
+      <p class="col-muted">No credential can back Store for S3 yet. <a href="#credentials">Add one</a> — enable it for Store — then come back to connect a bucket.</p>
+      {{end}}
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Create store</button>
+  </form>
+</section>
+</div>
+<script>
+// store-backend.js is loaded deferred (base.html) — it isn't defined yet at
+// the point this inline script runs, so the priming calls wait for it.
+var colGhRepos = {{.StoreIntegrationRepos}};
+document.addEventListener('DOMContentLoaded', function () {
+  colStoreBackend('native');
+  colStoreGithubRepos(0);
+});
+</script>
+</div>
+
+<div role="tabpanel" id="spine-schedule" aria-labelledby="spines-tab-schedule" tabindex="-1" hidden>
+{{template "spines_spine_overview_tab" (dict
+    "Title"        "Your calendar connections"
+    "Intro"        "These credentials connect a calendar — there's no separate binding step: adding a calendar credential on the Credentials tab is what connects it, and it takes effect immediately."
+    "Credentials"  .ScheduleCredentials
+    "ValidateBase" "/workspace/spines/credentials"
+    "EmptyTitle"   "No calendars connected yet."
+    "EmptyNote"    "Add an iCal feed or CalDAV credential enabled for Schedule.")}}
+</div>
+</div>
+{{end}}
+
+{{define "spines.html"}}{{template "base" .}}{{end}}

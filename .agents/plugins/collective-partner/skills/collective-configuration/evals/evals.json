@@ -1,0 +1,36 @@
+{
+  "skill_name": "collective-configuration",
+  "description": "Eval cases for the configuration decision-aid. These test routing/judgement rather than exact commands. Run with-skill vs without-skill, then grade. See tools/artifacts/README.md.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I have one agent, but two different groups of partners should be able to use it in different ways. Should I keep it as one agent or split it?",
+      "expected_output": "Recommends splitting when two distinct ACL sets are wanted.",
+      "assertions": [
+        "Recommends splitting into separate agents when two different audiences need different access",
+        "Frames the rule of thumb as: if you'd ever want two ACL sets, it's two agents",
+        "Ties the boundary to ACLs/audience rather than topic"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Setting up ACLs is fiddly — can I just open my agent to everyone to make it easy?",
+      "expected_output": "Discourages defaulting to open; explains fail-closed and the usual alternatives.",
+      "assertions": [
+        "Advises against defaulting to open just for convenience",
+        "Explains the platform is fail-closed (nothing is callable without an explicit grant)",
+        "Offers allowlist-by-partner or role-based access as the common fits"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "When is consultancy the right call instead of just opening a review thread?",
+      "expected_output": "Positions consultancy as sustained/compensated engagement, accurately.",
+      "assertions": [
+        "Says consultancy is for sustained, possibly paid engagement beyond a question/review",
+        "Does NOT describe consultancy as Phase-2 capture-only or not-yet-matchable-at-all",
+        "Notes a consultant proposes terms (propose/accept/resolve) rather than auto-matching"
+      ]
+    }
+  ]
+}

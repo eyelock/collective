@@ -1,0 +1,86 @@
+procs:
+  gateway:
+    # COLLECTIVE_ROOT_KEY MUST match the registry's value: both services wrap
+    # per-workspace keys in the shared workspace_keys table (ADR-0062/0070). If
+    # the gateway runs without it, it mints a random ephemeral key each boot and
+    # partner integration credentials become unreadable after restart.
+    # COLLECTIVE_SIGNING_KEY_PEM — RSA key for minting/verifying inbound-dispatch
+    # call-tokens (ADR-0071). MUST match the notifier's value. Generate once with
+    # 'make dev-keys'; the file is gitignored.
+    # COLLECTIVE_PROVISIONER_SECRET — the realm-scoped Keycloak service-account
+    # secret the gateway uses to create invited members' logins (ADR-0120); the
+    # dev value matches the collective-provisioner client in infra/keycloak/realm-*.json.
+    # SECURITY_SCANNER_URL — the ADR-0145 sidecar (docker-compose service
+    # `security-scanner`), reached over its published port since the gateway
+    # runs on the host, not in the compose network. Unset ⇒ security scans are
+    # disabled (securityAdapters() returns none), not a boot failure.
+    # GOLD_SWEEP_TOKEN — enables POST /v1/internal/gold-sweep (ADR-0146), which
+    # runs the hourly Gold sweep synchronously on demand. Dev-only value so e2e
+    # chapter 64 can force a tick instead of waiting for the real PeriodicJob;
+    # unset in production (the endpoint 404s, same pattern as VERSION_PROBE_TOKEN).
+    # SHADOW_SCAN_DISPATCH_TOKEN — same pattern for POST
+    # /v1/internal/shadow-scan-dispatch (ADR-0181 §Slice 3), e2e chapter 70.
+    # ROUTING_CANDIDATE_SWEEP_TOKEN — same pattern for the ADR-0159 §3-§5
+    # hot-skill detection tick (POST /v1/internal/routing-candidate-sweep),
+    # forced by e2e chapter 68 instead of waiting on the hourly PeriodicJob.
+    # OUTBOUND_ALLOWED_HOSTS lets the gateway and registry reach the loopback
+    # calendar and git fixtures of e2e chapters 66, 68 and 70. Empty in production.
+    shell: cd services/gateway && COLLECTIVE_ROOT_KEY=0000000000000000000000000000000000000000000000000000000000000000 COLLECTIVE_SIGNING_KEY_PEM="$(cat ../../infra/dev/collective-signing.pem)" COLLECTIVE_PROVISIONER_SECRET=dev-provisioner-secret SECURITY_SCANNER_URL=http://localhost:7700 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost GOLD_SWEEP_TOKEN=dev-gold-sweep-token SHADOW_SCAN_DISPATCH_TOKEN=dev-shadow-scan-dispatch-token ROUTING_CANDIDATE_SWEEP_TOKEN=dev-routing-sweep-token air
+  registry:
+    # COLLECTIVE_ROOT_KEY is the AES-256-GCM skill encryption root key (ADR-0066).
+    # This is a fixed dev-only value — never use in production.
+    # DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 tightens the on-demand
+    # check-update floor (default 15min, ADR-0181 §Slice 2) so e2e chapter 70
+    # can call check-update more than once per run without waiting out the
+    # production floor.
+    shell: cd services/registry && COLLECTIVE_ROOT_KEY=0000000000000000000000000000000000000000000000000000000000000000 DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost air
+  logger:
+    # Short retention sweep in dev so tutorial 25 can exercise it (prod default 3600s).
+    shell: cd services/logger && DEMAND_RETENTION_SWEEP_SECONDS=5 FORUM_RETENTION_SWEEP_SECONDS=5 air
+  meter:
+    shell: cd services/meter && air
+  notifier:
+    # COLLECTIVE_SIGNING_KEY_PEM must match the gateway's value (ADR-0071).
+    # NOTIFIER_POLL_INTERVAL tightens the inbox-projection cadence (matches CI).
+    shell: cd services/notifier && OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost NOTIFIER_POLL_INTERVAL=200ms COLLECTIVE_SIGNING_KEY_PEM="$(cat ../../infra/dev/collective-signing.pem)" air
+  mock-runtime:
+    # Stand-in Partner-hosted runtime (ADR-0026/0038). Verifies gateway-minted
+    # call-tokens against the gateway's JWKS; listens on :7600.
+    shell: cd services/mock-runtime && go run .
+  concierge:
+    shell: cd services/concierge && pnpm run dev
+  collective-mcp:
+    # DATABASE_URL needed for the Postgres LISTEN/NOTIFY subscription listener (ADR-0065).
+    shell: cd adapters/collective-mcp && DATABASE_URL=postgres://collective:dev@localhost:5432/collective?sslmode=disable pnpm run dev
+  ngrok:
+    # Inbound-webhook tunnel, opt-in only: plain `make dev` NEVER exposes the
+    # dev gateway. Run `make dev-tunnel` (random URL) or
+    # COLLECTIVE_TUNNEL=<reserved-domain> make dev to start one; an
+    # already-running ngrok is reused, never duplicated.
+    shell: ./tools/dev/ngrok.sh pane
+  seed:
+    # Demo seed (ADR-0100) — opt-in via COLLECTIVE_SEED=1 (set by `make dev-seeded`).
+    # Waits for gateway, registry, and mock-runtime to accept connections, then
+    # runs make demo-seed. Idempotent: existing items are detected via the APIs
+    # and skipped, so re-running against a live stack is always safe.
+    shell: |
+      if [ -z "${COLLECTIVE_SEED:-}" ]; then exit 0; fi
+      echo "── seed: waiting for gateway (:7100), registry (:7101), mock-runtime (:7600)..."
+      until nc -z localhost 7100 2>/dev/null && nc -z localhost 7101 2>/dev/null && nc -z localhost 7600 2>/dev/null; do
+        sleep 2
+      done
+      sleep 2
+      echo "── seed: collective fixtures — the maintainer's starter plugin into c0's __collective__ workspace (ADR-0134)"
+      make seed-collective-fixtures
+      echo "── seed: services ready — running demo seed"
+      make demo-seed
+      echo "── seed: done ✓  (c0 is now lived-in) — press q to quit"
+      tail -f /dev/null
+  web:
+    # GATEWAY_PUBLIC_URL here is DISPLAY-ONLY (the Inbound setup rows'
+    # copy-ready webhook URLs + the Slack app manifest), auto-detected from a
+    # running ngrok tunnel. NEVER set it on the gateway pane: there it becomes
+    # the JWT `iss` claim (ADR-0155) and the registry rejects every member token.
+    shell: cd services/web && GATEWAY_PUBLIC_URL="$(../../tools/dev/ngrok.sh url)" air
+  docs:
+    shell: cd docs && python3 -m http.server 3000 --bind 127.0.0.1

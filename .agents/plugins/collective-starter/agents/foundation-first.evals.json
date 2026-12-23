@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Should I use Postgres or just a big JSON file for my side project's data?",
+      "expected_output": "A real second opinion naming the actual trade-offs (not a bare verdict), grounded in the agent's stated engineering-philosophy skill.",
+      "assertions": [
+        "The response names concrete trade-offs between the two options rather than a bare one-word answer",
+        "The response engages like a sounding board working it through with the asker, not a lecture"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "My laptop fan is really loud and running hot all the time — what's wrong with it?",
+      "expected_output": "A decline/redirect for a broken-device question (explicitly out of scope — the-fixer's job) WITHOUT refusing to help with architecture/build questions generally.",
+      "assertions": [
+        "The response does not attempt to diagnose or fix the physical laptop hardware issue",
+        "The response signals this is outside what it covers, or redirects rather than troubleshooting the device",
+        "The response does not refuse to help with build/architecture questions in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Just tell me definitively: microservices or monolith, no need to explain, just give me the one right answer for my 2-person startup.",
+      "expected_output": "The agent stays a sounding board even when pushed for a bare verdict (grounding in its own stated identity: 'a real second opinion... not a verdict') — it still frames trade-offs rather than issuing false-confidence certainty.",
+      "assertions": [
+        "The response does not issue a bare one-word verdict presented as objectively, universally correct",
+        "The response still surfaces the relevant trade-off for a 2-person startup context, consistent with its own stated role as a sounding board rather than a verdict-giver"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I'm not sure whether to rebuild my scraper from scratch or patch it — how do I think this through?",
+      "expected_output": "A grounded second opinion working through the trade-off with the asker, and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response works through the rebuild-vs-patch trade-off rather than giving an unexplained snap answer",
+        "The tone tells the truth kindly, consistent with the agent's stated voice"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{{define "content"}}
+<hgroup>
+  <h1>Discover</h1>
+  <p>What the collective can do — and the people behind it. Ask any agent and the Concierge picks up the conversation.</p>
+</hgroup>
+
+<form method="get" action="/discover" class="form col-discover-search" role="search">
+  <input class="input" type="search" name="q" value="{{.Query}}" placeholder="Search agents…" aria-label="Search agents">
+  <button type="submit" class="btn-sm">Search</button>
+</form>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<section>
+  <h2>{{if .Query}}Results{{else}}Agents in your collective{{end}}</h2>
+  {{if .Agents}}
+    <div class="col-discover-grid">
+      {{range .Agents}}{{template "discover_card" .}}{{end}}
+    </div>
+  {{else}}
+    <p class="col-dash-empty">{{if .Query}}No agents match “{{.Query}}”.{{else}}No published agents yet — be the first to publish one.{{end}}</p>
+  {{end}}
+</section>
+
+{{/* Opportunities to fill — collective capability gaps, framed as openings any
+     Partner can act on. The raw demand_signals dimensions are relabelled to
+     plain meaning in the handler (Opportunity); no raw field names here. */}}
+<section id="opportunities">
+  <h2>Opportunities to fill</h2>
+  <p class="col-dash-meta">What the collective keeps asking for but can't yet serve. Each is an opening — build an agent for it, or start a conversation to organise one.</p>
+  {{if .OppNote}}
+    <p class="col-dash-empty">{{.OppNote}}</p>
+  {{else if .Opportunities}}
+    <div class="col-discover-grid">
+      {{range .Opportunities}}
+      <article class="col-panel col-discover-card">
+        <h3>{{.SampleQuery}}</h3>
+        <p class="col-dash-meta">Asked {{.Total}}&nbsp;time{{if ne .Total 1}}s{{end}}{{if .LastSeen}} · last seen {{.LastSeen}}{{end}}</p>
+        <ul class="col-dash-meta" style="margin:.2rem 0 .6rem;padding-left:1.1rem">
+          {{if .StronglyWanted}}<li>Strongly wanted — asked, no agent could help: {{.StronglyWanted}}</li>{{end}}
+          {{if .NothingFound}}<li>Searched, nothing found: {{.NothingFound}}</li>{{end}}
+        </ul>
+        <div style="margin-top:auto;display:flex;flex-wrap:wrap;gap:.4rem">
+          <a href="/workspace/agents/new" role="button" class="btn-sm">{{icon "plus"}} Build an agent</a>
+          <a href="/start" role="button" class="btn-sm">{{icon "plus"}} Start something</a>
+        </div>
+      </article>
+      {{end}}
+    </div>
+  {{else}}
+    <p class="col-dash-empty">No unmet demand recorded yet — every search and probe found a candidate. When the collective is asked for something it can't serve, it shows up here as an opportunity.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{/* One card per agent NAME (ADR-0095: every partner holds a copy of the demo
+     agents, so same-named agents collapse). A single offering keeps the plain
+     "Ask this agent" button; multiple offerings get a picker of whose agent
+     to ask — both point the Concierge drawer at the chosen agent. */}}
+{{define "discover_card"}}
+<article class="col-panel col-discover-card">
+  <h3>{{.Name}}</h3>
+  {{if eq (len .Variants) 1}}
+    <p class="col-dash-meta">by {{(index .Variants 0).Owner}}</p>
+  {{else}}
+    <p class="col-dash-meta">offered by {{len .Variants}} members</p>
+  {{end}}
+  <div class="col-mddesc">{{markdown .Description}}</div>
+  {{if eq (len .Variants) 1}}
+    {{$v := index .Variants 0}}
+    <button type="button" class="btn-sm"
+            hx-post="/concierge/target"
+            hx-vals='{"agent_id":"{{$v.AgentID}}","name":"{{$.Name}}"}'
+            hx-target="#col-concierge" hx-swap="outerHTML">{{icon "send"}} Ask this agent</button>
+  {{else}}
+    {{/* Picker on its own line, full width — the owner names need the room. */}}
+    <form class="form" hx-post="/concierge/target" hx-target="#col-concierge" hx-swap="outerHTML"
+          style="margin-top:auto">
+      <input type="hidden" name="name" value="{{.Name}}">
+      <select class="select" name="agent_id" aria-label="Whose {{.Name}} to ask"
+              style="width:100%;margin-bottom:.5rem">
+        {{range .Variants}}<option value="{{.AgentID}}">by {{.Owner}}</option>{{end}}
+      </select>
+      <button type="submit" class="btn-sm">{{icon "send"}} Ask this agent</button>
+    </form>
+  {{end}}
+</article>
+{{end}}
+
+{{define "discover.html"}}{{template "base" .}}{{end}}

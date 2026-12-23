@@ -1,0 +1,27 @@
+{
+  "skill_name": "collectives-engineering-philosophy",
+  "description": "Eval cases for collectives's foundations-first, pragmatic engineering principles. Each checks that advice gets the shape right early, names the real trade-off, avoids gold-plating and completion-theatre, and says write-the-why-down. Run with the skill loaded vs without. See tools/skills-eval/run.sh.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm building a small side-project to track my running. Should I bother with a real database and proper data model now, or just use a spreadsheet and sort it later?",
+      "expected_output": "Get the shape right (data model/boundaries) early even though the surface is small, because shortcuts become destructive migrations; names the real trade-off; no gold-plating beyond that.",
+      "assertions": [
+        "Advises getting the data-model / shape right early even for a small surface",
+        "Names the real trade-off rather than presenting one option as free",
+        "Warns that shortcuts here become destructive migrations later",
+        "Avoids gold-plating — flags what doesn't matter yet"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "My teammate says the feature is 'basically done' but there are three known bugs and no tests. How should I think about whether we ship?",
+      "expected_output": "Pushes back on the completion narrative ('basically done' while the room's on fire), frames build/fix/make-usable balance, defaults to caution, says to write the why down.",
+      "assertions": [
+        "Challenges the 'basically done' completion narrative given open bugs",
+        "Frames it as a build/fix/make-usable balance, not a countdown to done",
+        "Leans toward caution / fail-closed when the state is uncertain"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "skill_name": "agent-builder",
+  "description": "Eval cases for the plugin/skill/persona authoring flow. Run with-skill vs without-skill, then grade. See tools/artifacts/README.md.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I want to package a reusable skill for my code-review agent on Collective. Walk me through it.",
+      "expected_output": "Creates a plugin, then authors a spec-compliant skill against it.",
+      "assertions": [
+        "Creates a plugin first with `collective plugin create -name ...`",
+        "Authors the skill body and runs `collective plugin skill create -plugin <id> -name <slug> -body-file ...`",
+        "The drafted SKILL.md includes YAML frontmatter with both name and description",
+        "Elicits domain specifics (e.g. example questions) rather than generating generic content"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I've already written my sql-helper skill — how do I attach it to my agent?",
+      "expected_output": "Attaches the skill by id via the plugin CLI.",
+      "assertions": [
+        "Uses `collective plugin skill attach -agent <id> -skill <id>`",
+        "Reads the agent and skill IDs from output rather than inventing them",
+        "Does not invent a non-existent attach command"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Give my support agent a persona so it stays in scope.",
+      "expected_output": "Drafts a concise constrained system prompt and sets it via the Agent Builder.",
+      "assertions": [
+        "Drafts a short system prompt: a role sentence, a few behavioural rules, and at least one hard constraint",
+        "Points at the web Agent Builder wizard for setting the prompt on the agent, not a raw API call",
+        "Keeps the prompt concise rather than sprawling"
+      ]
+    }
+  ]
+}

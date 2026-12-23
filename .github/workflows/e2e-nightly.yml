@@ -1,0 +1,196 @@
+name: e2e nightly
+
+# The full E2E suite already runs on every push/PR to main/develop as part of
+# `ci.yml`'s `test` job — but that job is skipped entirely when a PR touches
+# nothing in the `changes` code filter (e.g. a docs-only or harness-only PR),
+# and it only ever runs against whatever a PR happens to touch. This workflow
+# adds two independent triggers so the suite also runs on a fixed cadence
+# regardless of what changed, and on demand for a PR that wants extra
+# confidence without touching code:
+#   - nightly, on a nothing-changed schedule (catches environment/stack drift
+#     that a code-diff-gated CI run would never see)
+#   - manual dispatch
+#   - a PR labeled `run-e2e` (e.g. a docs-only PR whose author wants the e2e
+#     suite proven anyway)
+#
+# Iron rule (0.6-closeout S5, #432): this workflow NEVER sets a real vendor
+# API key. tests/e2e/run-all.sh itself refuses to run if one leaks in from the
+# environment (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY /
+# GEMINI_API_KEY) unless E2E_ALLOW_LIVE_SPEND=1 is explicitly set — which this
+# workflow does not do. Every chapter therefore stays on its canned/deterministic
+# path; nothing here can incur real LLM spend.
+
+on:
+  schedule:
+    # 03:17 UTC daily — off-peak, deliberately not on the hour.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: full e2e suite (stubs only)
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-e2e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Boot infra (Postgres + GreenMail)
+        run: |
+          docker compose up -d postgres greenmail
+
+      - name: Wait for Postgres
+        run: |
+          for i in $(seq 1 60); do
+            if docker compose exec -T postgres pg_isready -U collective >/dev/null 2>&1; then
+              echo "✓ Postgres ready after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Apply database migrations
+        run: |
+          (cd tools/migrate && go run . up)
+
+      # Keycloak boots AFTER migrate — it stores realms/users in the
+      # `keycloak` Postgres schema (ADR-0123), which the migration above creates.
+      - name: Boot Keycloak
+        run: |
+          docker compose up -d keycloak
+
+      - name: Wait for Keycloak realm
+        run: |
+          for i in $(seq 1 120); do
+            if curl -sf http://localhost:8080/realms/c0/.well-known/openid-configuration >/dev/null 2>&1; then
+              echo "✓ Realm ready after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Build service binaries
+        run: |
+          (cd services/gateway  && go build -o /tmp/gateway  .)
+          (cd services/registry && go build -o /tmp/registry .)
+          (cd services/logger   && go build -o /tmp/logger   .)
+          (cd services/meter    && go build -o /tmp/meter    .)
+          (cd services/notifier && go build -o /tmp/notifier .)
+          (cd services/mock-runtime && go build -o /tmp/mock-runtime .)
+
+      - name: Start services in background
+        env:
+          # Skill body encryption root key (ADR-0062). CI-only test key — 32 zero bytes.
+          COLLECTIVE_ROOT_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          # NOTE: no ANTHROPIC_API_KEY / OPENAI_API_KEY / etc. are set anywhere in
+          # this job — that's deliberate (see the file header). Every LLM-touching
+          # chapter falls back to its canned/deterministic path.
+          COLLECTIVE_SIGNING_KEY_PEM="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
+          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" COLLECTIVE_PROVISIONER_SECRET=dev-provisioner-secret GOLD_SWEEP_TOKEN=dev-gold-sweep-token SHADOW_SCAN_DISPATCH_TOKEN=dev-shadow-scan-dispatch-token ROUTING_CANDIDATE_SWEEP_TOKEN=dev-routing-sweep-token OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/gateway  > /tmp/gateway.log  2>&1 &
+          # DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 tightens the on-demand
+          # check-update floor (default 15min, ADR-0181 §Slice 2) so chapter 70
+          # can call check-update more than once per run.
+          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/registry > /tmp/registry.log 2>&1 &
+          DEMAND_RETENTION_SWEEP_SECONDS=5 FORUM_RETENTION_SWEEP_SECONDS=5 /tmp/logger > /tmp/logger.log 2>&1 &
+          /tmp/meter    > /tmp/meter.log    2>&1 &
+          COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" EXPIRY_TICK_INTERVAL=2s NOTIFIER_POLL_INTERVAL=200ms NOTIFIER_CREDS_REFRESH_INTERVAL=10s OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/notifier > /tmp/notifier.log 2>&1 &
+          (cd services/concierge && pnpm run dev > /tmp/concierge.log 2>&1 &)
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:7100/v1/.well-known/jwks.json >/dev/null 2>&1 && break
+            sleep 1
+          done
+          /tmp/mock-runtime > /tmp/mock-runtime.log 2>&1 &
+
+      - name: Wait for services
+        run: |
+          for port in 7100 7101 7200 7300 7400 7600; do
+            for i in $(seq 1 60); do
+              if curl -sf http://localhost:$port/health >/dev/null 2>&1; then
+                echo "✓ :$port ready"
+                break
+              fi
+              sleep 1
+            done
+          done
+
+      - name: Set up GreenMail notification sender (ADR-0102)
+        run: |
+          TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+            -d "client_id=collective-platform&grant_type=password&username=kai&password=dev" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['access_token'])")
+          [ -n "$TOKEN" ] || { echo "ERROR: failed to acquire token"; exit 1; }
+          BODY='{"owner_scope":"collective","kind":"email","display_name":"ci-greenmail","credentials":{"smtp_host":"localhost","smtp_port":"1025","smtp_security":"none","from_address":"noreply@collective.local","inbound_mode":"imap_poll","imap_host":"localhost","imap_port":"3143","imap_username":"noreply@collective.local","imap_password":"test"}}'
+          INT_ID=$(curl -s -X POST http://localhost:7100/v1/integrations \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            -d "$BODY" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['id'])")
+          [ -n "$INT_ID" ] || { echo "ERROR: failed to create integration"; exit 1; }
+          curl -sf -X POST "http://localhost:7100/v1/integrations/$INT_ID/set-notification-sender" \
+            -H "Authorization: Bearer $TOKEN"
+          sleep 14
+
+      - name: Run E2E suite
+        env:
+          CREDS_REFRESH_INTERVAL: "10"
+        run: make test-e2e
+
+      - name: Show service logs (on failure)
+        if: failure()
+        run: |
+          echo "===== gateway ====="
+          tail -100 /tmp/gateway.log || true
+          echo "===== registry ====="
+          tail -100 /tmp/registry.log || true
+          echo "===== logger ====="
+          tail -100 /tmp/logger.log || true
+          echo "===== meter ====="
+          tail -100 /tmp/meter.log || true
+          echo "===== notifier ====="
+          tail -100 /tmp/notifier.log || true
+          echo "===== mock-runtime ====="
+          tail -100 /tmp/mock-runtime.log || true
+          echo "===== concierge ====="
+          tail -100 /tmp/concierge.log || true
+
+      - name: Upload E2E summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-nightly-summary
+          path: tests/e2e/last-run.json
+          if-no-files-found: warn
+
+      - name: Upload service logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-nightly-service-logs
+          path: /tmp/*.log
+          if-no-files-found: ignore

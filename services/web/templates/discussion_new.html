@@ -1,0 +1,25 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">New discussion{{if .Forum}} <span class="col-muted">in {{index .Forum "name"}}</span>{{end}}</h1>
+</hgroup>
+<div class="col-page-actions">
+  <a href="/forums/{{.ForumID}}" role="button" class="btn-sm-ghost">← Back</a>
+</div>
+
+<div class="card">
+<section>
+  <form class="form" action="/forums/{{.ForumID}}/discussions" method="post">
+    <div class="field">
+      <label class="label" for="discussion-topic">Topic</label>
+      <input class="input" id="discussion-topic" name="topic" type="text" required maxlength="200" placeholder="One-line topic">
+    </div>
+    <div class="field">
+      <label class="label" for="discussion-text">Opening message</label>
+      <textarea class="textarea" id="discussion-text" name="text" rows="5" required data-rich="minimal" placeholder="What's on your mind?"></textarea>
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Start discussion</button>
+  </form>
+</section>
+</div>
+{{end}}
+{{define "discussion_new.html"}}{{template "base" .}}{{end}}

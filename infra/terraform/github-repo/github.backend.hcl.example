@@ -1,0 +1,8 @@
+# Backend settings for the GitHub repository root (ADR-0111). Copy to
+# github.backend.hcl (git-ignored: the bucket name holds the AWS account id) and fill
+# in the bucket from bootstrap's `tfstate_bucket` output.
+#
+#   cp github.backend.hcl.example github.backend.hcl
+#   tofu init -backend-config=github.backend.hcl
+
+bucket = "collective-tfstate-<ACCOUNT_ID>"

@@ -1,0 +1,58 @@
+name: DCO
+
+# Every commit in a pull request must carry a Signed-off-by trailer matching its author
+# (the Developer Certificate of Origin; see CONTRIBUTING.md, "Sign-off (DCO)").
+# pull_request only (never pull_request_target): a fork's code runs with a read-only token and no secrets.
+permissions:
+  contents: read
+
+on:
+  pull_request:
+
+jobs:
+  dco:
+    name: DCO sign-off
+    # A release pull request (develop or release/* into main) carries no new authorship:
+    # every commit in it was checked when it entered develop, and its range holds commits
+    # from before sign-off was required plus GitHub squash-merge commits. Skip it there.
+    # A hotfix/* pull request into main is still checked: its commits never passed develop.
+    # A skipped job reports success to a required check, so main may require this name.
+    if: ${{ !(github.base_ref == 'main' && (github.head_ref == 'develop' || startsWith(github.head_ref, 'release/'))) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check every commit is signed off by its author
+        # The SHAs are set by GitHub, but pass them through env anyway: never interpolate into the script.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          failed=0
+          # Merge commits are skipped (they carry no change of their own).
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            name=$(git log -1 --format=%an "$sha")
+            email=$(git log -1 --format=%ae "$sha")
+            subject=$(git log -1 --format=%s "$sha")
+            # Bot authors (dependabot[bot], github-actions[bot]) are exempt.
+            case "$name" in
+              *"[bot]") echo "skip  $sha  bot author '$name'"; continue ;;
+            esac
+            body=$(git log -1 --format=%B "$sha")
+            if grep -i -F -q -x "Signed-off-by: $name <$email>" <<<"$body"; then
+              echo "ok    $sha  $subject"
+            else
+              echo "FAIL  $sha  $subject"
+              echo "      expected: Signed-off-by: $name <$email>"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo
+            echo "Every commit needs a 'Signed-off-by:' trailer matching its author (DCO)."
+            echo "Sign the last commit:        git commit --amend -s --no-edit"
+            echo "Sign every commit on a branch: git rebase --signoff origin/develop"
+            echo "then force-push your own branch. See CONTRIBUTING.md, 'Sign-off (DCO)'."
+            exit 1
+          fi

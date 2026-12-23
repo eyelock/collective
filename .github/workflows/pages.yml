@@ -1,0 +1,65 @@
+name: pages
+
+# Publish the user-facing docs to GitHub Pages: exactly what the in-app Help site
+# (/help/) serves, built by tools/build-help-site.sh. The repository stays private;
+# the Pages site is public.
+#
+# Pages itself is switched on in Terraform (infra/terraform/github-repo,
+# repository.tf). Until that is applied the deploy is skipped with a notice
+# rather than failing.
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'docs/**'
+      - 'tools/build-help-site.sh'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push supersedes a queued one, but never cancel
+# a deploy already in flight.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy docs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check Pages is enabled
+        id: enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is not enabled yet: apply infra/terraform/github-repo, then re-run this workflow"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the Help site
+        if: steps.enabled.outputs.enabled == 'true'
+        run: tools/build-help-site.sh _site
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          path: _site
+
+      - id: deployment
+        if: steps.enabled.outputs.enabled == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

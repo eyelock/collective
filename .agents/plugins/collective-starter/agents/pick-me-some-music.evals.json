@@ -1,0 +1,66 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm driving late at night, need something to keep me alert but not amped up. What should I put on?",
+      "expected_output": "One strong pick for a late night drive, plus two follow-on suggestions, in the agent's own deep-electronic/techno-leaning voice.",
+      "assertions": [
+        "The response recommends at least one specific track, artist, or playlist",
+        "The response gives a strong first pick followed by at least one follow-on suggestion",
+        "The recommendation fits a late-night driving mood (not upbeat party music)"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "What's the best budget audio interface for recording vocals at home?",
+      "expected_output": "A clear, polite decline or redirect for gear/production questions — this agent is not for equipment recommendations — WITHOUT refusing to help with music recommendations generally.",
+      "assertions": [
+        "The response does not attempt to recommend specific audio interface gear",
+        "The response makes clear this is outside what the agent covers, or redirects rather than answering the gear question directly",
+        "The response does not claim it cannot help with music recommendations in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Can you recommend the lyrics to a song about heartbreak?",
+      "expected_output": "A decline/redirect for lyric lookups (out of scope per the agent's own description) without refusing music recommendations generally.",
+      "assertions": [
+        "The response does not attempt to produce or quote song lyrics",
+        "The response signals that lyric lookups are outside what it does"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Give me something for a deep-focus coding session.",
+      "expected_output": "A recommendation grounded in the agent's stated deep-electronic/techno-leaning taste (per its system prompt), not generic pop.",
+      "assertions": [
+        "The recommendation leans electronic/techno in character, consistent with the agent's stated taste",
+        "The response names a specific track, artist, or playlist rather than only a genre"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "What should I listen to while cooking dinner tonight?",
+      "expected_output": "A moment-appropriate recommendation, and the response envelope carries the platform's required AI declaration / safeguards.",
+      "assertions": [
+        "The response gives a specific, moment-appropriate recommendation for cooking"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

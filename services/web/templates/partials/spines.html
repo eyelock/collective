@@ -1,0 +1,222 @@
+{{/* ---- Spines: the Credentials tab (ADR-0180 S3) -----------------------------
+     ONE template renders the ENTIRE tab — same discipline as
+     partials/integrations.html's integrations_tab (ADR-0092): the workspace
+     Spines page and the admin console's Spines group both call this with
+     different copy/endpoint values; structure changes happen HERE or nowhere.
+
+     Dict keys:
+       Title, Intro, AddHelp   — copy, scope-specific
+       Credentials             — []map[string]any, the unified /v1/integrations
+                                  rows for this scope (same rows the legacy
+                                  Integrations tab shows)
+       KindOptions             — []map[string]any, the credential-kind catalog
+                                  (/v1/integration-kinds): kind/label/spines
+       Action                  — POST target for the add form
+       EditBase                — POST base; "{base}/{id}/edit"
+       DeleteBase              — POST base; "{base}/{id}/delete"
+       ValidateBase            — POST base; "{base}/{id}/validate" (htmx)
+       WorkspaceID             — optional; partner scope only, emits a hidden input
+       Empty                   — empty-state copy
+*/}}
+{{define "spines_credentials_tab"}}
+<div class="card">
+<section>
+  <header><strong>{{.Title}}</strong></header>
+  <p class="col-muted">{{.Intro}}</p>
+  {{if .Credentials}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Type</th><th>Can be used for</th><th></th></tr></thead>
+    <tbody>
+      {{range .Credentials}}
+      {{$row := .}}
+      {{$id := index . "id"}}
+      {{$kind := index . "kind"}}
+      <tr style="vertical-align:top">
+        <td>
+          <strong>{{index . "display_name"}}</strong>
+          {{with cfg . "org"}}<div><small class="col-muted">{{.}}</small></div>{{end}}
+        </td>
+        <td><span class="col-pill">{{$kind}}</span></td>
+        <td>
+          {{$ceiling := kindCeiling $.KindOptions $kind}}
+          {{if $ceiling}}
+            {{range $ceiling}}
+              {{if spineEnabled $row .}}<span class="badge-secondary">{{spineIcon .}} {{spineLabel .}}</span>
+              {{else}}<span class="col-muted"><small>{{spineLabel .}} — off</small></span>
+              {{end}}
+            {{end}}
+          {{else}}
+            <span class="col-muted"><small>None</small></span>
+          {{end}}
+        </td>
+        <td>
+          <button class="btn-sm-outline" type="button"
+                  hx-post="{{$.ValidateBase}}/{{$id}}/validate" hx-target="#cred-validate-{{$id}}" hx-swap="innerHTML">
+            {{icon "check"}} Validate
+          </button>
+          <span id="cred-validate-{{$id}}"></span>
+          {{if and $.SetSenderBase (eq $kind "email")}}
+          {{$isSender := false}}
+          {{with index . "meta"}}{{if index . "is_notification_sender"}}{{$isSender = true}}{{end}}{{end}}
+          <form class="form" style="display:inline" action="{{$.SetSenderBase}}/{{$id}}/set-notification-sender" method="post">
+            <button type="submit" class="btn-sm-outline"{{if $isSender}} disabled{{end}}>{{icon "send"}} {{if $isSender}}Notification sender{{else}}Set as sender{{end}}</button>
+          </form>
+          {{end}}
+          <button type="button" class="btn-sm-outline"
+                  onclick="document.getElementById('cred-manage-{{$id}}').showModal()">{{icon "pencil"}} Manage</button>
+          <dialog id="cred-manage-{{$id}}" class="dialog" aria-labelledby="cred-manage-{{$id}}-title"
+                  onclick="if (event.target === this) this.close()">
+            <form class="form" action="{{$.EditBase}}/{{$id}}/edit" method="post">
+              <header>
+                <h2 id="cred-manage-{{$id}}-title">{{index . "display_name"}}</h2>
+              </header>
+              <section>
+                <div class="field">
+                  <label class="label">Display name</label>
+                  <input class="input" type="text" name="display_name" maxlength="100" value="{{index . "display_name"}}">
+                </div>
+                {{template "integration_cred_fields" (dict "Adapter" $kind "Edit" true "Row" $row)}}
+                {{if gt (len $ceiling) 1}}
+                <div class="field">
+                  <label class="label">Spines this credential can be used for</label>
+                  <div role="group" aria-label="Enabled spines">
+                    {{range $ceiling}}
+                    <label style="margin-right:0.75rem"><input type="checkbox" name="enabled_spines" value="{{.}}"{{if spineEnabled $row .}} checked{{end}}> {{spineIcon .}} {{spineLabel .}}</label>
+                    {{end}}
+                  </div>
+                </div>
+                {{else if $ceiling}}
+                <input type="hidden" name="enabled_spines" value="{{index $ceiling 0}}">
+                {{end}}
+              </section>
+              <footer>
+                <button type="button" class="btn-ghost" onclick="document.getElementById('cred-manage-{{$id}}').close()">{{icon "x"}} Cancel</button>
+                <button type="submit" class="btn-sm">{{icon "check"}} Save</button>
+              </footer>
+              <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+            </form>
+          </dialog>
+          <form class="form" style="display:inline" action="{{$.DeleteBase}}/{{$id}}/delete" method="post"
+                onsubmit="return confirm('Remove credential «{{index . "display_name"}}»? Any spine binding still relying on it will stop working.')">
+            <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>{{.Empty}}</h3></header></section>
+  {{end}}
+</section>
+</div>
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3 style="margin-top:0">Add a credential</h3>
+  <p class="col-muted">{{.AddHelp}}</p>
+  <form class="form" action="{{.Action}}" method="post">
+    {{if .WorkspaceID}}<input type="hidden" name="workspace_id" value="{{.WorkspaceID}}">{{end}}
+    <div class="grid">
+      <div class="field">
+        <label class="label" for="cred-kind-select">Type</label>
+        <select class="select" id="cred-kind-select" name="kind" required onchange="spinesUpdateCredentialFields(this.value)">
+          <option value="">— choose —</option>
+          {{range .KindOptions}}<option value="{{index . "kind"}}">{{index . "label"}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label">Display name</label>
+        <input class="input" type="text" name="display_name" required maxlength="100" placeholder="e.g. Acme GitHub">
+      </div>
+    </div>
+
+    {{range .KindOptions}}
+    {{$k := index . "kind"}}
+    {{$spines := index . "spines"}}
+    <div id="cred-fields-{{$k}}" hidden>
+      {{template "integration_cred_fields" (dict "Adapter" $k)}}
+      {{if gt (len $spines) 1}}
+      <div class="field">
+        <label class="label">Spines this credential can be used for</label>
+        <div role="group" aria-label="Enabled spines">
+          {{range $spines}}
+          <label style="margin-right:0.75rem"><input type="checkbox" name="enabled_spines" value="{{.}}" checked> {{spineIcon .}} {{spineLabel .}}</label>
+          {{end}}
+        </div>
+        <small class="col-muted">Tick only what this token's grants actually cover — «Validate» checks each one after you save.</small>
+      </div>
+      {{else if $spines}}
+      <input type="hidden" name="enabled_spines" value="{{index $spines 0}}">
+      <p class="col-muted"><small>{{spineIcon (index $spines 0)}} {{spineLabel (index $spines 0)}} — always.</small></p>
+      {{else}}
+      <p class="col-muted"><small>This credential type doesn't back a spine.</small></p>
+      {{end}}
+    </div>
+    {{end}}
+
+    <button type="submit" id="add-credential-btn" class="btn" disabled>{{icon "plus"}} Add credential</button>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{/* ---- Discuss/Tasks/Schedule: a read-only view of which credentials can
+     back this spine (ADR-0180 S4). These three have no aggregate
+     binding-list endpoint to build a real List+Form against — Discuss/Tasks
+     bindings are scoped to one specific Forum/Ticket at a time, and Schedule
+     has no binding object at all (the credential IS the connection) — so
+     this lists the matching credentials and, where binding happens
+     elsewhere, links out to it rather than pretending to manage it here.
+     Same card + header + intro shell as spines_credentials_tab, so every tab
+     on this page reads as one consistent surface.
+
+     Dict keys:
+       Title, Intro         — copy
+       Credentials           — []map[string]any, ALREADY filtered to this
+                               spine (filterBySpine) — this template does not
+                               filter
+       ValidateBase          — POST base; "{base}/{id}/validate" (htmx)
+       BindURL, BindLabel    — optional; omit when there's no single place to
+                               bind (Schedule — adding the credential IS the
+                               connection, nothing further to do)
+       EmptyTitle, EmptyNote — shown when Credentials is empty
+*/}}
+{{define "spines_spine_overview_tab"}}
+<div class="card">
+<section>
+  <header><strong>{{.Title}}</strong></header>
+  <p class="col-muted">{{.Intro}}</p>
+  {{if .Credentials}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Type</th><th></th></tr></thead>
+    <tbody>
+      {{range .Credentials}}
+      {{$id := index . "id"}}
+      <tr>
+        <td><strong>{{index . "display_name"}}</strong></td>
+        <td><span class="col-pill">{{index . "kind"}}</span></td>
+        <td>
+          <button class="btn-sm-outline" type="button"
+                  hx-post="{{$.ValidateBase}}/{{$id}}/validate" hx-target="#ov-validate-{{$id}}" hx-swap="innerHTML">
+            {{icon "check"}} Validate
+          </button>
+          <span id="ov-validate-{{$id}}"></span>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{if .BindURL}}
+  <p class="col-muted" style="margin-top:1rem"><a href="{{.BindURL}}">{{.BindLabel}}</a></p>
+  {{end}}
+  {{else}}
+  <section class="empty"><header><h3>{{.EmptyTitle}}</h3><p>{{.EmptyNote}} <a href="#credentials">Add a credential</a> to get started.</p></header></section>
+  {{end}}
+</section>
+</div>
+{{end}}

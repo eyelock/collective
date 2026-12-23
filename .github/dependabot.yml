@@ -1,0 +1,126 @@
+version: 2
+
+# Every ecosystem in the repo, checked MONTHLY: every Dependabot PR runs the full CI
+# suite, and weekly runs opened many PRs a month. Security updates
+# are not on this schedule; Dependabot raises those as soon as an advisory lands.
+# Minor and patch updates are grouped into one PR per ecosystem (majors stay
+# separate), so a month's updates cost one CI run each, not one per dependency.
+# PRs target the default branch, develop. Labels are set explicitly so
+# they match the authoritative label list in infra/terraform/github-repo/labels.tf.
+updates:
+  # GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "ci"
+    labels: ["dependencies", "github_actions"]
+    groups:
+      github-actions:
+        update-types: ["minor", "patch"]
+
+  # Go: every module (go.work lists the same set, plus tools/demo-seed which
+  # stands alone).
+  - package-ecosystem: "gomod"
+    directories:
+      - "/adapters"
+      - "/clients/cli"
+      - "/domain"
+      - "/libs"
+      - "/services/gateway"
+      - "/services/logger"
+      - "/services/meter"
+      - "/services/mock-runtime"
+      - "/services/notifier"
+      - "/services/registry"
+      - "/services/web"
+      - "/tools/demo-seed"
+      - "/tools/diffcov"
+      - "/tools/fk-preflight"
+      - "/tools/healthcheck"
+      - "/tools/migrate"
+      - "/tools/provision-partner"
+      - "/tools/rewrap-root-key"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    labels: ["dependencies", "go"]
+    groups:
+      go:
+        update-types: ["minor", "patch"]
+
+  # npm (pnpm workspace): one lockfile at the root covers concierge and the MCP
+  # adapters (pnpm-workspace.yaml).
+  # Dependabot runs the pnpm in package.json "packageManager" (11), which ignores
+  # package.json "pnpm.overrides" and would drop the lockfile's overrides block, failing
+  # every npm PR on --frozen-lockfile. So overrides live in pnpm-workspace.yaml and
+  # CI, the Dockerfiles and packageManager all pin the same pnpm. Add new overrides there.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    labels: ["dependencies", "javascript"]
+    groups:
+      javascript:
+        update-types: ["minor", "patch"]
+    ignore:
+      # @types/node tracks the Node runtime we ship (24 LTS, #884), not the
+      # latest Node major. Bump it together with the runtime, deliberately.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  # Docker base images: every Dockerfile.
+  - package-ecosystem: "docker"
+    directories:
+      - "/adapters/collective-mcp"
+      - "/infra/prod/postgres"
+      - "/services/concierge"
+      - "/services/gateway"
+      - "/services/logger"
+      - "/services/meter"
+      - "/services/mock-runtime"
+      - "/services/notifier"
+      - "/services/registry"
+      - "/services/security-scanner"
+      - "/services/web"
+      - "/tools/demo-seed"
+      - "/tools/migrate"
+      - "/tools/provision-partner"
+      - "/tools/rewrap-root-key"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    labels: ["dependencies", "docker"]
+    groups:
+      docker:
+        update-types: ["minor", "patch"]
+    ignore:
+      # Node majors move with CI's setup-node, .nvmrc and engines in one PR
+      # (#884); Node 25+ also drops the bundled corepack the Dockerfiles use.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+      # A Postgres major can't open the previous major's data directory; it is
+      # a planned migration (#886), never a base-image bump.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+
+  # Terraform / OpenTofu provider pins: every root.
+  - package-ecosystem: "terraform"
+    directories:
+      - "/infra/terraform/bootstrap"
+      - "/infra/terraform/github"
+      - "/infra/terraform/github-repo"
+      - "/infra/terraform/providers/aws"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    labels: ["dependencies", "terraform"]
+    groups:
+      terraform:
+        update-types: ["minor", "patch"]

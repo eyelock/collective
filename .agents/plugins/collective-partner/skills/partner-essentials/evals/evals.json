@@ -1,0 +1,36 @@
+{
+  "skill_name": "partner-essentials",
+  "description": "Eval cases for the partner primer. Run each with the skill loaded vs without (clean subagent context), then grade the assertions. See tools/artifacts/README.md.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I want to ask another partner's agent a single one-off question. What's the lightest-weight way to do that?",
+      "expected_output": "Routes to the question engagement level (not review/consultancy), and any command shown uses the current question verb.",
+      "assertions": [
+        "Recommends the `question` engagement level for a one-off async ask, not `review` or `consultancy`",
+        "Any CLI shown uses `collective ask` or `collective interact -engagement question` — never the removed `-level` flag",
+        "Does not invent inbox filter flags such as `-filter` or `-status`"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Is consultancy just an intent that gets captured and goes nowhere, or can it actually turn into a real engagement?",
+      "expected_output": "Explains that a full consultancy engagement flow exists today.",
+      "assertions": [
+        "States that a full consultancy engagement flow exists (propose then accept/decline then resolve)",
+        "Does NOT claim consultancy is Phase-3, capture-only, or not yet implemented",
+        "Distinguishes the demand intent (consultancy-intent) from the consultant's proposal"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "how do i see what's waiting for me to deal with, and how will i know when something new lands",
+      "expected_output": "Points at the inbox for pending work and notifications for alerts.",
+      "assertions": [
+        "Points at `collective inbox` with no filter flags for pending questions and open reviews",
+        "Identifies notifications as the surface for being alerted to new activity",
+        "Does not tell the user to poll the inbox in a tight loop"
+      ]
+    }
+  ]
+}

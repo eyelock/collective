@@ -1,0 +1,97 @@
+# Tutorial 67 — Member Offboarding: Deactivate and Purge
+
+**E2E:** `tests/e2e/67-member-offboarding.sh`
+**ADR:** [0144](../architecture/adr/0144-member-offboarding-deactivate-and-purge.md)
+
+---
+
+## What this covers
+
+Two-mode member offboarding for collective admins (ADR-0144):
+
+**Deactivate** (soft, reversible) — stamps `deactivated_at` and disables the
+member's Keycloak login. The member disappears from `/v1/members` (the public
+directory) but remains visible in `/v1/admin/members`. All their content and
+history is preserved. Reactivate undoes both steps, but not the approvals,
+invitations and nominations that deactivation closed.
+
+While deactivated (ADR-0144):
+
+| The member's | What happens |
+|---|---|
+| Session token, even one issued before | 401 `account not active` from gateway, registry, meter and concierge (503 if the member lookup itself fails) |
+| Permissions, admin roles included | None held |
+| Personal access token (registry `/git/` routes) | 401 |
+| Calendar feed address | The same 404 as an unknown one |
+| Notification deliveries | Nothing queued; anything waiting is closed unsent |
+| Email from their linked address | Refused and recorded as rejected |
+| Personal integrations | Webhooks refused (401, or 404 when no other instance is registered), nothing sent, calendar not polled, own model key not used |
+| Stores on their own S3 or GitHub credentials | Not read or written; a skill bundle export that includes one fails |
+
+Rows and tokens are kept, so they work again after reactivation. Collective-owned
+integrations are never affected.
+
+**Purge** (hard delete, GDPR/orphan path) — permanently removes the DB row and
+the Keycloak user. Blocked with 409 if the member has any interaction, discussion,
+or project role history. Designed for never-activated orphans and explicit GDPR
+erasure requests where FR76 covers the audit obligation.
+
+---
+
+## Guards enforced
+
+| Rule | Where |
+|---|---|
+| `collective:admin` required | Gateway (`s.perms.HasPermission`) |
+| Cannot deactivate/purge self | Gateway (callerID == targetID → 403) |
+| Already deactivated → 409 | Registry sentinel error |
+| Purge blocked by history → 409 | Registry pre-check (interactions / discussions / role_assignments) |
+| KC not touched on a blocked purge | Registry check runs before KC call |
+
+---
+
+## Walkthrough
+
+```bash
+# Deactivate a member (their login is disabled immediately)
+collective member deactivate sam
+
+# Reactivate them
+collective member reactivate sam
+
+# Hard-remove an orphan (will 409 if they have history)
+collective member remove orphan-username
+```
+
+The admin web UI (`/admin/members`) shows a **Status** column:
+- Active members: **Deactivate** button.
+- Deactivated members: greyed row + `deactivated` badge + **Reactivate** and **Remove** buttons.
+- The logged-in admin: `—` (self-action blocked).
+
+---
+
+## Reconnecting an existing discussion
+
+Replacing a forum's binding on its **Spines** tab covers new discussions. A
+discussion that already has its own Slack or GitHub thread keeps a binding of its
+own, which the web UI does not list. List it with
+`GET /v1/discussions/{id}/bindings` and remove it with
+`DELETE /v1/bindings/discussion/{id}` (the forum's owner or a collective admin).
+
+---
+
+## E2E steps
+
+| Steps | What they check |
+|---|---|
+| T67.01–T67.11 | Deactivate, reactivate and purge, and their guards |
+| T67.12–T67.17 | Which lists hide or badge a deactivated member |
+| T67.18–T67.22 | Personal access token and calendar feed |
+| T67.23–T67.25 | Deactivating a member with an approval waiting |
+| T67.26–T67.29 | A deactivated admin's rights; the member's agent still answers |
+| T67.30–T67.32 | Email from the member's linked address |
+| T67.33–T67.35 | Notification deliveries |
+| T67.36–T67.38 | A session token issued before deactivation |
+| T67.39–T67.42 | Personal integrations, with a collective-owned one as the control |
+
+T67.39 to T67.42 need a gateway started with `SCHEDULE_POLL_INTERVAL=2s`.

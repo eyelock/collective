@@ -1,0 +1,248 @@
+# Collective — app-services CHANNEL template (ADR-0163 S2).
+#
+# ONE file for both channels: bring it up twice, once per channel, varying only
+# the project name (-p), the channel env-file (--env-file), and CHANNEL itself.
+# This is deliberately not two near-duplicate compose.prod-channel.yml /
+# compose.edge-channel.yml files — the two channels ARE the same app-service
+# set (that's the whole point of a channel), so one template plus a channel env
+# dimension is the honest shape; render-config.sh --channel prod|edge renders
+# each channel's env-file from the same derivation (see its header).
+#
+# This is the BOX-shaped base: no published app ports (the box fronts services
+# with Caddy, Phase B). The local acceptance run layers compose.channel.acceptance
+# .yml (publishes each channel's ports, differentiated per channel by the env-
+# file's *_HOST_PORT values) and is driven by ONE command — see up-split-local.sh.
+#
+# Intra-channel addressing is UNCHANGED: gateway, registry, etc. still resolve
+# each other by bare service name on this project's own (default) network —
+# each `up -p <channel>` gets its own default network, so GATEWAY_URL=http://
+# gateway:7100 needs no edit per channel (brief problem 1, solved for free).
+#
+# Channel -> infra addressing is the new part: every app service ALSO joins
+# the shared external network (ensure-shared-network.sh) to reach postgres/
+# keycloak there. gateway, web AND registry additionally get a channel-qualified
+# alias on that shared network (${CHANNEL}-gateway / ${CHANNEL}-web /
+# ${CHANNEL}-registry) so infra Caddy (S4) can address either channel's copy
+# explicitly without a bare-name collision between the two channels' containers
+# on the one shared network. Caddy proxies only the registry's /git/ bundle
+# endpoint (ADR-0062); the rest of it stays internal, reached over each channel's
+# own default network or by SSM port-forward for the workstation seed path (see
+# seed-c0.sh). No other service is proxied per-channel, so no other alias is
+# needed.
+#
+# Raw sequence (repeat with -p collective-edge --env-file env.edge-channel):
+#   docker compose -f compose.channel.yml -f compose.channel.acceptance.yml \
+#     -p collective-prod --env-file env.prod-channel up -d
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+# Every app service joins both its channel-local default network (bare-name
+# intra-channel addressing, free) and the shared infra network (to reach
+# postgres/keycloak). Anchored so each service only has to add its own alias
+# list, not repeat the two-network wiring.
+x-channel-networks: &channel-networks
+  default: {}
+  collective-shared: {}
+
+services:
+  migrate:
+    <<: *logging
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}migrate:${COLLECTIVE_IMAGE_TAG:-dev}
+    restart: "no"
+    command: ["up"]
+    environment:
+      # ┌─ EDGE-DB ISOLATION INVARIANT (ADR-0163 — highest-blast-radius safety
+      # │  property; c1's entire safety rests on it). This migrate one-shot can
+      # │  reach EXACTLY ONE database: the one named in DATABASE_URL, which is
+      # │  interpolated from THIS channel's env-file (--env-file) and nowhere
+      # │  else. It is impossible BY CONSTRUCTION — not by care — for prod's
+      # │  migrate to touch collective_edge or vice versa: there is no variable,
+      # │  alias, or code path in this compose file through which one channel's
+      # │  migrate could learn the other channel's DSN. Two guards stand in front
+      # │  of this so a mis-wired invocation aborts instead of migrating the
+      # │  wrong DB:
+      # │    1. render-config.sh --channel prod|edge FAILS CLOSED at render time
+      # │       unless the env-file's DATABASE_URL names collective_<channel>.
+      # │    2. PHASE-C SEAM (NOT this slice): deploy.sh gains channel awareness
+      # │       (S3) and MUST pass each channel ONLY its own env-file — a prod
+      # │       deploy can never be handed the edge env-file/DB. Enforce it there
+      # │       the same fail-closed way; do not rely on operator discipline.
+      # └─
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in the channel env-file}
+    networks: *channel-networks
+
+  registry:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}registry:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7101/health
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_started
+    networks:
+      default: {}
+      collective-shared:
+        # For infra Caddy's /git/ route (caddy/<slug>-routes.conf).
+        aliases: ["${CHANNEL:?set CHANNEL=prod|edge}-registry"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  gateway:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}gateway:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7100/health
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem before up}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default: {}
+      collective-shared:
+        # Channel-qualified alias — NOT bare `gateway` (brief problem 1's
+        # explicit constraint). Bare `gateway` keeps resolving to the LOCAL
+        # gateway on each channel's own default network with no ambiguity;
+        # this alias is how something on the shared net (infra Caddy, in a
+        # later phase) would address one channel's gateway unambiguously.
+        aliases: ["${CHANNEL:?set CHANNEL=prod|edge}-gateway"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  logger:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}logger:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: *channel-networks
+
+  meter:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}meter:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7300/health
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      registry:
+        condition: service_healthy
+    networks: *channel-networks
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  notifier:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}notifier:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7400/health
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem before up}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+    networks: *channel-networks
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  collective-mcp:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}collective-mcp:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7201/health
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: *channel-networks
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:7201/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  concierge:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}concierge:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    depends_on:
+      gateway:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+      collective-mcp:
+        condition: service_healthy
+    networks: *channel-networks
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:7200/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  web:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}web:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7500/health
+    depends_on:
+      gateway:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+      meter:
+        condition: service_healthy
+      concierge:
+        condition: service_healthy
+    networks:
+      default: {}
+      collective-shared:
+        # Channel-qualified alias, mirroring gateway's above — this is the
+        # `${CHANNEL}-web` half of what S2 deferred (its header called out only
+        # gateway; web is the other upstream infra-Caddy proxies per-channel).
+        aliases: ["${CHANNEL:?set CHANNEL=prod|edge}-web"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+networks:
+  default: {}
+  collective-shared:
+    external: true
+    name: collective-shared

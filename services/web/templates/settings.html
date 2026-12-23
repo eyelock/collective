@@ -1,0 +1,353 @@
+{{define "content"}}
+<hgroup>
+  <h1>Workspace settings</h1>
+  <p><code>{{.Slug}}</code></p>
+</hgroup>
+
+{{/* .Flash → toast (injectFlashes) */}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <section><p>{{.Error}}</p></section>
+</div>
+{{end}}
+
+<div class="tabs w-full" id="settings-tabs">
+<nav role="tablist" aria-label="Settings sections">
+  <button type="button" role="tab" id="settings-tab-details" aria-controls="details" aria-selected="true" tabindex="0">Details</button>
+  <button type="button" role="tab" id="settings-tab-delivery" aria-controls="delivery" aria-selected="false" tabindex="0">Delivery</button>
+  <button type="button" role="tab" id="settings-tab-models" aria-controls="models" aria-selected="false" tabindex="0">Models</button>
+  <button type="button" role="tab" id="settings-tab-danger" aria-controls="danger" aria-selected="false" tabindex="0" class="col-tab-danger">Danger zone</button>
+</nav>
+
+<!-- ── TAB: Details ──────────────────────────────────────────────────── -->
+<div role="tabpanel" id="details" aria-labelledby="settings-tab-details" tabindex="-1">
+  <div class="card">
+  <section>
+    <h3>Workspace details</h3>
+    <form class="form" action="/workspace/settings" method="post">
+      <div class="field">
+        <label class="label" for="settings-display_name">Display name</label>
+        <input class="input" id="settings-display_name" type="text" name="display_name" value="{{index .Workspace "display_name"}}" required>
+      </div>
+      <div class="field">
+        <label class="label" for="settings-description">Description</label>
+        <textarea class="textarea" id="settings-description" data-rich name="description" rows="5">{{index .Workspace "description"}}</textarea>
+      </div>
+      <label class="label">
+        <input type="checkbox" name="public" {{if index .Workspace "public"}}checked{{end}}>
+        Public — listed in collective-wide discovery (Wave 3+)
+      </label>
+      <button type="submit" class="btn">{{icon "check"}} Save changes</button>
+    </form>
+    <p class="col-panel-help">
+      Slug (<code>{{.Slug}}</code>) is immutable — changing it would break external <code>ynh tap</code> URLs.
+    </p>
+  </section>
+  </div>
+
+  {{/* Default runtime mode for new skills (ADR-0138). Self-scoped Partner pref. */}}
+  <div class="card">
+  <section>
+    <h3>Skills</h3>
+    <form class="form" action="/skills/default-mode" method="post">
+      <div class="field">
+        <label class="label" for="settings-skill-mode">Default runtime mode for new skills</label>
+        <select class="select" id="settings-skill-mode" name="mode">
+          <option value="sovereign" {{if ne .SkillsDefaultMode "native"}}selected{{end}}>🛡️ Sovereign — composed into the run on-platform (default)</option>
+          {{if .SkillsNativeAllow}}<option value="native" disabled>⚡ Native — uploaded to the LLM vendor (coming soon)</option>{{end}}
+        </select>
+      </div>
+      <p class="col-panel-help">
+        Sovereign keeps your skills on-platform, encrypted, and injected fresh into each run.
+        Native (vendor-hosted, with progressive disclosure) arrives in a later release.
+      </p>
+      <button type="submit" class="btn">{{icon "check"}} Save default</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Delivery ─────────────────────────────────────────────────── -->
+<div role="tabpanel" id="delivery" aria-labelledby="settings-tab-delivery" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Notification delivery</h3>
+    <p class="col-panel-help">
+      Choose where the platform reaches you outside the in-app bell — email, Slack, and more.
+      Each route sends through a <strong>carrier</strong> (an integration that carries the message):
+      your own, or one the collective offers. A route only works while its carrier can reach the
+      address — if it can't, its deliveries show as failed here.
+    </p>
+    {{if .Routes}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Channel</th><th>Address</th><th>Carrier</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {{range .Routes}}
+            <tr>
+              <td><strong>{{index . "adapter"}}</strong></td>
+              <td><code>{{index . "address"}}</code></td>
+              <td>{{with index . "carrier_name"}}{{.}}{{else}}<small class="col-warn">needs a carrier</small>{{end}}</td>
+              <td>{{if index . "enabled"}}<span class="col-pill col-pill-resolved">on</span>{{else}}<span class="col-pill col-pill-expired">off</span>{{end}}</td>
+              <td>
+                <form class="form" method="post" action="/workspace/delivery-routes/{{index . "route_id"}}/test" style="display:inline">
+                  <button type="submit" class="btn-sm-outline">{{icon "play"}} Send test</button>
+                </form>
+                <form class="form" method="post" action="/workspace/delivery-routes/{{index . "route_id"}}/delete" style="display:inline"
+                      onsubmit="return confirm('Remove this delivery route?')">
+                  <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+                </form>
+              </td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else if .Carriers}}
+      <section class="empty"><header><h3>No delivery routes yet.</h3><p>Add one below to be notified outside the in-app bell.</p></header></section>
+    {{else}}
+      <section class="empty"><header><h3>No delivery routes yet.</h3><p>You'll need an integration first — see below.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Add a delivery route</h3>
+    {{if .Carriers}}
+      <form class="form" action="/workspace/delivery-routes" method="post">
+        <div class="grid">
+          <div class="field">
+            <label class="label" for="route-carrier">Carrier</label>
+            <select class="select" id="route-carrier" name="carrier" required>
+              <option value="">— choose an integration —</option>
+              {{range .Carriers}}
+                <option value="{{index . "adapter"}}:{{index . "id"}}">{{index . "name"}} ({{index . "adapter"}}{{if eq (index . "scope") "collective"}}, collective{{end}})</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="route-address">Address</label>
+            <input class="input" id="route-address" name="address" type="text" required placeholder="you@example.com / C12345678">
+          </div>
+        </div>
+        <button type="submit" class="btn">{{icon "plus"}} Add route</button>
+      </form>
+    {{else}}
+      <section class="empty"><header><h3>No carriers available yet.</h3><p>A delivery route needs a credential to carry it — add an email or Slack credential on the <a href="/workspace/spines#credentials">Credentials tab</a>, or ask a collective admin to offer one, then come back here to add a route.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Models (ADR-0119) ────────────────────────────────────────── -->
+<div role="tabpanel" id="models" aria-labelledby="settings-tab-models" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Models &amp; keys</h3>
+    <p class="col-panel-help">
+      The models your agents can run and what each costs. By default your agents run the
+      collective's default model on the collective's key (you're billed through the collective).
+      Set your own default below, and bring your own vendor key to have your agents' calls bill
+      to <em>you</em> directly instead.
+    </p>
+    {{template "model_rate_table" (dict "Models" .ActiveModels "MarkVendor" .PartnerDefVendor "MarkModel" .PartnerDefModel "MarkLabel" "your default")}}
+    {{if .RetiredModels}}
+    <details style="margin-top:0.8rem">
+      <summary class="col-muted">Retired models ({{len .RetiredModels}})</summary>
+      {{template "model_rate_table_retired" (dict "Models" .RetiredModels)}}
+    </details>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Your default model</h3>
+    <p class="col-panel-help">Applies to the agents you own that haven't pinned their own model. Leave on <em>the collective default</em> to inherit it.</p>
+    <form class="form" method="post" action="/workspace/llm-default">
+      <div class="field">
+        <label class="label">Default model</label>
+        {{template "model_picker" (dict "Name" "model_pick" "Models" .Models "CurVendor" .PartnerDefVendor "CurModel" .PartnerDefModel "InheritLabel" "Use the collective default")}}
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save default</button>
+    </form>
+    {{if .DefaultVendorNoKey}}
+    {{/* Axis-cross hint (ADR-0119): what-runs picked {{vendor}}, but who-pays has
+         no {{vendor}} key — honest heads-up, since a collective key may still cover it. */}}
+    <div class="alert alert-warning" role="note">
+      {{icon "warning"}}
+      <section><p>Your default runs on {{adapterLabel .PartnerDefVendor}}, but you haven't added a {{adapterLabel .PartnerDefVendor}} key below. Those runs bill to the collective's {{adapterLabel .PartnerDefVendor}} key if it has one — otherwise they'll fail until you add your own.</p></section>
+    </div>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Your API keys (bring your own key)</h3>
+    <p class="col-panel-help">
+      With your own Anthropic or OpenAI key, every call <em>you</em> make to an agent running that
+      vendor bills to your key (<code>key_source=partner</code>), never the collective. Stored
+      encrypted; the key is never shown again after you save.
+    </p>
+    {{if .LLMKeys}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Vendor</th><th>Name</th><th></th></tr></thead>
+      <tbody>
+        {{range .LLMKeys}}
+        <tr>
+          <td>{{adapterLabel (index . "kind")}}</td>
+          <td>{{index . "display_name"}}</td>
+          <td style="text-align:right">
+            {{/* Re-probes the stored key against the vendor (gateway-side decrypt,
+                 never sent to the concierge) so a key that's since expired surfaces
+                 here, not at the next agent run. */}}
+            <button type="button" class="btn-sm-outline"
+                    hx-post="/workspace/integrations/{{index . "id"}}/test"
+                    hx-target="#llm-key-test-{{index . "id"}}" hx-swap="innerHTML">{{icon "play"}} Test key</button>
+            <form class="form" method="post" action="/workspace/integrations/{{index . "id"}}/delete" style="display:inline"
+                  onsubmit="return confirm('Remove this key? Your agents fall back to the collective default.')">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+          </td>
+        </tr>
+        <tr class="col-test-verdict-row">
+          <td colspan="3"><span id="llm-key-test-{{index . "id"}}" class="col-test-result"></span></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+    <p class="col-panel-help"><small>No keys yet — your agents use the collective default.</small></p>
+    {{end}}
+
+    <form class="form" method="post" action="/workspace/llm-keys" style="margin-top:1rem">
+      <input type="hidden" name="workspace_id" value="{{index .Workspace "workspace_id"}}">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="llmkey-adapter_type">Vendor</label>
+          <select class="select" id="llmkey-adapter_type" name="adapter_type" required>
+            {{range llmVendors}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="llmkey-display_name">Name <small>(your label)</small></label>
+          <input class="input" id="llmkey-display_name" type="text" name="display_name" maxlength="100" placeholder="My Anthropic key">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="llmkey-api_key">API key</label>
+        <input class="input" id="llmkey-api_key" type="password" name="api_key" data-reveal autocomplete="off" placeholder="sk-ant-… / sk-…" required>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Add key</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Danger zone ──────────────────────────────────────────────── -->
+<div role="tabpanel" id="danger" aria-labelledby="settings-tab-danger" tabindex="-1" hidden>
+  <div class="card" style="border-color:var(--pico-color-red-500,#d32f2f)">
+  <section>
+    <h3>Transfer ownership</h3>
+    <p class="col-panel-help">
+      Atomic: revokes your <code>workspace.owner</code>, grants it to the new partner, demotes you
+      to <code>workspace.co_admin</code>. Only the current owner can transfer.
+    </p>
+    <form class="form" action="/workspace/transfer" method="post"
+          onsubmit="return confirm('Transfer ownership to the selected partner? You will become co-admin.')">
+      <div class="field">
+        <label class="label" for="transfer-new_owner">New owner</label>
+        <select class="select" id="transfer-new_owner" name="new_owner_username" required>
+          <option value="">Pick a partner…</option>
+          {{range .Members}}
+            {{if ne (index . "role_slug") "workspace.owner"}}
+              <option value="{{index . "username"}}">{{index . "username"}} — {{index . "display_name"}}</option>
+            {{end}}
+          {{end}}
+        </select>
+      </div>
+      <button type="submit" class="btn-outline">{{icon "transfer"}} Transfer</button>
+    </form>
+    <p class="col-panel-help"><small>Only existing workspace members appear — invite them via Members first.</small></p>
+  </section>
+  </div>
+
+  <div class="card" style="border-color:var(--pico-color-red-500,#d32f2f)">
+  <section>
+    <h3 style="color:#d32f2f">Delete workspace</h3>
+    <p class="col-panel-help">
+      Deletes the workspace, every agent in it, every ACL, every member assignment.
+      Refused if any agent has interactions in the last 30 days unless you check the override below.
+    </p>
+    <form class="form" action="/workspace/delete" method="post"
+          onsubmit="return confirm('PERMANENTLY delete this workspace and all its agents?')">
+      <div class="field">
+        <label class="label" for="delete-confirm_slug">Type the slug <code>{{.Slug}}</code> to confirm</label>
+        <input class="input" id="delete-confirm_slug" type="text" name="confirm_slug" required placeholder="{{.Slug}}">
+      </div>
+      <label class="label">
+        <input type="checkbox" name="force">
+        Override the 30-day activity safety
+      </label>
+      <button type="submit" class="btn-destructive">{{icon "trash"}} Delete workspace</button>
+    </form>
+  </section>
+  </div>
+</div>
+</div>
+
+<script>
+// The workspace description textarea[data-rich] is upgraded to a markdown
+// editor by the global initializer in base.html; it refreshes itself when the
+// Details tab becomes visible, so no per-template EasyMDE init is needed here.
+
+// Live-fill the Slack manifest's app name from the Display name field, so the
+// pasted manifest matches the integration the partner is naming. Quotes are
+// stripped to keep the YAML (name: "...") valid; empty falls back to Collective.
+(function () {
+  var input = document.querySelector('form[action="/workspace/integrations"] input[name="display_name"]');
+  var nameSpan = document.getElementById('slack-manifest-name');
+  if (!input || !nameSpan) return;
+  function sync() {
+    var v = (input.value || '').replace(/"/g, '').trim();
+    nameSpan.textContent = v || 'Collective';
+  }
+  input.addEventListener('input', sync);
+  sync();
+})();
+
+// Copy the Slack manifest to the clipboard (textContent captures the live app name).
+(function () {
+  var btn = document.getElementById('copy-manifest-btn');
+  var pre = document.getElementById('slack-manifest');
+  if (!btn || !pre) return;
+  function flash() {
+    var prev = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(function () { btn.textContent = prev; }, 1500);
+  }
+  function selectPre() {
+    var range = document.createRange();
+    range.selectNodeContents(pre);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  btn.addEventListener('click', function () {
+    var text = pre.textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(flash, selectPre);
+    } else {
+      selectPre();
+      try { document.execCommand('copy'); flash(); } catch (e) { /* manual copy */ }
+    }
+  });
+})();
+</script>
+{{end}}
+{{define "settings.html"}}{{template "base" .}}{{end}}

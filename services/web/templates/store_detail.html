@@ -1,0 +1,127 @@
+{{define "content"}}
+{{/* One store, opened (ADR-0079). Items: files (encrypted at rest) + links. A
+     github-repo store is read/reference only — its items live in the repo, so the
+     write affordances are hidden and items download straight through the adapter. */}}
+<hgroup>
+  <h1 style="margin:0">{{with .Store}}{{index . "name"}}{{else}}Store{{end}}</h1>
+  <p>
+    {{if .IsGithub}}<span class="col-pill">GitHub repo</span>{{with .Store}}{{with index . "repo"}} <code>{{.}}</code>{{end}}{{end}} — read/reference only{{else}}<span class="col-pill">native</span> — files encrypted at rest{{end}}
+    · <a href="/workspaces/{{.Slug}}/stores">← all stores</a>
+  </p>
+</hgroup>
+
+{{/* .Flash → toast (injectFlashes) */}}
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="card">
+<section>
+{{if .Items}}
+<div class="overflow-x-auto">
+<table id="items-table" class="table">
+  <caption>Items in this store</caption>
+  <thead>
+    <tr><th>Name</th><th>Kind</th><th>Size / URL</th><th>Added</th><th></th></tr>
+  </thead>
+  <tbody>
+    {{range .Items}}
+    <tr style="vertical-align:top">
+      <td><strong>{{index . "title"}}</strong></td>
+      <td>{{if eq (index . "kind") "link"}}🔗 link{{else}}📄 file{{end}}</td>
+      <td class="col-muted">
+        {{if eq (index . "kind") "link"}}
+          <a href="{{index . "url"}}" target="_blank" rel="noopener">{{index . "url"}}</a>
+        {{else}}{{with index . "size_bytes"}}{{.}} bytes{{else}}—{{end}}{{end}}
+      </td>
+      <td class="col-muted">{{shortDate (index . "created_at")}}</td>
+      <td>
+        <a href="/workspaces/{{$.Slug}}/stores/{{$.StoreID}}/items/{{index . "item_id"}}/download" class="btn-sm-outline">{{if eq (index . "kind") "link"}}Open{{else}}{{icon "download"}} Download{{end}}</a>
+        {{if not $.IsGithub}}
+        <form class="form" action="/workspaces/{{$.Slug}}/stores/{{$.StoreID}}/items/{{index . "item_id"}}/delete" method="post" style="display:inline"
+              onsubmit="return confirm('Delete item «{{index . "title"}}»? Any conversation it was referenced into loses this reference.')">
+          <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Delete</button>
+        </form>
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+  <section class="empty"><header><h3>This store is empty.</h3>{{if not .IsGithub}}<p>Add a file or a link below.</p>{{end}}</header></section>
+{{end}}
+</section>
+</div>
+
+{{if not .IsGithub}}
+<div style="margin-top:2rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem">
+  <div class="card">
+  <section>
+    <h3 style="margin-top:0">Upload a file</h3>
+    <form class="form" action="/workspaces/{{.Slug}}/stores/{{.StoreID}}/items" method="post" enctype="multipart/form-data">
+      <div class="field">
+        <label class="label" for="upload-file">File (up to 25 MB)</label>
+        <input id="upload-file" type="file" name="file" required>
+      </div>
+      <div class="field">
+        <label class="label" for="upload-title">Title (optional — defaults to the filename)</label>
+        <input class="input" id="upload-title" type="text" name="title" maxlength="200" placeholder="Blueprint">
+      </div>
+      <button type="submit" class="btn">Upload</button>
+    </form>
+  </section>
+  </div>
+  <div class="card">
+  <section>
+    <h3 style="margin-top:0">Add a link</h3>
+    <form class="form" action="/workspaces/{{.Slug}}/stores/{{.StoreID}}/items" method="post">
+      <input type="hidden" name="kind" value="link">
+      <div class="field">
+        <label class="label" for="link-title">Title (optional — defaults to the URL)</label>
+        <input class="input" id="link-title" type="text" name="title" maxlength="200" placeholder="Spec site">
+      </div>
+      <div class="field">
+        <label class="label" for="link-url">URL (required)</label>
+        <input class="input" id="link-url" type="url" name="url" required maxlength="2000" placeholder="https://example.com/spec">
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Add link</button>
+    </form>
+  </section>
+  </div>
+</div>
+{{else}}
+<p class="col-muted" style="margin-top:1.5rem">This store references your GitHub repo. Items live in the repo — add or change them there, and they appear here.</p>
+{{end}}
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3 style="margin-top:0">Grounding</h3>
+  {{if .AgentBindings}}
+  <p class="col-panel-help" style="margin-top:0">This store grounds these agents — its items travel in each agent's <code>ynh</code> bundle:</p>
+  <ul style="margin:0">
+    {{range .AgentBindings}}
+    <li><a href="/workspace/agents/{{.Value}}">{{.Label}}</a></li>
+    {{end}}
+  </ul>
+  <p class="col-panel-help">Bind or unbind from an agent's detail page (the “Grounding stores” section under Skills).</p>
+  {{else}}
+  <p class="col-panel-help" style="margin:0">This store doesn't ground any agent yet. Open an agent you own and add it under <em>Grounding stores</em> to carry these items in its <code>ynh</code> bundle.</p>
+  {{end}}
+</section>
+</div>
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3 style="margin-top:0">Rename this store</h3>
+  <form class="form" action="/workspaces/{{.Slug}}/stores/{{.StoreID}}/rename" method="post" style="display:flex;gap:0.5rem;align-items:flex-end">
+    <div class="field" style="flex:1">
+      <label class="label" for="rename-name">New name</label>
+      <input class="input" id="rename-name" type="text" name="name" required maxlength="100" value="{{with .Store}}{{index . "name"}}{{end}}">
+    </div>
+    <button type="submit" class="btn-outline">{{icon "pencil"}} Rename</button>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{define "store_detail.html"}}{{template "base" .}}{{end}}

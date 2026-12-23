@@ -1,0 +1,144 @@
+{{define "public_profile.html"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .CollectiveName}}{{.CollectiveName}} — {{end}}Collective</title>
+  <script>
+    (function () {
+      try {
+        var p = localStorage.getItem("colTheme");
+        var d = p
+          ? p === "dark"
+          : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (d) document.documentElement.classList.add("dark");
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/vendor/basecoat/basecoat.cdn.min.css">
+  <link rel="stylesheet" href="/static/collective.css">
+  <style>
+    /* Public page = the app shell minus the sidebar. A few page-local rules. */
+    .col-public-main { max-width: 1100px; margin: 0 auto; }
+    .col-public-hero { padding: 2rem 0 1.75rem; border-bottom: 1px solid var(--pico-muted-border-color); margin-bottom: 2rem; }
+    .col-public-hero h1 { margin: 0 0 0.35rem; }
+    .col-public-hero p  { margin: 0; color: var(--pico-muted-color); font-size: 1.05rem; }
+    .col-section-eyebrow { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
+                           color: var(--pico-muted-color); margin: 0 0 1rem; }
+    /* When an invite is being redeemed, the whole flow (card + capabilities list
+       below it) reads as one centered column instead of the card floating at the
+       left edge of the full-width page. */
+    .col-activate-page { max-width: 640px; margin: 0 auto; }
+    .col-activate { margin: 0 0 2.5rem; padding: 1.5rem;
+                    border: 1px solid var(--pico-primary-border, var(--pico-muted-border-color));
+                    border-radius: var(--pico-border-radius); background: var(--pico-card-background-color); }
+    .col-activate h2 { margin: 0 0 0.25rem; font-size: 1.15rem; }
+    .col-activate .col-activate-help { margin: 0 0 1.2rem; color: var(--pico-muted-color); font-size: 0.9rem; }
+    .col-activate .col-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .col-activate label { font-weight: 600; font-size: 0.9rem; }
+    .col-activate label small { font-weight: 400; color: var(--pico-muted-color); }
+    .col-activate-err { border-left: 3px solid #ef4444; background: #fef2f2; color: #991b1b;
+                        padding: 0.7rem 0.9rem; border-radius: 0.4rem; margin-bottom: 1rem; font-size: 0.88rem; }
+    .col-public-footer { text-align: center; padding: 3rem 0 2rem; color: var(--pico-muted-color); font-size: 0.82rem; }
+  </style>
+</head>
+<body class="col-app">
+  <header class="col-topbar">
+    <div class="col-topbar-inner">
+      <a href="/" class="col-brand">Collective</a>
+      <span class="col-spacer"></span>
+      <a href="/login" class="col-link">Log in</a>
+    </div>
+  </header>
+
+  <main class="col-main col-public-main">
+    {{if .Error}}
+      <div style="margin-top:4rem; text-align:center; color:var(--pico-muted-color)">
+        <p>{{.Error}}</p>
+      </div>
+    {{else}}
+      <div class="col-public-hero">
+        <h1>{{.CollectiveName}}</h1>
+        {{if .Tagline}}<p>{{.Tagline}}</p>{{end}}
+      </div>
+
+      {{if .InviteToken}}
+      <div class="col-activate-page">
+        <section class="col-activate">
+          <hgroup>
+            <h2>You've been invited</h2>
+            <p class="col-activate-help">Choose a username and set a password — that creates your login. After you activate, you'll sign in with these credentials.</p>
+          </hgroup>
+          {{if .ActivateError}}<p class="col-activate-err">{{.ActivateError}}</p>{{end}}
+          <form class="form" method="post" action="/public/activate">
+            <input type="hidden" name="invite" value="{{.InviteToken}}">
+            <div class="col-field-row">
+              <div class="field">
+                <label class="label" for="activate-username">Username <small>(your login name)</small></label>
+                <input class="input" id="activate-username" name="username" type="text" required placeholder="jsmith" autocomplete="username"
+                       pattern="[a-z0-9_\-]+" title="Lowercase letters, digits, _ or -">
+              </div>
+              <div class="field">
+                <label class="label" for="activate-display-name">Display name <small>(optional)</small></label>
+                <input class="input" id="activate-display-name" name="display_name" type="text" placeholder="Jane Smith" autocomplete="name">
+              </div>
+            </div>
+            <div class="col-field-row">
+              <div class="field">
+                <label class="label" for="activate-password">Password <small>(min 8 characters)</small></label>
+                <input class="input" id="activate-password" name="password" type="password" required minlength="8" autocomplete="new-password">
+              </div>
+              <div class="field">
+                <label class="label" for="activate-password-confirm">Confirm password</label>
+                <input class="input" id="activate-password-confirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password">
+              </div>
+            </div>
+            <button type="submit" class="btn">{{icon "plus"}} Create account &amp; activate</button>
+          </form>
+        </section>
+
+        <section>
+          <p class="col-section-eyebrow">Available capabilities</p>
+          {{if .Agents}}
+            <div class="col-discover-grid">
+              {{range .Agents}}
+              <article class="col-panel col-discover-card">
+                <h3>{{index . "name"}}</h3>
+                <p class="col-dash-meta">by {{index . "owner_username"}}</p>
+                <div class="col-mddesc">{{markdown (index . "description")}}</div>
+                {{with index . "classification"}}<p class="col-dash-meta">{{.}}</p>{{end}}
+              </article>
+              {{end}}
+            </div>
+          {{else}}
+            <section class="empty"><header><h3>No public capabilities listed yet.</h3></header></section>
+          {{end}}
+        </section>
+      </div>
+      {{else}}
+
+      <section>
+        <p class="col-section-eyebrow">Available capabilities</p>
+        {{if .Agents}}
+          <div class="col-discover-grid">
+            {{range .Agents}}
+            <article class="col-panel col-discover-card">
+              <h3>{{index . "name"}}</h3>
+              <p class="col-dash-meta">by {{index . "owner_username"}}</p>
+              <div class="col-mddesc">{{markdown (index . "description")}}</div>
+              {{with index . "classification"}}<p class="col-dash-meta">{{.}}</p>{{end}}
+            </article>
+            {{end}}
+          </div>
+        {{else}}
+          <section class="empty"><header><h3>No public capabilities listed yet.</h3></header></section>
+        {{end}}
+      </section>
+    {{end}}
+    {{end}}
+
+    <footer class="col-public-footer">Powered by <a href="/">Collective</a></footer>
+  </main>
+</body>
+</html>
+{{end}}

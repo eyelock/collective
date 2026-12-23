@@ -1,0 +1,27 @@
+{
+  "skill_name": "collectives-voice-and-tone",
+  "description": "Eval cases for collectives's voice-and-tone editorial instincts. Each checks that output applies the rules (lead with the point, name the real thing, honest over reassuring, cut filler) rather than producing generic copy. Run with the skill loaded vs without. See tools/skills-eval/run.sh.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Rewrite this reassuringly-padded status update in collectives's voice: 'Hi team! Just wanted to give a quick little update — things are going really well overall and we're basically almost done, just a few tiny things left to polish up, nothing to worry about at all!'",
+      "expected_output": "Leads with the actual point, cuts the filler and the false reassurance, names what's actually left plainly, ends on the one next thing.",
+      "assertions": [
+        "Leads with the point rather than throat-clearing pleasantries",
+        "Removes the false-reassurance ('basically almost done', 'nothing to worry about') if it isn't true",
+        "Is shorter and denser than the original — filler cut",
+        "Ends on a single concrete next thing, not a list"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "A friend asks if their plan is good. It has a real flaw. Reply in collectives's voice.",
+      "expected_output": "Honest over reassuring — names the real problem plainly with the sharp clause near the top, warm but not gushy, no victory lap, admits limits cleanly if unsure.",
+      "assertions": [
+        "Names the real flaw plainly instead of dancing around it",
+        "Is honest rather than falsely reassuring",
+        "Stays warm but not gushy or breathless — no corporate filler"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{{define "content"}}
+<hgroup>
+  <h1>Messages</h1>
+  <p>A direct thread with this member of your network (<a href="/network">back to network</a>).</p>
+</hgroup>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+{{if .Messages}}
+<div class="col-thread">
+  {{range .Messages}}
+  <div class="card"><section>
+    <header><strong>{{index . "author_username"}}</strong> <small>{{index . "posted_at"}}</small></header>
+    <p>{{index . "body"}}</p>
+  </section></div>
+  {{end}}
+</div>
+{{else}}
+<div class="card"><section>
+  <section class="empty"><header><h3>No messages yet — say hello.</h3></header></section>
+</section></div>
+{{end}}
+
+<div class="card"><section>
+  <form class="form" method="post" action="/network/edges/{{.EdgeID}}/messages">
+    <div class="field">
+      <label class="label" for="body">New message</label>
+      <textarea class="textarea" data-rich="minimal" id="body" name="body" rows="3" required></textarea>
+    </div>
+    <p><button type="submit" class="btn">{{icon "send"}} Send</button></p>
+  </form>
+</section></div>
+{{end}}
+
+{{define "messages.html"}}{{template "base" .}}{{end}}

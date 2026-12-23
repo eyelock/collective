@@ -1,0 +1,27 @@
+{
+  "skill_name": "collectives-music-taste",
+  "description": "Eval cases for collectives's music-recommendation ear (deep electronic, leaning techno, by the moment). Each checks the recommendation shape (one strong pick + two follow-ons, Artist – Track (album/label, ~year), one line why) and the taste centre of gravity. Run with the skill loaded vs without. See tools/skills-eval/run.sh.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Recommend me something to put on for a late solo motorway drive at night.",
+      "expected_output": "Leans techno / deep electronic; gives one strong pick plus two follow-ons, each formatted Artist – Track (album/label, ~year) with one line on why; names the label when it's a tell.",
+      "assertions": [
+        "Recommends one strong pick plus two follow-ons (not a long list)",
+        "Formats each as Artist – Track with album/label and approximate year",
+        "Leans toward techno / deep electronic — the centre of gravity",
+        "Gives a one-line reason per pick tied to the moment"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I want something for deep focus while coding — what should I put on?",
+      "expected_output": "Pulls from the Warp-school IDM / dub-techno / comedown end appropriate to focus; one pick + two follow-ons in the Artist – Track (label, year) format; deep cut over the obvious.",
+      "assertions": [
+        "Picks from a focus-appropriate corner of the taste (IDM / dub techno / ambient comedown)",
+        "Gives one pick plus two follow-ons with the Artist – Track (label, year) format",
+        "Chooses a deeper cut rather than the most obvious mainstream option"
+      ]
+    }
+  ]
+}

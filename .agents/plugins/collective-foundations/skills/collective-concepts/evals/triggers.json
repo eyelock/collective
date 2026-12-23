@@ -1,0 +1,20 @@
+{
+  "skill_name": "collective-concepts",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that share concepts (access control, agents) but aren't about the Collective model. Run via tools/skills-eval/triggers.sh — each runs through claude -p with only this skill installed; pass = should_trigger matches whether the Skill tool fired (rate threshold 0.5).",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "what engagement level should I use to reach someone's agent for a quick one-off question?" },
+    { "split": "train", "should_trigger": true,  "query": "how should I set access on my agent so only my team can use it?" },
+    { "split": "train", "should_trigger": true,  "query": "why does Collective charge the caller for an agent's answer instead of the owner?" },
+    { "split": "train", "should_trigger": true,  "query": "I'm creating an agent in my workspace — how should I think about what an agent actually is here?" },
+    { "split": "train", "should_trigger": false, "query": "write me a python function to parse a CSV" },
+    { "split": "train", "should_trigger": false, "query": "recommend a techno track for a late drive" },
+    { "split": "train", "should_trigger": false, "query": "my printer won't connect to wifi, help" },
+    { "split": "train", "should_trigger": false, "query": "what access control model does AWS IAM use?" },
+    { "split": "validation", "should_trigger": true,  "query": "should I put my knowledge in the agent's system prompt, or is there a better way on Collective?" },
+    { "split": "validation", "should_trigger": true,  "query": "what's the difference between a question and a review here?" },
+    { "split": "validation", "should_trigger": true,  "query": "explain how trust and access are supposed to work on this platform" },
+    { "split": "validation", "should_trigger": false, "query": "help me reword this Slack message to my boss" },
+    { "split": "validation", "should_trigger": false, "query": "what's the capital of France?" },
+    { "split": "validation", "should_trigger": false, "query": "how do I create a GitHub pull request?" }
+  ]
+}

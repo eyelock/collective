@@ -1,0 +1,270 @@
+{
+  "_doc": "Developer settings for Collective. Autoloaded when this repo is opened in Claude Code. (1) Permission policy: read access to gh CLI subcommands + safe local ops, ask before mutating actions, deny reads of secret-bearing files. (2) Hooks: non-blocking suggestion hints for git push (@pre-remote) and edits to security-sensitive files (@security-audit). (3) Plugins: registers the eyelock-collective marketplace from the LOCAL repo (`.claude-plugin/marketplace.json`, sources under `.agents/plugins/`) and auto-enables the user-facing collective-foundations + collective-partner. The developer harness lives in `.agents/` (manifest at `.agents/harness/plugin.json`, skills in `.agents/skills`, agents in `.agents/agents`) and loads through ynh (`ynh run`), not from `.claude/`. See https://docs.claude.com/en/docs/claude-code/settings for the schema.",
+
+  "extraKnownMarketplaces": {
+    "eyelock-collective": {
+      "source": { "source": "directory", "path": "." }
+    }
+  },
+
+  "enabledPlugins": {
+    "collective-foundations@eyelock-collective": true,
+    "collective-partner@eyelock-collective": true
+  },
+
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/hooks/suggest-pre-remote.sh\"" },
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/hooks/pre-push-gate.sh\"" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/hooks/after-edit-sensor.sh\"" },
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/hooks/suggest-security-audit.sh\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/hooks/on-stop-full-sensors.sh\"" }
+        ]
+      }
+    ]
+  },
+
+  "permissions": {
+    "allow": [
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr status:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh issue status:*)",
+      "Bash(gh repo view:*)",
+      "Bash(gh repo list:*)",
+      "Bash(gh release view:*)",
+      "Bash(gh release list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh workflow view:*)",
+      "Bash(gh workflow list:*)",
+      "Bash(gh auth status:*)",
+      "Bash(gh search:*)",
+
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git remote:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git config --get:*)",
+      "Bash(git config --list:*)",
+
+      "Bash(make help:*)",
+      "Bash(make build:*)",
+      "Bash(make test:*)",
+      "Bash(make test-e2e:*)",
+      "Bash(make test-e2e-*:*)",
+      "Bash(make test-status:*)",
+      "Bash(make test-reset:*)",
+      "Bash(make ps:*)",
+      "Bash(make interactions:*)",
+      "Bash(make usage:*)",
+      "Bash(make psql:*)",
+
+      "Bash(go test:*)",
+      "Bash(go vet:*)",
+      "Bash(go build:*)",
+      "Bash(go mod:*)",
+      "Bash(go work:*)",
+      "Bash(go env:*)",
+      "Bash(go version:*)",
+
+      "Bash(pnpm test:*)",
+      "Bash(pnpm run build:*)",
+      "Bash(pnpm run typecheck:*)",
+      "Bash(pnpm list:*)",
+
+      "Bash(./tools/sensors/*:*)",
+      "Bash(./tools/hooks/*:*)",
+      "Bash(tools/sensors/*:*)",
+      "Bash(tools/hooks/*:*)",
+
+      "Bash(curl -s http://localhost:*:*)",
+      "Bash(curl http://localhost:*/health:*)",
+      "Bash(docker compose ps:*)",
+      "Bash(docker compose logs:*)",
+      "Bash(docker ps:*)",
+      "Bash(lsof:*)",
+
+      "Bash(ls:*)",
+      "Bash(rg:*)",
+      "Bash(grep:*)",
+      "Bash(wc:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(file:*)",
+      "Bash(stat:*)",
+      "Bash(jq:*)",
+      "Bash(date:*)",
+      "Bash(echo:*)",
+      "Bash(pwd:*)",
+
+      "WebSearch",
+
+      "mcp__chrome-devtools__take_snapshot",
+      "mcp__chrome-devtools__fill_form",
+      "mcp__chrome-devtools__click",
+      "mcp__chrome-devtools__take_screenshot",
+      "mcp__chrome-devtools__navigate_page"
+    ],
+
+    "ask": [
+      "Bash(gh pr create:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr close:*)",
+      "Bash(gh pr reopen:*)",
+      "Bash(gh pr ready:*)",
+      "Bash(gh pr review:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh issue edit:*)",
+      "Bash(gh issue close:*)",
+      "Bash(gh issue reopen:*)",
+      "Bash(gh issue comment:*)",
+      "Bash(gh release create:*)",
+      "Bash(gh release edit:*)",
+      "Bash(gh release delete:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh run cancel:*)",
+      "Bash(gh workflow run:*)",
+      "Bash(gh workflow enable:*)",
+      "Bash(gh workflow disable:*)",
+      "Bash(gh repo edit:*)",
+      "Bash(gh repo delete:*)",
+      "Bash(gh repo create:*)",
+      "Bash(gh repo clone:*)",
+      "Bash(gh repo fork:*)",
+      "Bash(gh api -X POST:*)",
+      "Bash(gh api -X PUT:*)",
+      "Bash(gh api -X DELETE:*)",
+      "Bash(gh api -X PATCH:*)",
+
+      "Bash(git push:*)",
+      "Bash(git commit:*)",
+      "Bash(git merge:*)",
+      "Bash(git rebase:*)",
+      "Bash(git cherry-pick:*)",
+      "Bash(git reset:*)",
+      "Bash(git restore:*)",
+      "Bash(git checkout -:*)",
+      "Bash(git branch -d:*)",
+      "Bash(git branch -D:*)",
+      "Bash(git tag:*)",
+      "Bash(git stash:*)",
+
+      "Bash(make dev:*)",
+      "Bash(make dev-down:*)",
+      "Bash(make clean:*)",
+      "Bash(make install:*)",
+      "Bash(make install-cli:*)",
+      "Bash(make uninstall-cli:*)",
+      "Bash(docker compose up:*)",
+      "Bash(docker compose down:*)",
+      "Bash(docker compose restart:*)",
+      "Bash(docker rm:*)",
+      "Bash(docker stop:*)",
+
+      "Bash(rm:*)",
+      "Bash(mv:*)",
+      "Bash(cp:*)",
+      "Bash(mkdir:*)",
+      "Bash(chmod:*)",
+      "Bash(chown:*)",
+      "Bash(ln:*)",
+      "Bash(touch:*)",
+
+      "Bash(pnpm install:*)",
+      "Bash(pnpm add:*)",
+      "Bash(pnpm remove:*)",
+      "Bash(pnpm update:*)",
+      "Bash(go install:*)",
+      "Bash(go get:*)",
+      "Bash(npm:*)",
+      "Bash(brew:*)",
+
+      "Bash(collective:*)"
+    ],
+
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.*.local)",
+      "Read(**/.env.development)",
+      "Read(**/.env.production)",
+      "Read(**/.env.staging)",
+      "Read(**/.env.test)",
+      "Read(**/.envrc)",
+      "Read(**/.netrc)",
+      "Read(**/.npmrc)",
+      "Read(**/.pypirc)",
+      "Read(**/.pgpass)",
+
+      "Read(~/.aws/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.kube/config)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.gh/hosts.yml)",
+      "Read(~/.npmrc)",
+      "Read(~/.pypirc)",
+      "Read(~/.git-credentials)",
+
+      "Read(**/id_rsa)",
+      "Read(**/id_ed25519)",
+      "Read(**/id_ecdsa)",
+      "Read(**/id_dsa)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(**/*.p12)",
+      "Read(**/*.pfx)",
+      "Read(**/*.crt)",
+      "Read(**/*credentials*)",
+      "Read(**/secrets/**)",
+      "Read(**/.secrets/**)",
+      "Read(**/private/**)",
+
+      "Bash(cat **/.env)",
+      "Bash(cat **/.env.local)",
+      "Bash(cat **/.env.*.local)",
+      "Bash(cat **/.env.development)",
+      "Bash(cat **/.env.production)",
+      "Bash(cat **/.env.staging)",
+      "Bash(cat **/.env.test)",
+      "Bash(cat ~/.aws/**)",
+      "Bash(cat ~/.ssh/**)",
+
+      "Bash(rm -rf /:*)",
+      "Bash(rm -rf ~:*)",
+      "Bash(rm -rf $HOME:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin main --force:*)",
+      "Bash(git push origin develop --force:*)"
+    ]
+  }
+}

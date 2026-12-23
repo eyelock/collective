@@ -1,0 +1,674 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+  <!-- Agent header — always visible regardless of tab -->
+  <hgroup style="margin-bottom:0.5rem">
+    <h1>
+      <code>{{index .Agent "name"}}</code>
+      {{if index .Agent "withdrawn_at"}}&nbsp;<mark class="col-withdrawn">WITHDRAWN</mark>{{end}}
+      {{if index .Agent "hidden_at"}}&nbsp;<mark class="col-withdrawn">HIDDEN</mark>{{end}}
+    </h1>
+    <p>
+      <span class="col-classification">{{index .Agent "classification"}}</span>
+      {{if index .Agent "risk_level"}}&nbsp;<span class="col-risk-{{index .Agent "risk_level"}}">{{index .Agent "risk_level"}}</span>{{end}}
+      &nbsp;·&nbsp; Owner: <strong>{{index .Agent "owner_username"}}</strong>
+      &nbsp;·&nbsp; <a href="/workspace/agents">← back to agents</a>
+      {{if index .Agent "withdrawn_at"}}&nbsp;·&nbsp; <small>Withdrawn {{index .Agent "withdrawn_at"}}</small>{{end}}
+    </p>
+  </hgroup>
+  {{if index .Agent "description"}}
+    <div class="col-mddesc" style="margin-bottom:1.5rem">{{markdown (index .Agent "description")}}</div>
+  {{end}}
+
+  {{if .PendingNomination}}
+  <div class="alert alert-info" role="note" style="margin-bottom:1rem">
+    {{icon "info"}}
+    <section><p>Nominated for collective ownership. A collective admin will review it — you'll keep ownership until they approve.</p></section>
+  </div>
+  {{end}}
+
+  {{if index .Agent "withdrawn_at"}}
+  <div class="alert alert-warning" role="note" style="margin-bottom:1rem">
+    {{icon "warning"}}
+    <section><p>This agent has been withdrawn and is no longer accepting interactions. Its ACL and interaction history are preserved for reference.</p></section>
+  </div>
+  {{end}}
+
+  <!-- Tab bar -->
+  <div class="tabs w-full" id="agent-tabs">
+  <nav role="tablist" aria-label="Agent sections">
+    <button type="button" role="tab" id="agent-tab-setup" aria-controls="setup" aria-selected="true" tabindex="0">Setup</button>
+    <button type="button" role="tab" id="agent-tab-engage" aria-controls="engage" aria-selected="false" tabindex="0">Engage</button>
+    <button type="button" role="tab" id="agent-tab-skills" aria-controls="skills" aria-selected="false" tabindex="0">Skills</button>
+    <button type="button" role="tab" id="agent-tab-permissions" aria-controls="permissions" aria-selected="false" tabindex="0">Permissions</button>
+    <button type="button" role="tab" id="agent-tab-compliance" aria-controls="compliance" aria-selected="false" tabindex="0">Compliance</button>
+    <button type="button" role="tab" id="agent-tab-activity" aria-controls="activity" aria-selected="false" tabindex="0">Activity</button>
+    {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username"))}}
+    {{if .CanPromote}}<button type="button" role="tab" id="agent-tab-promote" aria-controls="promote" aria-selected="false" tabindex="0">Promote</button>{{end}}
+    <button type="button" role="tab" id="agent-tab-withdraw" aria-controls="withdraw" aria-selected="false" tabindex="0" class="col-tab-danger">Withdraw</button>
+    {{end}}
+  </nav>
+
+  <!-- ── TAB: Permissions ──────────────────────────────────────────────── -->
+  <div role="tabpanel" id="permissions" aria-labelledby="agent-tab-permissions" tabindex="-1" hidden>
+    <div id="acl-panels">
+      {{template "fragment_acl_panels" (dict "AgentID" .AgentID "ACLs" .ACLs "Effective" .Effective "History" .History)}}
+    </div>
+
+    {{if not (index .Agent "withdrawn_at")}}
+    <div class="card">
+    <section>
+      <h3>Edit ACLs</h3>
+      <p class="col-panel-help">
+        Atomic replace — submit the full set you want. Each row is one ACL: pick
+        <strong>who</strong> (a collective member by name, <code>open</code> for anyone, or
+        <code>collective</code> for every member) and <strong>what</strong> they get
+        (<code>full</code>, <code>bounded</code>, <code>denied</code>).
+        A reason is optional but stored in the audit log.
+      </p>
+      <form class="form" id="acl-form"
+            hx-put="/workspace/agents/{{.AgentID}}/acls"
+            hx-target="#acl-panels"
+            hx-swap="innerHTML"
+            hx-vals='{"_unused":"true"}'>
+        <div id="acl-rows">
+          {{range .ACLs}}
+            {{template "acl_row" (dict "Subject" (index . "subject_display") "Level" (index . "level") "Members" $.Members)}}
+          {{end}}
+        </div>
+        <button type="button" class="btn" onclick="document.getElementById('acl-rows').insertAdjacentHTML('beforeend', document.getElementById('acl-row-template').innerHTML); previewACLs();">{{icon "plus"}} Add row</button>
+        <div class="field">
+          <label class="label" for="reason" style="margin-top:0.8rem">Reason (optional)</label>
+          <input class="input" type="text" id="reason" name="reason" placeholder="e.g. granting Sam access for the CSS review">
+        </div>
+        <button type="submit" class="btn">{{icon "check"}} Save ACLs</button>
+      </form>
+      <template id="acl-row-template">
+        {{template "acl_row" (dict "Subject" "" "Level" "full" "Members" .Members)}}
+      </template>
+      <h4 style="margin-top:1.5rem">Preview</h4>
+      <div id="acl-preview" class="col-panel-help" aria-live="polite">Edit a row to see what would change.</div>
+    </section>
+    </div>
+
+    <div class="card">
+    <section>
+      <h3>See what a member can access</h3>
+      <p class="col-panel-help">Pick a collective member and see exactly what this agent would let them do, and why.</p>
+      <form class="form col-inline-form"
+            hx-post="/workspace/agents/{{.AgentID}}/access/test"
+            hx-target="#access-test-result"
+            hx-swap="innerHTML"
+            hx-trigger="change">
+        {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+             over member names. htmx's hx-trigger="change" on the form catches the
+             combobox's bubbling "change" CustomEvent, so the hidden input's
+             current value (the plain username string, same as the old <select>)
+             rides the request exactly as before. */}}
+        <div id="access-test-combobox" class="combobox">
+          <input type="text" role="combobox" placeholder="Pick a member…" required
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="access-test-listbox" aria-label="Member to check access for">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="access-test-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="access-test-listbox" aria-orientation="vertical"
+                 data-empty="No members found.">
+              {{range .Partners}}
+              <div role="option" data-value="{{index . "username"}}">{{if index . "display_name"}}{{index . "display_name"}}{{else}}{{index . "username"}}{{end}}</div>
+              {{end}}
+            </div>
+          </div>
+          <input type="hidden" name="caller_username">
+        </div>
+      </form>
+      <div id="access-test-result" style="margin-top:0.8rem" aria-live="polite"></div>
+    </section>
+    </div>
+    {{end}}
+  </div>
+
+  <!-- ── TAB: Setup ───────────────────────────────────────────────────── -->
+  <div role="tabpanel" id="setup" aria-labelledby="agent-tab-setup" tabindex="-1">
+    {{if or (index .Agent "risk_level") (index .Agent "preferred_model")}}
+    <div class="card">
+    <section>
+      <h3>Agent metadata</h3>
+      <dl>
+        {{if index .Agent "risk_level"}}
+        <dt>Risk level</dt>
+        <dd><span class="col-risk-{{index .Agent "risk_level"}}">{{index .Agent "risk_level"}}</span></dd>
+        {{end}}
+        {{if index .Agent "preferred_model"}}
+        <dt>Preferred model</dt>
+        <dd>
+          <code>{{.PreferredModelDisplay}}</code>
+          {{if .PreferredModelRetired}}
+          <span class="badge-secondary" style="margin-left:0.4rem">Retired{{if .PreferredModelReplacement}} — replaced by {{.PreferredModelReplacement}}{{end}}</span>
+          {{end}}
+        </dd>
+        {{end}}
+      </dl>
+    </section>
+    </div>
+    {{end}}
+    {{if and (not (index .Agent "withdrawn_at")) .OwnsAgent}}
+    <div class="card">
+    <section>
+      <h3>Description</h3>
+      <p class="col-panel-help">What this agent is for — shown on Discover, the Directory, and your Me page.</p>
+      <form class="form" action="/workspace/agents/{{.AgentID}}/description" method="post">
+        <div class="field">
+          <label class="label" for="description">Description</label>
+          <textarea class="textarea" id="description" name="description" rows="3" data-rich>{{index .Agent "description"}}</textarea>
+        </div>
+        <button type="submit" class="btn">{{icon "check"}} Save description</button>
+      </form>
+    </section>
+    </div>
+
+    <div class="card">
+    <section>
+      <h3>System prompt</h3>
+      <p class="col-panel-help">
+        The instructions sent to the model on every interaction with this agent.
+        Changing this takes effect immediately for all new interactions.
+      </p>
+      <form class="form" action="/workspace/agents/{{.AgentID}}/system_prompt" method="post">
+        <div class="field">
+          <label class="label" for="system_prompt">System prompt</label>
+          <textarea class="textarea" id="system_prompt" name="system_prompt" rows="8" data-rich>{{index .Agent "system_prompt"}}</textarea>
+        </div>
+        <button type="submit" class="btn">{{icon "check"}} Save system prompt</button>
+      </form>
+    </section>
+    </div>
+
+    <div class="card">
+    <section>
+      <h3>Model</h3>
+      <p class="col-panel-help">
+        Pin this agent to a specific vendor + model (FR66, ADR-0119), or leave it
+        on the platform default to inherit the collective/platform choice. Whoever
+        calls the agent still pays with their own key when they've set one.
+      </p>
+      <form class="form" action="/workspace/agents/{{.AgentID}}/model" method="post">
+        <label class="label">Preferred model
+          {{template "model_picker" (dict "Name" "model_pick" "Models" .Models "CurVendor" (index .Agent "preferred_vendor") "CurModel" (index .Agent "preferred_model"))}}
+        </label>
+        <button type="submit" class="btn">{{icon "check"}} Save model</button>
+      </form>
+    </section>
+    </div>
+    {{end}}
+
+    {{/* ADR-0095 — the reversible soft-hide on the partner's own copy.
+         Hide ≠ delete: the keep-CRUD rule; this page stays fully usable. */}}
+    {{if and (not (index .Agent "withdrawn_at")) .OwnsAgent}}
+    <div class="card">
+    <section>
+      <h3>Visibility</h3>
+      {{if index .Agent "hidden_at"}}
+        <p>This agent is <strong>hidden</strong> — it doesn't appear on your Me page, in Discover, or in the Directory.
+           It stays fully editable here, and you can bring it back any time.</p>
+        <form class="form" action="/workspace/agents/{{.AgentID}}/unhide" method="post">
+          <button type="submit" class="btn">{{icon "check"}} Unhide agent</button>
+        </form>
+      {{else}}
+        <p class="col-panel-help">
+          Hiding removes this agent from your Me page, Discover, and the Directory without deleting
+          anything — gentler than withdrawing, and reversible any time.
+        </p>
+        <form class="form" action="/workspace/agents/{{.AgentID}}/hide" method="post">
+          <button type="submit" class="btn-outline">{{icon "ban"}} Hide agent</button>
+        </form>
+      {{end}}
+    </section>
+    </div>
+    {{end}}
+
+    {{/* ADR-0162 S5 — designate this agent as the owner's scheduling front
+         desk (agent-mediated confirm notch). Owner-only; the gateway enforces
+         "ONE front desk at a time" atomically, so the write is safe regardless
+         of prior state. The read (.IsScheduleFrontDesk) is purely for display —
+         found missing during the S6 walkthrough: clicking gave no feedback. */}}
+    {{if and (not (index .Agent "withdrawn_at")) .OwnsAgent}}
+    <div class="card">
+    <section>
+      <h3>Scheduling front desk</h3>
+      <p class="col-panel-help">
+        Designating this agent lets you switch your own confirmation-mode dial to "agent-mediated" — it
+        answers requesters' questions on a hold and, within the policy you set per requester, may confirm
+        directly. Granting one agent clears the designation from any other agent you own.
+      </p>
+      {{if .IsScheduleFrontDesk}}
+      <p><span class="col-pill col-pill-ok">{{icon "checkBadge"}} Your current scheduling front desk</span></p>
+      <form class="form col-inline" action="/workspace/agents/{{.AgentID}}/schedule-grant/unset" method="post">
+        <button type="submit" class="btn-sm-destructive">{{icon "x"}} Remove designation</button>
+      </form>
+      {{else}}
+      <form class="form col-inline" action="/workspace/agents/{{.AgentID}}/schedule-grant" method="post">
+        <button type="submit" class="btn-outline">{{icon "check"}} Designate as scheduling front desk</button>
+      </form>
+      {{end}}
+    </section>
+    </div>
+    {{end}}
+
+    {{if not (index .Agent "withdrawn_at")}}
+    <div class="card">
+    <section>
+      <h3>Runtime</h3>
+      {{$rt := index .Agent "runtime_url"}}
+      {{if $rt}}
+        <p>This agent is <strong>partner-hosted</strong> — the gateway dispatches its interactions to the owner's own runtime (ADR-0038):</p>
+        <p><code>{{$rt}}</code></p>
+      {{else}}
+        <p>This agent is <strong>platform-hosted</strong> — interactions run on the Collective's own invocation path.</p>
+      {{end}}
+      {{if .OwnsAgent}}
+        <form class="form" action="/workspace/agents/{{.AgentID}}/runtime" method="post">
+          <div class="field">
+            <label class="label" for="runtime_url">Partner-hosted runtime URL</label>
+            <input class="input" type="url" id="runtime_url" name="runtime_url" value="{{$rt}}" placeholder="https://runtime.example/agents/x">
+          </div>
+          <p class="col-panel-help">
+            Point this at your own <code>http(s)</code> runtime to host the agent yourself; the gateway still
+            mints the call-token and attaches the platform safeguards — a Partner runtime can't disable them.
+            Leave it empty to revert to platform-hosted.
+          </p>
+          <button type="submit" class="btn">{{icon "check"}} Save runtime</button>
+        </form>
+      {{else}}
+        <p class="col-panel-help">Only the agent's owner can change where it runs.</p>
+      {{end}}
+    </section>
+    </div>
+    {{end}}
+  </div>
+
+  <!-- ── TAB: Skills ──────────────────────────────────────────────────── -->
+  <div role="tabpanel" id="skills" aria-labelledby="agent-tab-skills" tabindex="-1" hidden>
+    {{if not (index .Agent "withdrawn_at")}}
+    <div id="agent-skills-section"
+         hx-get="/workspace/agents/{{.AgentID}}/skills"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+    </div>
+
+    <div id="agent-bundle-section"
+         hx-get="/workspace/agents/{{.AgentID}}/bundle"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+    </div>
+
+    {{if .OwnsAgent}}
+    <div id="agent-grounding-section"
+         hx-get="/workspace/agents/{{.AgentID}}/grounding"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+    </div>
+    {{end}}
+    {{else}}
+      <p class="col-panel-help">This agent has been withdrawn — its skills and bundle are no longer editable.</p>
+    {{end}}
+  </div>
+
+  <!-- ── TAB: Compliance ──────────────────────────────────────────────── -->
+  <div role="tabpanel" id="compliance" aria-labelledby="agent-tab-compliance" tabindex="-1" hidden>
+    {{if .Safeguards}}
+    <div class="card">
+    <section>
+      <h3>Consumer safeguards</h3>
+      <p class="col-panel-help">
+        Every <code>assistant</code>-level reply from this agent is wrapped by the gateway with these four
+        disclosures (FR35–37). No agent — even a partner-hosted one — can disable them. This is exactly what a consumer is shown.
+      </p>
+      <dl class="col-safeguards">
+        <dt>AI declaration</dt>
+        <dd>{{index .Safeguards "ai_declaration"}}</dd>
+        <dt>Guidance disclaimer</dt>
+        <dd>{{index .Safeguards "guidance_disclaimer"}}</dd>
+        <dt>Source attribution</dt>
+        <dd>{{with index .Safeguards "source_attribution"}}<code>{{index . "agent"}}</code>, operated by <strong>{{index . "owner_username"}}</strong>{{end}}</dd>
+        <dt>Escalation path</dt>
+        <dd>{{with index .Safeguards "escalation_path"}}{{index . "description"}}{{end}}</dd>
+      </dl>
+    </section>
+    </div>
+    {{else}}
+      <p class="col-panel-help">No safeguard data available for this agent.</p>
+    {{end}}
+  </div>
+
+  <!-- ── TAB: Engage ──────────────────────────────────────────────────── -->
+  <div role="tabpanel" id="engage" aria-labelledby="agent-tab-engage" tabindex="-1" hidden>
+    {{if not (index .Agent "withdrawn_at")}}
+    <div class="card">
+    <section>
+      <h3>Engage with this agent</h3>
+      <p class="col-panel-help">
+        Goodwill-level engagements via the engagement spectrum.
+        <code>assistant</code> calls go through the gateway and return an LLM response;
+        <code>question</code> and <code>review</code> are human-to-human and route to the owner's inbox.
+      </p>
+      <div role="group">
+        <button type="button" class="btn" onclick="document.getElementById('ask-question-dialog').showModal()">
+          {{icon "send"}} Ask a question
+        </button>
+        <button type="button" class="btn-outline" onclick="document.getElementById('start-review-dialog').showModal()">
+          Start a review
+        </button>
+        <button type="button" class="btn-outline" onclick="document.getElementById('consultancy-dialog').showModal()" data-tooltip="Phase 3 — capturing intent">
+          Consider consultancy
+        </button>
+      </div>
+    </section>
+    </div>
+    {{else}}
+      <p class="col-panel-help">This agent has been withdrawn — it no longer accepts interactions.</p>
+    {{end}}
+
+    <!-- Tasks this agent owns (ADR-0072 Ring 1) -->
+    <div class="card">
+    <section>
+      <h3>Tasks this agent owns <span class="badge-secondary col-count">{{len .OwnedTasks}}</span></h3>
+      {{if .OwnedTasks}}
+        <div class="overflow-x-auto">
+        <table class="table">
+          <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Project</th></tr></thead>
+          <tbody>
+            {{range .OwnedTasks}}
+            <tr>
+              <td>
+                <a href="/collab/task/{{index . "ticket_id"}}">{{index . "title"}}</a>
+                {{draftBadge (index . "lifecycle")}}
+              </td>
+              <td>{{statusPill (index . "status")}}</td>
+              <td><small>{{with index . "project_name"}}{{.}}{{else}}standalone{{end}}</small></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        </div>
+      {{else}}
+        <p class="col-panel-help">No tasks are assigned to this agent. Assign one from <a href="/start?kind=task">Start &rarr; Task</a>.</p>
+      {{end}}
+    </section>
+    </div>
+  </div>
+
+  <!-- ── TAB: Activity ────────────────────────────────────────────────── -->
+  <div role="tabpanel" id="activity" aria-labelledby="agent-tab-activity" tabindex="-1" hidden>
+    <div class="card">
+    <section>
+      <h3>Usage rollup <span class="badge-secondary col-count">{{len .Usage}}</span></h3>
+      <p class="col-panel-help">
+        Per (caller, day, status) aggregate from the meter (FR73) — the same data your
+        <a href="/me#activity">Activity</a> tab shows, scoped to this agent.
+      </p>
+      {{if .Usage}}
+        <div class="overflow-x-auto">
+        <table class="table">
+          <thead><tr><th scope="col">Day</th><th scope="col">Caller</th><th scope="col">Status</th><th scope="col">Count</th></tr></thead>
+          <tbody>
+            {{range .Usage}}
+            <tr>
+              <td><code>{{index . "period_day"}}</code></td>
+              <td><code>{{with index . "caller_username"}}{{.}}{{else}}{{index . "caller_partner"}}{{end}}</code></td>
+              <td>
+                {{interactionStatusPill (index . "status")}}
+              </td>
+              <td>{{index . "interaction_count"}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        </div>
+      {{else}}
+        <p class="col-panel-help">No activity yet — this agent hasn't been interacted with, or usage hasn't rolled up to the meter.</p>
+      {{end}}
+    </section>
+    </div>
+  </div>
+
+  <!-- ── TAB: Promote (owner only, not withdrawn, name free at collective) — ADR-0109 ── -->
+  {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username")) .CanPromote}}
+  <div role="tabpanel" id="promote" aria-labelledby="agent-tab-promote" tabindex="-1" hidden>
+    <div class="card">
+    <section>
+      {{if .PendingNomination}}
+      <h3>Under review for collective ownership</h3>
+      <p class="col-panel-help">
+        You've offered this agent up to become a <strong>collective-owned</strong> agent.
+        A collective admin is reviewing it now — when they approve, ownership moves to the
+        collective and the agent leaves your workspace. You'll be notified of their decision.
+      </p>
+      <p><strong>Proposed kind:</strong>
+        {{if index .PendingNomination "is_template"}}Per-partner template — copied into every partner's workspace at join.
+        {{else}}Shared singleton — one instance the whole collective uses.{{end}}</p>
+      <p><strong>Nominated:</strong> {{shortDate (index .PendingNomination "created_at")}}</p>
+      {{with index .PendingNomination "rationale"}}{{if .}}<p><strong>Rationale:</strong> {{.}}</p>{{end}}{{end}}
+      <p><mark class="col-pending">Pending review</mark></p>
+      {{else}}
+      <h3>Nominate for collective ownership</h3>
+      <p class="col-panel-help">
+        Offer this agent up to become a <strong>collective-owned</strong> agent — part of
+        the platform's own set rather than your personal workspace. A collective admin
+        reviews and approves; only then does ownership move. Once promoted, the agent
+        leaves your workspace and is managed in the collective's admin console.
+        Its access rules (ACLs) carry over unchanged.
+      </p>
+      {{if .AgentIsPrivate}}
+      <div class="alert alert-info" role="note">
+        {{icon "info"}}
+        <section><p>
+          <strong>This agent is private.</strong> Right now no one but you can reach it —
+          it has no <em>open</em> or <em>collective</em> access. Its access rules carry over
+          unchanged, so promoting it doesn't grant anyone access on its own, but it does
+          hand the agent to the collective — the first step toward exposing it. Confirm
+          below to offer it up knowingly.
+        </p></section>
+      </div>
+      {{end}}
+      <form class="form" action="/workspace/agents/{{.AgentID}}/nominate" method="post">
+        <fieldset>
+          <legend>Which kind?</legend>
+          <label class="label">
+            <input type="radio" name="kind" value="singleton" checked>
+            <strong>Shared singleton</strong> — one instance the whole collective uses (like the concierge).
+          </label>
+          <label class="label">
+            <input type="radio" name="kind" value="template">
+            <strong>Per-partner template</strong> — copied into every partner's workspace at join (like the demo agents).
+          </label>
+        </fieldset>
+        <div class="field">
+          <label class="label" for="nominate-rationale">Rationale <small>(optional — shown to the admin reviewing)</small></label>
+          <textarea class="textarea" id="nominate-rationale" data-rich="minimal" name="rationale" rows="3" placeholder="Why this belongs to the collective…"></textarea>
+        </div>
+        {{if .AgentIsPrivate}}
+        <label class="label">
+          <input type="checkbox" name="confirm_expose" value="true" required>
+          I understand this agent is private and that promoting it offers it to the collective.
+        </label>
+        {{end}}
+        <button type="submit" class="btn">{{icon "check"}} Nominate for collective ownership</button>
+      </form>
+      {{end}}
+    </section>
+    </div>
+  </div>
+  {{end}}
+
+  <!-- ── TAB: Withdraw (owner only, not withdrawn) ─────────────────────── -->
+  {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username"))}}
+  <div role="tabpanel" id="withdraw" aria-labelledby="agent-tab-withdraw" tabindex="-1" hidden>
+    <section class="col-panel col-danger-zone">
+      <h3>Withdraw this agent</h3>
+      <p class="col-panel-help">
+        Withdrawing removes this agent from active service immediately.
+        No new interactions will be accepted. Partners who previously interacted with it will be notified.
+        Your historical interaction records are preserved — you can erase them any time from
+        <a href="/profile?tab=data">Data &amp; privacy</a>.
+        <strong>This action cannot be undone.</strong>
+      </p>
+      <button type="button" class="btn-destructive" onclick="document.getElementById('withdraw-dialog').showModal()">
+        {{icon "ban"}} Withdraw agent
+      </button>
+    </section>
+  </div>
+  {{end}}
+  </div>
+
+  <!-- Dialogs (outside tabs — `showModal()` works wherever they're in the DOM) -->
+  <dialog id="ask-question-dialog" class="dialog" aria-labelledby="ask-question-dialog-title"
+          onclick="if (event.target === this) this.close()">
+    <form class="form" action="/workspace/agents/{{.AgentID}}/ask" method="post">
+      <header>
+        <h2 id="ask-question-dialog-title">Ask a question on <code>{{index .Agent "name"}}</code></h2>
+      </header>
+      <section>
+        <div class="field">
+          <label class="label" for="ask-question">Question</label>
+          <textarea class="textarea" id="ask-question" data-rich="minimal" name="question" rows="4" required placeholder="Got a sec to look at…"></textarea>
+        </div>
+        <p class="col-panel-help">
+          One-shot ask routed to the agent's owner ({{index .Agent "owner_username"}}).
+          They'll see it in their inbox; you'll get a notification when they answer.
+        </p>
+      </section>
+      <footer>
+        <button type="button" class="btn-ghost" onclick="document.getElementById('ask-question-dialog').close()">{{icon "x"}} Cancel</button>
+        <button type="submit" class="btn">{{icon "send"}} Send</button>
+      </footer>
+      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+    </form>
+  </dialog>
+
+  <dialog id="start-review-dialog" class="dialog" aria-labelledby="start-review-dialog-title"
+          onclick="if (event.target === this) this.close()">
+    <form class="form" action="/workspace/agents/{{.AgentID}}/start_review" method="post">
+      <header>
+        <h2 id="start-review-dialog-title">Start a review on <code>{{index .Agent "name"}}</code></h2>
+      </header>
+      <section>
+        <div class="field">
+          <label class="label" for="review-topic">Topic</label>
+          <input class="input" id="review-topic" type="text" name="topic" required maxlength="200" placeholder="One-line summary, ≤ 200 chars">
+        </div>
+        <div class="field">
+          <label class="label" for="review-text">Opening turn</label>
+          <textarea class="textarea" id="review-text" data-rich="minimal" name="text" rows="5" required placeholder="What do you want to walk through?"></textarea>
+        </div>
+        <p class="col-panel-help">
+          The agent's owner ({{index .Agent "owner_username"}}) gets a notification. Either party can post turns until someone marks it resolved.
+        </p>
+      </section>
+      <footer>
+        <button type="button" class="btn-ghost" onclick="document.getElementById('start-review-dialog').close()">{{icon "x"}} Cancel</button>
+        <button type="submit" class="btn">Open review</button>
+      </footer>
+      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+    </form>
+  </dialog>
+
+  <dialog id="consultancy-dialog" class="dialog" aria-labelledby="consultancy-dialog-title"
+          onclick="if (event.target === this) this.close()">
+    <form class="form" hx-post="/workspace/agents/{{.AgentID}}/consultancy_intent"
+          hx-target="#consultancy-result"
+          hx-on::after-request="if (event.detail.successful) { document.getElementById('consultancy-form-fields').style.display='none'; setTimeout(() => document.getElementById('consultancy-dialog').close(), 2500); }">
+      <header>
+        <h2 id="consultancy-dialog-title">Consultancy — coming in Phase 3</h2>
+      </header>
+      <section>
+        <p>
+          Consultancy is the heaviest engagement level — longer-running, multi-turn, with SLAs and compensation.
+          We're designing it now; tell us how you'd want to use it for <code>{{index .Agent "name"}}</code>.
+        </p>
+        <div id="consultancy-form-fields">
+          <div class="field">
+            <label class="label" for="consultancy-use-case">Use case</label>
+            <textarea class="textarea" id="consultancy-use-case" data-rich="minimal" name="use_case" rows="3" required placeholder="What would you want consultancy on?"></textarea>
+          </div>
+          <div class="field">
+            <label class="label" for="consultancy-expected-value">What would success look like? (optional)</label>
+            <textarea class="textarea" id="consultancy-expected-value" data-rich="minimal" name="expected_value" rows="2" placeholder="Actionable refactor plan, etc."></textarea>
+          </div>
+          {{/* Footer sits inside this div (not a direct child of the form) so
+               it hides along with the fields once hx-on::after-request fires —
+               only the #consultancy-result message should remain visible. */}}
+          <footer>
+            <button type="button" class="btn-ghost" onclick="document.getElementById('consultancy-dialog').close()">{{icon "x"}} Cancel</button>
+            <button type="submit" class="btn">{{icon "send"}} Submit</button>
+          </footer>
+        </div>
+        <div id="consultancy-result" aria-live="polite"></div>
+      </section>
+      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+    </form>
+  </dialog>
+
+  {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username"))}}
+  <dialog id="withdraw-dialog" class="dialog" aria-labelledby="withdraw-dialog-title"
+          onclick="if (event.target === this) this.close()">
+    <form class="form" action="/workspace/agents/{{.AgentID}}/withdraw" method="post">
+      <header>
+        <h2 id="withdraw-dialog-title">Withdraw <code>{{index .Agent "name"}}</code>?</h2>
+      </header>
+      <section>
+        <p>
+          This will immediately remove the agent from service. Partners who interacted with it will receive
+          an <code>agent_withdrawn</code> notification. The agent cannot be reactivated.
+        </p>
+      </section>
+      <footer>
+        <button type="button" class="btn-ghost" onclick="document.getElementById('withdraw-dialog').close()">{{icon "x"}} Cancel</button>
+        <button type="submit" class="btn-destructive">{{icon "ban"}} Confirm withdrawal</button>
+      </footer>
+      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+    </form>
+  </dialog>
+  {{end}}
+
+  <script>
+  // ACL preview
+  function previewACLs() {
+    const form = document.getElementById('acl-form');
+    if (!form) return;
+    const fd = new FormData(form);
+    const params = new URLSearchParams();
+    for (const [k, v] of fd.entries()) {
+      if (k === '_unused' || k === 'reason') continue;
+      params.append(k, v);
+    }
+    fetch('/workspace/agents/{{.AgentID}}/acls/preview', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: params.toString(),
+    }).then(r => r.text()).then(html => {
+      const el = document.getElementById('acl-preview');
+      if (el) el.innerHTML = html;
+    });
+  }
+  document.addEventListener('change', e => {
+    if (e.target.closest('#acl-form') && !e.target.matches('[name=reason]')) previewACLs();
+  });
+  document.addEventListener('input', e => {
+    if (e.target.closest('#acl-form') && e.target.matches('[name=subject]')) previewACLs();
+  });
+  </script>
+{{end}}
+{{end}}
+
+{{/* The shared ACL editor defines (acl_row, fragment_acl_panels,
+     fragment_preview, fragment_access_test) live in base.html so the admin
+     collective-agent page (admin_agent_detail.html) reuses them rather than
+     forking — every page template parses base first. */}}
+
+{{define "agent_detail.html"}}{{template "base" .}}{{end}}

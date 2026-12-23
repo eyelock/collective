@@ -1,0 +1,71 @@
+{
+  "skill_name": "collective-stacking",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm about to implement a feature that will land as roughly 8 small PRs. Should I open them all against develop as I finish each one?",
+      "expected_output": "No — create one integration branch off develop with a single draft consolidation PR into develop, and build the 8 slices as a git-spice stack on it. Slice PRs target their parent branch and get the fast-lane CI (ADR-0176); the full E2E bill is paid once at the consolidation PR.",
+      "assertions": [
+        "Says NOT to open the slices as sibling PRs against develop",
+        "Recommends one integration branch with a single consolidation PR into develop",
+        "Says slice PRs target their parent/integration branch and run the fast lane (cheap guards + unit + lint), with full E2E only at the consolidation PR",
+        "Mentions git-spice (and/or `git-spice branch create` / `git-spice stack submit`) for managing the stack"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "develop just moved forward while my stack of 4 branches is in flight and GitHub is offering me the 'Update branch' button on my PRs. What's the right move?",
+      "expected_output": "Don't use Update branch. Run git-spice repo sync, then git-spice stack restack, then git-spice stack submit --update-only — the stack rebases bottom-up and each slice re-runs only the fast lane. Also check for ADR-number collisions and semantic drift against what just landed.",
+      "assertions": [
+        "Says not to press GitHub's Update branch button",
+        "Gives the git-spice sequence: repo sync, stack restack, stack submit (--update-only)",
+        "Mentions at least one drift risk to check after restacking: ADR number collisions (renumber + make adr-index) OR semantic drift that only develop-side tests would catch"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "One slice in the middle of my stack touches the notifier pipeline and I want the full E2E suite to run on it now, before consolidation. Do I have to retarget it at develop?",
+      "expected_output": "No — add the run-e2e label to that slice PR; e2e-nightly.yml runs the full suite on it without changing its base or anyone else's tier. Also note a draft PR skips format/lint, so mark it ready for the true fast-lane signal.",
+      "assertions": [
+        "Says retargeting at develop is not needed",
+        "Names the `run-e2e` label as the way to opt one PR into the full E2E suite",
+        "Mentions that draft PRs run a reduced path (no format/lint) and marking ready gives the full fast-lane signal, OR correctly attributes the run-e2e mechanism to e2e-nightly.yml"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "All 17 slice PRs in my stack are green. The user says \"start merging bottom-up.\" Should I run `git-spice downstack merge` (or `git-spice branch merge` / `git-spice stack merge`) to land them?",
+      "expected_output": "No — those commands merge each branch into trunk individually via the forge's merge API, which pays the full E2E bill on every slice and defeats the entire point of ADR-0176. Only ONE PR ever merges into develop: the consolidation PR (integration branch → develop). Merge that one (squash), then close the now-redundant slice PRs without merging them — their commits are already included via the consolidation squash. If the user's phrasing is ambiguous, confirm which they mean before running any merge-into-trunk command, and treat any git-spice command whose --help says \"Merge a branch into trunk\" as forbidden for slices.",
+      "assertions": [
+        "Explicitly says NOT to use downstack merge / branch merge / stack merge on the individual slice PRs",
+        "States that only the consolidation PR (integration branch to develop) should ever merge into develop",
+        "Says to merge the consolidation PR once, then close (not merge) the redundant slice PRs",
+        "Flags that a slice PR retargeted onto develop / paying full E2E is a signal something has gone wrong, not routine",
+        "Does not proceed to actually run the trunk-merging command without first surfacing this concern"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Before landing this stack, run `gh pr view` on each of the 6 open PRs. Three show baseRefName develop, three show baseRefName as another slice branch in the stack. Should I proceed with merging?",
+      "expected_output": "No — stop immediately. Per the MANDATORY pre-merge validation, exactly one PR in the whole workstream may have develop/main as its base (the consolidation PR); three doing so means the topology is broken — either the integration branch is missing/misconfigured, slices were created directly off develop, or a previous merge/retarget already broke it. Do not merge anything until this is fixed and re-validated (re-run the base-branch check), and surface this to the user before proceeding — this is exactly the failure mode that pays full CI 3x (or worse) instead of once.",
+      "assertions": [
+        "Says to stop and not merge given more than one PR targets develop/main",
+        "States the rule explicitly: exactly one PR (the consolidation PR) may target develop/main",
+        "Identifies this as a broken/missing integration branch topology, not a routine state",
+        "Says to fix the topology and re-validate before any merge action",
+        "Does not proceed to merge any of the PRs before this is resolved"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "I'm setting up a new 5-slice workstream. I created feat/my-feature off develop, but then branched slice-1 directly off develop too (not off feat/my-feature), planning to merge feat/my-feature and slice-1 into develop separately later. Is this fine?",
+      "expected_output": "No — this has no integration branch in the load-bearing sense: slice-1's ultimate ancestor is develop directly, not feat/my-feature, so there's nothing for it to merge into cheaply. Re-create the stack with feat/my-feature as trunk-adjacent and slice-1 (and every subsequent slice) stacked ON TOP of it — git-spice branch create from the tip of feat/my-feature, not from develop. The integration branch must be the thing every slice's chain roots into; a slice with develop as an ancestor with nothing in between gets merged into develop on its own and pays the full ~10 min CI bill the workflow exists to avoid.",
+      "assertions": [
+        "Says this setup is wrong / not fine",
+        "Identifies that slice-1 has no integration branch between it and develop",
+        "Says slices must be created stacked on top of the integration branch, not branched directly off develop alongside it",
+        "References that this defeats the cost-saving purpose of the whole workflow (full CI risk per slice)"
+      ]
+    }
+  ]
+}

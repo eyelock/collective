@@ -1,0 +1,377 @@
+{{define "content"}}
+<hgroup>
+  <h1>Schedule</h1>
+  <p>When you're bookable, how holds get confirmed, and who your scheduling agent may act for.</p>
+</hgroup>
+
+{{/* .Notice → toast (injectFlashes) */}}
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+{{$windows := index .Schedule "windows"}}
+{{$exceptions := index .Schedule "exceptions"}}
+{{$settings := index .Schedule "settings"}}
+
+<div class="tabs w-full" id="schedule-tabs">
+<nav role="tablist" aria-label="Schedule sections">
+  <button type="button" role="tab" id="schedule-tab-windows" aria-controls="windows" aria-selected="true" tabindex="0">Weekly windows</button>
+  <button type="button" role="tab" id="schedule-tab-exceptions" aria-controls="exceptions" aria-selected="false" tabindex="0">Dated exceptions</button>
+  <button type="button" role="tab" id="schedule-tab-settings" aria-controls="settings" aria-selected="false" tabindex="0">Booking settings</button>
+  <button type="button" role="tab" id="schedule-tab-agent-policy" aria-controls="agent-policy" aria-selected="false" tabindex="0">Agent policy</button>
+  <button type="button" role="tab" id="schedule-tab-bookings" aria-controls="bookings" aria-selected="false" tabindex="0">Bookings</button>
+</nav>
+
+<!-- ── TAB: Weekly windows ──────────────────────────────────────────────── -->
+<div role="tabpanel" id="windows" aria-labelledby="schedule-tab-windows" tabindex="-1">
+  <div class="card">
+  <section>
+    <p class="col-panel-help">When you're generally bookable, anchored to a timezone — DST follows you, never a fixed UTC offset.</p>
+    {{if $windows}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Day</th><th>Start</th><th>End</th><th>Timezone</th><th></th></tr></thead>
+      <tbody>
+        {{range $windows}}
+        <tr>
+          <td>{{weekdayName (index . "weekday")}}</td>
+          <td>{{index . "start_time"}}</td>
+          <td>{{index . "end_time"}}</td>
+          <td><code>{{index . "timezone"}}</code></td>
+          <td>
+            <form class="form" method="post" action="/schedule/windows/{{index . "window_id"}}/delete" style="display:inline">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+    <section class="empty"><header><h3>No weekly windows set yet.</h3><p>Add one below — until you do, nobody can book time with you.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>Add a window</h3>
+    <form class="form" method="post" action="/schedule/windows">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="window-weekday">Day</label>
+          <select class="select" id="window-weekday" name="weekday" required>
+            <option value="1">Monday</option>
+            <option value="2">Tuesday</option>
+            <option value="3">Wednesday</option>
+            <option value="4">Thursday</option>
+            <option value="5">Friday</option>
+            <option value="6">Saturday</option>
+            <option value="0">Sunday</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="window-start">Start</label>
+          <input class="input" type="time" id="window-start" name="start_time" required value="09:00">
+        </div>
+        <div class="field">
+          <label class="label" for="window-end">End</label>
+          <input class="input" type="time" id="window-end" name="end_time" required value="17:00">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="window-timezone">Timezone</label>
+        <input class="input" type="text" id="window-timezone" name="timezone" list="iana-timezones" required placeholder="Europe/London">
+        <datalist id="iana-timezones">
+          {{range .IANAZones}}<option value="{{.}}">{{end}}
+        </datalist>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Add window</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Dated exceptions ────────────────────────────────────────────── -->
+<div role="tabpanel" id="exceptions" aria-labelledby="schedule-tab-exceptions" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <p class="col-panel-help">One-off blocks or opens — "out 14–18 Sep", "extra Saturday on the 20th".</p>
+    {{if $exceptions}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Kind</th><th>From</th><th>To</th><th>Note</th><th></th></tr></thead>
+      <tbody>
+        {{range $exceptions}}
+        <tr>
+          <td>{{statusPill (index . "kind")}}</td>
+          <td>{{index . "start_date"}}</td>
+          <td>{{index . "end_date"}}</td>
+          <td>{{index . "note"}}</td>
+          <td>
+            <form class="form" method="post" action="/schedule/exceptions/{{index . "exception_id"}}/delete" style="display:inline">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+    <section class="empty"><header><h3>No exceptions.</h3></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>Add an exception</h3>
+    <form class="form" method="post" action="/schedule/exceptions">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="exception-start">From</label>
+          <input class="input" type="date" id="exception-start" name="start_date" required>
+        </div>
+        <div class="field">
+          <label class="label" for="exception-end">To</label>
+          <input class="input" type="date" id="exception-end" name="end_date" required>
+        </div>
+        <div class="field">
+          <label class="label" for="exception-kind">Kind</label>
+          <select class="select" id="exception-kind" name="kind" required>
+            <option value="block">Block (unavailable)</option>
+            <option value="open">Open (extra availability)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="exception-note">Note <small>(optional)</small></label>
+        <textarea class="textarea" id="exception-note" name="note" rows="2" placeholder="Out of office, conference, extra Saturday…"></textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Add exception</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Booking settings ────────────────────────────────────────────── -->
+<div role="tabpanel" id="settings" aria-labelledby="schedule-tab-settings" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <p class="col-panel-help">How long a bookable slot is, and who confirms a hold.</p>
+    <form class="form" method="post" action="/schedule/settings">
+      <div class="field">
+        <label class="label" for="slot-duration">Slot duration (minutes)</label>
+        <input class="input" type="number" id="slot-duration" name="slot_duration_minutes" min="5" max="480" required
+               value="{{with index $settings "slot_duration_minutes"}}{{.}}{{else}}30{{end}}">
+      </div>
+      {{$hasCal := index .Schedule "has_calendar"}}
+      {{$mode := "human"}}{{with index $settings "confirmation_mode"}}{{$mode = .}}{{end}}
+      <div class="field">
+        <label class="label" for="confirmation-mode">Who confirms a hold</label>
+        <select class="select" id="confirmation-mode" name="confirmation_mode">
+          <option value="human"{{if eq $mode "human"}} selected{{end}}>Human — a hold lands in my inbox</option>
+          <option value="agent"{{if eq $mode "agent"}} selected{{end}}>Agent-mediated — my designated agent answers and, within policy, confirms</option>
+          <option value="auto"{{if not $hasCal}} disabled{{end}}{{if eq $mode "auto"}} selected{{end}}>Auto — confirm automatically when my calendar is clear{{if not $hasCal}} (connect a calendar first){{end}}</option>
+        </select>
+        {{if not $hasCal}}
+        <small class="col-panel-help">Auto-confirm is earned by full calendar visibility — connect an
+          <a href="/workspace/spines#credentials">iCal feed or CalDAV calendar</a> first, then this option unlocks.</small>
+        {{else}}
+        <small class="col-panel-help">Auto-confirm re-checks your calendar at the moment a hold is decided and
+          declines automatically if it now conflicts — never a silent double-booking.</small>
+        {{end}}
+        <small class="col-panel-help">Agent-mediated needs one of your agents designated as your scheduling front
+          desk first — set that from the agent's own page. Within that, each requester's policy is set below;
+          a requester with no explicit policy stays answer-only (your agent can talk, only you can confirm).</small>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Agent policy by requester ───────────────────────────────────── -->
+<div role="tabpanel" id="agent-policy" aria-labelledby="schedule-tab-agent-policy" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Your scheduling agent</h3>
+    {{$frontDeskName := ""}}
+    {{if .FrontDeskAgentID}}
+      {{range .MyAgents}}{{if eq (index . "agent_id") $.FrontDeskAgentID}}{{$frontDeskName = index . "name"}}{{end}}{{end}}
+    {{end}}
+    {{if .FrontDeskAgentID}}
+    <p><span class="col-pill col-pill-ok">{{icon "checkBadge"}} {{if $frontDeskName}}{{$frontDeskName}}{{else}}Designated{{end}}</span></p>
+    <form class="form col-inline" method="post" action="/schedule/agent-grant/unset">
+      <button type="submit" class="btn-sm-destructive">{{icon "x"}} Remove designation</button>
+    </form>
+    {{else}}
+    <p class="col-panel-help">No agent designated yet — pick one of your own agents to act as your scheduling front desk.</p>
+    <form class="form col-inline" method="post" action="/schedule/agent-grant">
+      <select class="select" name="agent_id" required>
+        <option value="">— pick an agent —</option>
+        {{range .MyAgents}}<option value="{{index . "agent_id"}}">{{index . "name"}}</option>{{end}}
+      </select>
+      <button type="submit" class="btn-sm">{{icon "check"}} Set as front desk</button>
+    </form>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>Per-requester policy</h3>
+    <p class="col-panel-help">Who your scheduling agent may confirm for directly, versus only answer questions for.
+      No entry = answer-only, by design — you opt a specific person in, never everyone at once.</p>
+    {{$policies := index .Schedule "agent_policies"}}
+    {{if $policies}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Requester</th><th>Level</th><th></th></tr></thead>
+      <tbody>
+        {{range $policies}}
+        <tr>
+          <td>{{index . "booker_handle"}}</td>
+          <td>{{statusPill (index . "level")}}</td>
+          <td>
+            <form class="form" method="post" action="/schedule/agent-policies/{{index . "booker_partner_id"}}/delete" style="display:inline">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+    <section class="empty"><header><h3>No overrides yet.</h3><p>Everyone defaults to answer-only until you grant confirm-within-policy below.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>Add a policy</h3>
+    <form class="form" method="post" action="/schedule/agent-policies">
+      <div class="field">
+        <label class="label" for="policy-booker-combobox">Requester</label>
+        {{/* Searchable combobox (matches admin.html's seed-member picker) —
+             a flat <select> doesn't scale past a handful of members. Hidden
+             input keeps the same name/value contract the old <select> produced. */}}
+        <div id="policy-booker-combobox" class="combobox">
+          <input type="text" role="combobox" placeholder="— pick a requester —" required
+                 autocomplete="off" autocorrect="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="policy-booker-listbox" aria-label="Requester">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+          <div id="policy-booker-popover" data-popover aria-hidden="true">
+            <div role="listbox" id="policy-booker-listbox" aria-orientation="vertical"
+                 data-empty="No members found.">
+              {{range .Members}}
+              <div role="option" data-value="{{.partner_id}}">{{if .display_name}}{{.display_name}}{{else}}{{.username}}{{end}}</div>
+              {{end}}
+            </div>
+          </div>
+          <input type="hidden" name="booker_partner_id">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="policy-level">Level</label>
+        <select class="select" id="policy-level" name="level" required>
+          <option value="answer_only">Answer only — a human still confirms</option>
+          <option value="confirm_within_policy">Confirm within policy — the agent may confirm when the slot is clear</option>
+        </select>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Save policy</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Bookings ─────────────────────────────────────────────────────── -->
+<div role="tabpanel" id="bookings" aria-labelledby="schedule-tab-bookings" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <p class="col-panel-help">Everything you've booked or been booked for — either side, any status.</p>
+    {{if .Bookings}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>When</th><th>With</th><th>Role</th><th>Purpose</th><th>Status</th><th></th><th></th></tr></thead>
+      <tbody>
+        {{range .Bookings}}
+        <tr>
+          <td><span class="js-local-range" data-starts="{{index . "starts_at"}}" data-ends="{{index . "ends_at"}}">{{index . "starts_at"}} – {{index . "ends_at"}}</span></td>
+          <td>{{index . "counterparty"}}</td>
+          <td>{{if eq (index . "role") "booker"}}you booked{{else}}booked you{{end}}</td>
+          <td>{{index . "purpose"}}</td>
+          <td>{{statusPill (index . "status")}}</td>
+          <td><a class="btn-sm-outline" href="/bookings/{{index . "booking_id"}}/ics" aria-label="Add to calendar">{{icon "download"}}</a></td>
+          <td><a class="btn-sm-outline" href="/bookings/{{index . "booking_id"}}">Open</a></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+    <section class="empty"><header><h3>No bookings yet.</h3><p>Book time with someone from their profile, or wait for a hold to land in your inbox.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>Calendar feed</h3>
+    <p class="col-panel-help">A live subscribe URL for your confirmed + cancelled bookings over the next 60 days —
+      paste it into Google Calendar, Apple Calendar, or Outlook as a subscription, and it stays current. For a
+      single meeting, use "Add to calendar" on that booking's own page instead.</p>
+
+    {{if .NewFeedURL}}
+    <article class="col-panel" style="border-left: 4px solid var(--pico-primary); padding: 1rem; margin-bottom: 1.5rem">
+      <strong>Feed URL — copy it now, it won't be shown again:</strong>
+      <div class="col-copyrow" style="margin-top:0.5rem">
+        <code id="new-feed-url-value">{{.NewFeedURL}}</code>
+        <button type="button" class="btn-sm-outline"
+                onclick="navigator.clipboard.writeText(document.getElementById('new-feed-url-value').textContent).then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
+                aria-label="Copy feed URL">Copy</button>
+      </div>
+    </article>
+    {{end}}
+
+    {{if .FeedHasToken}}
+    <form class="form col-inline" method="post" action="/schedule/feed-token/rotate">
+      <button type="submit" class="btn-sm-outline">{{icon "reset"}} Regenerate feed URL</button>
+      <small class="col-panel-help">Regenerating kills the old URL immediately — any calendar already subscribed
+        to it will need the new one.</small>
+    </form>
+    {{else}}
+    <form class="form col-inline" method="post" action="/schedule/feed-token">
+      <button type="submit" class="btn-sm">{{icon "plus"}} Enable calendar feed</button>
+    </form>
+    {{end}}
+  </section>
+  </div>
+</div>
+</div>
+
+<script>
+(function () {
+  // Bookings were made against a specific window (ADR-0162 §3) but stored
+  // UTC — render in the viewer's own timezone, same as the booking detail
+  // page's .js-local-range, rather than a raw "T...Z" string that reads as
+  // wrong to whoever booked it in their own local time.
+  document.querySelectorAll('.js-local-range').forEach(function (el) {
+    var s = new Date(el.getAttribute('data-starts'));
+    var e = new Date(el.getAttribute('data-ends'));
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return;
+    var opts = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+    el.textContent = s.toLocaleString(undefined, opts) + ' – ' + e.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
+  });
+})();
+</script>
+{{end}}
+
+{{define "schedule.html"}}{{template "base" .}}{{end}}

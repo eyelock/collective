@@ -1,0 +1,444 @@
+# Collective — production compose stack (ADR-0076 / ADR-0075).
+#
+# Dev topology (../../docker-compose.yml) minus GreenMail and the host bind-mounts,
+# plus: the built service images, Caddy (TLS / ingress), and the pgBackRest
+# sidecar (scheduled fulls + WAL archiving — B2 slice 4). Brought up on the
+# single VM; also the slice-1 acceptance target — see
+# docs/runbooks/change/containerized-acceptance.md and the
+# infra/prod/compose.acceptance.yml overlay for the local e2e run.
+#
+# No `container_name:` anywhere — compose names containers from the project
+# (collective-prod-<svc>-1). This lets the prod stack coexist with the dev infra
+# stack on one host and keeps service-name addressing (postgres, gateway, …) the
+# only contract, which is what the e2e harness and Caddy use.
+#
+# Secrets: one env_file at the fixed path /etc/collective/env on the box (B1
+# writes it; infra/prod/env.example is the catalogue). For local acceptance the
+# overlay points env_file at a local copy.
+#
+# Images: each service image is ${COLLECTIVE_IMAGE_PREFIX:-collective-}<svc>:
+# ${COLLECTIVE_IMAGE_TAG:-dev}. Unset (local acceptance) that is
+# collective-<svc>:dev — the images `make images` builds. A deploy pins both to
+# the GHCR namespace + release tag (infra/prod/deploy.sh), e.g.
+# ghcr.io/eyelock/collective-gateway:v0.5.0.
+#
+# Boot order reproduces the mprocs sequence + secrets-setup §4: postgres +
+# keycloak healthy → migrate one-shot → registry → gateway → logger/meter/
+# notifier → collective-mcp → concierge → web → caddy. The outbox→logger→meter
+# chain is timing-sensitive and single-host; depends_on gates each tier so the
+# chain only starts once its datastore + schema are ready. security-scanner
+# (ADR-0145, S6) has no ordering dependency — it's reached on demand, not at
+# any other service's startup.
+
+name: collective-prod
+
+# Shared knobs applied to every long-running service.
+x-restart: &restart
+  restart: unless-stopped
+
+# json-file log rotation so a long-lived box doesn't fill its disk (ADR-0076).
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  # --- data + identity -------------------------------------------------------
+  postgres:
+    <<: [*restart, *logging]
+    # Custom image: postgres:16 + pgvector + pgbackrest (infra/prod/postgres/Dockerfile).
+    # archive_command runs inside THIS container, so the binary must be here.
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
+    # WAL archiving to the pgBackRest repo (ADR-0076 PITR). archive_timeout
+    # bounds the idle-system RPO: a partial segment is pushed every 60s.
+    # archive_mode is set by deploy.sh AFTER `pgbackrest check` proves the repo
+    # is reachable — defaults OFF so a box can never archive WAL with nowhere to
+    # put it (ADR-0108: the disk-fill that crashed prod is unreproducible).
+    command:
+      - "postgres"
+      - "-c"
+      - "archive_mode=${COLLECTIVE_ARCHIVE_MODE:-off}"
+      - "-c"
+      - "archive_command=pgbackrest --stanza=collective archive-push %p"
+      - "-c"
+      - "archive_timeout=60"
+    environment:
+      POSTGRES_USER: collective
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env-file}
+      POSTGRES_DB: collective
+    # PGBACKREST_* repo config + credentials for archive-push (env.example §G).
+    env_file: [/etc/collective/env]
+    volumes:
+      # Named volume — the one piece of durable state. Schema is owned by the
+      # migrate one-shot below, never by the image initdb hook.
+      - postgres-data:/var/lib/postgresql/data
+      # Socket + async-archive spool shared with the pgbackrest sidecar.
+      - postgres-run:/var/run/postgresql
+      - pgbackrest-spool:/var/spool/pgbackrest
+    # Give a busy DB time to shut down cleanly — a SIGKILLed postgres leaves
+    # postmaster.pid in the volume, which blocks a later restore.
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U collective"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  keycloak:
+    <<: [*restart, *logging]
+    image: quay.io/keycloak/keycloak:24.0
+    # KEYCLOAK_REALM_IMPORT toggle (default false). B4 owns the hardened prod
+    # realm — prod must NOT silently import the dev realm JSON. The base command
+    # is plain `start-dev` with NO import. To import a realm, an overlay (the
+    # acceptance overlay; B4's hardened-realm overlay) sets `command` to add
+    # `--import-realm` and mounts a reviewed realm file at
+    # /opt/keycloak/data/import. KEYCLOAK_REALM_IMPORT is the documented signal
+    # for which overlay is active; it is intentionally NOT wired into this base
+    # command (a templated flag renders an empty arg when off, which Keycloak
+    # rejects). Default = no import.
+    command:
+      - "start-dev"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in the env-file}
+      KEYCLOAK_REALM_IMPORT: ${KEYCLOAK_REALM_IMPORT:-false}
+      KC_PROXY_HEADERS: xforwarded
+      # Restore the /auth context-root that Keycloak 24 dropped by default.
+      # This keeps the issuer URL as https://<host>/auth/realms/<realm> — matching
+      # OIDC_ISSUER_URL in /etc/collective/env — without a Caddy strip_prefix.
+      KC_HTTP_RELATIVE_PATH: "/auth"
+      # Durable datastore (ADR-0123). Keycloak rides the app's Postgres cluster
+      # in its OWN schema (the `keycloak` schema, created by the migrate one-shot
+      # below) instead of embedded H2 — so realms AND, since ADR-0121, every
+      # member's account + password credential are backed up by the SAME
+      # pgBackRest stream as the app (ADR-0108). Host/db are the in-network
+      # constants; the password reuses POSTGRES_PASSWORD (no new secret).
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/collective
+      KC_DB_USERNAME: collective
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env-file}
+      KC_DB_SCHEMA: keycloak
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Gate on the schema bootstrap: the migrate one-shot creates the `keycloak`
+      # schema (Keycloak/Liquibase populates tables in it but does not create the
+      # schema itself). deploy.sh runs migrate explicitly then `up -d --scale
+      # migrate=0`; an already-completed (or scaled-out) one-shot satisfies this
+      # condition — the same pattern registry/gateway already use.
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "exec 3<>/dev/tcp/localhost/8080 && echo -e 'GET /auth/realms/master/.well-known/openid-configuration HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q 'issuer' <&3"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # --- schema (one-shot, gates every data service) ---------------------------
+  migrate:
+    <<: *logging
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}migrate:${COLLECTIVE_IMAGE_TAG:-dev}
+    # Forward-only goose `up` (ADR-0046). One-shot: runs to completion, then the
+    # services that depend on it start. Never restarts.
+    restart: "no"
+    command: ["up"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in the env-file}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --- application services --------------------------------------------------
+  # registry and gateway start CONCURRENTLY (service_started, not healthy):
+  # registry fetches the gateway's JWKS at boot (ADR-0071) while the gateway
+  # reads registry state — a strict order deadlocks. Both carry retry loops,
+  # exactly as under mprocs; health gates apply to everything downstream.
+  registry:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}registry:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7101/health
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  gateway:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}gateway:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7100/health
+      # Multi-line PEM can't live in an env_file (single-line KEY=value only), so
+      # it rides the host shell — deploy.sh exports it from the signing-PEM
+      # key-file before `up` (ADR-0101 / ADR-0071). Must match the notifier.
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?deploy.sh loads this from the signing-PEM key-file before up — see secrets-setup.md / ADR-0101}
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  # Security shield sidecar (ADR-0145, S6). Internal-only — no host port, no
+  # Caddy route; the gateway reaches it by compose service name
+  # (SECURITY_SCANNER_URL in the env-file) exactly like registry/meter/
+  # concierge. Own healthcheck so the deploy verify-gate can see it's up, but
+  # NOT a hard depends_on for gateway: gateway only needs it reachable when a
+  # scan is actually triggered, not at gateway startup. env_file gives it
+  # GATEWAY_URL, which /scan needs to verify the gateway's call-tokens against
+  # its published JWKS (ADR-0031 item 3) — the same service-name addressing
+  # every other internal caller of the gateway already uses.
+  security-scanner:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}security-scanner:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # logger has no HTTP port — liveness is "process running". It drains the outbox
+  # written by the gateway, so it needs the schema present.
+  logger:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}logger:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  meter:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}meter:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7300/health
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  notifier:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}notifier:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7400/health
+      # Same signing PEM as the gateway (the dispatch hop, ADR-0071); host-shell
+      # interpolation because a docker env_file can't hold a multi-line value.
+      COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?deploy.sh loads this from the signing-PEM key-file before up — see secrets-setup.md / ADR-0101}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # MCP HTTP adapter — concierge's tool catalogue peer.
+  collective-mcp:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}collective-mcp:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7201/health
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # node:24-slim has fetch built in — a one-liner probe, no extra binary.
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:7201/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  concierge:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}concierge:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    depends_on:
+      gateway:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+      collective-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:7200/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # web last — it fans out to gateway, registry, meter, concierge.
+  web:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}web:${COLLECTIVE_IMAGE_TAG:-dev}
+    env_file: [/etc/collective/env]
+    environment:
+      HEALTHCHECK_URL: http://127.0.0.1:7500/health
+      # VERSION_PROBE_TOKEN (optional; enables GET /version?token=) is operator-set
+      # in /etc/collective/env and reaches web via env_file above. Deliberately NOT
+      # redeclared here: an `environment:` entry overrides env_file, which would pin
+      # it empty and disable the probe. Absent ⇒ /version 404s (the safe default).
+    depends_on:
+      gateway:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+      meter:
+        condition: service_healthy
+      concierge:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # --- ingress ---------------------------------------------------------------
+  caddy:
+    <<: [*restart, *logging]
+    image: caddy:2
+    # Caddyfile uses explicit per-collective host blocks (ADR-0103/0104); no
+    # CADDY_SITE_ADDRESS needed. CADDY_ACME_EMAIL feeds the ACME account.
+    environment:
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:-ops@collective.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    # Start Caddy right after Keycloak so it can obtain its ACME certificate
+    # before gateway starts. Gateway fetches JWKS via the public HTTPS URL
+    # (through Caddy) at startup; if Caddy isn't up, gateway fails to init.
+    # Web and the app services are upstreams Caddy proxies lazily — no
+    # hard dependency needed here.
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  # --- backups (B2 slice 4) ---------------------------------------------------
+  # pgBackRest sidecar: scheduled fulls + retention, with WAL archiving running
+  # continuously from the postgres container — together the real PITR archive
+  # (ADR-0076 "IaC + images + one archive"). Same image as postgres so backup/
+  # restore/archive share one pgbackrest version + /etc/pgbackrest/pgbackrest.conf;
+  # repo location, credentials and the cipher pass come from PGBACKREST_* env
+  # (env.example §G). The entrypoint (backup-scheduler) creates the stanza,
+  # proves archiving end to end (`pgbackrest check`), takes a baseline full if
+  # the repo has none, then a daily full at BACKUP_TIME (UTC). restore.sh runs
+  # `compose run pgbackrest pgbackrest … restore` through this same service.
+  pgbackrest:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
+    user: postgres
+    command: ["backup-scheduler"]
+    env_file: [/etc/collective/env]
+    # Mirrors the postgres archive_mode (set by deploy.sh's backup gate). When
+    # off the scheduler idles degraded instead of restart-looping a stanza-create
+    # against an unproven repo (ADR-0108).
+    environment:
+      COLLECTIVE_ARCHIVE_MODE: "${COLLECTIVE_ARCHIVE_MODE:-off}"
+    volumes:
+      # Backup reads PGDATA files directly; restore writes them.
+      - postgres-data:/var/lib/postgresql/data
+      # The DB connection for backup goes over the shared unix socket.
+      - postgres-run:/var/run/postgresql
+      - pgbackrest-spool:/var/spool/pgbackrest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # backup-scheduler touches this after every successful operation and
+      # removes it when a scheduled backup fails.
+      test: ["CMD-SHELL", "test -f /tmp/pgbackrest-ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Bring-up takes stanza-create + check + possibly the baseline full.
+      start_period: 300s
+
+# Durable state is `external: true` (ADR-0130): compose may NEVER create,
+# recreate, or delete these volumes, so the "Volume … exists but doesn't match
+# configuration … Recreate (data will be lost)?" prompt cannot fire on ANY
+# invocation — even a bare `docker compose up` that forgets the box overlay
+# (#292). They are created out-of-band by ensure-data-volumes.sh (deploy.sh /
+# restore.sh call it; it bind-mounts them to the EBS data volume on a data-volume
+# box per ADR-0112, or makes plain local volumes elsewhere). The explicit `name:`
+# is REQUIRED: an external volume with no name resolves to the bare key
+# (`postgres-data`), not the project-prefixed `collective-prod_postgres-data`
+# that actually exists on the box — so it must be pinned to match. The local
+# acceptance overlay flips these back to `external: false` so the e2e run keeps
+# auto-created, `down -v`-cleaned volumes (compose.acceptance.yml).
+#
+# postgres-run (socket) and pgbackrest-spool (transient WAL spool) stay managed:
+# they hold no durable state, never bind to the data volume, and so never drift.
+volumes:
+  postgres-data:
+    external: true
+    name: collective-prod_postgres-data
+  postgres-run:
+  pgbackrest-spool:
+  # keycloak-data (embedded H2) retired in ADR-0123 — Keycloak now rides the
+  # postgres-data volume via the `keycloak` schema, so its data is pgBackRest-
+  # backed. On an existing box the old named volume is left on disk (compose
+  # never auto-deletes it) as an emergency H2 fallback during cutover; the
+  # migration runbook prunes it once member logins are verified on Postgres.
+  caddy-data:
+    external: true
+    name: collective-prod_caddy-data
+  caddy-config:
+    external: true
+    name: collective-prod_caddy-config

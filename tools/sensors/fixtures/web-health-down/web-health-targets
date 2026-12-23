@@ -1,0 +1,5 @@
+# Ports nothing listens on, deliberately. Port 9 is the discard service, which
+# is not enabled on a normal machine; the probe must fail here on any host,
+# whether or not the developer's stack happens to be up.
+unreachable-a:9
+unreachable-b:1

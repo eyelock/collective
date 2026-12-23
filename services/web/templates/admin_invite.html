@@ -1,0 +1,38 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">Invite a Partner</h1>
+  <p class="col-muted" style="margin:0">Invites a <strong>Partner</strong> — a full member of this collective with their own workspace and agents. Share the link; they choose their own username and display name when they accept. To bring a contractor you know on board as an Associate instead, use <a href="/network">your Network</a>.</p>
+</hgroup>
+<div class="col-page-actions">
+  <a href="/admin" role="button" class="btn-sm-ghost">← Admin</a>
+</div>
+
+{{/* .FlashErr → toast (injectFlashes) */}}
+{{/* .Flash → toast (injectFlashes) */}}
+
+{{if .InviteJoinURL}}
+<div class="alert alert-info" role="note">
+  {{icon "info"}}
+  <section>
+    <h2>Invitation created — copy this link now</h2>
+    <p>Share this single-use link with the new Partner — it won't be shown again:</p>
+    <div class="col-copyrow">
+      <input class="input" type="text" readonly value="{{.InviteJoinURL}}" onclick="this.select()">
+      <button type="button" class="btn-outline" data-copy-input>{{icon "copy"}} Copy</button>
+    </div>
+  </section>
+</div>
+{{end}}
+
+<section class="col-panel">
+  <form class="form" method="post" action="/admin/invite">
+    <p class="col-panel-help">Enter the person's email — that's where their account is keyed. They choose their own username, display name, and password when they accept, and land with their own workspace ready to publish an agent.</p>
+    <div class="field">
+      <label class="label" for="invite-email">Invitee email</label>
+      <input class="input" id="invite-email" name="email" type="email" required placeholder="person@example.com" autocomplete="off">
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Create Partner invitation</button>
+  </form>
+</section>
+{{end}}
+{{define "admin_invite.html"}}{{template "base" .}}{{end}}

@@ -1,0 +1,115 @@
+# yaml-language-server: $schema=https://eyelock.github.io/ynf/schema/lanes.schema.json
+#
+# ynf lanes for Collective. ynf reads this file from the default branch (develop).
+#
+# Both lanes are off. Turn one on only after its `ynf shadow run` has been graded (#901). The
+# factory profile in .agents/harness/plugin.json makes e2e-status advisory (a container never
+# has a fresh tests/e2e/last-run.json), so that no longer stops a run converging.
+#
+# CI cost: ynf opens drafts (pr.draft defaults to true) and draft PRs run only the guard and
+# unit tiers of ci.yml. The full tier runs once a human marks a PR ready. Never set
+# pr.draft: false here.
+#
+# Every run's image is the harness (.agents/harness) baked onto the factory base image:
+#   make factory-image
+version: 1
+
+defaults:
+  attempts: 2
+  executor: docker
+  egress:
+    allow:
+      # The run fetches the harness's includes (agent-run-fetches-includes).
+      - github.com
+      - proxy.golang.org
+      - sum.golang.org
+      - registry.npmjs.org
+  pr:
+    protected_paths:
+      - .golangci.yml
+      - tools/sensors/**
+      - tools/hooks/**
+      - Makefile
+      - infra/**
+      - tools/migrate/migrations/**
+  stop:
+    max_open_proposals: 3
+
+lanes:
+  docs-drift:
+    # Fix docs that no longer match the code: broken links, stale commands, missing index
+    # entries. Picks up issues labelled ynf:docs.
+    enabled: false
+    kind: originate
+    intake:
+      - github.search: 'repo:eyelock/collective is:issue is:open label:"ynf:docs"'
+        every: 1h
+    run:
+      runner: ynh
+      ynh:
+        harness: .
+        base: collective-factory-agent:dev
+        focus: ynf-docs
+        profile: factory
+        auto_approve: edits
+    pr:
+      allowed_paths:
+        - docs/**
+        - "**/*.md"
+      # Never let a run started from an issue's text rewrite agent instructions,
+      # the harness or the ADRs.
+      protected_paths:
+        - CLAUDE.md
+        - AGENTS.md
+        - "**/CLAUDE.md"
+        - "**/AGENTS.md"
+        - .claude/**
+        - .agents/**
+        - docs/architecture/adr/**
+        - .golangci.yml
+        - tools/sensors/**
+        - tools/hooks/**
+        - Makefile
+        - infra/**
+        - tools/migrate/migrations/**
+    when:
+      converged: open_pr
+      ci_failed: { resume_with: ci_output, max: 2, then: escalate }
+      changes_requested: { resume_with: review_comments, max: 2, then: escalate }
+      outcome.stuck: escalate
+      outcome.budget: escalate
+
+  lint-paydown:
+    # Burn down the lint and suppressions baselines one package at a time, without changing
+    # behaviour. Picks up issues labelled ynf:lint.
+    enabled: false
+    kind: originate
+    intake:
+      - github.search: 'repo:eyelock/collective is:issue is:open label:"ynf:lint"'
+        every: 1h
+    run:
+      runner: ynh
+      ynh:
+        harness: .
+        base: collective-factory-agent:dev
+        focus: ynf-lint
+        profile: factory
+        auto_approve: edits
+    pr:
+      allowed_paths:
+        - "**/*.go"
+      protected_paths:
+        - .golangci.yml
+        - tools/sensors/**
+        - tools/hooks/**
+        - Makefile
+        - infra/**
+        - tools/migrate/migrations/**
+        - "**/*_gen.go"
+        - "**/testdata/**"
+    when:
+      converged: open_pr
+      ci_failed: { resume_with: ci_output, max: 2, then: escalate }
+      changes_requested: { resume_with: review_comments, max: 2, then: escalate }
+      outcome.stuck: escalate
+      outcome.budget: escalate

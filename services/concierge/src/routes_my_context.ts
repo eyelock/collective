@@ -1,0 +1,169 @@
+// routes_my_context.ts — ADR-0167: the caller's live-state summary/drill-down,
+// aggregated behind one concierge endpoint so the my_context MCP tool never
+// talks to registry/gateway directly (ADR-0031: RBAC + tenant scoping stay
+// enforced in one place). Registered on the fastify instance by index.ts.
+import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import type { FastifyInstance } from "fastify/types/instance";
+
+export type MyContextArea = "projects" | "tasks" | "reviews" | "consultancies";
+
+const VALID_AREAS: MyContextArea[] = [
+  "projects",
+  "tasks",
+  "reviews",
+  "consultancies",
+];
+
+// fetchJSON is a small best-effort GET — a failed upstream degrades that one
+// area to an empty/zero result rather than failing the whole summary.
+async function fetchJSON(
+  url: string,
+  token: string,
+): Promise<Record<string, unknown> | unknown[] | undefined> {
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return undefined;
+    return await res.json();
+  } catch {
+    return undefined;
+  }
+}
+
+function asArray(body: unknown, key?: string): unknown[] {
+  if (Array.isArray(body)) return body;
+  if (key && body && typeof body === "object") {
+    const v = (body as Record<string, unknown>)[key];
+    if (Array.isArray(v)) return v;
+  }
+  return [];
+}
+
+async function fetchProjects(
+  registryUrl: string,
+  token: string,
+): Promise<unknown[]> {
+  const body = await fetchJSON(`${registryUrl}/v1/projects`, token);
+  return asArray(body, "projects");
+}
+
+async function fetchTasks(
+  gatewayUrl: string,
+  token: string,
+): Promise<unknown[]> {
+  const body = await fetchJSON(`${gatewayUrl}/v1/tickets`, token);
+  return asArray(body);
+}
+
+async function fetchReviews(
+  gatewayUrl: string,
+  token: string,
+): Promise<unknown[]> {
+  const body = await fetchJSON(`${gatewayUrl}/v1/reviews?status=open`, token);
+  return asArray(body, "threads");
+}
+
+async function fetchConsultancies(
+  gatewayUrl: string,
+  token: string,
+): Promise<unknown[]> {
+  const body = await fetchJSON(
+    `${gatewayUrl}/v1/consultancies?status=accepted`,
+    token,
+  );
+  return asArray(body, "engagements");
+}
+
+// fetchCacheTTL resolves the Partner's own my_context cache TTL (ADR-0167
+// §3) so the collective-mcp-side cache (which calls this endpoint on a
+// miss) knows how long to hold the result — defaults to 600s on any failure
+// so a lookup hiccup degrades to the standard default, never to "no cache".
+async function fetchCacheTTL(
+  registryUrl: string,
+  token: string,
+): Promise<number> {
+  const body = await fetchJSON(
+    `${registryUrl}/v1/me/concierge-settings`,
+    token,
+  );
+  const ttl = (body as { context_cache_ttl_seconds?: number })
+    ?.context_cache_ttl_seconds;
+  return typeof ttl === "number" && ttl > 0 ? ttl : 600;
+}
+
+export function registerMyContextRoutes(
+  fastify: FastifyInstance,
+  registryUrl: string,
+  gatewayUrl: string,
+): void {
+  // GET /v1/me/context           → cheap cross-area summary (counts only)
+  // GET /v1/me/context?area=X    → full detail for one area
+  fastify.get<{ Querystring: { area?: string } }>(
+    "/v1/me/context",
+    async (req, reply) => {
+      const area = req.query.area;
+      if (area !== undefined && !VALID_AREAS.includes(area as MyContextArea)) {
+        reply.code(400);
+        return {
+          status: "error",
+          reason: `area must be one of: ${VALID_AREAS.join(", ")}`,
+        };
+      }
+      const token = req.rawToken;
+      // context_cache_ttl_seconds rides along on every response so the
+      // collective-mcp-side cache (the actual long-running holder of this
+      // data, ADR-0167 §3) knows the Partner's configured TTL without a
+      // second round-trip — it's stripped before the MCP tool returns the
+      // result to the model.
+      const ttl = await fetchCacheTTL(registryUrl, token);
+
+      if (area === "projects") {
+        return {
+          area,
+          projects: await fetchProjects(registryUrl, token),
+          context_cache_ttl_seconds: ttl,
+        };
+      }
+      if (area === "tasks") {
+        return {
+          area,
+          tasks: await fetchTasks(gatewayUrl, token),
+          context_cache_ttl_seconds: ttl,
+        };
+      }
+      if (area === "reviews") {
+        return {
+          area,
+          reviews: await fetchReviews(gatewayUrl, token),
+          context_cache_ttl_seconds: ttl,
+        };
+      }
+      if (area === "consultancies") {
+        return {
+          area,
+          consultancies: await fetchConsultancies(gatewayUrl, token),
+          context_cache_ttl_seconds: ttl,
+        };
+      }
+
+      // No area — the cheap summary pass (ADR-0167 §2): counts only, not
+      // full records, fanned out to whichever service owns each area.
+      const [projects, tasks, reviews, consultancies] = await Promise.all([
+        fetchProjects(registryUrl, token),
+        fetchTasks(gatewayUrl, token),
+        fetchReviews(gatewayUrl, token),
+        fetchConsultancies(gatewayUrl, token),
+      ]);
+      return {
+        projects: projects.length,
+        tasks_open: tasks.filter(
+          (t) => (t as { status?: string })?.status !== "done",
+        ).length,
+        reviews_open: reviews.length,
+        consultancies_active: consultancies.length,
+        context_cache_ttl_seconds: ttl,
+      };
+    },
+  );
+}

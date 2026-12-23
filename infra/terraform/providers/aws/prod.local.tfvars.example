@@ -1,0 +1,14 @@
+# Copy to prod.local.tfvars (git-ignored by infra/terraform/.gitignore) and fill in the
+# real values. It is passed EXPLICITLY, after prod.tfvars, so its values win:
+#   tofu plan -var-file=prod.tfvars -var-file=prod.local.tfvars
+# These are the values prod.tfvars keeps out of git as placeholders. A plan without this
+# file fails on the validation in variables.tf instead of planning a replacement of the box.
+
+# The box's public IP the apex/wildcard/c0/c1 A-records point at (see prod.tfvars).
+dns_target_ip = "<box-ip>"
+
+# The subnet the box is pinned to, so the persistent data volume re-attaches (ADR-0112).
+subnet_id = "<subnet-id>"
+
+# The EXACT deploy PUBLIC key, byte-for-byte (contents of ~/.ssh/collective_deploy.pub).
+ssh_public_key = "<ssh-public-key>"

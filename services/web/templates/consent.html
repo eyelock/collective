@@ -1,0 +1,76 @@
+{{define "content"}}
+<hgroup>
+  <h1>Data &amp; consent</h1>
+  <p>What data the platform holds about you, why it is processed, and what you can control.</p>
+</hgroup>
+
+{{/* .Notice → toast (injectFlashes) */}}
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+{{if .Consent}}
+
+{{$held := index .Consent "data_held"}}
+<div class="card"><section>
+  <h2>Data held</h2>
+  <p>The following information is currently associated with your account:</p>
+  <ul>
+    {{if $held}}
+    <li><strong>Interactions:</strong> {{index $held "interaction_count"}} recorded (as requester or agent owner)
+      {{$earliest := index $held "earliest_interaction"}}
+      {{if $earliest}} — earliest {{$earliest}}{{end}}
+    </li>
+    <li><strong>Profile:</strong> {{if index $held "has_profile"}}stored{{else}}not set{{end}}</li>
+    <li><strong>Usage aggregates:</strong> {{if index $held "has_usage_aggregates"}}stored{{else}}none{{end}}</li>
+    {{end}}
+  </ul>
+  <small>All data is held within the collective and is not shared with third parties.</small>
+</section></div>
+
+{{$bases := index .Consent "processing_bases"}}
+{{if $bases}}
+<div class="card"><section>
+  <h2>Processing basis</h2>
+
+  {{range $bases}}
+  {{if index . "mandatory"}}
+  <details>
+    <summary><strong>{{index . "basis"}}</strong> — required</summary>
+    <p>{{index . "description"}}</p>
+    <p><em>This processing is necessary to operate the platform. It cannot be withdrawn while your account is active.</em></p>
+  </details>
+  {{end}}
+  {{end}}
+
+  <h3>Your preferences</h3>
+  <p>You may withdraw consent for the following at any time. Changes take effect immediately.</p>
+
+  <form class="form" method="post" action="/consent">
+    {{range $bases}}
+    {{if not (index . "mandatory")}}
+    {{$basis := index . "basis"}}
+    {{$granted := index . "granted"}}
+    <label class="label">
+      <input type="checkbox" name="basis_{{$basis}}"
+        {{if $granted}}checked{{end}}>
+      <span><strong>{{$basis}}</strong><br>
+      <small>{{index . "description"}}</small></span>
+    </label>
+    {{end}}
+    {{end}}
+
+    <p><button type="submit" class="btn">{{icon "check"}} Save preferences</button></p>
+  </form>
+
+  {{$updated := index $.Consent "last_updated"}}
+  {{if $updated}}<small>Last updated: {{$updated}}</small>{{end}}
+</section></div>
+{{end}}
+
+{{else}}
+<div class="card"><section>
+  <p>Unable to load consent information. Please try again.</p>
+</section></div>
+{{end}}
+{{end}}
+
+{{define "consent.html"}}{{template "base" .}}{{end}}

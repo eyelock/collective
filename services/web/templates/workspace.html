@@ -1,0 +1,115 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <h2>Couldn't load workspace</h2>
+    <section><p>{{.Error}}</p></section>
+  </div>
+{{else}}
+  <hgroup>
+    <h1>{{index .Workspace "display_name"}}</h1>
+    <p>
+      <code>{{.Slug}}</code>
+      &nbsp;·&nbsp;
+      {{if index .Workspace "public"}}<span class="col-pill col-pill-public">Public</span>{{else}}<span class="col-pill col-pill-private">Private</span>{{end}}
+      &nbsp;·&nbsp;
+      Owner: <strong>{{index .Workspace "owner_username"}}</strong>
+    </p>
+    {{if index .Workspace "description"}}
+      <p>{{index .Workspace "description"}}</p>
+    {{end}}
+  </hgroup>
+
+  <section>
+    <h2>Members <span class="badge-secondary col-count">{{len .Members}}</span></h2>
+    <div class="card">
+    <section>
+    {{if .Members}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Username</th><th>Display name</th><th>Role</th></tr></thead>
+        <tbody>
+          {{range .Members}}
+            <tr>
+              <td><code>{{index . "username"}}</code></td>
+              <td>{{index . "display_name"}}</td>
+              <td><span class="col-role col-role-{{index . "role_slug"}}">{{index . "role_name"}}</span></td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else}}
+      <section class="empty"><header><h3>No members.</h3></header></section>
+    {{end}}
+    </section>
+    </div>
+  </section>
+
+  <section>
+    <div class="col-page-header">
+      <h2 style="margin:0">Agents <span class="badge-secondary col-count">{{len .Agents}}</span></h2>
+      <div class="col-page-actions">
+        <button type="button" class="btn-sm" onclick="document.getElementById('create-agent-dialog').showModal()">{{icon "plus"}} New agent</button>
+      </div>
+    </div>
+    <div class="card">
+    <section>
+    {{if .Agents}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Name</th><th>Classification</th><th>Description</th><th></th></tr></thead>
+        <tbody>
+          {{range .Agents}}
+            <tr>
+              <td><code>{{index . "name"}}</code></td>
+              <td><span class="col-classification">{{index . "classification"}}</span></td>
+              <td>{{index . "description"}}</td>
+              <td><a href="/workspace/agents/{{index . "agent_id"}}" class="btn-sm-outline">{{icon "pencil"}} Manage →</a></td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else}}
+      <section class="empty"><header><h3>No agents yet.</h3><p><a href="#" onclick="document.getElementById('create-agent-dialog').showModal(); return false;">Create your first one →</a></p></header></section>
+    {{end}}
+    </section>
+    </div>
+  </section>
+
+  <dialog id="create-agent-dialog" class="dialog" aria-labelledby="create-agent-dialog-title"
+          onclick="if (event.target === this) this.close()">
+    <form class="form" action="/workspace/agents/create" method="post">
+      <header>
+        <h2 id="create-agent-dialog-title">New agent in <code>{{.Slug}}</code></h2>
+      </header>
+      <section>
+        <div class="field">
+          <label class="label" for="agent-name">Name</label>
+          <input class="input" id="agent-name" type="text" name="name" required placeholder="e.g. review-my-css">
+        </div>
+        <div class="field">
+          <label class="label" for="agent-description">Description</label>
+          <textarea class="textarea" data-rich="minimal" id="agent-description" name="description" rows="2" placeholder="What does this agent do?"></textarea>
+        </div>
+        <div class="field">
+          <label class="label" for="agent-system-prompt">System prompt</label>
+          <textarea class="textarea" id="agent-system-prompt" name="system_prompt" rows="4" data-rich placeholder="You are a CSS expert. When asked, give one concise actionable suggestion…"></textarea>
+        </div>
+        <p class="col-panel-help">
+          Created with classification <code>assistant</code> and an empty ACL set (fail-closed —
+          only the owner override applies). Grant access on the agent detail page after creation.
+        </p>
+      </section>
+      <footer>
+        <button type="button" class="btn-ghost" onclick="document.getElementById('create-agent-dialog').close()">{{icon "x"}} Cancel</button>
+        <button type="submit" class="btn">{{icon "plus"}} Create agent</button>
+      </footer>
+      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+    </form>
+  </dialog>
+{{end}}
+{{end}}
+
+{{define "workspace.html"}}{{template "base" .}}{{end}}

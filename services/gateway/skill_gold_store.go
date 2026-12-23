@@ -1,0 +1,342 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// pgxGoldStore is the Postgres-backed goldStore (ADR-0146). SQL covered by
+// E2E, excluded from unit diff-coverage (ADR-0036).
+type pgxGoldStore struct{ pool *pgxpool.Pool }
+
+func (s pgxGoldStore) HasPassingSilver(ctx context.Context, skillID, collectiveID string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM skill_evals
+			WHERE skill_id = $1 AND collective_id = $2 AND kind = 'silver' AND status = 'passed'
+		)`,
+		skillID, collectiveID,
+	).Scan(&ok)
+	return ok, err
+}
+
+func (s pgxGoldStore) GetEnrollment(ctx context.Context, skillID, collectiveID string) (goldEnrollment, []goldTarget, bool, error) {
+	var e goldEnrollment
+	var enrolledAt time.Time
+	err := s.pool.QueryRow(ctx, `
+		SELECT skill_id::text, enrolled_by::text, cadence_days, spend_cap_cents, paused, enrolled_at
+		FROM skill_gold_enrollment WHERE skill_id = $1 AND collective_id = $2`,
+		skillID, collectiveID,
+	).Scan(&e.SkillID, &e.EnrolledBy, &e.CadenceDays, &e.SpendCapCents, &e.Paused, &enrolledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return goldEnrollment{}, nil, false, nil
+	}
+	if err != nil {
+		return goldEnrollment{}, nil, false, err
+	}
+	e.EnrolledAt = enrolledAt.UTC().Format(time.RFC3339)
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT t.id::text, t.vendor, t.model, t.next_check_at,
+		       COALESCE((SELECT status FROM skill_evals se
+		                 WHERE se.skill_id = $1 AND se.kind = 'gold' AND se.vendor = t.vendor AND se.model = t.model
+		                   AND se.status IN ('passed', 'failed')
+		                 ORDER BY se.created_at DESC LIMIT 1), ''),
+		       COALESCE((SELECT (se.benchmark->'run_summary'->'with_skill'->>'pass_rate')::float8 FROM skill_evals se
+		                 WHERE se.skill_id = $1 AND se.kind = 'gold' AND se.vendor = t.vendor AND se.model = t.model
+		                   AND se.status IN ('passed', 'failed')
+		                 ORDER BY se.created_at DESC LIMIT 1), 0),
+		       COALESCE((SELECT se.detail LIKE 'regressed:%' FROM skill_evals se
+		                 WHERE se.skill_id = $1 AND se.kind = 'gold' AND se.vendor = t.vendor AND se.model = t.model
+		                   AND se.status IN ('passed', 'failed')
+		                 ORDER BY se.created_at DESC LIMIT 1), false)
+		FROM skill_gold_targets t
+		WHERE t.skill_id = $1
+		ORDER BY t.added_at`,
+		skillID,
+	)
+	if err != nil {
+		return e, nil, true, err
+	}
+	defer rows.Close()
+	var targets []goldTarget
+	for rows.Next() {
+		var t goldTarget
+		var nextCheck time.Time
+		if err := rows.Scan(&t.ID, &t.Vendor, &t.Model, &nextCheck, &t.LastStatus, &t.LastPassRate, &t.Regressed); err != nil {
+			return e, nil, true, err
+		}
+		t.NextCheckAt = nextCheck.UTC().Format(time.RFC3339)
+		targets = append(targets, t)
+	}
+	return e, targets, true, rows.Err()
+}
+
+func (s pgxGoldStore) Enroll(ctx context.Context, skillID, collectiveID, enrolledBy string, cadenceDays, spendCapCents int, targets []goldTargetInput) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO skill_gold_enrollment (skill_id, collective_id, enrolled_by, cadence_days, spend_cap_cents)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (skill_id) DO UPDATE SET cadence_days = $4, spend_cap_cents = $5, paused = false`,
+		skillID, collectiveID, enrolledBy, cadenceDays, spendCapCents,
+	)
+	if err != nil {
+		return err
+	}
+	for _, t := range targets {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO skill_gold_targets (skill_id, vendor, model)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (skill_id, vendor, model) DO NOTHING`,
+			skillID, t.Vendor, t.Model,
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s pgxGoldStore) PatchEnrollment(ctx context.Context, skillID, collectiveID string, patch goldPatchRequest) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE skill_gold_enrollment SET
+		  paused = COALESCE($3, paused),
+		  cadence_days = COALESCE($4, cadence_days),
+		  spend_cap_cents = COALESCE($5, spend_cap_cents)
+		WHERE skill_id = $1 AND collective_id = $2`,
+		skillID, collectiveID, patch.Paused, patch.CadenceDays, patch.SpendCapCents,
+	)
+	return err
+}
+
+func (s pgxGoldStore) Unenroll(ctx context.Context, skillID, collectiveID string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM skill_gold_enrollment WHERE skill_id = $1 AND collective_id = $2`, skillID, collectiveID)
+	return err
+}
+
+func (s pgxGoldStore) AddTarget(ctx context.Context, skillID, collectiveID, vendor, model string) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO skill_gold_targets (skill_id, vendor, model)
+		SELECT skill_id, $2, $3 FROM skill_gold_enrollment WHERE skill_id = $1 AND collective_id = $4
+		ON CONFLICT (skill_id, vendor, model) DO UPDATE SET vendor = EXCLUDED.vendor
+		RETURNING id::text`,
+		skillID, vendor, model, collectiveID,
+	).Scan(&id)
+	return id, err
+}
+
+func (s pgxGoldStore) RemoveTarget(ctx context.Context, skillID, collectiveID, targetID string) error {
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM skill_gold_targets t USING skill_gold_enrollment e
+		WHERE t.id = $1 AND t.skill_id = $2 AND t.skill_id = e.skill_id AND e.collective_id = $3`,
+		targetID, skillID, collectiveID,
+	)
+	return err
+}
+
+func (s pgxGoldStore) GetTarget(ctx context.Context, skillID, collectiveID, targetID string) (dueTarget, bool, error) {
+	var d dueTarget
+	err := s.pool.QueryRow(ctx, `
+		SELECT t.id::text, t.skill_id::text, e.collective_id::text, e.enrolled_by::text,
+		       t.vendor, t.model, e.cadence_days, e.spend_cap_cents, t.last_content_hash
+		FROM skill_gold_targets t
+		JOIN skill_gold_enrollment e ON e.skill_id = t.skill_id
+		WHERE t.id = $1 AND t.skill_id = $2 AND e.collective_id = $3`,
+		targetID, skillID, collectiveID,
+	).Scan(&d.TargetID, &d.SkillID, &d.CollectiveID, &d.EnrolledBy,
+		&d.Vendor, &d.Model, &d.CadenceDays, &d.SpendCapCents, &d.LastHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dueTarget{}, false, nil
+	}
+	if err != nil {
+		return dueTarget{}, false, err
+	}
+	return d, true, nil
+}
+
+func (s pgxGoldStore) ModelExists(ctx context.Context, vendor, model string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM llm_models WHERE vendor = $1 AND model = $2 AND enabled = true)`,
+		vendor, model,
+	).Scan(&ok)
+	return ok, err
+}
+
+func (s pgxGoldStore) DueTargets(ctx context.Context, now time.Time) ([]dueTarget, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT t.id::text, t.skill_id::text, sk.name, e.collective_id::text, e.enrolled_by::text,
+		       t.vendor, t.model, e.cadence_days, e.spend_cap_cents, t.last_content_hash
+		FROM skill_gold_targets t
+		JOIN skill_gold_enrollment e ON e.skill_id = t.skill_id
+		JOIN skills sk ON sk.id = t.skill_id
+		WHERE NOT e.paused AND t.next_check_at <= $1
+		ORDER BY t.next_check_at`,
+		now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []dueTarget
+	for rows.Next() {
+		var d dueTarget
+		if err := rows.Scan(&d.TargetID, &d.SkillID, &d.SkillName, &d.CollectiveID, &d.EnrolledBy,
+			&d.Vendor, &d.Model, &d.CadenceDays, &d.SpendCapCents, &d.LastHash); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s pgxGoldStore) SkillContentHash(ctx context.Context, skillID, collectiveID string) (string, bool, error) {
+	return fetchSkillContentHash(ctx, s.pool, skillID, collectiveID)
+}
+
+// fetchSkillContentHash reads a skill's current body_encrypted + evals_json
+// and hashes them (skillContentHash / libs/skills.ContentHash). Shared by
+// every writer that stamps a content_hash on its own row (Bronze/Silver/Gold
+// evals, security scans, ADR-0148) and by the grade/shield rollups that
+// compare a stored hash against "right now" — one query, one hash domain,
+// used everywhere so a write-time value is always comparable at read time.
+func fetchSkillContentHash(ctx context.Context, pool *pgxpool.Pool, skillID, collectiveID string) (string, bool, error) {
+	var body []byte
+	var evals []byte
+	err := pool.QueryRow(ctx, `
+		SELECT body_encrypted, COALESCE(evals_json, '{}') FROM skills WHERE id = $1 AND collective_id = $2`,
+		skillID, collectiveID,
+	).Scan(&body, &evals)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return skillContentHash(string(body), json.RawMessage(evals)), true, nil
+}
+
+func (s pgxGoldStore) MarkTargetSkipped(ctx context.Context, targetID, skillID, collectiveID, vendor, model, hash string, cadenceDays int) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `
+		UPDATE skill_gold_targets SET next_check_at = now() + make_interval(days => $2) WHERE id = $1`,
+		targetID, cadenceDays,
+	)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO skill_evals (skill_id, collective_id, kind, status, detail, vendor, model, content_hash)
+		VALUES ($1, $2, 'gold', 'skipped', 'unchanged since last run', $3, $4, $5)`,
+		skillID, collectiveID, vendor, model, hash,
+	)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s pgxGoldStore) MarkTargetRun(ctx context.Context, targetID, newHash string, cadenceDays int) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE skill_gold_targets
+		SET last_content_hash = $2, next_check_at = now() + make_interval(days => $3)
+		WHERE id = $1`,
+		targetID, newHash, cadenceDays,
+	)
+	return err
+}
+
+func (s pgxGoldStore) GoldSpendCents(ctx context.Context, skillID string, since time.Time) (int, error) {
+	var cents float64
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(computed_cost) * 100, 0) FROM llm_usage
+		WHERE skill_id = $1 AND eval_kind = 'gold' AND occurred_at > $2`,
+		skillID, since,
+	).Scan(&cents)
+	return int(cents), err
+}
+
+func (s pgxGoldStore) PreviousGoldPassRate(ctx context.Context, skillID, vendor, model string) (float64, string, bool, error) {
+	var rate float64
+	var status string
+	err := s.pool.QueryRow(ctx, `
+		SELECT status, COALESCE((benchmark->'run_summary'->'with_skill'->>'pass_rate')::float8, 0)
+		FROM skill_evals
+		WHERE skill_id = $1 AND kind = 'gold' AND vendor = $2 AND model = $3 AND status IN ('passed', 'failed')
+		ORDER BY created_at DESC LIMIT 1`,
+		skillID, vendor, model,
+	).Scan(&status, &rate)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// First real run for this target — fall back to the skill's last
+		// passing Silver row, any model (ADR-0146 §5).
+		err2 := s.pool.QueryRow(ctx, `
+			SELECT status, COALESCE((benchmark->'run_summary'->'with_skill'->>'pass_rate')::float8, 0)
+			FROM skill_evals
+			WHERE skill_id = $1 AND kind = 'silver' AND status = 'passed'
+			ORDER BY created_at DESC LIMIT 1`,
+			skillID,
+		).Scan(&status, &rate)
+		if errors.Is(err2, pgx.ErrNoRows) {
+			return 0, "", false, nil
+		}
+		if err2 != nil {
+			return 0, "", false, err2
+		}
+		return rate, status, true, nil
+	}
+	if err != nil {
+		return 0, "", false, err
+	}
+	return rate, status, true, nil
+}
+
+func (s pgxGoldStore) NotifyPartner(ctx context.Context, collectiveID, partnerID, notificationType, preview string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var notifID string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO notifications (collective_id, recipient_kind, recipient_id, notification_type, subject_id, preview)
+		VALUES ($1, 'partner', $2, $3, gen_random_uuid(), $4)
+		RETURNING id::text`,
+		collectiveID, partnerID, notificationType, preview,
+	).Scan(&notifID)
+	if err != nil {
+		return err
+	}
+	// Fan out to every enabled, carrier-bound route (mirrors the notifier's
+	// fanOutChannelDeliveries, ADR-0122 — the notifier's own drainDeliveries
+	// loop polls channel_deliveries regardless of which service inserted it).
+	_, err = tx.Exec(ctx, `
+		INSERT INTO channel_deliveries (notification_id, route_id, status)
+		SELECT $1, dr.id, 'pending'
+		FROM delivery_routes dr
+		WHERE dr.collective_id = $2 AND dr.recipient_kind = 'partner' AND dr.recipient_id = $3
+		  AND dr.enabled = true AND dr.integration_id IS NOT NULL
+		ON CONFLICT (notification_id, route_id) DO NOTHING`,
+		notifID, collectiveID, partnerID,
+	)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

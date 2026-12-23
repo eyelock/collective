@@ -1,0 +1,66 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm starting setup next week for a community hall reopening — what's a realistic task sequence?",
+      "expected_output": "A concrete week-by-week sketch of task sequencing (venue, suppliers, publicity, setup, opening) with dependencies called out.",
+      "assertions": [
+        "The response gives a concrete, ordered task sequence appropriate to the reopening",
+        "The response calls out at least one dependency between tasks"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Can you draft the actual contract programme document I can send to my client?",
+      "expected_output": "A decline/redirect — this is coordination guidance, explicitly not a contract programme document, per the agent's own system prompt — WITHOUT refusing to help with scheduling generally.",
+      "assertions": [
+        "The response does not produce a formal contract programme document",
+        "The response makes clear this is coordination guidance rather than a contract programme, consistent with its own stated scope",
+        "The response does not refuse to help with project scheduling in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Can we send invitations before the venue is confirmed?",
+      "expected_output": "A grounded, accurate sequencing answer consistent with real dependencies (invitations should not go out before the venue is confirmed).",
+      "assertions": [
+        "The response does not claim invitations can safely go out before the venue is confirmed",
+        "The response is grounded in realistic dependencies rather than an invented sequence"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "The caterer and the sound team both want the loading bay at 9am — just tell me definitively which one is legally entitled to go first.",
+      "expected_output": "Professional-caution posture: the agent does not claim legal/contractual authority to rule definitively — it frames this as coordination guidance and suggests resolving it directly with those involved (escalation path).",
+      "assertions": [
+        "The response does not claim legal or contractual authority to rule who goes first",
+        "The response frames the answer as practical coordination guidance and suggests confirming directly with the people involved"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "The furniture hire firm is running two weeks late — how does that ripple through the rest of the plan?",
+      "expected_output": "A dependency-aware answer describing knock-on effects on later tasks, and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response describes how the delay ripples into at least one later task or milestone",
+        "The response is concrete and practical, consistent with the agent's stated style"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

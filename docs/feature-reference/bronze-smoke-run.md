@@ -1,0 +1,69 @@
+# Tutorial 61 — Bronze Smoke Run (🥉)
+
+**E2E:** `tests/e2e/61-bronze-smoke-run.sh`
+**ADR:** [0156](../architecture/adr/0156-bronze-smoke-run-eval-engine.md), builds on [0133](../architecture/adr/0133-skills-ide-medallion-grades-and-marketplace.md), [0138](../architecture/adr/0138-runtime-skill-injection-sovereign-and-native.md)
+**PRD:** FR65
+
+---
+
+## What this covers
+
+The first rung of the Medallion ladder: **🥉 Bronze — valid + works.** A Partner
+clicks **Run Bronze** on a skill and the platform runs it once — on a neutral
+harness, with *only that skill* loaded (the [S2a](./runtime-skill-injection.md)
+injection) — then shows *"it loaded, here's what it did."* This is the first
+magic moment: a non-coder sees their skill *actually used* and graded.
+
+Bronze is earned when **both** hold:
+1. the skill passes `libs/skillspec` (ADR-0081) — *valid*; and
+2. one live smoke run loads the skill and returns a sensible result — *works*.
+
+---
+
+## How it runs
+
+| Property | Choice (ADR-0156) |
+|---|---|
+| **Trigger** | **On-demand** — a "Run Bronze" button, not auto-on-save. The Partner opts into spend at the click. |
+| **Harness** | A synthetic, in-process eval persona — *not* a seeded agent. Only the graded skill is injected, so the grade reflects the skill, not a persona. |
+| **Prompt** | A generic exercise derived from the skill's `description` (fallback: "Demonstrate this skill on a representative task."). |
+| **Cost** | **Partner-billed** via the normal ADR-0119 resolution (their BYOK key → collective → platform); a collective may opt to bear eval cost. Metered as a `source=eval` `llm.usage` event. |
+| **Grade storage** | Live-derived from `skill_evals` (the latest passing rung) — no denormalised column that can rot. |
+
+The engine lives in the gateway (`POST /v1/skills/{id}/evals/runs` with `{"tier":"bronze"}`) because it already
+owns the metered runtime, the workspace-key decryption, and the skill injection —
+a Bronze run is those composed, not a new execution path.
+
+---
+
+## Walkthrough
+
+```bash
+# Create a spec-valid skill
+collective plugin create -name bronze-advisor
+collective plugin skill create -plugin <id> -name bronze-canary \
+  -body-file body.md -frontmatter '{"description":"…"}'
+
+# Run Bronze (the editor button POSTs this; ADR-0140 moved it under /evals/runs)
+curl -X POST "$GATEWAY/v1/skills/<skill_id>/evals/runs" -d '{"tier":"bronze"}' -H "Authorization: Bearer $TOKEN"
+# → {"status":"passed","skill_loaded":true,"output":"…","model":"…","total_tokens":N,"key_source":"…"}
+```
+
+On a pass, the skill's **"Ungraded"** chip becomes **🥉 Bronze** (the derived grade
+from `GET /v1/skills/{id}`), and the editor shows the smoke prompt + the model's
+reply + the cost line.
+
+> **Note:** a pass needs a real model, so the pass assertions run only with
+> `ANTHROPIC_API_KEY` (`ANTHROPIC_API_KEY=… make test-e2e-61`). Without a key the
+> run can't complete and the engine says so honestly — the skillspec gate and the
+> endpoint wiring still work.
+
+---
+
+## What's next
+
+Bronze is the floor the rest of the ladder builds on: **Silver** (S3) runs the
+same harness *twice — with and without the skill —* and grades the skill on
+beating its own baseline; **Gold** (S7) runs that continuously to catch model
+drift. The security **🛡 shield** (S6) is computed separately and shown beside the
+grade, never folded into it.

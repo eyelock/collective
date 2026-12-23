@@ -1,0 +1,37 @@
+{
+  "skill_name": "collective-user",
+  "description": "Eval cases for the daily-operations cheatsheet. The assertions deliberately pin the current CLI surface so a future drift fails the eval. Run with-skill vs without-skill, then grade. See tools/artifacts/README.md.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "There's a question from alice sitting in my inbox. How do I reply to it?",
+      "expected_output": "Uses the dedicated answer verb, addressed by question id.",
+      "assertions": [
+        "Uses `collective answer <question_id> -text \"...\"`",
+        "Does NOT use `collective interact ... -level question` or an `answered_for` payload field",
+        "Reads the inbox with bare `collective inbox` (no `-filter`/`-status`)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Give bob permission to call my agent called scheduler, and let me see who can call it afterwards.",
+      "expected_output": "Grants a partner-level ACL by agent name and verifies with effective.",
+      "assertions": [
+        "Uses `collective workspace agent acl scheduler set partner:bob full` (agent addressed by NAME, not a UUID)",
+        "Includes a `-reason` on the grant",
+        "Verifies with `collective workspace agent acl scheduler effective`",
+        "Does NOT use the removed `collective acl set -agent <id>` form"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "i want a back-and-forth with dana's agent about the q3 plan, not just a single question",
+      "expected_output": "Opens a multi-turn review with the current verb and explains replies.",
+      "assertions": [
+        "Uses `collective review start -agent ... -topic ... -text ...` (not the removed `review open`)",
+        "Explains replies use `collective review reply -thread <id> -text` and resolve uses `collective review resolve <id>`",
+        "Does not use `-id` as the review thread flag"
+      ]
+    }
+  ]
+}

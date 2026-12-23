@@ -1,0 +1,384 @@
+{{define "content"}}
+{{/* Screen 3 — one collaboration, opened (ADR-0073). The spine payload
+     (💬 conversation + ☑ tasks + 🗃 store) in a single view; the two dials
+     (depth, delivery-state) sit in the header; external sync sits quietly at the
+     foot. Pass B: the header dials and the reply box are REAL — they post to
+     /collab/{kind}/{id}/action and /collab/{kind}/{id}/reply (readable URLs;
+     $d.Path builds the {kind}/{id} portion). */}}
+<style>
+  .col-cd-sub { color:var(--pico-muted-color); margin:0.1rem 0 0.6rem; }
+  .col-cd-actions { display:flex; gap:0.5rem; flex-wrap:wrap; margin:0 0 1rem; }
+  .col-cd-actions button { margin:0; }
+  .col-cd-section { margin:1.4rem 0 0; }
+  .col-cd-section-title { font-size:1rem; margin:0 0 0.5rem; }
+  .col-cd-tasks { list-style:none; padding:0; margin:0; border-top:1px solid var(--pico-muted-border-color); }
+  .col-cd-task { display:flex; align-items:center; gap:0.6rem; padding:0.5rem 0.2rem; border-bottom:1px solid var(--pico-muted-border-color); }
+  .col-cd-task-box { flex:0 0 auto; }
+  .col-cd-task-title { flex:1 1 auto; min-width:0; }
+  .col-cd-task-title.is-done { text-decoration:line-through; color:var(--pico-muted-color); }
+  .col-cd-task-assignee { color:var(--pico-muted-color); font-size:var(--col-fs-sm); }
+  .col-cd-docs { list-style:none; padding:0; margin:0; }
+  .col-cd-doc { padding:0.4rem 0.2rem; border-bottom:1px solid var(--pico-muted-border-color); }
+  .col-cd-doc:first-child { border-top:1px solid var(--pico-muted-border-color); }
+  .col-cd-doc-note { color:var(--pico-muted-color); font-size:var(--col-fs-sm); }
+  .col-cd-sync { margin-top:1.5rem; padding-top:0.8rem; border-top:1px solid var(--pico-muted-border-color); color:var(--pico-muted-color); }
+  .col-cd-sync code { font-size:var(--col-fs-sm); }
+  .col-home-faded { color:var(--pico-muted-color); }
+</style>
+
+{{$d := .Detail}}
+
+<hgroup>
+  <p style="margin:0"><a href="/" class="col-home-faded">← back</a></p>
+  <h1 style="margin:0.2rem 0 0">{{$d.Title}}</h1>
+  <p class="col-cd-sub">
+    {{with $d.Parties}}{{.}}{{else}}you{{end}}
+    {{with $d.Depth}} · {{.}}{{end}}
+    {{with $d.State}} · {{.}}{{end}}
+  </p>
+</hgroup>
+
+{{/* Header dials — REAL working forms (Pass B), posting to
+     /collab/{kind}/{id}/action. Task gets a status name-select + Promote (if draft) +
+     Close; review gets Resolve; consultancy gets Accept/Decline (if pending) +
+     Resolve. The status dial is a NAME <select> (never a UUID), per ADR-0073. */}}
+<div class="col-cd-actions" role="group" aria-label="Collaboration actions">
+  {{if $d.CanStatus}}
+    <form method="post" action="/collab/{{$d.Path}}/action" class="form col-cd-action-form">
+      <input type="hidden" name="action" value="status">
+      <label for="col-cd-status" class="col-home-faded" style="margin:0;">status:</label>
+      <select class="select" id="col-cd-status" name="status" onchange="this.form.submit()" style="margin:0;width:auto;">
+        <option value="todo"{{if eq $d.Status "todo"}} selected{{end}}>todo</option>
+        <option value="in_progress"{{if eq $d.Status "in_progress"}} selected{{end}}>in progress</option>
+        <option value="blocked"{{if eq $d.Status "blocked"}} selected{{end}}>blocked</option>
+        <option value="done"{{if eq $d.Status "done"}} selected{{end}}>done</option>
+      </select>
+      <noscript><button type="submit" class="btn-sm">{{icon "check"}} Set</button></noscript>
+    </form>
+    {{if $d.IsDraft}}
+      <form class="form" method="post" action="/collab/{{$d.Path}}/action" style="margin:0;">
+        <input type="hidden" name="action" value="promote">
+        <button type="submit" class="btn-sm">{{icon "plus"}} Promote</button>
+      </form>
+    {{end}}
+    <form class="form" method="post" action="/collab/{{$d.Path}}/action" style="margin:0;">
+      <input type="hidden" name="action" value="close">
+      <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Close</button>
+    </form>
+  {{end}}
+
+  {{if $d.CanAccept}}
+    <form class="form" method="post" action="/collab/{{$d.Path}}/action" style="margin:0;">
+      <input type="hidden" name="action" value="accept">
+      <button type="submit" class="btn-sm">{{icon "check"}} Accept</button>
+    </form>
+    <form class="form" method="post" action="/collab/{{$d.Path}}/action" style="margin:0;">
+      <input type="hidden" name="action" value="decline">
+      <button type="submit" class="btn-sm-destructive">{{icon "x"}} Decline</button>
+    </form>
+  {{end}}
+
+  {{if $d.CanResolve}}
+    <form class="form" method="post" action="/collab/{{$d.Path}}/action" style="margin:0;">
+      <input type="hidden" name="action" value="resolve">
+      <button type="submit" class="btn-sm">{{icon "check"}} Resolve</button>
+    </form>
+  {{end}}
+</div>
+
+{{/* Project (and any other kind) still carries presentational future affordances. */}}
+{{if and $d.Actions (not $d.CanStatus) (not $d.CanResolve)}}
+<div class="col-cd-actions" role="group" aria-label="Coming soon">
+  {{range $d.Actions}}
+    <button type="button" class="btn-sm-outline" disabled title="Coming soon">{{.}}</button>
+  {{end}}
+</div>
+{{end}}
+
+{{/* ADR-0074 lineage strip — the deepen-in-place chain made visible. A review
+     that started from an ask shows its provenance; once graduated it shows the
+     forward link; a not-yet-graduated review offers the "propose a consultancy"
+     step; a consultancy renders its full recorded lineage. */}}
+{{if or $d.HasProvenance $d.HasForward $d.HasGraduate $d.HasLineage}}
+{{if ne $d.Kind "ask"}}
+<aside class="col-panel" aria-label="How this collaboration deepened" style="margin:0 0 1rem">
+  {{if $d.HasProvenance}}{{with $d.Provenance}}<p style="margin:0 0 0.4rem">↩ <a href="{{.Href}}">{{.Label}}</a></p>{{end}}{{end}}
+  {{if $d.HasLineage}}
+  <ol style="margin:0;padding-left:1.1rem">
+    {{range $d.Lineage}}<li>{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}
+  </ol>
+  {{end}}
+  {{if $d.HasForward}}{{with $d.Forward}}<p style="margin:0.4rem 0 0"><a href="{{.Href}}">{{.Label}}</a></p>{{end}}{{end}}
+  {{if $d.HasGraduate}}{{with $d.Graduate}}
+  <p style="margin:0.5rem 0 0"><a href="{{.Href}}" class="btn-sm" role="button">{{icon "plus"}} Propose a consultancy from this thread</a></p>
+  {{end}}{{end}}
+</aside>
+{{end}}
+{{end}}
+
+{{range .Notes}}<div class="card"><section><p class="col-home-faded">{{.}}</p></section></div>{{end}}
+
+{{/* 💬 Conversation */}}
+<section class="col-cd-section">
+  <h3 class="col-cd-section-title">💬 Conversation</h3>
+  {{if $d.HasConversation}}
+    {{range $d.Conversation}}
+      <article class="col-turn">
+        <div>
+          <span class="col-turn-author"><code>{{with .Author}}{{.}}{{else}}—{{end}}</code></span>
+          {{with .When}}<span class="col-turn-time">{{.}}</span>{{end}}
+        </div>
+        {{/* Conversation bodies are markdown by construction — agent answers and
+             every rich-text input produce it — so render them like the Concierge
+             drawer does, not as escaped plain text. */}}
+        <div class="col-turn-body">{{.Body | markdown}}</div>
+      </article>
+    {{end}}
+  {{else}}
+    <section class="empty"><header><h3>No conversation here yet.</h3></header></section>
+  {{end}}
+  {{/* Reply box — REAL (Pass B). Posts to /collab/{kind}/{id}/reply, dispatched
+       by the kind (ticket comment / discussion message / review or consultancy
+       turn). A multi-line <textarea data-rich="minimal"> per the global rich-text
+       rule (ADR-0073). Questions are answered by the agent, so their box is
+       labelled, not faked. */}}
+  {{/* AI safeguards (FR35–37) — the disclosures the consumer saw when an agent
+       answered (ADR-0074 ask detail). Reuses the .col-concierge-safeguards block
+       shipped in PR #125 so the owner sees exactly what their agent disclosed. */}}
+  {{if $d.HasSafeguards}}
+    {{with $d.Safeguards}}
+    <aside class="col-concierge-safeguards" aria-label="AI safeguards" style="margin-top:0.8rem">
+      {{if .AIDeclaration}}<p class="col-concierge-ai-decl">⚠️ {{.AIDeclaration}}</p>{{end}}
+      {{if .GuidanceDisclaimer}}<p>{{.GuidanceDisclaimer}}</p>{{end}}
+      {{if .Escalation}}<p>{{.Escalation}}</p>{{end}}
+    </aside>
+    {{end}}
+  {{end}}
+  {{if $d.HasAnswerBox}}
+  {{/* D1 — the question answer box. This question was asked of an agent at the
+       `question` engagement level but is answered by the TARGET Partner (the
+       caller). A real rich-text answer posts to /collab/question/{id}/answer →
+       gateway /v1/answer; the page re-renders with the answer in the thread. */}}
+  <form method="post" action="/collab/question/{{$d.AnswerID}}/answer" class="form col-panel" style="margin-top:0.8rem">
+    <p style="margin:0 0 0.4rem"><strong>Your turn to answer.</strong> This was asked of your agent — reply in your own words.</p>
+    <div class="field">
+      <label class="label" for="collab-answer">Your answer</label>
+      <textarea class="textarea" data-rich="minimal" id="collab-answer" name="answer" rows="3" required
+                placeholder="Write your answer…"></textarea>
+    </div>
+    <button type="submit" class="btn-sm">{{icon "send"}} Send answer</button>
+  </form>
+  {{else if $d.CanReply}}
+  <form method="post" action="/collab/{{$d.Path}}/reply" class="form col-panel" style="margin-top:0.8rem">
+    <div class="field">
+      <label class="label" for="collab-reply">Reply</label>
+      <textarea class="textarea" data-rich="minimal" id="collab-reply" name="text" rows="3" required
+                placeholder="Reply…"></textarea>
+    </div>
+    <button type="submit" class="btn">{{icon "send"}} Reply</button>
+  </form>
+  {{else}}
+  {{/* No reply from here: a single status line, not a disabled fake input.
+       Empty ReplyNote renders nothing (e.g. the asker's ask view, where the
+       handoff box below is the real affordance). */}}
+  {{with $d.ReplyNote}}
+  <p class="col-home-faded" style="margin-top:0.8rem;font-size:var(--col-fs-sm)">{{.}}</p>
+  {{end}}
+  {{end}}
+  {{/* ADR-0074 — the agent→human handoff, from either side. The asker gets
+       "Continue this with <owner>"; the owner gets the step-in framing. Both
+       open a review linked back to this ask. Once the dial has turned, the
+       action is gone and a forward link ("↪ Continued with <name> →") takes its
+       place — the deepest rung represents the chain. */}}
+  {{if $d.HasHandoff}}
+    {{with $d.Handoff}}
+    <form method="post" action="/collab/ask/{{.AskID}}/handoff" class="form col-panel" style="margin-top:0.8rem">
+      {{if .Owner}}
+      <p style="margin:0 0 0.4rem"><strong>Want to follow up personally?</strong> {{.With}} asked your agent — step in and continue it with them directly.</p>
+      <div class="field">
+        <label class="label" for="handoff-message">Your message</label>
+        <textarea class="textarea" data-rich="minimal" id="handoff-message" name="message" rows="3"
+                  placeholder="What would you like to say to {{.With}}?"></textarea>
+      </div>
+      {{else}}
+      <p style="margin:0 0 0.4rem"><strong>Not sure about this answer?</strong> Continue it with {{.With}} — they own the agent that replied.</p>
+      <div class="field">
+        <label class="label" for="handoff-message">Your message</label>
+        <textarea class="textarea" data-rich="minimal" id="handoff-message" name="message" rows="3"
+                  placeholder="What would you like to ask {{.With}}?"></textarea>
+      </div>
+      {{end}}
+      <button type="submit" class="btn-sm">Continue this with {{.With}}</button>
+    </form>
+    {{end}}
+  {{else if $d.HasProvenance}}
+    {{with $d.Provenance}}
+    <p style="margin-top:0.8rem"><a href="{{.Href}}">{{.Label}}</a></p>
+    {{end}}
+  {{end}}
+</section>
+
+{{/* ☑ Tasks */}}
+<section class="col-cd-section">
+  <h3 class="col-cd-section-title">☑ Tasks</h3>
+  {{if $d.HasTasks}}
+    <ul class="col-cd-tasks">
+      {{range $d.Tasks}}
+        <li class="col-cd-task">
+          <span class="col-cd-task-box" aria-hidden="true">{{if eq .State "done"}}☑{{else}}☐{{end}}</span>
+          <span class="col-cd-task-title {{if eq .State "done"}}is-done{{end}}">{{.Title}}</span>
+          {{with .Assignee}}<span class="col-cd-task-assignee">{{.}}</span>{{end}}
+          <span class="col-cd-task-state">{{statusPill .State}}</span>
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <section class="empty"><header><h3>No tasks here yet.</h3></header></section>
+  {{end}}
+
+  {{/* Add a task linked to this collaboration (ADR-0073). Posts to
+       /collab/{kind}/{id}/task → a gateway ticket with source_kind/source_id, so
+       it lands in this list. Rich-text body + name-picker assignee (no UUIDs),
+       the same convention as Start something. */}}
+  {{if $d.CanAddTask}}
+  <details class="col-panel" style="margin-top:0.8rem">
+    <summary><strong>+ Add task</strong> · spin off follow-up work from this {{$d.Kind}}</summary>
+    <form class="form" method="post" action="/collab/{{$d.Path}}/task" style="margin-top:0.6rem">
+      <div class="field">
+        <label class="label" for="task-title">Title</label>
+        <input class="input" id="task-title" type="text" name="title" required placeholder="What needs doing?">
+      </div>
+      <div class="field">
+        <label class="label" for="task-body">Details</label>
+        <textarea class="textarea" id="task-body" data-rich="minimal" name="body" rows="3" required placeholder="Describe the task…"></textarea>
+      </div>
+      <div class="field">
+        <label class="label" for="task-assignee">Assignee</label>
+        <select class="select" id="task-assignee" name="assignee">
+          <option value="">— optional —</option>
+          {{if .People}}<optgroup label="People">{{range .People}}<option value="partner:{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}
+          {{if .Agents}}<optgroup label="Agents">{{range .Agents}}<option value="agent:{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}
+        </select>
+      </div>
+      <button type="submit" class="btn-sm">{{icon "plus"}} Add task</button>
+    </form>
+  </details>
+  {{end}}
+</section>
+
+{{/* 🗃 Store (ADR-0079) — shared material bound to this collaboration. Party-
+     visible: bound stores' readable items + items referenced into the thread.
+     Owners get the bind/reference controls (pick a store / item BY NAME). A
+     non-party simply sees no section (silent denial). */}}
+{{if or $d.HasStore $d.HasStoreBind}}
+<section class="col-cd-section">
+  <h3 class="col-cd-section-title">🗃 Store</h3>
+  {{if $d.HasStore}}
+    {{with $d.Store}}
+    {{range .Stores}}
+      <p style="margin:0.4rem 0 0.2rem"><strong>{{.Name}}</strong>
+        <span class="col-home-faded">· {{if eq .Backend "github-repo"}}GitHub repo{{else}}native{{end}}</span></p>
+      {{if .Items}}
+      <ul class="col-cd-docs">
+        {{range .Items}}
+        <li class="col-cd-doc">
+          {{if eq .Kind "link"}}🔗 <a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a>
+          {{else}}📄 <a href="/workspace/stores/{{.StoreID}}/items/{{.ItemID}}/download">{{.Title}}</a>{{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="col-empty"><em>(empty)</em></p>{{end}}
+    {{end}}
+    {{if .Items}}
+      <p style="margin:0.6rem 0 0.2rem" class="col-home-faded">Referenced items</p>
+      <ul class="col-cd-docs">
+        {{range .Items}}
+        <li class="col-cd-doc">
+          {{if eq .Kind "link"}}🔗 <a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a>
+          {{else}}📄 <a href="/workspace/stores/{{.StoreID}}/items/{{.ItemID}}/download">{{.Title}}</a>{{end}}
+        </li>
+        {{end}}
+      </ul>
+    {{end}}
+    {{end}}
+  {{else}}
+    <section class="empty"><header><h3>Nothing shared here yet.</h3></header></section>
+  {{end}}
+
+  {{/* Owner-only bind/reference controls — pick a store or a single item BY NAME
+       (never a UUID). The store-grain form binds the whole store; the item-grain
+       form references one item. Both post to /collab/{kind}/{id}/store/bind. */}}
+  {{if $d.HasStoreBind}}
+  {{with $d.StoreBind}}
+  <details class="col-panel" style="margin-top:0.8rem">
+    <summary><strong>+ Share a store</strong> · let the other party read its items</summary>
+    <form class="form" method="post" action="/collab/{{$d.Path}}/store/bind" style="margin-top:0.6rem">
+      <input type="hidden" name="grain" value="store">
+      <input type="hidden" name="context_kind" value="{{.ContextKind}}">
+      <input type="hidden" name="context_id" value="{{.ContextID}}">
+      <div class="field">
+        <label class="label" for="bind-store-id">Store</label>
+        <select class="select" id="bind-store-id" name="store_id" required>
+          {{range .MyStores}}<option value="{{.StoreID}}">{{.Name}}</option>{{end}}
+        </select>
+      </div>
+      <button type="submit" class="btn-sm">{{icon "plus"}} Share store</button>
+    </form>
+  </details>
+  <details class="col-panel" style="margin-top:0.5rem">
+    <summary><strong>+ Reference one item</strong> · share a single file or link</summary>
+    <form class="form" method="post" action="/collab/{{$d.Path}}/store/bind" style="margin-top:0.6rem">
+      <input type="hidden" name="grain" value="item">
+      <input type="hidden" name="context_kind" value="{{.ContextKind}}">
+      <input type="hidden" name="context_id" value="{{.ContextID}}">
+      <div class="field">
+        <label class="label" for="ref-store-id">Store</label>
+        <select class="select" id="ref-store-id" name="store_id" required onchange="colStoreItemPick(this)">
+          {{range $si, $st := .MyStores}}<option value="{{$st.StoreID}}" data-store="{{$si}}">{{$st.Name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="col-bind-item">Item</label>
+        <select class="select" id="col-bind-item" name="item_id" required>
+          {{range (index .MyStores 0).Items}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <button type="submit" class="btn-sm">{{icon "plus"}} Reference item</button>
+    </form>
+    <script type="application/json" id="col-store-items">{{storeItemsJSON .MyStores}}</script>
+    <script>
+      function colStoreItemPick(sel){
+        var data = JSON.parse(document.getElementById('col-store-items').textContent || '[]');
+        var idx = sel.selectedIndex, items = (data[idx]||[]), out = document.getElementById('col-bind-item');
+        out.innerHTML = '';
+        items.forEach(function(it){ var o=document.createElement('option'); o.value=it.value; o.textContent=it.label; out.appendChild(o); });
+      }
+    </script>
+  </details>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{/* ⤴ synced foot — quiet external bindings. */}}
+{{if $d.HasSync}}
+<div class="col-cd-sync">
+  ⤴ synced: {{range $i, $s := $d.Sync}}{{if $i}} · {{end}}<code>{{$s}}</code>{{end}}
+</div>
+{{end}}
+{{/* External integrations — the SAME shared panel forum pages render (always
+     the final section of a detail page): bind this task to GitHub Issues /
+     JIRA via the instance picker. The gateway enforces the ticket-write gate
+     + lender rule on post (ADR-0087 §5); binding auto-promotes a draft. */}}
+{{if eq $d.Kind "task"}}
+  {{template "external_integrations" (dict
+      "Bindings"     $d.Bindings
+      "Integrations" $d.Integrations
+      "Spine"        "tasks"
+      "CanManage"    true
+      "CreateAction" (printf "/tickets/%s/bindings" $d.TaskUUID)
+      "DeleteBase"   "/bindings/task"
+      "Return"       (printf "/collab/task/%s" $d.TaskUUID))}}
+{{end}}
+{{end}}
+{{define "collab.html"}}{{template "base" .}}{{end}}

@@ -1,0 +1,46 @@
+# Opt-in log-shipping overlay — ADR-0125 Support·Observe.
+#
+# Adds a Fluent Bit sidecar that ships a COPY of container + host-script logs to
+# CloudWatch Logs, so the observe roles read box logs with NO box access and no
+# secret exposure. The base stack keeps its json-file driver, so `docker logs`
+# and the deploy.sh failure diagnostics are unaffected — this only ADDS a shipper.
+#
+# Auth: the box INSTANCE ROLE over IMDS (hop limit 2, already set in compose's
+# host for pgBackRest) — there are NO static keys here.
+#
+# Enable:
+#   1. Apply the Terraform with enable_log_shipping = true (creates the CloudWatch
+#      log group + the box's write grant — infra/terraform/.../cloudwatch.tf).
+#   2. In /etc/collective/env add this overlay to the layering list:
+#        COLLECTIVE_COMPOSE_OVERLAY=/opt/collective/compose.observability.yml
+#      (deploy.sh + autoupdate.sh read it; render-config preserves operator knobs.)
+#   3. For a non-us-east-1 box also set AWS_REGION / COLLECTIVE_LOG_GROUP there.
+#
+# NOTE: YAML anchors from compose.yml (*restart/*logging) are not visible in an
+# overlay file, so the values are written out here.
+
+services:
+  log-shipper:
+    image: amazon/aws-for-fluent-bit:stable
+    restart: unless-stopped
+    environment:
+      # Defaults suit the us-east-1 prod box; override in the env-file otherwise.
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      COLLECTIVE_LOG_GROUP: ${COLLECTIVE_LOG_GROUP:-/collective/prod/box}
+    volumes:
+      # The Docker json-file logs (all containers) + the host script logs, read-only.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/log/collective:/var/log/collective:ro
+      # The shipped config (infra/prod/fluent-bit → /opt/collective/fluent-bit).
+      - ./fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./fluent-bit/parsers.conf:/fluent-bit/etc/parsers.conf:ro
+      # Tail-offset DB so a restart doesn't re-ship every log from the top.
+      - fluentbit-state:/var/fluentbit
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+volumes:
+  fluentbit-state:

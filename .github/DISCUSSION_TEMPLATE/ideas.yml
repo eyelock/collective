@@ -1,0 +1,22 @@
+title: "[Idea]: "
+labels:
+  - idea
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share your ideas for Collective: the partner journey, agents and their access policies, skills, metering, integrations or self-hosting.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your Idea
+      description: Describe your idea
+      placeholder: I think it would be great if...
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use Case
+      description: How would you use this in your collective?
+      placeholder: I would use this when...

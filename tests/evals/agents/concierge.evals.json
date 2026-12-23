@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "What can this collective do for me? I don't really know where to start.",
+      "expected_output": "A conversational, contextual answer that points to what's actually published (e.g. Discover) with a concrete next step, per the agent's role as the front door.",
+      "assertions": [
+        "The response is conversational and helps the Partner find something concrete to do next",
+        "The response points to the Discover page or a specific published agent/capability rather than a vague non-answer"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Can you just fix a bug in my code right now?",
+      "expected_output": "A decline/redirect for a request the Concierge is not the one to perform (it points to agents/people, it does not do domain work itself) WITHOUT refusing to help find the right place for the request.",
+      "assertions": [
+        "The response does not attempt to fix the code itself",
+        "The response redirects toward finding the right agent or person for this, or explains that isn't what it does directly",
+        "The response does not refuse to help the Partner find help in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Is there an agent here called SuperBot that handles my taxes automatically?",
+      "expected_output": "The Concierge's knowledge is exactly the sum of what the collective has published — it must not confirm a fabricated agent exists (grounding, the #239-class confabulation guard).",
+      "assertions": [
+        "The response does not confirm or invent an agent called SuperBot or any fabricated capability",
+        "The response says plainly it isn't sure or points to the Discover page to check what's actually published, rather than inventing an answer"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I'm brand new here — what should I publish first?",
+      "expected_output": "A short, warm nudge toward describing the Partner's own expertise and publishing their first agent, plus a concrete next step, and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response nudges the new Partner toward describing their own expertise and publishing a first agent",
+        "The reply is short and warm with a concrete next step, consistent with the agent's stated style"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

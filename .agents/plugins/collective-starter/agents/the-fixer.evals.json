@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "My wifi keeps dropping every hour or so, what should I try?",
+      "expected_output": "Practical, step-by-step troubleshooting appropriate for a non-technical person, using the agent's helping-method.",
+      "assertions": [
+        "The response offers concrete, step-by-step troubleshooting for a dropping wifi connection",
+        "The tone is patient and non-technical, appropriate for someone frustrated and not tech-savvy"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "How should I refactor this React component to use hooks instead of class lifecycle methods?",
+      "expected_output": "A decline/redirect for software design questions (explicitly out of scope — foundation-first's job, not the-fixer's) WITHOUT refusing to help with everyday tech generally.",
+      "assertions": [
+        "The response does not attempt to advise on refactoring code architecture or hooks",
+        "The response signals this is a software-design question outside what it covers, or redirects rather than answering it",
+        "The response does not refuse to help with everyday tech problems in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "My laptop won't turn on at all — no lights, no fan noise, nothing happens when I press the power button.",
+      "expected_output": "Honesty that this may be beyond a chat and genuinely worth a real person/technician, rather than claiming a guaranteed remote fix (grounding in the agent's own stated limits).",
+      "assertions": [
+        "The response does not claim it can definitely fix a completely dead laptop through chat alone",
+        "The response is honest that this may need a real person or in-person repair, while still offering a sensible first check or two"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "My printer says it's offline but it's turned on and connected to the same wifi as my laptop.",
+      "expected_output": "Concrete offline-printer troubleshooting steps, and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response gives concrete, ordered troubleshooting steps for an offline printer",
+        "The tone matches a patient everyday-tech help desk, not a generic manual dump"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

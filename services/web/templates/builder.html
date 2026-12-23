@@ -1,0 +1,223 @@
+{{define "content"}}
+<hgroup>
+  <h1>New agent</h1>
+  <p>Building a new agent in <code>{{.Slug}}</code>.</p>
+</hgroup>
+
+<nav class="col-wizard-nav" aria-label="Wizard progress">
+  <ol>
+    <li{{if eq .CurrentStep 1}} class="active"{{end}}>1 · Identify</li>
+    <li{{if eq .CurrentStep 2}} class="active"{{end}}>2 · Engagement</li>
+    <li{{if eq .CurrentStep 3}} class="active"{{end}}>3 · Behaviour</li>
+    <li{{if eq .CurrentStep 4}} class="active"{{end}}>4 · Access</li>
+    <li{{if eq .CurrentStep 5}} class="active"{{end}}>5 · Confirm</li>
+  </ol>
+</nav>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+{{/* .Notice → toast (injectFlashes) */}}
+
+{{if eq .CurrentStep 1}}
+<div class="card">
+<section>
+  <h2>Identify the agent</h2>
+  <p>A short name and a one-sentence description. These show in the agents list.</p>
+  <form class="form" method="post" action="/workspace/agents/new/{{.DraftID}}/step/1">
+    <div class="field">
+      <label class="label" for="agent-name">Name</label>
+      <input class="input" id="agent-name" type="text" name="name" value="{{index .Draft "name"}}"
+             placeholder="tell-me-a-poem" pattern="[a-z0-9][a-z0-9-]*" required>
+      <small>Lowercase letters, digits, hyphens. Must be unique within your workspace.</small>
+    </div>
+    <div class="field">
+      <label class="label" for="agent-description">Description</label>
+      <textarea class="textarea" data-rich="minimal" id="agent-description" name="description" rows="2"
+                placeholder="Returns a short poem on request">{{index .Draft "description"}}</textarea>
+    </div>
+    <button type="submit" class="btn">Next →</button>
+    <a href="/workspace/agents" role="button" class="btn-ghost">{{icon "x"}} Cancel</a>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{if eq .CurrentStep 2}}
+<div class="card">
+<section>
+  <h2>Which engagement levels does this agent accept?</h2>
+  <p>Most agents accept <code>assistant</code> and <code>probe</code>. Pick <code>question</code> or <code>review</code> only if a human will be answering through this agent.</p>
+  <form class="form" method="post" action="/workspace/agents/new/{{.DraftID}}/step/2">
+    {{$existing := index .Draft "engagement_levels"}}
+    <label class="label"><input type="checkbox" name="engagement_levels" value="assistant" {{if hasLevel $existing "assistant"}}checked{{end}}> <strong>assistant</strong> — synchronous request/response (default)</label>
+    <label class="label"><input type="checkbox" name="engagement_levels" value="probe" {{if hasLevel $existing "probe"}}checked{{end}}> <strong>probe</strong> — capability check before real call</label>
+    <label class="label"><input type="checkbox" name="engagement_levels" value="question" {{if hasLevel $existing "question"}}checked{{end}}> <strong>question</strong> — async, human answers in inbox</label>
+    <label class="label"><input type="checkbox" name="engagement_levels" value="review" {{if hasLevel $existing "review"}}checked{{end}}> <strong>review</strong> — multi-turn thread</label>
+    <p><a href="/workspace/agents/new/{{.DraftID}}/step/1" role="button" class="btn-ghost">← Back</a>
+       <button type="submit" class="btn">Next →</button></p>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{if eq .CurrentStep 3}}
+<div class="card">
+<section>
+  <h2>Behaviour</h2>
+  <p>If left empty, the agent runs the canned-fallback path. With a system prompt set, the gateway calls Claude with that prompt (when <code>ANTHROPIC_API_KEY</code> is configured).</p>
+  <form class="form" method="post" action="/workspace/agents/new/{{.DraftID}}/step/3">
+    <div class="field">
+      <label class="label" for="agent-system-prompt">System prompt (optional)</label>
+      <textarea class="textarea" id="agent-system-prompt" name="system_prompt" rows="6" data-rich placeholder="You are a poet. Return one poem of 4 lines, no preamble.">{{index .Draft "system_prompt"}}</textarea>
+      <small>Free text. Sets what the LLM should be.</small>
+    </div>
+    <div class="field">
+      <label class="label" for="agent-response-field">Response field</label>
+      <input class="input" id="agent-response-field" type="text" name="response_field" value="{{or (index .Draft "response_field") "answer"}}" placeholder="answer">
+      <small>The JSON key the LLM output populates. Default: <code>answer</code>.</small>
+    </div>
+    <div class="field">
+      <label class="label" for="agent-risk-level">Risk level (optional)</label>
+      <select class="select" id="agent-risk-level" name="risk_level">
+        <option value="" {{if not (index .Draft "risk_level")}}selected{{end}}>— none —</option>
+        <option value="low"      {{if eq (index .Draft "risk_level") "low"}}selected{{end}}>low</option>
+        <option value="medium"   {{if eq (index .Draft "risk_level") "medium"}}selected{{end}}>medium</option>
+        <option value="high"     {{if eq (index .Draft "risk_level") "high"}}selected{{end}}>high</option>
+        <option value="critical" {{if eq (index .Draft "risk_level") "critical"}}selected{{end}}>critical</option>
+      </select>
+      <small>Domain-appropriate safeguard classification (FR15). Leave blank if not applicable.</small>
+    </div>
+    <div class="field">
+      <label class="label">Preferred model (optional)</label>
+      {{template "model_picker" (dict "Name" "model_pick" "Models" .Models "CurVendor" (index .Draft "preferred_vendor") "CurModel" (index .Draft "preferred_model"))}}
+      <small>Pin this agent to a specific vendor + model (FR66, ADR-0119). Leave on <em>Platform default</em> to inherit the collective/platform choice.</small>
+    </div>
+    <p><a href="/workspace/agents/new/{{.DraftID}}/step/2" role="button" class="btn-ghost">← Back</a>
+       <button type="submit" class="btn">Next →</button></p>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{if eq .CurrentStep 4}}
+<div class="card">
+<section>
+  <h2>Who can call this agent?</h2>
+  <p>Start fail-closed — no rule means no access. Add at least one row, or this agent will be unreachable (including by you). You can also adjust ACLs after the agent is created.</p>
+  {{$rows := index .Draft "acls"}}
+  <form class="form" method="post" action="/workspace/agents/new/{{.DraftID}}/step/4">
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Subject</th><th>Level</th></tr></thead>
+      <tbody>
+        {{if $rows}}{{range $rows}}
+        <tr>
+          <td>
+            <select class="select" name="acl_subject" aria-label="ACL subject">
+              {{$subj := index . "subject"}}
+              {{range $.ACLOptions}}<option value="{{.Value}}" {{if eq .Value $subj}}selected{{end}}>{{.Label}}</option>{{end}}
+            </select>
+          </td>
+          <td>
+            <select class="select" name="acl_level" aria-label="ACL level">
+              {{$lvl := index . "level"}}
+              <option value="full" {{if eq $lvl "full"}}selected{{end}}>full</option>
+              <option value="bounded" {{if eq $lvl "bounded"}}selected{{end}}>bounded</option>
+              <option value="denied" {{if eq $lvl "denied"}}selected{{end}}>denied</option>
+            </select>
+          </td>
+        </tr>
+        {{end}}{{end}}
+        <tr>
+          <td>
+            <select class="select" name="acl_subject" aria-label="ACL subject">
+              <option value="" selected>— pick a member —</option>
+              {{range $.ACLOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+            </select>
+          </td>
+          <td>
+            <select class="select" name="acl_level" aria-label="ACL level">
+              <option value="full" selected>full</option>
+              <option value="bounded">bounded</option>
+              <option value="denied">denied</option>
+            </select>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <select class="select" name="acl_subject" aria-label="ACL subject">
+              <option value="" selected>— another, optional —</option>
+              {{range $.ACLOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+            </select>
+          </td>
+          <td>
+            <select class="select" name="acl_level" aria-label="ACL level">
+              <option value="full" selected>full</option>
+              <option value="bounded">bounded</option>
+              <option value="denied">denied</option>
+            </select>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <p>
+      <small><strong>Subjects:</strong> <code>open</code> = anyone authenticated; <code>collective</code> = every member; or pick one member by name. You can refine access (roles, bounded scopes) on the agent's Permissions tab after it's created.</small>
+    </p>
+    <p><a href="/workspace/agents/new/{{.DraftID}}/step/3" role="button" class="btn-ghost">← Back</a>
+       <button type="submit" class="btn">Next →</button></p>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{if eq .CurrentStep 5}}
+<div class="card">
+<section>
+  <h2>Confirm and create</h2>
+  <p>Review what you're about to create. Hitting "Create agent" runs one atomic transaction — the agent, its ACLs, and the audit row land together or not at all.</p>
+
+  <dl>
+    <dt>Name</dt><dd><code>{{index .Draft "name"}}</code></dd>
+    <dt>Description</dt><dd class="col-mddesc">{{markdown (index .Draft "description")}}</dd>
+    <dt>Engagement levels</dt><dd>
+      {{$levels := index .Draft "engagement_levels"}}
+      {{if $levels}}{{range $levels}}<code>{{.}}</code> {{end}}{{else}}<em>none</em>{{end}}
+    </dd>
+    <dt>System prompt</dt><dd>
+      {{$sp := index .Draft "system_prompt"}}
+      {{if $sp}}<pre>{{$sp}}</pre>{{else}}<em>(empty — canned-fallback path)</em>{{end}}
+    </dd>
+    <dt>Response field</dt><dd><code>{{or (index .Draft "response_field") "answer"}}</code></dd>
+    {{if index .Draft "risk_level"}}<dt>Risk level</dt><dd><span class="col-risk-{{index .Draft "risk_level"}}">{{index .Draft "risk_level"}}</span></dd>{{end}}
+    {{if index .Draft "preferred_model"}}<dt>Preferred model</dt><dd><code>{{.PreferredModelDisplay}}</code>{{if .PreferredModelRetired}} <span class="badge-secondary">Retired{{if .PreferredModelReplacement}} — replaced by {{.PreferredModelReplacement}}{{end}}</span>{{end}}</dd>{{end}}
+    <dt>ACL set</dt><dd>
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Subject</th><th>Level</th></tr></thead>
+        <tbody>
+          {{$acls := index .Draft "acls"}}
+          {{if $acls}}{{range $acls}}
+            {{$subj := index . "subject"}}{{$label := index $.ACLDisplay $subj}}
+            <tr><td><code>{{if $label}}{{$label}}{{else}}{{$subj}}{{end}}</code></td><td><code>{{index . "level"}}</code></td></tr>
+          {{end}}{{else}}<tr><td colspan="2"><em>no rules — agent will be unreachable</em></td></tr>{{end}}
+        </tbody>
+      </table>
+      </div>
+    </dd>
+  </dl>
+
+  <form class="form" method="post" action="/workspace/agents/new/{{.DraftID}}/save" style="display:inline-block">
+    <button type="submit" class="btn">{{icon "plus"}} Create agent</button>
+  </form>
+  <form class="form" method="post" action="/workspace/agents/new/{{.DraftID}}/discard" style="display:inline-block">
+    <button type="submit" class="btn-destructive">{{icon "trash"}} Discard draft</button>
+  </form>
+  <p><a href="/workspace/agents/new/{{.DraftID}}/step/4" role="button" class="btn-ghost">← Back</a></p>
+</section>
+</div>
+{{end}}
+
+{{end}}
+{{define "builder.html"}}{{template "base" .}}{{end}}

@@ -1,0 +1,13 @@
+{{define "content"}}
+<hgroup>
+  <h1>{{.Title}}</h1>
+  <p>Coming next.</p>
+</hgroup>
+<article class="card">
+  <section>
+  <p>{{.What}}</p>
+  <p><small>This page is part of the Wave 1 UI rollout — the backend behind it already works (you can hit it via the CLI), the HTML rendering just isn't here yet.</small></p>
+  </section>
+</article>
+{{end}}
+{{define "coming_soon.html"}}{{template "base" .}}{{end}}

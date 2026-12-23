@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "harness": "collective-dev",
+  "sensor": "lint",
+  "recorded_at": "2026-08-30T13:58:27Z",
+  "status": "fail",
+  "count": 15,
+  "total": 25,
+  "fingerprints": [
+    "10503264cf4a",
+    "117f289f0557",
+    "1b51046a03b2",
+    "269ee2ab2fa1",
+    "2c49970f1824",
+    "596eb03176c6",
+    "74cd9ef9c7e1",
+    "8a7b1386d26b",
+    "930e744e4129",
+    "9cbe06d1d088",
+    "a8f017c75b12",
+    "add1609a9352",
+    "b40d2fb800cc",
+    "f2ccb85ecea4",
+    "f8ceeea9c15e"
+  ]
+}

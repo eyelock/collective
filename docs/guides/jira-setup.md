@@ -1,0 +1,57 @@
+<!-- audience: user -->
+# Connecting JIRA
+
+A task in the Collective can mirror into a JIRA issue — comments flow out, and
+closing the task transitions the issue. The integration targets one **JIRA
+Cloud site** (`https://yourteam.atlassian.net`).
+
+## Quick start: an API token
+
+The simplest way to connect a site you have access to:
+
+1. Go to **id.atlassian.com → Security → API tokens → Create API token**.
+2. Register the integration (Workspace settings → Integrations → *JIRA
+   (Tasks)*):
+   - **Display name** — e.g. *"Acme JIRA"*.
+   - **Atlassian site URL** — `https://yourteam.atlassian.net`.
+   - **API token** — the token you just created.
+
+The token acts as you: it can do whatever your JIRA user can. The platform
+needs to read projects and issues, create and update issues, manage their
+comments, and run workflow transitions (in OAuth-scope terms:
+`read:jira-work` + `write:jira-work`).
+
+## Production alternative: an OAuth app
+
+For a longer-lived connection that survives password changes, a site admin can
+create an OAuth 2.0 app in the Atlassian developer console with the same two
+scopes (plus offline access) and register the integration with the app's
+client id, client secret, and a refresh token instead of an API token. The
+platform refreshes access tokens automatically.
+
+## Inbound (comments and status coming back)
+
+Mirroring out needs no webhook. For JIRA events to flow back in, set a
+**Webhook secret** on the integration (Generate, then Copy) and use the same
+value as the secret of a JIRA webhook pointing at:
+
+```
+<gateway public URL>/v1/inbound/jira/events?collective_id=<your collective slug>
+```
+
+An unsigned delivery, or one for an integration with no secret, is refused with
+`401`. A collective-owned integration reaches any JIRA binding; a personal one
+reaches only the bindings recorded against it, and shows only your own JIRA
+account as you (ADR-0093). Senders are matched by JIRA account id.
+
+## Connect and verify
+
+Open a task → external bindings → pick your JIRA integration. The project
+picker lists your site's projects live — that listing is your proof the
+credentials work. Bind to a project, and the task mirrors as an issue
+(`PROJ-123`); comment on the task and the comment appears on the issue;
+close the task and the issue transitions to done.
+
+If the picker is empty: check the site URL (it must be the
+`*.atlassian.net` base, no trailing path) and that your JIRA user can see the
+projects you expect.

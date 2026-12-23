@@ -1,0 +1,54 @@
+{{define "content"}}
+<hgroup>
+  <h1>Members <span class="badge-secondary col-count">{{len .Members}}</span></h1>
+  <p><code>{{.Slug}}</code></p>
+</hgroup>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="overflow-x-auto">
+<table class="table">
+  <thead><tr><th>Username</th><th>Display name</th><th>Role</th><th></th></tr></thead>
+  <tbody>
+    {{range .Members}}
+      {{$deactivated := index . "deactivated_at"}}
+      <tr{{if $deactivated}} style="opacity:0.5"{{end}}>
+        <td><code>{{index . "username"}}</code>{{if $deactivated}} <span class="badge-secondary">deactivated</span>{{end}}</td>
+        <td>{{index . "display_name"}}</td>
+        <td><span class="col-role col-role-{{index . "role_slug"}}">{{index . "role_name"}}</span></td>
+        <td>
+          {{if and (ne (index . "role_slug") "workspace.owner") (not $deactivated)}}
+            <form class="form" action="/workspace/members/{{index . "username"}}/remove" method="post" style="display:inline" onsubmit="return confirm('Remove {{index . "username"}} from this workspace?')">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+          {{end}}
+        </td>
+      </tr>
+    {{else}}
+      <tr><td colspan="4"><em>No members yet.</em></td></tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+
+<div class="card">
+<section>
+  <h3>Add a member</h3>
+  <form action="/workspace/members" method="post" class="form col-inline-form">
+    <div class="field">
+      <label class="label" for="member-username">Username</label>
+      <input class="input" id="member-username" type="text" name="username" required placeholder="kai">
+    </div>
+    <div class="field">
+      <label class="label" for="member-role">Role</label>
+      <select class="select" id="member-role" name="role_slug">
+        <option value="workspace.co_admin" selected>Workspace Co-Admin</option>
+      </select>
+    </div>
+    <button type="submit" class="btn">{{icon "check"}} Grant role</button>
+  </form>
+  <p class="col-panel-help"><small>To transfer ownership instead of adding a co-admin, use <a href="/workspace/settings">Settings → Transfer</a>.</small></p>
+</section>
+</div>
+{{end}}
+{{define "members.html"}}{{template "base" .}}{{end}}

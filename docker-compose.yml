@@ -1,0 +1,111 @@
+name: collective
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: collective-postgres
+    environment:
+      POSTGRES_USER: collective
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: collective
+    ports:
+      - "5432:5432"
+    volumes:
+      # Schema is owned by goose migrations (tools/migrate), applied against the
+      # running database by `make dev-infra` / the e2e + CI bootstrap — not by
+      # the postgres image's initdb hook (which only runs on an empty volume).
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U collective"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    container_name: collective-keycloak
+    command:
+      - "start-dev"
+      - "--import-realm"
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      # Durable datastore (ADR-0123): dev mirrors prod and stores Keycloak in the
+      # `collective` Postgres database under the `keycloak` schema, instead of
+      # ephemeral embedded H2. The schema is created by `make dev-infra` (goose
+      # migrate) BEFORE Keycloak starts — see the dev-infra ordering in the
+      # Makefile. Realms now persist across `docker compose down`; `make
+      # dev-reset` (wipes postgres-data) is the way to reset them.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/collective
+      KC_DB_USERNAME: collective
+      KC_DB_PASSWORD: dev
+      KC_DB_SCHEMA: keycloak
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "exec 3<>/dev/tcp/localhost/8080 && echo -e 'GET /realms/master/.well-known/openid-configuration HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q 'master' <&3"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Security shield sidecar (ADR-0145, S6). Bakes in the SkillSpector CLI + a
+  # thin first-party HTTP wrapper (services/security-scanner/app.py) so the
+  # gateway only ever makes a plain internal HTTP call — no Docker socket, no
+  # MCP. Infra, not an app service: built from its own image like Postgres/
+  # Keycloak, not run via mprocs/air (it's Python, not a hot-reload Go/TS
+  # service). SECURITY_SCANNER_URL=http://localhost:7700 in mprocs.yaml's
+  # gateway shell is how the host-run gateway reaches it.
+  security-scanner:
+    build:
+      context: .
+      dockerfile: services/security-scanner/Dockerfile
+    container_name: collective-security-scanner
+    environment:
+      # /scan verifies the gateway's call-tokens (ADR-0031 item 3) against
+      # this JWKS. The gateway runs on the HOST in dev (mprocs/air), not in
+      # this compose network, so it's reached via Docker Desktop's host
+      # gateway alias — NOT the `gateway` service name (there is none in dev).
+      GATEWAY_URL: http://host.docker.internal:7100
+    # host.docker.internal resolves on Docker Desktop (Mac/Windows) by default;
+    # this line makes it resolve on native Linux Docker too (host-gateway is a
+    # compose-recognised special value, not a real hostname).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "7700:7700"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # ADR-0102 §7 — GreenMail replaces Mailhog as the dev email server.
+  # GreenMail speaks SMTP + IMAP so the notifier exercises the real imap_poll
+  # path end-to-end (Mailhog had no IMAP). Auth disabled for dev convenience;
+  # every address receives mail and any IMAP login is accepted.
+  greenmail:
+    image: greenmail/standalone:2.1.2
+    container_name: collective-greenmail
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.smtp.hostname=0.0.0.0
+        -Dgreenmail.smtp.port=1025
+        -Dgreenmail.imap.hostname=0.0.0.0
+        -Dgreenmail.imap.port=3143
+        -Dgreenmail.auth.disabled
+    ports:
+      - "1025:1025"   # SMTP
+      - "3143:3143"   # IMAP
+
+volumes:
+  postgres-data:

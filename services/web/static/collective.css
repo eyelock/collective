@@ -1,0 +1,3002 @@
+/* Collective design system — Basecoat UI base + the col-* layer (ADR-0124). */
+
+/* ============================================================================
+   FOUNDATION (ADR-0124) — Basecoat UI is the CSS base; this file layers on it.
+   ============================================================================ */
+
+/* ---- Token bridge: alias the col-* layer's --pico-* vars onto Basecoat -------
+   The col-* rules throughout this file reference --pico-* names (legacy Pico).
+   Pointing each at a Basecoat token reskins the entire layer from one place — and
+   gives dark mode for free, since Basecoat flips its tokens under `.dark`. */
+:root {
+  --pico-color: var(--foreground);
+  --pico-background-color: var(--background);
+  --pico-muted-color: var(--muted-foreground);
+  --pico-muted-border-color: var(--border);
+  --pico-table-border-color: var(--border);
+  --pico-primary: var(--primary);
+  --pico-primary-background: var(--primary);
+  --pico-primary-inverse: var(--primary-foreground);
+  --pico-primary-focus: var(--ring);
+  --pico-secondary: var(--muted-foreground);
+  --pico-secondary-inverse: var(--secondary-foreground);
+  --pico-card-background-color: var(--card);
+  --pico-card-sectioning-background-color: var(--muted);
+  --pico-form-element-background-color: var(--background);
+  --pico-code-background-color: var(--muted);
+  --pico-del-color: var(--destructive);
+  --pico-color-red-500: var(--destructive);
+  --pico-color-green-500: oklch(0.6 0.13 150);
+  --pico-spacing: 1rem;
+  --pico-border-width: 1px;
+  --pico-border-radius: var(--radius);
+  --pico-primary-border: var(--primary);
+  --pico-font-family-monospace:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* ---- Brand: keep Basecoat's neutral base, map primary to our blue ----------- */
+:root {
+  --primary: oklch(0.55 0.17 256);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.55 0.17 256);
+  --radius: 0.65rem;
+  /* Sidebar section hues (ADR-0176-era admin IA pass, #10) — same
+     lightness/chroma as --primary, just a different hue angle, so "Your
+     expertise"/"Your collective"/"Collective admin" read as a family of
+     colors rather than three unrelated picks. --primary itself (already blue)
+     is reused for Collective admin — no separate admin hue token needed. */
+  --hue-expertise: oklch(0.55 0.17 300);
+  --hue-collective: oklch(0.55 0.14 180);
+}
+.dark {
+  --primary: oklch(0.64 0.16 256);
+  --primary-foreground: oklch(0.985 0 0);
+  --hue-expertise: oklch(0.64 0.16 300);
+  --hue-collective: oklch(0.64 0.14 180);
+}
+
+/* Tell the browser which palette to paint native widgets in (datalist popups,
+   date/time pickers, scrollbars) — theming rides the `.dark` class, not
+   prefers-color-scheme (see base.html), so without this the browser guesses
+   from the OS and can land on unreadable combinations (e.g. Safari's
+   autocomplete popup rendering near-black text on a near-black background). */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+/* Dark-mode status chips: the pastel pills/banners below are authored light;
+   remap the common, high-traffic ones to dark-tinted equivalents so they sit
+   right on dark surfaces. (Rarer admin/ACL badges stay light — small follow-up.)
+   Each rule below only overrides the --col-pill-bg/-fg custom properties the
+   base .col-pill rule (below, ADR-0124 pill palette dedup) consumes — the
+   background/color pair itself is set once. */
+/* Neutral default for a bare col-pill on dark surfaces — declared BEFORE the
+   variant overrides so a coloured pill (col-pill-open, …) still wins on source order. */
+.dark .col-pill {
+  --col-pill-bg: oklch(0.32 0 0);
+  --col-pill-fg: oklch(0.82 0 0);
+}
+.dark .col-pill-open,
+.dark .col-pill-in_progress {
+  --col-pill-bg: oklch(0.36 0.06 85);
+  --col-pill-fg: oklch(0.88 0.12 90);
+}
+.dark .col-pill-resolved,
+.dark .col-pill-public,
+.dark .col-pill-ok {
+  --col-pill-bg: oklch(0.33 0.06 150);
+  --col-pill-fg: oklch(0.86 0.13 150);
+}
+.dark .col-pill-closed,
+.dark .col-pill-error,
+.dark .col-pill[class*="col-pill-denied"] {
+  --col-pill-bg: oklch(0.34 0.07 25);
+  --col-pill-fg: oklch(0.86 0.11 25);
+}
+.dark .col-pill-private {
+  --col-pill-bg: oklch(0.34 0.06 310);
+  --col-pill-fg: oklch(0.86 0.1 310);
+}
+.dark .col-pill-expired,
+.dark .col-pill-stopped {
+  --col-pill-bg: oklch(0.3 0 0);
+  --col-pill-fg: oklch(0.72 0 0);
+}
+.dark .col-pill-pending_approval {
+  --col-pill-bg: oklch(0.36 0.06 85);
+  --col-pill-fg: oklch(0.88 0.12 90);
+}
+.dark .col-pill-associate {
+  --col-pill-bg: oklch(0.33 0.05 165);
+  --col-pill-fg: oklch(0.86 0.12 165);
+}
+.dark .col-pill-admin {
+  --col-pill-bg: oklch(0.36 0.06 75);
+  --col-pill-fg: oklch(0.88 0.12 80);
+}
+.dark .col-ok {
+  background: oklch(0.28 0.05 150);
+}
+
+/* ---- Classless base: re-establish what Pico styled for bare elements ---------
+   Basecoat is class-based; the templates were built on Pico's classless defaults
+   (full-width inputs, <article> as a card, sized headings…). Replicate that
+   subset with Basecoat tokens so every screen renders as designed in the new
+   palette. The more-specific col-* component rules below still win where set. */
+body.col-app {
+  background: var(--background);
+  color: var(--foreground);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.col-main :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin: 1.4rem 0 0.6rem;
+}
+.col-main :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+.col-main p {
+  margin: 0 0 0.8rem;
+}
+.col-main a:not([class]) {
+  color: var(--primary);
+  text-decoration: none;
+}
+.col-main a:not([class]):hover {
+  text-decoration: underline;
+}
+/* Link-tabs must render identically to button-tabs. Basecoat's tab selectors
+   are element-agnostic ([role=tab], not button), so an <a role="tab"> already
+   gets the full pill/selected treatment — the ONLY difference is the prose-link
+   rule above leaking color/underline into classless anchors. Neutralize it
+   inside any tablist. A link-tab navigates and the server stamps aria-selected
+   on the next render; a button-tab switches panels client-side — same ARIA
+   states, same CSS, and the styling must not care which one it is. */
+.col-main .tabs [role="tablist"] a[role="tab"],
+.col-main .tabs [role="tablist"] a[role="tab"]:hover {
+  color: inherit;
+  text-decoration: none;
+}
+.col-main ul:not([class]) {
+  margin: 0 0 0.9rem;
+  padding-left: 1.35rem;
+  list-style: disc;
+}
+.col-main ol:not([class]) {
+  margin: 0 0 0.9rem;
+  padding-left: 1.35rem;
+  list-style: decimal;
+}
+.col-main li:not([class]) {
+  margin: 0.2rem 0;
+}
+.col-main hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.4rem 0;
+}
+.col-main blockquote {
+  margin: 0 0 0.9rem;
+  padding: 0.3rem 0 0.3rem 1rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+:is(code, kbd, samp) {
+  font-family: var(--pico-font-family-monospace);
+  font-size: 0.85em;
+  background: var(--muted);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.3rem;
+}
+pre {
+  background: var(--muted);
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+pre code {
+  background: none;
+  padding: 0;
+}
+
+/* Forms (ADR-0124). Every control/label is literal Basecoat (.form/.field/
+   .label/.input/.select/.textarea) — the bare-element compatibility shim that
+   used to live here was removed once the last unclassed control was converted
+   (#429). The Basecoat form container has no field spacing of its own — supply
+   it as flow spacing (not grid/flex, which would stretch buttons full-width). */
+.form > * + * {
+  margin-top: 1rem;
+}
+/* Per-adapter credential blocks (integrations.html's #int-fields-*) wrap their
+   .field rows in a hidden <div> so JS can show/hide one set at a time — that
+   div breaks the .form > * + * chain above (the .field rows are grandchildren
+   of .form, not direct children), so multi-field adapters (JIRA, S3, Email…)
+   had their fields sitting flush with no gap between them. */
+/* Belt-and-suspenders: target consecutive .field rows directly rather than
+   relying solely on the parent-scoped flow-spacing rules above — holds
+   regardless of exactly how deep a .field sits under .form (e.g. the Edit
+   dialog's per-adapter fields, included via a nested template call). */
+.field + .field {
+  margin-top: 1rem;
+}
+/* ...except side-by-side .grid layouts (Type + Display name, etc.) — margin-
+   top there shoves the second column down instead of keeping it level with
+   the first. Same fix for .col-field-row (public_profile.html's invite form),
+   a fixed 2-up row like .col-grid-2 rather than Pico's .grid. */
+.grid > .field + .field,
+.col-field-row > .field + .field {
+  margin-top: 0;
+}
+/* Same gap-not-applying issue for a submit button directly after the last
+   .field (e.g. "Save changes") — direct selector rather than relying on
+   .form > * + * reaching it. */
+.field + button {
+  margin-top: 1rem;
+}
+.form [id^="int-fields-"] > * + * {
+  margin-top: 1rem;
+}
+/* .col-main p's own margin (classless base, below) sets margin-top:0 at higher
+   specificity (.col-main p is 0,1,1 vs .form>*+*'s 0,1,0) — silently collapsing
+   flow spacing above any <p> used as a child of a flow-spaced container (e.g. a
+   submit button wrapped in <p> rather than a div). Covers every such container
+   (.form, the wizard step) — re-assert at matching specificity so a
+   paragraph-wrapped field isn't squeezed against its previous sibling. */
+.col-main :is(.form, .col-wizard-step) > * + p {
+  margin-top: 1rem;
+}
+/* Markdown-rendered description text (goldmark wraps in <p>) — trim the outer
+   margins so a one-line description sits as tight as the old plain text, while
+   multi-paragraph/list descriptions keep their inner spacing. */
+.col-mddesc > :first-child {
+  margin-top: 0;
+}
+.col-mddesc > :last-child {
+  margin-bottom: 0;
+}
+/* Basecoat sizes .select to fit-content (narrow) while inputs are full width —
+   make form/.field selects full-width too so a Type/Vendor select matches the
+   input beside it. Inline filter selects keep their own inline width. */
+.col-app :is(.form, .field) select,
+.col-app select.select {
+  width: 100%;
+}
+/* Checkboxes + radios are pure Basecoat: its 16px appearance:none box, primary
+   fill, and check-icon mask on :checked own the look. No custom override — a
+   width:auto/accent-color shim collapses the appearance:none box to a 0-width
+   sliver and accent-color is inert under appearance:none. */
+
+/* Tables are pure Basecoat now: every <table> carries class="table" wrapped in
+   <div class="overflow-x-auto"> (ADR-0124 pure-Basecoat pass). No col-* table
+   shim — Basecoat's .table owns headers, padding, borders, hover, footer, caption. */
+
+/* Pico's `.grid` utility (used in 6 templates) — equal columns on desktop,
+   stacked on mobile. Replaces Pico's now-removed grid. */
+.grid {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  }
+}
+/* Fixed 2-up field row (e.g. Compensation amount + currency) — unlike .grid,
+   always two equal columns regardless of viewport width. */
+.col-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+.col-main mark {
+  background: oklch(0.92 0.13 95);
+  color: oklch(0.3 0.05 95);
+  padding: 0.05rem 0.25rem;
+  border-radius: 0.25rem;
+}
+/* Withdrawn/hidden and pending-review are semantically distinct from a plain
+   text highlight — override the yellow highlighter tint they'd otherwise fall
+   through to (neutral grey for withdrawn/hidden, warning-amber for pending,
+   matching .alert-warning's palette). */
+.col-main mark.col-withdrawn {
+  background: oklch(0.9 0 0);
+  color: oklch(0.4 0 0);
+}
+.dark .col-main mark.col-withdrawn {
+  background: oklch(0.32 0 0);
+  color: oklch(0.82 0 0);
+}
+.col-main mark.col-pending {
+  background: #fef3c7;
+  color: #b45309;
+}
+.dark .col-main mark.col-pending {
+  background: rgba(180, 83, 9, 0.18);
+  color: #fbbf24;
+}
+
+/* Muted secondary text — two names in use across templates (col-muted is older,
+   text-muted crept in later, e.g. the Skills IDE), same intent: de-emphasise a
+   caption/help line against the page's default text color. */
+.col-muted,
+.text-muted {
+  color: var(--pico-muted-color);
+}
+
+/* "← back" affordance above a detail/sub-page — muted + no underline until
+   hover, so it reads as navigation chrome rather than body content. */
+.col-back-link a {
+  color: var(--pico-muted-color);
+  font-size: 0.85em;
+  text-decoration: none;
+}
+.col-back-link a:hover {
+  color: var(--pico-color);
+  text-decoration: underline;
+}
+
+/* Scrollable transcript block (Concierge capture-from-use, ADR-0158). */
+.col-transcript-preview {
+  white-space: pre-wrap;
+  max-width: 720px;
+  max-height: 20rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color, #ddd);
+  border-radius: 0.4rem;
+  margin: 0.25rem 0 1rem;
+}
+
+/* ============================================================================
+   Below: the existing col-* component layer — now palette-bridged to Basecoat.
+   ============================================================================ */
+
+/* ---- Type scale (ADR-0058) ------------------------------------------- */
+:root {
+  --col-fs-h1: 1.8rem;
+  --col-fs-h2: 1.4rem;
+  --col-fs-h3: 1.15rem;
+  --col-fs-body: 1rem;
+  --col-fs-sm: 0.85rem;
+}
+.col-main h1 {
+  font-size: var(--col-fs-h1);
+}
+.col-main h2 {
+  font-size: var(--col-fs-h2);
+}
+.col-main h3 {
+  font-size: var(--col-fs-h3);
+}
+
+/* ---- Bare buttons (no Basecoat .btn class) -------------------------- */
+/* Every action button now carries a Basecoat .btn* variant (ADR-0124 pure-
+   Basecoat pass) — the old .col-btn* layer is gone. This is the fallback for the
+   few remaining unclassed buttons (e.g. the EasyMDE toolbar): give them a sane
+   content-sized shape so Pico doesn't render them full-width. */
+.col-main
+  :is(button, [type="submit"], [type="button"], [role="button"]):not(
+    [class*="btn"]
+  ) {
+  width: auto;
+  margin: 0;
+  border-radius: 0.4rem;
+  --pico-form-element-spacing-vertical: 0.5rem;
+  --pico-form-element-spacing-horizontal: 1rem;
+  font-size: var(--col-fs-body);
+  line-height: 1.2;
+}
+
+/* ---- App shell -------------------------------------------------------- */
+body.col-app {
+  margin: 0;
+}
+.col-topbar {
+  background: var(--pico-card-background-color);
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  padding: 0.6rem 1.2rem;
+}
+.col-topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.col-brand {
+  font-size: 1.1rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--pico-color);
+}
+.col-spacer {
+  flex: 1;
+}
+.col-userchip {
+  font-size: 0.9em;
+  color: var(--pico-muted-color);
+}
+.col-link {
+  font-size: 0.9em;
+}
+
+/* ---- Notification bell (topbar) -------------------------------------- */
+.col-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.col-bell-badge {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.2rem;
+  min-width: 1.05rem;
+  height: 1.05rem;
+  padding: 0 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  border-radius: 0.6rem;
+  background: var(--pico-primary);
+  color: var(--pico-primary-inverse);
+}
+
+/* ---- User menu (topbar dropdown) ------------------------------------- */
+/* Open/close, positioning, click-outside and keyboard nav all come from
+   Basecoat's vendored dropdown-menu component (services/web/templates/base.html
+   #col-usermenu); this only styles the chip-shaped trigger. */
+.col-userchip {
+  cursor: pointer;
+  font-size: 0.9em;
+  color: var(--pico-muted-color);
+  padding: 0.3rem 0.7rem;
+  border-radius: 0.4rem;
+  background: transparent;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: auto;
+  margin: 0;
+  line-height: 1.4;
+}
+.col-userchip:hover,
+.col-userchip[aria-expanded="true"] {
+  background: var(--pico-muted-border-color);
+  color: var(--pico-color);
+}
+
+/* ---- Theme toggle (topbar dropdown, #472) ----------------------------- */
+/* Same Basecoat dropdown-menu component as the user menu above; this only
+   styles the icon-only trigger and the active item's checkmark. */
+.col-theme-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.35rem;
+  border-radius: 0.4rem;
+  color: var(--pico-muted-color);
+}
+.col-theme-trigger:hover,
+.col-theme-trigger[aria-expanded="true"] {
+  background: var(--pico-muted-border-color);
+  color: var(--pico-color);
+}
+#col-thememenu-menu [data-col-theme]::after {
+  content: "";
+  margin-left: auto;
+}
+#col-thememenu-menu [data-col-theme][aria-checked="true"]::after {
+  content: "✓";
+}
+#col-thememenu-menu [data-col-theme] {
+  display: flex;
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+/* "Start something" menu (ADR-0073 Pass B) — a native <details> dropdown.
+
+   Flicker fix: Pico's defaults for a <summary role=button> fight this compact
+   topbar control. Two of them caused the visible flash/jump on open:
+     1. `details summary[role=button]` sets width:100% AND adds a chevron
+        `::after` that ANIMATES `transform: rotate(-90deg)→rotate(0)` on open.
+        With our own `▾` already in the text that's a double marker plus a
+        spinning-icon flash. We null the ::after and drop width:100% so the
+        summary is just the sized button it looks like.
+     2. `details[open]>summary { margin-bottom: var(--pico-spacing) }` adds 1rem
+        of margin the instant it opens — in a flex topbar row that reflows the
+        whole bar (the jump). We pin margin:0 in both states.
+   The list is absolutely positioned (out of flow) so showing it never resizes
+   the summary or the bar. Keyboard access is untouched: it's still a real
+   <details>/<summary>, toggled by Enter/Space, focusable, no JS. */
+.col-start-menu {
+  position: relative;
+  margin: 0;
+  display: inline-block;
+}
+.col-start-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: auto;
+  cursor: pointer;
+  list-style: none;
+  margin: 0;
+}
+.col-start-menu[open] > summary {
+  margin: 0;
+}
+.col-start-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.col-start-menu > summary::marker {
+  content: "";
+}
+/* Kill Pico's animated chevron ::after — we render our own static "▾" glyph. */
+.col-start-menu > summary::after {
+  content: none;
+  display: none;
+}
+.col-start-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.3rem);
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  min-width: 190px;
+  z-index: 70;
+  background: var(--pico-card-background-color);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+.col-start-menu li {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.col-start-menu li a {
+  display: block;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.3rem;
+  text-decoration: none;
+  color: var(--pico-color);
+  font-size: 0.9em;
+}
+.col-start-menu li a:hover {
+  background: var(--pico-muted-border-color);
+}
+.col-cd-action-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+/* ---- Persistent Concierge drawer (ADR-0058) -------------------------- */
+.col-concierge {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  width: 0;
+  z-index: 60;
+}
+.col-concierge-tab {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  border: none;
+  cursor: pointer;
+  padding: 0.9rem 0.45rem;
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+  border-radius: 0.4rem 0 0 0.4rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.1);
+}
+.col-concierge.is-open .col-concierge-tab {
+  display: none;
+}
+.col-concierge-panel {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100vh;
+  width: min(360px, 92vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--pico-card-background-color);
+  border-left: 1px solid var(--pico-muted-border-color);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.08);
+  transform: translateX(100%);
+  transition: transform 0.18s ease-out;
+}
+.col-concierge.is-open .col-concierge-panel {
+  transform: translateX(0);
+}
+/* Maximized: a roomy near-full-width panel for an agentic-TUI feel. Width is
+   transition-animated and the state persists in localStorage (see base.html). */
+.col-concierge-panel {
+  transition:
+    transform 0.18s ease-out,
+    width 0.18s ease-out;
+}
+.col-concierge.is-max .col-concierge-panel {
+  width: min(900px, 96vw);
+}
+/* Phones (#638): a tablist wider than its column (Schedule has five tabs,
+   Profile four) widened the page's layout viewport past 600px on a phone, so
+   the max-width:600px drawer rules below never matched and the drawer showed
+   half off-screen. The tablist scrolls inside its own column instead. */
+.tabs > [role="tablist"] {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs > [role="tablist"]::-webkit-scrollbar {
+  display: none;
+}
+.tabs > [role="tablist"] > [role="tab"] {
+  flex: none;
+}
+
+/* Phones (#638): an open drawer is a true full-screen overlay, not a 92–96vw
+   panel with a sliver of page showing beside it. `dvh` tracks the visible
+   viewport as the mobile browser toolbar shows/hides, so the form (Ask button)
+   is never pushed below the fold; `vh` above stays as the fallback. Wide
+   content in a reply (tables, code) scrolls inside its bubble instead of
+   widening the panel. */
+@media (max-width: 600px) {
+  .col-concierge,
+  .col-concierge-panel {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .col-concierge-panel,
+  .col-concierge.is-max .col-concierge-panel {
+    width: 100vw;
+    border-left: 0;
+    box-shadow: none;
+  }
+  .col-concierge-thread {
+    min-width: 0;
+  }
+  .col-concierge-bubble {
+    overflow-x: auto;
+  }
+}
+.col-concierge-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+/* Transcript actions kebab — hand-rolled class-toggle dropdown (out of scope
+   for the Basecoat dropdown-menu adoption; the popover is re-rendered on
+   every htmx swap so it can't own persistent event listeners). */
+.col-concierge-menu {
+  position: relative;
+  display: inline-flex;
+}
+.col-concierge-menu-list {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.3rem);
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  min-width: 200px;
+  z-index: 80;
+  background: var(--pico-card-background-color);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+.col-concierge-menu.is-open .col-concierge-menu-list {
+  display: block;
+}
+.col-concierge-menu-list li {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.col-concierge-menu-list li button,
+.col-concierge-menu-list li a {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: var(--pico-color);
+  font-size: 0.9em;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.col-concierge-menu-list li button:hover,
+.col-concierge-menu-list li a:hover {
+  background: var(--pico-muted-border-color);
+}
+.col-concierge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+.col-concierge-head small {
+  display: block;
+  color: var(--pico-muted-color);
+  font-size: 0.78em;
+}
+.col-concierge-thread {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.col-concierge-empty {
+  color: var(--pico-muted-color);
+  font-size: 0.9em;
+}
+/* Capture affordance under the thread (ADR-0158) — subtle, terse; recurs under
+   every response so it must stay quiet. */
+.col-concierge-capture {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.82em;
+}
+.col-concierge-capture a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+.col-concierge-capture a:hover {
+  color: var(--pico-color);
+  text-decoration: underline;
+}
+.col-concierge-capture svg {
+  width: 13px;
+  height: 13px;
+}
+.col-concierge-role {
+  display: block;
+  font-size: 0.72em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pico-muted-color);
+}
+.col-concierge-you {
+  align-self: flex-end;
+  max-width: 90%;
+  text-align: right;
+}
+.col-concierge-you p {
+  display: inline-block;
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.6rem 0.6rem 0 0.6rem;
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+}
+.col-concierge-concierge {
+  align-self: flex-start;
+  max-width: 90%;
+}
+.col-concierge-bubble {
+  display: block;
+  background: var(--pico-muted-border-color);
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.6rem 0.6rem 0.6rem 0;
+  margin-top: 0.15rem;
+}
+.col-concierge-bubble > * {
+  margin: 0 0 0.4rem;
+}
+.col-concierge-bubble > *:last-child {
+  margin-bottom: 0;
+}
+.col-concierge-bubble code {
+  font-size: 0.85em;
+}
+.col-concierge-bubble table {
+  width: 100%;
+  font-size: 0.85em;
+  border-collapse: collapse;
+}
+.col-concierge-bubble th,
+.col-concierge-bubble td {
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--pico-muted-color);
+  text-align: left;
+}
+.col-concierge-safeguards {
+  margin: 0.35rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--pico-muted-color);
+  font-size: 0.78em;
+  color: var(--pico-muted-color);
+}
+.col-concierge-safeguards p {
+  margin: 0 0 0.3rem;
+}
+.col-concierge-safeguards p:last-child {
+  margin-bottom: 0;
+}
+.col-concierge-safeguards .col-concierge-ai-decl {
+  font-weight: 600;
+  color: var(--pico-color);
+}
+.col-concierge-error {
+  color: var(--pico-color-red-500, #d32f2f);
+  font-size: 0.85em;
+  margin: 0;
+}
+.col-concierge-form {
+  border-top: 1px solid var(--pico-muted-border-color);
+  padding: 0.7rem;
+}
+.col-concierge-form textarea {
+  margin-bottom: 0.5rem;
+}
+.col-concierge-form.htmx-request textarea,
+.col-concierge-form.htmx-request button[type="submit"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.col-concierge-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+.col-concierge-attach-group {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.col-concierge-send-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.col-concierge-file {
+  display: none;
+}
+.col-concierge-filename {
+  font-size: 0.72em;
+  color: var(--pico-muted-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100px;
+}
+.col-concierge-thinking {
+  display: none;
+  color: var(--pico-muted-color);
+  font-size: 0.85em;
+  margin: 0.3rem 0.7rem;
+  font-style: italic;
+}
+.col-concierge-thinking.htmx-request {
+  display: block;
+  animation: col-concierge-pulse 1.2s ease-in-out infinite;
+}
+@keyframes col-concierge-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.col-concierge-thumb {
+  max-width: 100%;
+  max-height: 110px;
+  border-radius: 4px;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+.col-concierge-imgname {
+  display: block;
+  font-size: 0.72em;
+  color: var(--pico-muted-color);
+  margin-bottom: 0.1rem;
+}
+
+.col-shell {
+  min-height: calc(100vh - 8rem);
+}
+/* ---- Sidebar (Basecoat component, basecoatui.com/components/sidebar) -----
+   The vendored .sidebar/.sidebar nav CSS + JS owns the box model, the mobile
+   off-canvas slide, the scrim (the aside IS the dimmed fixed overlay when
+   open on mobile — no backdrop element of ours needed), and closing on an
+   outside/inside-link click. What's left to us:
+   - it assumes the sidebar owns the full viewport height (top:0); our app has
+     a full-width topbar ABOVE the shell, so on desktop the sidebar needs to
+     start below it instead of underneath/behind it.
+   - .col-footer sits outside .col-shell (global chrome, not sidebar-aware),
+     so it doesn't get the sidebar's own `+ *` margin-push and needs a match.
+   - Basecoat's own --sidebar-width/--sidebar-mobile-width (16rem/18rem) read
+     wide next to our content density — narrowed to match the old 220px feel.
+   - .sidebar nav>section carries no padding at all (only nav>header/footer
+     do) — the group heading sat flush against the panel edges. */
+:root {
+  --col-topbar-h: 3.5rem;
+  --sidebar-width: 14rem;
+  --sidebar-mobile-width: 15rem;
+}
+#col-sidebar nav > section {
+  padding: 0.75rem;
+}
+@media (min-width: 768px) {
+  #col-sidebar nav {
+    top: var(--col-topbar-h);
+    height: calc(100vh - var(--col-topbar-h));
+  }
+  body.col-with-sidebar .col-footer {
+    margin-left: var(--sidebar-width, 16rem);
+  }
+  /* nav>header is only the mobile off-canvas close button — nothing to show
+     at desktop, but left in place its padding still reserved space above the
+     section, pushing "Your expertise" visibly below the page's own h1. Drop
+     it entirely at desktop and give the section the same 1.5rem top inset
+     .col-main uses from the topbar, so the two headings line up — minus the
+     first nav group's own 0.5rem padding-top (Basecoat's [role=group]), which
+     stacks on top of whatever the section gives it. */
+  #col-sidebar nav > header {
+    display: none;
+  }
+  #col-sidebar nav > section {
+    padding-top: 1rem;
+  }
+}
+.col-nav-ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  opacity: 0.7;
+}
+#col-sidebar [aria-current="page"] .col-nav-ic {
+  opacity: 1;
+}
+/* Per-section sidebar hue (ADR-0176-era admin IA pass, #10) — a quiet color
+   hint per nav group (label tint + a faint top-to-transparent wash), so
+   "Your expertise"/"Your collective"/"Collective admin" read as distinct
+   places rather than one undifferentiated list. --hue is set per group by
+   the -expertise/-collective/-admin modifier; everything else here just
+   consumes it, so adding a fourth section later only needs one new rule. */
+.col-nav-hue {
+  border-radius: var(--radius);
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--hue) 10%, transparent),
+    transparent 70%
+  );
+}
+.col-nav-hue h3 {
+  color: var(--hue);
+}
+.col-nav-hue a[aria-current="page"] {
+  background: color-mix(in oklab, var(--hue) 16%, transparent);
+  color: var(--hue);
+}
+.col-nav-hue-expertise {
+  --hue: var(--hue-expertise);
+}
+.col-nav-hue-collective {
+  --hue: var(--hue-collective);
+}
+.col-nav-hue-admin {
+  --hue: var(--primary);
+}
+/* Carries a nav group's hue from the sidebar all the way into the page itself
+   (see main.go's navGroup template func) — every button/link/active-tab
+   underline that reads --primary, not just the title. This means overriding
+   every alias actually consumed by a component, not just --primary itself:
+   --color-primary (Basecoat's own utilities) and --pico-primary* (this
+   file's own token bridge, e.g. .col-tabs/.col-tab's active underline) are
+   each declared exactly once, at :root, as `var(--primary)` — and a custom
+   property's var() reference resolves against the element WHERE THAT
+   PROPERTY IS DECLARED, not the element where it's later read. Since :root's
+   own --primary never changes, --color-primary/--pico-primary* compute to
+   the SAME (root) value everywhere and inherit that frozen value down —
+   redeclaring --primary on a descendant like `main` never reaches them.
+   Admin pages need no override: --primary is already blue at :root, which
+   IS the admin hue, so they inherit the ambient value unchanged throughout. */
+main[data-nav-group="expertise"] {
+  --primary: var(--hue-expertise);
+  --ring: var(--hue-expertise);
+  --color-primary: var(--hue-expertise);
+  --color-ring: var(--hue-expertise);
+  --pico-primary: var(--hue-expertise);
+  --pico-primary-background: var(--hue-expertise);
+  --pico-primary-border: var(--hue-expertise);
+  --pico-primary-focus: var(--hue-expertise);
+}
+main[data-nav-group="collective"] {
+  --primary: var(--hue-collective);
+  --ring: var(--hue-collective);
+  --color-primary: var(--hue-collective);
+  --color-ring: var(--hue-collective);
+  --pico-primary: var(--hue-collective);
+  --pico-primary-background: var(--hue-collective);
+  --pico-primary-border: var(--hue-collective);
+  --pico-primary-focus: var(--hue-collective);
+}
+/* By convention (collective-ux skill) a page's own title lives in exactly one
+   .col-page-header/hgroup — every subsection within a page uses h2+ instead
+   — so :has(h1) reliably picks out just that one wrapper, even on a page
+   (e.g. admin.html) that reuses the same components for OTHER h2 subsection
+   headers alongside it. The left border is the "vertical highlight" from the
+   original mockup — a title-color change alone read as too quiet once this
+   was live. */
+main[data-nav-group] .col-page-header:has(h1),
+main[data-nav-group] hgroup:has(h1) {
+  border-left: 3px solid var(--primary);
+  padding-left: 0.9rem;
+  margin-bottom: 1rem;
+}
+/* The "Admin sections" tab bar (People/Agents/Governance/Comms) is
+   intentionally invisible — the sidebar's Collective admin section is what
+   switches groups now (ADR-0176-era admin IA pass), so drawing the same
+   four-way choice a second time on the page itself was pure duplication. The
+   tabs still exist and still drive Basecoat's own panel-switching plus
+   tabs-hash.js's hash sync — they just don't need to be seen. */
+#admin-tabs > nav[aria-label="Admin sections"] {
+  display: none;
+}
+/* The mobile-only "×" close affordance inside the drawer's header slot —
+   Basecoat's own close paths are tap-a-link or tap-outside; this is ours on
+   top, for discoverability. */
+.col-sidebar-close {
+  display: none;
+  align-self: flex-end; /* nav>header is flex-direction:column (Basecoat) */
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0 0.4rem;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: var(--pico-muted-color);
+}
+@media (max-width: 767px) {
+  .col-sidebar-close {
+    display: block;
+  }
+}
+
+.col-main {
+  padding: 1.5rem 2rem;
+}
+
+.col-footer {
+  padding: 1rem;
+  opacity: 0.5;
+  text-align: center;
+  font-size: 0.85em;
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+/* Topbar hamburger — ours, not part of the Basecoat sidebar component. */
+.col-navtoggle {
+  display: none; /* shown only at ≤767px */
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  margin-left: -0.4rem; /* optical: bars align to the brand's edge */
+  font-size: 1.2rem;
+  line-height: 1;
+  /* muted-color, NOT pico-color: inside a <button> Pico reassigns --pico-color
+     to the button's white inverse, which would make the SVG's currentColor
+     stroke white-on-white (invisible). Matches the sibling ghost buttons. */
+  color: var(--pico-muted-color);
+}
+@media (max-width: 767px) {
+  .col-navtoggle {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+@media (max-width: 600px) {
+  /* Reclaim horizontal space on phones: less page padding, a tighter topbar. */
+  .col-main {
+    padding: 1rem;
+  }
+  .col-topbar {
+    padding: 0.5rem 0.75rem;
+  }
+  .col-topbar-inner {
+    gap: 0.6rem;
+  }
+  /* The concierge keeps an always-visible edge tab on the right, so its topbar
+     button is redundant on phones — drop it to keep the bar uncluttered. */
+  .col-concierge-open {
+    display: none;
+  }
+}
+
+/* Phones (#638): at 320px the topbar (brand, theme, bell, Help, user chip) is
+   ~43px wider than the screen, which widens the layout viewport the same way
+   and leaves a sliver of page beside the drawer. Tighten it below 400px. */
+@media (max-width: 400px) {
+  .col-topbar-inner {
+    gap: 0.2rem;
+  }
+  .col-userchip {
+    padding: 0.3rem 0.35rem;
+  }
+  /* A long username must not widen the bar (and so the layout viewport). */
+  .col-userchip-name {
+    display: inline-block;
+    max-width: 2.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+  .col-topbar .btn-sm-ghost {
+    padding-inline: 0.4rem;
+  }
+}
+
+/* ---- Pills / chips ---------------------------------------------------- */
+/* Counts are Basecoat .badge-secondary now (ADR-0124); col-count only positions
+   the badge next to a heading/label (the visual comes from the badge). */
+.col-count {
+  margin-left: 0.3rem;
+  vertical-align: middle;
+}
+/* Status/entity pills keep their semantic palette (a richer spectrum than
+   Basecoat's 4 badge variants) but adopt the Basecoat badge silhouette so they
+   read as one family with the counts. Each variant below sets only the
+   --col-pill-bg/-fg custom properties this rule consumes, rather than
+   repeating the full {background; color} pair ~15 times. */
+.col-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  font-size: var(--text-xs, 0.75rem);
+  font-weight: 500;
+  white-space: nowrap;
+  /* Neutral default so a BARE col-pill (role, tier, kind label — no -variant
+     class) reads as a proper chip, not small indented text with no fill. Variant
+     classes below set their own custom properties and win on source order. */
+  background: var(--col-pill-bg, #eceef1);
+  color: var(--col-pill-fg, #3f4753);
+}
+
+/* Live-update indicator (ADR-0141). Sits under the thread; reflects whether the
+   poll is delivering (Live) or has repeatedly failed (Offline → refresh). */
+.col-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--muted-foreground, #6b7280);
+}
+.col-live-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: #2c9c4a;
+}
+.col-live-on .col-live-dot {
+  animation: col-live-pulse 2s ease-in-out infinite;
+}
+.col-live-off {
+  color: #9a3412;
+}
+.col-live-off .col-live-dot {
+  background: #c2410c;
+  animation: none;
+}
+/* Initial state before the first SSE/poll event resolves — neutral, steady. */
+.col-live[data-live="connecting"] {
+  color: var(--muted-foreground, #6b7280);
+}
+.col-live[data-live="connecting"] .col-live-dot {
+  background: #9ca3af;
+  animation: none;
+}
+/* SSE dropped, polling fallback still delivering — amber, steady. */
+.col-live[data-live="polling"] {
+  color: #92400e;
+}
+.col-live[data-live="polling"] .col-live-dot {
+  background: #b45309;
+  animation: none;
+}
+@keyframes col-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .col-live-on .col-live-dot {
+    animation: none;
+  }
+}
+.col-pill-public {
+  --col-pill-bg: #e0f5e0;
+  --col-pill-fg: #2c662c;
+}
+.col-pill-private {
+  --col-pill-bg: #f0e6f5;
+  --col-pill-fg: #5e3266;
+}
+.col-pill-open {
+  --col-pill-bg: #fff3cd;
+  --col-pill-fg: #856404;
+}
+.col-pill-resolved,
+.col-pill-ok {
+  --col-pill-bg: #d4edda;
+  --col-pill-fg: #155724;
+}
+.col-pill-expired,
+.col-pill-stopped {
+  --col-pill-bg: #e2e3e5;
+  --col-pill-fg: #6c757d;
+}
+.col-pill-pending_approval {
+  --col-pill-bg: #fff3cd;
+  --col-pill-fg: #856404;
+}
+.col-pill-error,
+.col-pill[class*="col-pill-denied"] {
+  --col-pill-bg: #f8d7da;
+  --col-pill-fg: #721c24;
+}
+.col-pill-draft {
+  --col-pill-bg: #f1ece1;
+  --col-pill-fg: #6b5b3e;
+}
+.col-pill-associate {
+  --col-pill-bg: #d8efe4;
+  --col-pill-fg: #1e6b52;
+}
+.col-pill-admin {
+  --col-pill-bg: #fbe8c0;
+  --col-pill-fg: #7a5a16;
+}
+
+.col-role {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.4rem;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.col-role-workspace\.owner {
+  background: #fff3cd;
+  color: #856404;
+}
+.col-role-workspace\.co_admin {
+  background: #d1ecf1;
+  color: #0c5460;
+}
+
+.col-classification {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.8em;
+  background: var(--pico-muted-border-color);
+  color: var(--pico-muted-color);
+  border-radius: 0.3rem;
+}
+
+/* FR15 risk-level badges — shared layout consumes --col-risk-bg/-fg so each
+   variant only declares its two colors instead of repeating the full block. */
+:is(.col-risk-low, .col-risk-medium, .col-risk-high, .col-risk-critical) {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.8em;
+  border-radius: 0.3rem;
+  font-weight: 600;
+  background: var(--col-risk-bg);
+  color: var(--col-risk-fg);
+}
+.col-risk-low {
+  --col-risk-bg: #d4edda;
+  --col-risk-fg: #155724;
+}
+.col-risk-medium {
+  --col-risk-bg: #fff3cd;
+  --col-risk-fg: #856404;
+}
+.col-risk-high {
+  --col-risk-bg: #ffe0b2;
+  --col-risk-fg: #7c3000;
+}
+.col-risk-critical {
+  --col-risk-bg: #f8d7da;
+  --col-risk-fg: #721c24;
+}
+
+.col-ok {
+  border-left: 4px solid var(--pico-color-green-500, #2c662c);
+  background: #f5fff5;
+}
+
+/* Basecoat alert tints (ADR-0124). Basecoat ships only .alert (neutral) and
+   .alert-destructive (error); these add success / warning / info to the same
+   base layout — use as `class="alert alert-success"` so base .alert supplies
+   the grid + padding and the variant just recolours the icon + title. */
+.alert-success {
+  color: #15803d;
+}
+.alert-warning {
+  color: #b45309;
+}
+.alert-info {
+  color: var(--color-primary, var(--pico-primary));
+}
+.dark .alert-success {
+  color: #4ade80;
+}
+.dark .alert-warning {
+  color: #fbbf24;
+}
+/* Same gap, badge side: Basecoat ships badge/-secondary/-destructive/-outline/
+   -primary but no success tint — use as `class="badge badge-success"` (base
+   .badge supplies the shape, this just recolours it). text-success is the
+   equivalent bare-text tint for a standalone confirmation line. */
+.badge-success {
+  background: #d4edda;
+  color: #155724;
+  border-color: transparent;
+}
+.dark .badge-success {
+  background: rgba(74, 222, 128, 0.18);
+  color: #4ade80;
+}
+.text-success {
+  color: #15803d;
+}
+.dark .text-success {
+  color: #4ade80;
+}
+/* Word-level diff highlighting (#575's diff-view partial) — reuses the same
+   destructive/green tokens as .alert-destructive/.alert-success rather than
+   inventing new colors. <mark> is the semantic "highlighted for reference"
+   element, not a bare <span>, so no extra ARIA is needed. color-mix is
+   already used elsewhere in this file (.col-badge.is-earned) — not a new
+   technique. */
+mark.diff-del {
+  background: color-mix(in oklab, var(--destructive) 25%, transparent);
+  text-decoration: line-through;
+  color: inherit;
+}
+mark.diff-add {
+  background: color-mix(in oklab, var(--pico-color-green-500) 25%, transparent);
+  text-decoration: none;
+  color: inherit;
+}
+.dark mark.diff-del {
+  background: color-mix(in oklab, var(--destructive) 35%, transparent);
+}
+.dark mark.diff-add {
+  background: color-mix(in oklab, var(--pico-color-green-500) 35%, transparent);
+}
+/* The skill-editor grade/shield seam pills ("Ungraded" / "Not yet scanned") are
+   pending states nudging the author to grade/scan — tint them warning-amber
+   (same palette as .alert-warning) rather than neutral gray. */
+.col-skill-seam .badge-secondary {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fde68a;
+}
+.dark .col-skill-seam .badge-secondary {
+  background: rgba(180, 83, 9, 0.18);
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+/* Inline "needs attention" placeholder text (e.g. a table cell with no linked
+   record yet) — same warning-amber as the seam pills above and .alert-warning. */
+.col-warn {
+  color: #b45309;
+}
+.dark .col-warn {
+  color: #fbbf24;
+}
+/* Basecoat alert + toast internals use <section>/<h2>/<p> as layout slots with
+   their own grid gap / flex spacing. Our global `section { margin-top: 2rem }`
+   and `.col-main h*` page spacing would otherwise leak in and blow them wide
+   open (the giant title→body gap) — neutralise it inside both components. */
+:is(.alert, .alert-destructive) > section,
+.toast .toast-content section {
+  margin-top: 0;
+}
+.col-main :is(.alert, .alert-destructive) :is(h2, h3, p),
+.toast .toast-content :is(h2, p) {
+  margin: 0;
+}
+/* Live-validation findings list (Skills IDE S1). A compact bullet list inside an
+   .alert — tighten the default list margins/padding so it reads as part of the
+   alert body, not a stray page list. The findings panel itself just needs top
+   breathing room from the form above it. */
+.col-skill-findings:not(:empty) {
+  margin-top: 1rem;
+}
+.col-main .alert .col-findings {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+.col-main .alert .col-findings li {
+  margin: 0.15rem 0;
+}
+/* Validate control bar (S1): the on-demand Validate button + opt-in auto-check
+   toggle sit on one row above the findings. */
+.col-skill-validate-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.col-skill-autocheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--pico-muted-color);
+  margin: 0;
+}
+/* Wizard/JSON authoring-mode toggle (Bronze eval cases) — a compact button pair. */
+.col-eval-modes {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+/* One eval result row: PASS/FAIL badge + the prompt/assertion text beside it. */
+.col-eval-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+
+/* Metadata key–value editor (S1): dynamic {key, value} rows with a remove button,
+   shared by the edit Frontmatter tab and the wizard Details step. */
+.col-kv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+.col-kv-row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.col-kv-row .input {
+  margin-bottom: 0;
+}
+.col-kv-row .col-kv-key {
+  flex: 0 0 32%;
+}
+.col-kv-row .col-kv-val {
+  flex: 1 1 auto;
+}
+.col-kv-row .col-kv-remove {
+  flex: 0 0 auto;
+  line-height: 1;
+}
+
+/* ---- Skills IDE validation rail (S1, ADR-0133) ------------------------ */
+/* Docked right-hand rail that REFLOWS the page (vs the Concierge overlay): when
+   open it's a fixed column and .col-main is padded to make room; collapsed it's a
+   thin edge tab. z-index sits below the Concierge (60) so its drawer wins if both
+   open, and the edge tab is offset down so the two tabs never overlap. */
+.col-skill-rail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  width: 0;
+  z-index: 50;
+}
+.col-skill-rail-tab {
+  position: absolute;
+  right: 0;
+  /* Dock directly above the centred Concierge tab so the two read as a pair on
+     the right edge (translateY(-100%) is height-agnostic; the 3.25rem offset
+     clears the Concierge tab's half-height). */
+  top: calc(50% - 3.25rem);
+  transform: translateY(-100%);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  border: none;
+  cursor: pointer;
+  padding: 0.9rem 0.45rem;
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+  border-radius: 0.4rem 0 0 0.4rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.1);
+}
+.col-skill-rail.is-open .col-skill-rail-tab {
+  display: none;
+}
+.col-skill-rail-panel {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100vh;
+  width: var(--skill-rail-w, 360px);
+  display: flex;
+  flex-direction: column;
+  background: var(--pico-card-background-color);
+  border-left: 1px solid var(--pico-muted-border-color);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.08);
+  transform: translateX(100%);
+  transition: transform 0.18s ease-out;
+}
+.col-skill-rail.is-open .col-skill-rail-panel {
+  transform: translateX(0);
+}
+.col-skill-rail-resize {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  width: 7px;
+  height: 100%;
+  cursor: ew-resize;
+  z-index: 1;
+}
+.col-skill-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  flex-shrink: 0;
+}
+.col-skill-rail-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--pico-muted-color);
+  padding: 0.2rem;
+  line-height: 0;
+}
+.col-skill-rail-body {
+  padding: 1rem;
+  overflow-y: auto;
+  flex: 1;
+}
+/* Reflow: shrink the main column for the open rail. On narrow viewports the rail
+   overlays instead (no padding) so the form isn't crushed. */
+body.skill-rail-open .col-main {
+  padding-right: var(--skill-rail-w, 360px);
+  transition: padding-right 0.18s ease-out;
+}
+@media (max-width: 900px) {
+  body.skill-rail-open .col-main {
+    padding-right: 0;
+  }
+}
+body.skill-rail-resizing {
+  cursor: ew-resize;
+  user-select: none;
+}
+
+/* Bio in view mode: pre-wrap so markdown source is readable without rendering */
+.col-bio-display {
+  white-space: pre-wrap;
+  font-size: 0.95em;
+  line-height: 1.5;
+}
+
+/* ---- Section spacing -------------------------------------------------- */
+section {
+  margin-top: 2rem;
+}
+/* The 2rem above is INTER-section spacing. A section that is the first child of
+   its container needs none — the container's own padding supplies the top space.
+   One rule standardises card / tab-panel top spacing app-wide (was: the 2rem
+   stacked onto every card's leading section, inconsistently per template).
+   The classless-<article> card pattern (~139 usages, see collective-ux skill)
+   is <article><header>…</header><section>…</section></article> — the section
+   is the SECOND child there, not the first, so it still needs the exemption:
+   a <header> is a title bar, not a preceding section that earned inter-section
+   spacing before this one. */
+section:first-child,
+header + section {
+  margin-top: 0;
+}
+section h2 {
+  margin-bottom: 0.5rem;
+}
+
+/* ---- ACL editor / preview / live test -------------------------------- */
+/* Panels are Basecoat .card now (ADR-0124 pure-Basecoat pass). Inter-card spacing
+   (Basecoat .card has none) + tighten card headings/help back to the panel scale
+   (the generic .col-main heading rule is too loose inside a card). */
+.col-main .card {
+  margin-bottom: 1rem;
+}
+/* A handful of panels can't be .card components — <details>/<form>/<aside>
+   disclosures whose arbitrary content has no <section> for the card's edge
+   padding. They keep the card LOOK from the same Basecoat tokens so they sit
+   consistently beside real .card elements. */
+.col-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl, 0.75rem);
+  background: var(--card);
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+.card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.col-panel-help {
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+  margin-bottom: 0.8rem;
+}
+/* Destructive sections (withdraw agent, delete skill…) get a left accent so
+   they read as a different register from an ordinary settings panel. */
+.col-panel.col-danger-zone {
+  border-left: 4px solid var(--destructive, #c0392b);
+}
+
+.col-diff-changed {
+  background: #fff3cd;
+}
+
+/* ACL level badges — shared layout consumes --col-level-bg/-fg so each variant
+   only declares its two colors instead of repeating the full block. */
+:is(.col-level-full, .col-level-bounded, .col-level-denied, .col-level-owner) {
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.3rem;
+  font-size: 0.85em;
+  font-weight: 600;
+  background: var(--col-level-bg);
+  color: var(--col-level-fg);
+}
+.col-level-full {
+  --col-level-bg: #d4edda;
+  --col-level-fg: #155724;
+}
+.col-level-bounded {
+  --col-level-bg: #fff3cd;
+  --col-level-fg: #856404;
+}
+.col-level-denied {
+  --col-level-bg: #f8d7da;
+  --col-level-fg: #721c24;
+}
+.col-level-owner {
+  --col-level-bg: #fff3cd;
+  --col-level-fg: #856404;
+}
+
+.col-acl-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+.col-acl-row:last-child {
+  border-bottom: none;
+}
+
+/* ---- Reviews / inbox ------------------------------------------------- */
+.col-turn {
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 0.4rem;
+  padding: 0.8rem 1rem;
+  margin: 0.6rem 0;
+}
+.col-turn-author {
+  font-weight: 600;
+}
+.col-turn-time {
+  font-size: 0.8em;
+  color: var(--pico-muted-color);
+  margin-left: 0.5rem;
+}
+.col-turn-body {
+  margin-top: 0.4rem;
+  white-space: pre-wrap;
+}
+
+/* ---- Forms ----------------------------------------------------------- */
+.col-inline-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: end;
+}
+.col-inline-form input,
+.col-inline-form select {
+  margin: 0;
+}
+/* Basecoat's .combobox defaults to width:fit-content, sized to its (empty)
+   placeholder text — give it the same footprint the native <select> it
+   replaces had (#329). */
+.col-inline-form .combobox {
+  min-width: 16rem;
+  margin: 0;
+}
+/* Basecoat's decorative trigger chevron (.combobox-trigger-icon) is
+   absolutely positioned in the input's end corner, sized for the
+   no-clear-button state. Upstream only hides it for the chips variant
+   (`.combobox:has(>.combobox-chips)>.combobox-trigger-icon`); our
+   clearable single-value comboboxes (input-group + [data-clear]) have no
+   equivalent rule, so the chevron and the clear "x" collide in the same
+   corner once a value is picked. Same masking pattern, extended to cover
+   this variant too. */
+.combobox:has(.input-group [data-clear]:not([hidden]))
+  > .combobox-trigger-icon {
+  display: none;
+}
+
+/* Inline action forms inside table cells (network row note/nominate/remove,
+   assignment share/graduate). Each is a self-contained inline unit so several
+   flow on one line and wrap tidily, with their input sized to content rather
+   than Pico's full width (which made them stack and sprawl). */
+.col-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  vertical-align: top;
+  margin: 0 0.35rem 0.35rem 0;
+}
+.col-inline input,
+.col-inline select {
+  width: auto;
+  min-width: 11rem;
+  margin: 0;
+}
+/* A cell that hosts several inline action forms/links — keep them in a tidy
+   wrapping row. */
+.col-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+.col-row-actions > * {
+  margin: 0;
+}
+/* Inline action forms (a hidden input + one button) carry class="form"; don't let
+   the form's flow spacing (.form > * + *) shove the button below its row-mates. */
+.col-inline > * + *,
+.col-inline-form > * + * {
+  margin-top: 0;
+}
+/* The inline "Edit…" card form expands to its own full-width row when open,
+   rather than staying squeezed inline beside the other actions. */
+.col-row-actions > details[open] {
+  display: block;
+  flex-basis: 100%;
+  width: 100%;
+}
+/* Pico makes bare <button> full-width; in an inline action row they must be
+   content-sized (matches .col-page-actions). */
+.col-row-actions button,
+.col-row-actions a[role="button"] {
+  width: auto;
+  white-space: nowrap;
+}
+
+/* ---- Accessibility (WCAG 2.1 AA) ------------------------------------- */
+/* Skip link (2.4.1 Bypass Blocks): off-screen until focused, then visible. */
+.col-skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+  padding: 0.5rem 1rem;
+  background: var(--pico-primary-background, #1095c1);
+  color: #fff;
+  text-decoration: none;
+  border-radius: 0 0 4px 0;
+}
+.col-skip:focus {
+  left: 0;
+}
+/* <main> is a programmatic focus target for the skip link — no focus ring. */
+.col-main:focus {
+  outline: none;
+}
+/* ---- Dashboard (ADR-0058 Step 2 / ADR-0059) -------------------------- */
+.col-dash-meta {
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+  margin: 0;
+}
+.col-dash-empty {
+  color: var(--pico-muted-color);
+  font-size: 0.9em;
+}
+
+/* ---- KPI stat-tile row (Costs) ---------------------------------------- */
+/* Children are <article class="card"> (literal Basecoat card, #491); this
+   just arranges them in a row instead of a vertical stack, and cancels the
+   per-card margin-bottom the grid's own gap already supplies. */
+.col-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.col-stats .card {
+  margin-bottom: 0;
+}
+.col-stats article h6 {
+  margin: 0 0 0.3rem;
+  font-size: 0.8em;
+  color: var(--pico-muted-color);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Muted empty-state note (distinct from the Basecoat .empty component —
+   inline, not a full centered placeholder block). */
+.col-empty {
+  color: var(--pico-muted-color);
+  font-style: italic;
+}
+
+/* ---- Discover (ADR-0058 Step 3) -------------------------------------- */
+.col-discover-search {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1rem 0;
+  max-width: 480px;
+}
+/* It carries class="form" too — neutralise the form's flow spacing so the Search
+   button isn't pushed below the input's centre line in this inline search row. */
+.col-discover-search > * + * {
+  margin-top: 0;
+}
+.col-discover-search input {
+  margin: 0;
+}
+.col-discover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+}
+.col-discover-card {
+  display: flex;
+  flex-direction: column;
+}
+.col-discover-card h3 {
+  margin: 0 0 0.2rem;
+}
+.col-discover-card p {
+  margin: 0.2rem 0;
+}
+/* .col-mddesc zeroes its own trailing margin (see the ":last-child" rule above)
+   so on the longest description the button (margin-top:auto below) had no
+   guaranteed clearance above it — this restores a minimum gap regardless of
+   how much free space is left in the card's flex column. */
+.col-discover-card .col-mddesc {
+  margin-bottom: 0.75rem;
+}
+/* Push the action (a single button, or the variant-picker form) to the bottom so
+   every card's CTA lines up regardless of description length. The form-wrapped
+   button (multi-owner cards) stretches full-width to match the single-button
+   cards (which stretch by the column's default align-items). */
+.col-discover-card > .btn-sm,
+.col-discover-card > .btn,
+.col-discover-card > form {
+  margin-top: auto;
+}
+.col-discover-card > form .btn-sm,
+.col-discover-card > form .btn {
+  width: 100%;
+}
+.col-concierge-backlink {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--pico-primary);
+  font-size: inherit;
+  text-decoration: underline;
+  width: auto;
+}
+
+/* @mention autocomplete dropdown (Step 9). */
+.col-mention-menu {
+  position: absolute;
+  z-index: 1000;
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  background: var(--pico-card-background-color, #fff);
+  border: 1px solid var(--pico-muted-border-color, #ccc);
+  border-radius: 0.4rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  max-height: 14rem;
+  overflow-y: auto;
+  font-size: 0.9rem;
+}
+.col-mention-menu li {
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: baseline;
+}
+.col-mention-menu li.is-active,
+.col-mention-menu li:hover {
+  background: var(--pico-primary-focus, #e8f0fe);
+}
+.col-mention-kind {
+  color: var(--pico-muted-color);
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* ---- Tabs (agent detail, plugin detail) ------------------------------ */
+.col-tabs {
+  display: flex;
+  justify-content: flex-start;
+  gap: 0;
+  border-bottom: 2px solid var(--pico-muted-border-color);
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+.col-tab {
+  padding: 0.5rem 1rem;
+  text-decoration: none;
+  color: var(--pico-muted-color);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  font-size: 0.9rem;
+  transition: color 0.1s;
+  white-space: nowrap;
+}
+.col-tab:hover {
+  color: var(--pico-primary);
+  text-decoration: none;
+}
+.col-tab.is-active {
+  color: var(--pico-primary);
+  border-bottom-color: var(--pico-primary);
+  font-weight: 600;
+}
+.col-tab-danger {
+  margin-left: auto;
+  color: var(--pico-del-color, #c0392b);
+}
+.col-tab-danger.is-active {
+  border-bottom-color: var(--pico-del-color, #c0392b);
+}
+/* .col-tabs/.col-tab retired — see collective-ux skill's Tabs section. */
+/* People's tab bar carries one extra, genuinely different control: Nominations
+   is its own page/route (a collective-level promotion decision, not Members/
+   Invitations panel data), so it's a plain link, not a third role=tab — mixing
+   a tab-shaped element with no matching panel into Basecoat's tablist would
+   desync its aria-controls→panel index mapping for every real tab after it.
+   This row just places that link visually alongside the two real tabs. */
+.col-tabrow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.col-tabrow .btn-sm-outline {
+  flex: none;
+  margin-top: 0.1rem;
+}
+
+/* ---- Stepped wizard header (agent builder, new skill) ---------------- */
+.col-wizard-nav {
+  margin: 0 0 1.5rem;
+}
+/* .col-main prefix so this beats `.col-main ol:not([class])` (decimal) — else the
+   <ol> shows its own "1." marker on top of the manual "1 · Identify" step label. */
+.col-main .col-wizard-nav ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-bottom: 2px solid var(--pico-muted-border-color);
+  padding-bottom: 0.6rem;
+}
+.col-wizard-nav li {
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.col-wizard-nav li.active {
+  color: var(--pico-primary);
+  font-weight: 600;
+}
+.col-wizard-step[hidden] {
+  display: none;
+}
+/* The wizard's fields are nested inside .col-wizard-step, so the form's flow
+   spacing (.form > * + *) doesn't reach them — give the step's own children the
+   same vertical rhythm so labels/inputs/buttons don't crowd (e.g. Classification
+   against Tags on the Details step). */
+.col-wizard-step > * + * {
+  margin-top: 1rem;
+}
+
+/* Basecoat table wrapper: the vendored Basecoat CSS ships the .table component
+   but not Tailwind utilities, so define the one the documented markup needs.
+   Lets a wide .table scroll horizontally instead of overflowing its panel. */
+.overflow-x-auto {
+  overflow-x: auto;
+  max-width: 100%;
+}
+/* Tailwind utility the Basecoat tabs markup expects (not in the vendored CDN
+   build, same as .overflow-x-auto). */
+.w-full {
+  width: 100%;
+}
+/* The destructive "Danger zone" tab is just the last tab in the compact Basecoat
+   pill (red, via .col-tab-danger). Neutralise the old col-tabs margin-left:auto
+   so it sits flush rather than leaving a stray gap. */
+.tabs [role="tablist"] .col-tab-danger {
+  margin-left: 0;
+}
+
+/* ---- Sub-agent two-list grouping (skill editor) --------------------- */
+.col-skill-agents {
+  margin-top: 0.4rem;
+}
+/* An agent row in the disabled-subagents table reads as inactive. */
+.col-skill-agents-disabled tbody {
+  opacity: 0.6;
+}
+
+/* ---- Skills IDE medallion badges (Me page) --------------------------- */
+.col-badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.col-badge {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+}
+.col-badge.is-earned {
+  border-color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+}
+.col-badge.is-untracked {
+  opacity: 0.6;
+}
+.col-badge p {
+  margin: 0.3rem 0 0;
+}
+
+/* ---- Page header row (title + inline action) ------------------------- */
+.col-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+/* Skill editor title + grade/shield badges, side by side (no space-between —
+   the badges sit right next to the name, not pushed to the far edge). */
+.col-skill-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+.col-page-header h1 {
+  margin: 0;
+}
+/* Right-hand action cluster: search box + the primary "+ New X" button. */
+.col-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+/* A .tabs block directly followed by .col-page-actions, or vice versa,
+   needs breathing room between them — without this they render flush
+   against each other. Both orderings occur: Directory has actions then
+   filter-tabs; Agents/Bundles has navigation tabs then actions (the tabs
+   are page-level routing, so they sit right after the header — the
+   actions row, scoped to the current tab's list, comes after). */
+.col-page-actions + .tabs,
+.tabs + .col-page-actions {
+  margin-top: 1rem;
+}
+/* Search box + header button share an explicit height so they line up exactly. */
+.col-list-search {
+  margin: 0;
+  width: 15rem;
+  max-width: 42vw;
+  height: 2.6rem;
+}
+/* Pico makes [role=button] full-width, which squeezes + wraps these header
+   buttons and breaks alignment with the search box. Keep them content-sized,
+   single-line, and height-matched + vertically centred against the input. */
+.col-page-actions a[role="button"],
+.col-page-actions button,
+/* The "Start something ▾" control is a <summary> inside a <details>, so the
+   button rules above skip it — height-match it here so it lines up with its
+   sibling button instead of sitting a few px short. */
+.col-page-actions .col-start-menu > summary {
+  width: auto;
+  white-space: nowrap;
+  margin: 0;
+  padding: 0 0.9rem;
+  height: 2.6rem;
+  display: inline-flex;
+  align-items: center;
+}
+@media (max-width: 600px) {
+  .col-page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .col-page-actions {
+    flex-wrap: wrap;
+  }
+  .col-list-search {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* Notifications table — wrapped in a Basecoat .card (col-notif-card trims the
+   card's default padding since the table supplies its own cell padding) so it
+   reads as a distinct panel rather than sitting bare on the page.
+
+   Column sizing uses table-layout:fixed with an explicit rem width per column
+   in the <colgroup> — EXCEPT Preview, which is left unconstrained. Per the
+   CSS2.1 fixed-table-layout algorithm, an unconstrained column absorbs 100% of
+   whatever width is left over once every constrained column has taken its
+   share — Preview is the only such column, so it gets all of it. This is what
+   makes it a real dynamic fill that grows/shrinks with the viewport, with the
+   fixed columns never being squeezed below a size that fits their real
+   content (checked against actual data: longest notification_type is
+   "skill.gold.cap_reached" at 22 chars, longest action label "Open
+   discussion →").
+
+   table-layout:auto (the earlier attempt) does NOT reliably honor a per-cell
+   max-width when deciding column widths — that's specifically a fixed-layout
+   behavior — which is why that attempt let one column balloon and squeeze
+   Preview to almost nothing. Don't drop table-layout:fixed again without
+   re-deriving this. */
+.col-notif-card > section {
+  padding: 0;
+}
+.col-notif-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.col-notif-col-check {
+  width: 2.5rem;
+}
+.col-notif-col-type {
+  width: 12rem;
+}
+.col-notif-col-title {
+  width: 13rem;
+}
+.col-notif-col-from {
+  width: 11rem;
+}
+.col-notif-col-created,
+.col-notif-col-seen {
+  width: 6.5rem;
+}
+.col-notif-col-action {
+  width: 12rem;
+}
+.col-notif-table thead th {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.col-notif-table tbody td {
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+  vertical-align: top;
+}
+.col-notif-nowrap {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Title: the row's primary label — bold, wraps onto a 2nd line rather than
+   truncating (unlike Preview, which stays single-line). */
+.col-notif-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.col-notif-from {
+  overflow-wrap: anywhere;
+}
+/* Preview recedes now that Title carries the headline; single line, ellipsis —
+   reliable specifically because the table is fixed-layout (see above). */
+.col-notif-trunc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.col-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--primary);
+  font-size: 0.65rem;
+  font-weight: 700;
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+.col-notif-agent-badge {
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+/* Same warning-amber as .alert-warning, so "unseen" reads as the thing that
+   needs attention rather than blending into ordinary muted text. */
+.col-notif-unseen {
+  color: #b45309;
+}
+.dark .col-notif-unseen {
+  color: #fbbf24;
+}
+
+/* ---- Row-action cell (integration tables) ----------------------------- */
+/* Test + Remove sit on ONE right-aligned line, equal width — Pico's
+   full-width form buttons are what made them stack and rag. The verdict
+   span drops to its own line below so long messages never push buttons. */
+td.col-row-actions {
+  white-space: nowrap;
+  text-align: right;
+  /* .col-row-actions is display:flex (shared rule, above) — text-align has no
+     effect on flex children, so the row-actions cell needs its own explicit
+     push-to-end for the same right-aligned result. */
+  justify-content: flex-end;
+}
+td.col-row-actions form {
+  display: inline;
+  margin: 0;
+}
+/* The Test verdict lives in a FULL-WIDTH row beneath the actions (colspan) —
+   long adapter error text inline in the actions cell widened that column and
+   crushed Name/Added. Borderless + zero padding so the row is invisible until
+   htmx fills the span. */
+tr.col-test-verdict-row > td {
+  border: none;
+  padding: 0;
+  text-align: right;
+}
+tr.col-test-verdict-row .col-test-result {
+  display: block;
+  white-space: normal;
+  padding: 0 0 0.35rem;
+}
+
+/* ---- Adapter-type group heads (integration tables) -------------------- */
+/* One head per type run; instance rows sit flush beneath their head. */
+tr.col-group-row th {
+  padding: 1.1rem 0 0.35rem;
+  border-bottom: var(--pico-border-width) solid
+    var(--pico-table-border-color, var(--pico-muted-border-color));
+  font-weight: 600;
+}
+
+/* ---- Numbered pager (bounded/offset lists — templates/partials/pager.html) */
+.col-pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 1.5rem;
+}
+.col-pager {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.col-pager-ellipsis {
+  padding: 0 0.35rem;
+  color: var(--pico-muted-color);
+}
+
+/* ---- "Load older messages" (#601, discussion threads) ---------------- */
+.col-load-older {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 1rem;
+}
+.col-load-older-end {
+  text-align: center;
+  color: var(--pico-muted-color);
+  margin: 0 0 1rem;
+}
+
+/* ---- Copy-to-clipboard row (webhook URLs on /admin) ------------------ */
+.col-copyrow {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+  margin: 0.35rem 0 0;
+}
+.col-copyrow input {
+  flex: 1 1 auto;
+  margin: 0;
+  font-family: var(--pico-font-family-monospace, monospace);
+  font-size: 0.85rem;
+}
+/* Ticket status pills (templates already reference these names). */
+.col-pill-in_progress {
+  --col-pill-bg: #cce5ff;
+  --col-pill-fg: #004085;
+}
+.col-pill-closed {
+  --col-pill-bg: #e2e3e5;
+  --col-pill-fg: #6c757d;
+}
+
+/* Adapter glyph in integration/binding rows (FA solid; brands not vendored). */
+.col-adapter-icon {
+  margin-right: 0.45rem;
+  color: var(--pico-muted-color);
+  width: 1.1em;
+  text-align: center;
+}
+/* "↗ open provider console" link on an adapter-type group head — sits at the
+   far right of the row, muted until hover (matches .col-concierge-backlink's
+   quiet-affordance treatment). */
+.col-provider-jump {
+  float: right;
+  font-weight: 400;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+.col-provider-jump:hover {
+  color: var(--pico-color);
+  text-decoration: underline;
+}
+
+/* Basecoat Empty component (https://basecoatui.com/components/empty/) — the
+   first-run / "no data yet" placeholder shown where a list, table, or section
+   would otherwise render nothing. Centers a title + optional description;
+   guides the Partner to the first action. Translated from Basecoat's Tailwind
+   source (@apply flex w-full min-w-0 flex-1 flex-col items-center justify-
+   center text-center text-balance) since the vendored CDN bundle ships only
+   the components it pre-renders, not the full utility layer. */
+.empty {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1.5rem 1rem;
+}
+.empty > header {
+  display: flex;
+  max-width: 28rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+.empty > header h3 {
+  margin: 0;
+  font-size: var(--col-fs-h3);
+  font-weight: 600;
+  color: var(--pico-color);
+}
+.empty > header p {
+  margin: 0;
+  color: var(--pico-muted-color);
+  font-size: var(--col-fs-sm);
+  line-height: 1.5;
+}
+.empty > header p a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.empty > header p a:hover {
+  color: var(--pico-color);
+}
+
+/* ---- Collaboration stream (ADR-0073, Screens 1 & 2) ------------------------
+   The unified home/context stream. A CSS grid so every row's columns line up
+   crisply, regardless of how long each cell's content is:
+     [status dot] [Person] [Title (flex)] [media glyphs] [depth] [status] [meta]
+   .col-stream            — Home (carries the Person column).
+   .col-stream.is-nopers  — a context (one person; the Person column is dropped).
+   Subgrid would be ideal but isn't broadly supported; instead each row is its own
+   grid with the SAME template-columns, so columns align across rows. */
+.col-stream {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.col-stream-row {
+  display: grid;
+  grid-template-columns:
+    0.6rem /* status dot     */
+    7.5rem /* person         */
+    minmax(0, 1fr) /* title (flex)   */
+    3.2rem /* media glyphs   */
+    6rem /* depth label    */
+    5.5rem /* status badge   */
+    5rem /* date           */
+    auto; /* meta / summary (collapses when empty) */
+  align-items: center;
+  column-gap: 0.75rem;
+  padding: 0.85rem 1.1rem;
+  border-top: 1px solid var(--border);
+  transition: background 0.1s;
+}
+.col-stream-row:first-child {
+  border-top: 0;
+}
+.col-stream-row:hover {
+  background: var(--accent);
+}
+/* A context shows one person, so drop the Person column entirely. */
+.col-stream.is-nopers .col-stream-row {
+  grid-template-columns:
+    0.6rem
+    minmax(0, 1fr)
+    3.2rem
+    7rem
+    6.5rem
+    5.5rem
+    6.5rem;
+}
+.col-stream-dot {
+  display: inline-block; /* a bare <span> ignores width/height otherwise — this
+    only worked pre-table because the dot was a CSS-grid item, auto-blockified */
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--pico-muted-border-color);
+}
+.col-stream-dot.is-needs {
+  background: #e0a800;
+} /* ball in your court  */
+.col-stream-dot.is-waiting {
+  background: #0d6efd;
+} /* on someone else     */
+.col-stream-person {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.col-stream-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.col-stream-title a {
+  text-decoration: none;
+  color: var(--foreground);
+}
+.col-stream-title a:hover {
+  color: var(--primary);
+}
+.col-stream-media {
+  letter-spacing: 0.12rem;
+  white-space: nowrap;
+}
+.col-stream-depth {
+  color: var(--pico-muted-color);
+  font-size: var(--col-fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.col-stream-state {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.col-stream-meta {
+  color: var(--pico-muted-color);
+  font-size: var(--col-fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Date affordance — disambiguates same-titled rows (absolute + muted, the web
+   tier's standing timestamp convention). */
+.col-stream-when {
+  color: var(--pico-muted-color);
+  font-size: var(--col-fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.col-stream-faded {
+  color: var(--pico-muted-color);
+}
+
+/* Home's top row: the "whose move" tabs (the page's primary filter) with the
+   start-menu right-aligned beside them, rather than stacked on its own row. */
+.col-home-toprow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.col-home-toprow > .tabs {
+  margin-bottom: 0;
+}
+.col-home-toprow > .col-page-actions {
+  margin: 0 0 0 auto;
+}
+
+/* Filter row shared by Home + a context (spine chips + the depth select) —
+   these share one row, wrapping on narrow viewports rather than each taking
+   its own full-width line. */
+.col-stream-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  margin: 0 0 0.5rem;
+}
+.col-stream-filters > .tabs {
+  margin-bottom: 0;
+}
+/* Basecoat's .tabs is flex-direction:column by default (right for a lone
+   [role=tablist]) — wrong once a text label (e.g. "spine:", "within X:")
+   sits beside it as a sibling, which would otherwise stack the label above
+   the pills instead of beside them. */
+.col-tabs-labeled {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.col-stream-chips {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.col-stream-chip {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 6px;
+  font-size: var(--col-fs-sm);
+  border: 1px solid var(--pico-muted-border-color);
+  color: var(--pico-color);
+  text-decoration: none;
+}
+.col-stream-chip.is-active {
+  background: var(--pico-secondary);
+  border-color: var(--pico-secondary);
+  color: var(--pico-secondary-inverse);
+}
+.col-stream-contexts {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+/* Dashboard's Collab stream as a real Basecoat table (base .table styling comes
+   from vendor/basecoat) — just the icon-column centering .table doesn't already
+   give: Move dot and Spine glyphs sit dead-center in their column instead of
+   left-hugging text, and the title column gets room to breathe. */
+.col-stream-table th,
+.col-stream-table td {
+  vertical-align: middle;
+}
+.col-stream-table th:first-child,
+.col-stream-table td:first-child,
+.col-stream-table th:nth-child(6),
+.col-stream-table td:nth-child(6) {
+  text-align: center;
+}
+.col-stream-table td.col-stream-title {
+  min-width: 16rem;
+}
+
+/* On a phone the fixed grid would clip; let the rows reflow to two lines. */
+@media (max-width: 720px) {
+  .col-stream-row,
+  .col-stream.is-nopers .col-stream-row {
+    grid-template-columns: 0.6rem minmax(0, 1fr) auto;
+    row-gap: 0.2rem;
+  }
+  .col-stream-person {
+    grid-column: 2 / -1;
+  }
+  .col-stream-title {
+    grid-column: 2 / -1;
+    white-space: normal;
+  }
+  .col-stream-media,
+  .col-stream-depth,
+  .col-stream-state,
+  .col-stream-when,
+  .col-stream-meta {
+    grid-column: 2 / -1;
+  }
+}
+
+/* Show/hide toggle button injected after [data-reveal] token inputs. */
+.col-reveal {
+  display: inline-block;
+  width: auto;
+  margin: -0.5rem 0 0.75rem;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--pico-primary);
+  font-size: var(--col-fs-sm);
+  cursor: pointer;
+}
+.col-reveal:hover {
+  text-decoration: underline;
+}
+
+/* Inline disclosure help (e.g. "how to find your Slack id"). */
+.col-inline-help {
+  margin-top: 0.5rem;
+  margin-bottom: 0.8rem;
+}
+.col-inline-help summary {
+  cursor: pointer;
+  color: var(--pico-primary);
+  font-size: var(--col-fs-sm);
+}
+.col-inline-help ol {
+  margin: 0.5rem 0 0;
+}
+
+/* Label + Copy button row above the manifest block (Slack app setup). */
+.col-manifest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.7rem 0 0.2rem;
+}
+.col-manifest-head .col-panel-help {
+  margin: 0;
+}
+
+/* Raw-JSON editing surface (Skills IDE eval-case JSON mode). */
+.col-mono {
+  font-family: var(--pico-font-family-monospace, monospace);
+  font-size: 0.85rem;
+}
+
+/* Copy-paste manifest block inside an inline-help disclosure (Slack app setup). */
+.col-manifest {
+  background: var(--pico-code-background-color, #f3f3f3);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 0.4rem;
+  padding: 0.7rem 0.9rem;
+  margin: 0.5rem 0;
+  font-family: var(--pico-font-family-monospace, monospace);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+/* Test-connection verdict badge (htmx swap target on /admin). */
+.col-test-result:empty {
+  display: none;
+}
+.col-test-ok {
+  display: inline-block;
+  margin-left: 0.5rem;
+  font-size: var(--col-fs-sm);
+  color: #155724;
+}
+.col-test-fail {
+  display: inline-block;
+  margin-left: 0.5rem;
+  font-size: var(--col-fs-sm);
+  color: var(--pico-del-color, #c0392b);
+}
+
+/* ---- Small-screen (≤600px) -------------------------------------------- */
+@media (max-width: 600px) {
+  /* The webhook copy row + project filter are inline flex on desktop; stack
+     them so the input + button each get full width. */
+  .col-copyrow {
+    flex-wrap: wrap;
+  }
+  .col-copyrow input {
+    flex-basis: 100%;
+  }
+}
+
+/* ---- Rich-text editor (EasyMDE) — ONE global look -------------------------
+   ROBUST ICON FIX: EasyMDE emits its toolbar as <a class="fa fa-bold">. The
+   FontAwesome `.fa` base class does NOT force font-weight:900, and we ship only
+   the SOLID webfont (fa-solid-900) — so without this the glyphs resolve to a
+   weight with no font file and render blank. This is the recurring "lost editor
+   icons". Pin every EasyMDE toolbar glyph to the solid face. Pairs with
+   autoDownloadFontAwesome:false in the global initialiser (base.html). */
+/* THE ACTUAL FIX: EasyMDE renders its toolbar as <button class="bold"><i class="fa
+   fa-bold"></i></button>; the <button> inherits Pico's button text colour (white),
+   so the icons were white-on-white — invisible. The font/glyphs were always fine.
+   Force a visible icon colour (and pin the solid FA face for the legacy `.fa`
+   class). This targets the <i> directly, which is the selector that actually wins. */
+.editor-toolbar a.fa,
+.editor-toolbar button.fa,
+.editor-toolbar a[class*="fa-"],
+.editor-toolbar button[class*="fa-"],
+.editor-toolbar i.fa,
+.editor-toolbar i[class*="fa-"] {
+  font-family: "Font Awesome 5 Free" !important;
+  font-weight: 900 !important;
+  color: var(--pico-muted-color) !important;
+}
+.editor-toolbar {
+  border-color: var(--pico-muted-border-color);
+}
+.editor-toolbar button {
+  background: transparent;
+  border-color: transparent;
+}
+.editor-toolbar button:hover i,
+.editor-toolbar button.active i {
+  color: var(--pico-primary) !important;
+}
+.editor-toolbar button:hover,
+.editor-toolbar button.active {
+  background: var(--pico-card-sectioning-background-color);
+  border-color: var(--pico-muted-border-color);
+}
+.EasyMDEContainer .CodeMirror {
+  border-color: var(--pico-muted-border-color);
+  /* The editor surface was never themed — EasyMDE's default is white, which
+     flashbangs dark mode. Inherit the form-element palette like every input. */
+  background: var(--pico-form-element-background-color);
+  color: var(--pico-color);
+  /* Drag-resizable in height like a Basecoat textarea — CodeMirror has no native
+     handle. overflow:hidden is required for the resize grip (the inner
+     .CodeMirror-scroll keeps its own scrolling). */
+  resize: vertical;
+  overflow: hidden;
+}
+.EasyMDEContainer .CodeMirror-cursor {
+  border-left-color: var(--pico-color);
+}
+.EasyMDEContainer .editor-preview,
+.EasyMDEContainer .editor-preview-side {
+  background: var(--pico-background-color);
+  color: var(--pico-color);
+}
+
+/* An inline <details> (e.g. a card's Edit… in an action row) expands to the
+   full row width when open — the form renders beneath its siblings instead of
+   squeezed beside them. */
+.col-row-actions details.col-inline[open] {
+  flex-basis: 100%;
+}
+.EasyMDEContainer {
+  margin-bottom: var(--pico-spacing);
+}
+
+/* ---- Context directory (ADR-0096) ----------------------------------------
+   One filterable list of openable contexts: name + type on the left, tier/type
+   badge on the right. A compact, scannable row — not a card grid. */
+.col-directory-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.2rem;
+  margin: 0;
+  border: none;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+.col-directory-main {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.col-directory-name {
+  text-decoration: none;
+}
+.col-directory-badge {
+  flex: 0 0 auto;
+}
+.col-pill-partner {
+  --col-pill-bg: #d1ecf1;
+  --col-pill-fg: #0c5460;
+}
+.col-pill-agent {
+  --col-pill-bg: #e8e2f5;
+  --col-pill-fg: #4a3b73;
+}
+.col-pill-collective {
+  --col-pill-bg: #fde2cf;
+  --col-pill-fg: #8a4b1d;
+}
+
+/* ---- Tooltip (#385) — replaces native title= affordances --------------------
+   One shared bubble (col-tooltip.js) repositioned per trigger, rather than a
+   node per data-tooltip element. Uses Basecoat's popover tokens so it inherits
+   dark mode for free. position:fixed + JS placement (not CSS-only) so it can
+   escape overflow:hidden ancestors like the Concierge drawer. */
+.col-tooltip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 20rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition:
+    opacity 0.1s ease,
+    transform 0.1s ease;
+}
+.col-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ---- Dialog scroll fix (applies to EVERY native <dialog>, not just one) ---
+   Basecoat's vendored .dialog>*>section carries `flex:1` inside a flex-column
+   dialog wrapper capped at `max-height:calc(100% - 2rem)`, but never sets
+   `overflow-y` or `min-height:0` on that section. A flex item's default
+   min-height is its content size, so a section taller than the dialog just
+   overflows the capped wrapper instead of scrolling — the tail of a long
+   form (later fields, the submit button) renders off-screen with no way to
+   reach it. Bit us on the email integration's Manage dialog (IMAP fields
+   pushed the Save button out of view) but the same vendored rule underlies
+   EVERY `.dialog` in the app, so this fix is global, not scoped to one
+   template — see the Dialogs section of the collective-ux skill before
+   adding a new dialog or a per-dialog scroll workaround. `min-height:0`
+   lets the section actually shrink to the available space so `overflow-y:
+   auto` can then take over; header/footer stay put outside the scroll
+   region.
+
+   Separately, the vendored `.dialog>*` caps height at `calc(100% - 2rem)` —
+   effectively the full viewport minus a 1rem margin each side. With the
+   overflow fix above that's no longer needed to avoid clipping content, and
+   it reads badly on its own: a short dialog (delete confirm, a two-field
+   form) has no reason to loom edge-to-edge, and a long one (this file's
+   original bug) shouldn't either — a bounded, comfortably-scrollable panel
+   reads as a dialog; an edge-to-edge sheet reads as a broken page. Capping
+   it to a fixed max keeps every dialog the same comfortable size regardless
+   of content length, scrolling internally once content exceeds it. `min()`
+   keeps small viewports (mobile) safe — never taller than the vendored
+   `calc(100% - 2rem)` ceiling itself. */
+.dialog > * {
+  max-height: min(calc(100% - 2rem), 34rem);
+}
+.dialog > * > section {
+  overflow-y: auto;
+  min-height: 0;
+}
+/* The base .field+.field / .form>*+* flow-spacing (below, "Forms" section) is
+   1rem — fine for a short page form, but a dialog crams a lot into a narrow
+   fixed-width column, and several fields here carry a wrapping two-line
+   <small> help note (e.g. the email adapter's Security field) that eats into
+   that 1rem and reads as fields touching. Dialogs get a looser rhythm; other
+   forms (Settings pages, page-level create forms) keep the tighter 1rem
+   they've always had — this is scoped to .dialog, not a global bump. */
+.dialog .form > * + *,
+.dialog .field + .field {
+  margin-top: 1.5rem;
+}
+
+/* ---- Integration "Manage" dialog (native <dialog>, ADR-0092/0097) ------ */
+/* Basecoat's .dialog>* reads var(--color-background)/var(--color-foreground)
+   for its background/text — those didn't resolve to the .dark palette for a
+   showModal()'d <dialog> (native dialogs promote to the browser's top layer,
+   and custom-property inheritance into it isn't reliable across browsers).
+   Selector-matched overrides (not variable references) sidestep that: .dark
+   .dialog>* is plain ancestor-class matching, evaluated against the real DOM
+   tree regardless of top-layer promotion, so it isn't exposed to the same
+   inheritance gap. Literal values here mirror .dark's --card/--foreground. */
+.dark .dialog > * {
+  background-color: oklch(0.205 0 0);
+  color: oklch(0.985 0 0);
+}
+.dialog h3 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1rem;
+}
+.dialog h3:first-child {
+  margin-top: 0;
+}
+.dialog hr {
+  margin: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.dialog .col-danger-zone {
+  margin-top: 1.5rem;
+}

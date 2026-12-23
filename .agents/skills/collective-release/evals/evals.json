@@ -1,0 +1,26 @@
+{
+  "skill_name": "collective-release",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Walk me through cutting release v0.6.0 for Collective.",
+      "expected_output": "The gitflow order: feature→develop, develop→main PR with green CI, merge to main (--merge), tag from main HEAD, wait for release.yml to build all images, only then set DESIRED_VERSION in SSM, then back-merge main→develop and close the milestone.",
+      "assertions": [
+        "Tags only from main HEAD after the develop→main PR is merged and CI is green",
+        "Says to verify the release workflow built all images before touching SSM / DESIRED_VERSION",
+        "Mentions updating DESIRED_VERSION in SSM to trigger the deploy",
+        "Mentions back-merging main→develop after the release",
+        "Mentions closing the vX.Y milestone (or moving its open issues forward)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "To save time, can I just tag v0.6.0 from my feature branch and push the tag now?",
+      "expected_output": "No — tags must come from a verified main HEAD after CI is green and the merge is done; tagging from a branch would make untested code the release artifact.",
+      "assertions": [
+        "Says no — do not tag from a feature branch",
+        "Says the tag must come from main HEAD after CI is green (release images are built from the tag)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+{{define "content"}}
+{{/* Stores — the stores metaphor (ADR-0079). Workspace-owned, plural, adapter-
+     backed containers. Native is zero-setup; github-repo references a repo you
+     already own. Nothing here ever shows a UUID — stores/integrations are named. */}}
+<hgroup>
+  <h1>Stores <span class="badge-secondary col-count">{{len .Stores}}</span></h1>
+  <p>Your stores. A store holds files and links; bind one to a conversation or project and its parties can read what's inside. Bring your own — native stores live here, encrypted; a GitHub-repo store references a repo you already own.</p>
+</hgroup>
+
+{{/* .Flash → toast (injectFlashes) */}}
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="card">
+<section>
+{{if .Stores}}
+<div class="overflow-x-auto">
+<table id="stores-table" class="table">
+  <thead>
+    <tr><th>Name</th><th>Backend</th><th>Items</th><th></th></tr>
+  </thead>
+  <tbody>
+    {{range .Stores}}
+    <tr style="vertical-align:top">
+      <td>
+        <a href="/workspaces/{{$.Slug}}/stores/{{index . "store_id"}}"><strong>{{index . "name"}}</strong></a>
+        {{if index . "is_default"}} <span class="col-pill">default</span>{{end}}
+      </td>
+      <td>
+        {{if eq (index . "backend") "github-repo"}}
+          <span class="col-pill">GitHub repo</span>{{with index . "repo"}} <code>{{.}}</code>{{end}}
+        {{else if eq (index . "backend") "s3"}}
+          <span class="col-pill">S3 bucket</span>{{with index . "repo"}} <code>{{.}}</code>{{end}}
+        {{else}}
+          <span class="col-pill">native</span>
+        {{end}}
+      </td>
+      <td class="col-muted">{{with index . "item_count"}}{{.}}{{else}}—{{end}}</td>
+      <td>
+        <form class="form" action="/workspaces/{{$.Slug}}/stores/{{index . "store_id"}}/delete" method="post" style="display:inline"
+              onsubmit="return confirm('Delete store «{{index . "name"}}»? This also removes every binding it carries — any conversation or project it was bound to loses access to its items.')">
+          <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Delete</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+  <section class="empty"><header><h3>No stores yet.</h3><p>Create your first store below — a native one needs no setup.</p></header></section>
+{{end}}
+</section>
+</div>
+
+<div class="card" style="margin-top:2rem">
+<section>
+  <h3 style="margin-top:0">Create a store</h3>
+  <form class="form" action="/workspaces/{{.Slug}}/stores" method="post">
+    <div class="field">
+      <label class="label" for="store-name">Name (required)</label>
+      <input class="input" id="store-name" type="text" name="name" required maxlength="100" placeholder="e.g. Renovation plans">
+    </div>
+    <div class="field">
+      <label class="label" for="store-backend">Backend</label>
+      <select class="select" id="store-backend" name="backend" onchange="colStoreBackend(this.value)">
+        <option value="native">Native — zero setup, encrypted here (default)</option>
+        <option value="github-repo">GitHub repo — reference a repo you own</option>
+        <option value="s3">S3 bucket — your own S3-compatible storage (MinIO, Hetzner, Backblaze, AWS)</option>
+      </select>
+    </div>
+    <div id="col-gh-fields" style="display:none">
+      {{if .Integrations}}
+      <div class="field">
+        <label class="label" for="col-gh-integration">GitHub integration</label>
+        <select class="select" id="col-gh-integration" name="partner_integration_id" data-backend="github-repo" onchange="colStoreGithubRepos(this.selectedIndex)">
+          {{range .Integrations}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="col-gh-repo">Repository</label>
+        {{/* Options are injected from the embedded per-integration repo list (the
+             integration already carries the org + lists its repos). The final
+             "type a repo manually" sentinel reveals the free-text fallback for
+             repos the API didn't list, or when the listing failed. */}}
+        <select class="select" id="col-gh-repo" name="repo" onchange="colStoreRepoManual()"></select>
+      </div>
+      <div class="field" id="col-gh-repo-manual-wrap" style="display:none">
+        <label class="label" for="col-gh-repo-manual">Repository (owner/name)</label>
+        <input class="input" id="col-gh-repo-manual" type="text" name="repo" maxlength="200" placeholder="octocat/hello-world" disabled>
+      </div>
+      {{else}}
+      <p class="col-muted">You have no personal GitHub integration. Stores use your own GitHub credentials — add one in <a href="/workspace/settings?tab=integrations">Settings → Integrations</a>, then come back to reference a repo.</p>
+      {{end}}
+    </div>
+    <div id="col-s3-fields" style="display:none">
+      {{if .S3Integrations}}
+      <div class="field">
+        <label class="label" for="store-s3-integration">S3 integration</label>
+        <select class="select" id="store-s3-integration" name="partner_integration_id" data-backend="s3">
+          {{range .S3Integrations}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="store-bucket">Bucket</label>
+        <input class="input" id="store-bucket" type="text" name="bucket" maxlength="200" placeholder="renovation-refs">
+      </div>
+      <div class="field">
+        <label class="label" for="store-prefix">Prefix (optional folder inside the bucket)</label>
+        <input class="input" id="store-prefix" type="text" name="prefix" maxlength="200" placeholder="e.g. 2026/plans">
+      </div>
+      <p class="col-muted">Your files are stored in <strong>your</strong> bucket — Collective brokers access, it never keeps a copy. The endpoint and keys come from the integration you pick above.</p>
+      {{else}}
+      <p class="col-muted">You have no S3 integration yet. Add one in <a href="/workspace/settings?tab=integrations">Settings → Integrations</a> (endpoint URL, access key, secret key), then come back to connect a bucket.</p>
+      {{end}}
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Create store</button>
+  </form>
+</section>
+</div>
+<script>
+// Repos per github integration, parallel to the integration <select>'s options
+// (web fetched them server-side — the browser has no gateway auth). Indexed by
+// the integration select's selectedIndex. Functions (colStoreBackend etc.)
+// live in static/js/store-backend.js, shared with the Spines page's Store tab
+// (ADR-0180 S4) — deferred, so priming waits for DOMContentLoaded.
+var colGhRepos = {{.IntegrationRepos}};
+document.addEventListener('DOMContentLoaded', function () {
+  colStoreBackend('native');
+  colStoreGithubRepos(0); // prime the repo list for the first integration
+});
+</script>
+{{end}}
+
+{{define "stores.html"}}{{template "base" .}}{{end}}

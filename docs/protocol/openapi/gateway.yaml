@@ -1,0 +1,3616 @@
+basePath: /
+definitions:
+  apitypes.AnswerRequest:
+    properties:
+      answer:
+        type: string
+    type: object
+  apitypes.AnswerResponse:
+    properties:
+      question_id:
+        type: string
+      reason:
+        type: string
+      status:
+        type: string
+    type: object
+  apitypes.InteractRequest:
+    properties:
+      agent_id:
+        type: string
+      engagement_level:
+        type: string
+      payload:
+        type: object
+    type: object
+  apitypes.InteractResponse:
+    properties:
+      agent_name:
+        type: string
+      engagement_id:
+        description: EngagementID populated for engagement_level=consultancy (ADR-0044).
+        type: string
+      engagement_level:
+        type: string
+      interaction_id:
+        type: string
+      owner_partner:
+        type: string
+      owner_username:
+        description: |-
+          OwnerUsername is who's copy this is (ADR-0095: agent names are not
+          unique across Partners) — never OwnerPartner (a UUID); house rule is
+          names in the UI, never ids. Empty for a collective-owned agent (no
+          individual owner).
+        type: string
+      question_id:
+        description: QuestionID populated only for engagement_level=question.
+        type: string
+      reason:
+        type: string
+      result:
+        type: object
+      safeguards:
+        allOf:
+        - $ref: '#/definitions/apitypes.Safeguards'
+        description: |-
+          Safeguards is populated only when engagement_level=assistant AND
+          status=ok. PRD architectural principle "Safety is a Gateway
+          Behaviour" (FR35, FR36, FR37) — the gateway always wraps the
+          agent's reply with these blocks; no agent can disable them.
+      status:
+        type: string
+      thread_id:
+        description: ThreadID + TurnID populated for engagement_level=review.
+        type: string
+      turn_id:
+        type: string
+    type: object
+  apitypes.SafeguardAttribution:
+    properties:
+      agent:
+        type: string
+      owner_partner:
+        type: string
+      owner_username:
+        type: string
+    type: object
+  apitypes.SafeguardEscalation:
+    properties:
+      agent_id:
+        type: string
+      description:
+        type: string
+      method:
+        description: '"consultancy"'
+        type: string
+    type: object
+  apitypes.Safeguards:
+    properties:
+      ai_declaration:
+        type: string
+      escalation_path:
+        $ref: '#/definitions/apitypes.SafeguardEscalation'
+      guidance_disclaimer:
+        type: string
+      source_attribution:
+        $ref: '#/definitions/apitypes.SafeguardAttribution'
+    type: object
+  demand.AgentMatch:
+    properties:
+      agent_id:
+        type: string
+      description:
+        type: string
+      name:
+        type: string
+    type: object
+  demand.Gap:
+    properties:
+      discover_empty:
+        type: integer
+      first_seen:
+        type: string
+      last_seen:
+        type: string
+      probe_all_declined:
+        type: integer
+      query:
+        description: normalized (lowercased, whitespace-collapsed)
+        type: string
+      sample_query:
+        description: a real raw query that landed in this group
+        type: string
+      score:
+        description: |-
+          Score weights the strong signal (probe-all-declined) above the weak one
+          (discover-empty) so genuine "no agent can do this" gaps rank first.
+        type: integer
+      total:
+        type: integer
+    type: object
+  demand.ReportResponse:
+    properties:
+      collective_scope:
+        type: boolean
+      distinct_gaps:
+        type: integer
+      gaps:
+        items:
+          $ref: '#/definitions/demand.Gap'
+        type: array
+      since:
+        type: string
+    type: object
+  demand.SignalRequest:
+    properties:
+      candidate_count:
+        type: integer
+      query_text:
+        type: string
+      signal_type:
+        type: string
+    type: object
+  demand.SignalResponse:
+    properties:
+      reason:
+        type: string
+      signal_id:
+        type: string
+      status:
+        type: string
+    type: object
+  demand.Suggestion:
+    properties:
+      action:
+        type: string
+      discover_empty:
+        type: integer
+      last_seen:
+        type: string
+      matching_agents:
+        items:
+          $ref: '#/definitions/demand.AgentMatch'
+        type: array
+      occurrences:
+        type: integer
+      pattern:
+        type: string
+      probe_all_declined:
+        type: integer
+      prompt:
+        type: string
+      sample_query:
+        type: string
+    type: object
+  demand.SuggestionsResponse:
+    properties:
+      caller:
+        type: string
+      min_occurrences:
+        type: integer
+      suggestions:
+        items:
+          $ref: '#/definitions/demand.Suggestion'
+        type: array
+    type: object
+  main.BookingMessage:
+    properties:
+      agent_id:
+        type: string
+      body:
+        type: string
+      booking_id:
+        type: string
+      created_at:
+        type: string
+      message_id:
+        type: string
+      sender_kind:
+        description: '"requester" | "bookee" | "agent"'
+        type: string
+      sender_partner_id:
+        type: string
+    type: object
+  main.BookingSummary:
+    properties:
+      bookee_partner_id:
+        type: string
+      booker_partner_id:
+        type: string
+      booking_id:
+        type: string
+      confirmed_by_agent_id:
+        description: |-
+          ConfirmedByAgentID is set only when the confirm-within-policy path
+          issued the decision — the audit trail (ADR-0168's owner-attributed
+          convention applied to bookings). Empty for every human/system decision.
+        type: string
+      created_at:
+        type: string
+      ends_at:
+        type: string
+      escalated_to_human:
+        description: |-
+          EscalatedToHuman is the §2 fail-open invariant made durable (ADR-0162
+          S5): once set for this booking it never reverts, regardless of later
+          policy changes — the requester's "ask for a human" is a one-way door.
+        type: boolean
+      purpose:
+        type: string
+      source_id:
+        type: string
+      source_kind:
+        type: string
+      starts_at:
+        type: string
+      status:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  main.ConfirmationCheckRequest:
+    properties:
+      agent_id:
+        type: string
+      conversation_id:
+        type: string
+      engagement_level:
+        type: string
+      payload:
+        items:
+          type: integer
+        type: array
+    type: object
+  main.ConfirmationCheckResponse:
+    properties:
+      agent_name:
+        type: string
+      agent_owner_username:
+        type: string
+      confirmation_id:
+        type: string
+      needs_confirmation:
+        type: boolean
+      teaser:
+        type: string
+    type: object
+  main.ConfirmationDecisionResponse:
+    properties:
+      agent_name:
+        type: string
+      owner_username:
+        type: string
+      reason:
+        type: string
+      result:
+        items:
+          type: integer
+        type: array
+      safeguards:
+        $ref: '#/definitions/apitypes.Safeguards'
+      status:
+        type: string
+    type: object
+  main.LLMConfigResponse:
+    properties:
+      key_source:
+        type: string
+      model:
+        type: string
+      vendor:
+        type: string
+    type: object
+  main.RelationshipAgentPolicy:
+    properties:
+      booker_partner_id:
+        type: string
+      level:
+        type: string
+    type: object
+  main.Slot:
+    properties:
+      ends_at:
+        type: string
+      starts_at:
+        type: string
+    type: object
+  main.acceptInviteRequest:
+    properties:
+      display_name:
+        type: string
+      password:
+        type: string
+      token:
+        type: string
+      username:
+        type: string
+    type: object
+  main.addCommentRequest:
+    properties:
+      text:
+        type: string
+    type: object
+  main.agentPolicyRequest:
+    properties:
+      booker_partner_id:
+        type: string
+      level:
+        description: '"answer_only" | "confirm_within_policy"'
+        type: string
+    type: object
+  main.closeTicketRequest:
+    properties:
+      resolution:
+        type: string
+    type: object
+  main.consultancyIntentRequest:
+    properties:
+      agent_id:
+        type: string
+      expected_value:
+        type: string
+      use_case:
+        type: string
+    type: object
+  main.createBindingRequest:
+    properties:
+      adapter_type:
+        type: string
+      container_id:
+        type: string
+      container_provisioned:
+        type: boolean
+      external_ref:
+        type: string
+      is_primary:
+        type: boolean
+      partner_integration_id:
+        type: string
+    type: object
+  main.createBookingMessageRequest:
+    properties:
+      body:
+        type: string
+    type: object
+  main.createBookingRequest:
+    properties:
+      bookee_partner_id:
+        type: string
+      ends_at:
+        type: string
+      purpose:
+        description: |-
+          Purpose is required, multi-line markdown — the thing the bookee decides on
+          when the hold lands in their inbox (ADR-0162 §3).
+        type: string
+      source_id:
+        type: string
+      source_kind:
+        description: Optional collaboration link (ADR-0073 paired source_kind/source_id).
+        type: string
+      starts_at:
+        type: string
+    type: object
+  main.createExceptionRequest:
+    properties:
+      end_date:
+        type: string
+      kind:
+        type: string
+      note:
+        type: string
+      start_date:
+        type: string
+    type: object
+  main.createIntegrationRequest:
+    properties:
+      credentials:
+        additionalProperties:
+          type: string
+        type: object
+      display_name:
+        type: string
+      enabled_spines:
+        description: |-
+          EnabledSpines must be a subset of spinesForKind[kind] (validated below);
+          an explicit empty slice is a credential that backs no spine at all
+          (email, anthropic, openai).
+        items:
+          type: string
+        type: array
+      kind:
+        type: string
+      meta:
+        additionalProperties: {}
+        type: object
+      owner_scope:
+        type: string
+      workspace_id:
+        type: string
+    type: object
+  main.createTicketRequest:
+    properties:
+      assignee_agent:
+        type: string
+      assignee_partner:
+        type: string
+      body:
+        type: string
+      project_id:
+        type: string
+      source_id:
+        type: string
+      source_kind:
+        description: |-
+          Source collaboration this task is spawned from (ADR-0073): kind is one of
+          review/consultancy/discussion and id is that thread's UUID. Both empty for a
+          standalone or project-scoped task.
+        type: string
+      title:
+        type: string
+    type: object
+  main.createWindowRequest:
+    properties:
+      end_time:
+        type: string
+      start_time:
+        type: string
+      timezone:
+        type: string
+      weekday:
+        type: integer
+    type: object
+  main.feedTokenResponse:
+    properties:
+      created_at:
+        type: string
+      feed_url:
+        type: string
+      has_token:
+        type: boolean
+      status:
+        type: string
+      token:
+        description: raw token; present only at create/rotate, once
+        type: string
+    type: object
+  main.patchIntegrationRequest:
+    properties:
+      credentials:
+        additionalProperties:
+          type: string
+        type: object
+      display_name:
+        type: string
+      enabled_spines:
+        description: |-
+          EnabledSpines is nil to leave the capability set untouched; a non-nil
+          (including empty) slice replaces it, validated against
+          spinesForKind[head.Kind] (ADR-0180).
+        items:
+          type: string
+        type: array
+    type: object
+  main.postMessageRequest:
+    properties:
+      text:
+        type: string
+    type: object
+  main.reviewDetail:
+    properties:
+      agent_id:
+        type: string
+      agent_name:
+        type: string
+      asker_partner:
+        type: string
+      asker_username:
+        type: string
+      last_activity_at:
+        type: string
+      opened_at:
+        type: string
+      resolved_at:
+        type: string
+      source_id:
+        type: string
+      source_kind:
+        description: |-
+          Source* (ADR-0074) is the optional linkage back to the rung this review
+          deepened out of (an ask). Empty for a standalone review. The unified stream
+          reads it to hide a superseded predecessor (the deepest rung wins).
+        type: string
+      status:
+        type: string
+      target_partner:
+        type: string
+      target_username:
+        type: string
+      thread_id:
+        type: string
+      topic:
+        type: string
+      turn_count:
+        type: integer
+      turns:
+        items:
+          $ref: '#/definitions/main.reviewTurnView'
+        type: array
+    type: object
+  main.reviewTurnView:
+    properties:
+      author_partner:
+        type: string
+      author_username:
+        type: string
+      body:
+        type: string
+      posted_at:
+        type: string
+      turn_id:
+        type: string
+    type: object
+  main.setScheduleGrantRequest:
+    properties:
+      granted:
+        type: boolean
+    type: object
+  main.startDiscussionRequest:
+    properties:
+      text:
+        type: string
+      topic:
+        type: string
+    type: object
+  main.updateScheduleSettingsRequest:
+    properties:
+      confirmation_mode:
+        type: string
+      slot_duration_minutes:
+        type: integer
+    type: object
+  main.updateTicketRequest:
+    properties:
+      assignee_agent:
+        type: string
+      assignee_partner:
+        type: string
+      body:
+        type: string
+      project_id:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+    type: object
+  notifications.View:
+    properties:
+      actor_is_agent:
+        type: boolean
+      actor_name:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      notification_type:
+        type: string
+      preview:
+        type: string
+      recipient_partner:
+        type: string
+      seen_at:
+        type: string
+      subject_id:
+        type: string
+      title:
+        description: |-
+          Title and ActorName are read-side joins onto the subject's own source row
+          (review_threads/consultancy_engagements/discussions and their turn/message
+          tables) — no new columns on notifications itself, no writer changes. Both
+          are nil when the notification's type has no titled source to join against
+          (e.g. question_received) or the source row was deleted since.
+        type: string
+    type: object
+  projectsuggest.ProjectSuggestion:
+    properties:
+      agents:
+        items:
+          $ref: '#/definitions/projectsuggest.SuggestedAgent'
+        type: array
+      partners:
+        items:
+          $ref: '#/definitions/projectsuggest.SuggestedPartner'
+        type: array
+      rationale:
+        type: string
+      total_interactions:
+        type: integer
+    type: object
+  projectsuggest.ProjectSuggestionResponse:
+    properties:
+      since:
+        type: string
+      suggested:
+        type: boolean
+      suggestion:
+        $ref: '#/definitions/projectsuggest.ProjectSuggestion'
+    type: object
+  projectsuggest.SuggestedAgent:
+    properties:
+      agent_id:
+        type: string
+      name:
+        type: string
+      owner_username:
+        type: string
+    type: object
+  projectsuggest.SuggestedPartner:
+    properties:
+      interactions:
+        type: integer
+      partner_id:
+        type: string
+      username:
+        type: string
+    type: object
+  questions.QuestionView:
+    properties:
+      agent_id:
+        type: string
+      agent_name:
+        type: string
+      answer:
+        type: string
+      answered_at:
+        type: string
+      asked_at:
+        type: string
+      asker_partner:
+        type: string
+      asker_username:
+        type: string
+      id:
+        type: string
+      question:
+        type: string
+      status:
+        type: string
+      target_partner:
+        type: string
+      target_username:
+        type: string
+    type: object
+  usage.LLMUsageReportRequest:
+    properties:
+      cache_read_tokens:
+        type: integer
+      cache_write_tokens:
+        type: integer
+      input_tokens:
+        type: integer
+      key_source:
+        description: 'KeySource: which key paid (ADR-0119 §3). Optional — empty →
+          ''platform''.'
+        type: string
+      model:
+        type: string
+      output_tokens:
+        type: integer
+      vendor:
+        type: string
+    type: object
+host: localhost:7100
+info:
+  contact: {}
+  description: |-
+    Single entry point for all agent interactions, engagement flows, and collaboration primitives.
+    Every request requires a JWT bearer token in the Authorization header (issued by Keycloak).
+  title: Collective Gateway API
+  version: "1.0"
+paths:
+  /health:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - infrastructure
+  /schedule/feed/{token}.ics:
+    get:
+      parameters:
+      - description: Feed token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - text/calendar
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Outbound iCal feed
+      tags:
+      - schedule
+  /v1/.well-known/collective-configuration:
+    get:
+      description: Advertises the collective token issuer and JWKS URI (OIDC-discovery
+        shaped).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Collective configuration discovery
+      tags:
+      - infrastructure
+  /v1/.well-known/jwks.json:
+    get:
+      description: Public JSON Web Key Set for verifying collective-signed call tokens.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: JWKS endpoint
+      tags:
+      - infrastructure
+  /v1/agents/{id}/safeguards:
+    get:
+      description: Returns the AI declaration, guidance disclaimer, source attribution,
+        and escalation path for an agent (FR35/36/37). No agent is invoked.
+      parameters:
+      - description: Agent UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apitypes.Safeguards'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Preview agent safeguards
+      tags:
+      - interactions
+  /v1/agents/{id}/schedule-grant:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Agent UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Grant payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.setScheduleGrantRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Set an agent's schedule grant
+      tags:
+      - schedule
+  /v1/bindings/discussion/{id}:
+    delete:
+      parameters:
+      - description: Binding UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete discussion binding
+      tags:
+      - bindings
+  /v1/bindings/ticket/{id}:
+    delete:
+      parameters:
+      - description: Binding UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete ticket binding
+      tags:
+      - bindings
+  /v1/bookings:
+    get:
+      parameters:
+      - description: Filter by status (hold, confirmed, declined, expired, cancelled)
+        in: query
+        name: status
+        type: string
+      - description: Filter by booker partner UUID (requires schedule:read unless
+          it is you)
+        in: query
+        name: booker_partner
+        type: string
+      - description: Filter by bookee partner UUID (requires schedule:read unless
+          it is you)
+        in: query
+        name: bookee_partner
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/main.BookingSummary'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List bookings
+      tags:
+      - schedule
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Booking payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createBookingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create booking hold
+      tags:
+      - schedule
+  /v1/bookings/{id}:
+    get:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.BookingSummary'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get booking
+      tags:
+      - schedule
+  /v1/bookings/{id}/cancel:
+    post:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cancel booking
+      tags:
+      - schedule
+  /v1/bookings/{id}/confirm:
+    post:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Confirm booking
+      tags:
+      - schedule
+  /v1/bookings/{id}/decline:
+    post:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Decline booking
+      tags:
+      - schedule
+  /v1/bookings/{id}/escalate:
+    post:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ask for a human on a hold
+      tags:
+      - schedule
+  /v1/bookings/{id}/ics:
+    get:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - text/calendar
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Download booking as .ics
+      tags:
+      - schedule
+  /v1/bookings/{id}/messages:
+    get:
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/main.BookingMessage'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List a booking's Q&A thread
+      tags:
+      - schedule
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Booking UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Message payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createBookingMessageRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Post a message on a hold
+      tags:
+      - schedule
+  /v1/collab/{kind}/{id}/transitions:
+    get:
+      description: Returns the ADR-0074 engagement-depth transitions touching this
+        rung as from or to. Non-parties get an empty list (deny-as-absent, NFR10).
+      parameters:
+      - description: 'Rung kind: ask, review, or consultancy'
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: Rung UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List collaboration transitions
+      tags:
+      - interactions
+  /v1/concierge/confirmations:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Hand-off being proposed
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.ConfirmationCheckRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ConfirmationCheckResponse'
+      security:
+      - BearerAuth: []
+      summary: Check or create a discovery consent gate (ADR-0168)
+      tags:
+      - concierge
+  /v1/concierge/confirmations/{id}/confirm:
+    post:
+      parameters:
+      - description: Pending confirmation UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
+        "409":
+          description: no longer pending or expired
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm a discovery hand-off (ADR-0168)
+      tags:
+      - concierge
+  /v1/concierge/confirmations/{id}/decline:
+    post:
+      parameters:
+      - description: Pending confirmation UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
+        "409":
+          description: no longer pending or expired
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
+      security:
+      - BearerAuth: []
+      summary: Decline a discovery hand-off (ADR-0168)
+      tags:
+      - concierge
+  /v1/consultancies:
+    get:
+      parameters:
+      - description: Filter by status (proposed, accepted, declined, resolved)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List consultancy engagements
+      tags:
+      - consultancy
+    post:
+      consumes:
+      - application/json
+      description: Records that a Partner wanted consultancy but didn't proceed. No
+        invocation or billing — pure product feedback signal.
+      parameters:
+      - description: Intent payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.consultancyIntentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Record consultancy intent
+      tags:
+      - consultancy
+  /v1/consultancies/{id}:
+    get:
+      parameters:
+      - description: Engagement UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get consultancy engagement
+      tags:
+      - consultancy
+  /v1/consultancies/{id}/accept:
+    post:
+      description: The client accepts the provider's proposed consultancy terms. Only
+        the client partner can call this.
+      parameters:
+      - description: Engagement UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Accept consultancy proposal
+      tags:
+      - consultancy
+  /v1/consultancies/{id}/decline:
+    post:
+      description: The client declines the provider's proposed terms. Only the client
+        partner can call this.
+      parameters:
+      - description: Engagement UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Decline consultancy proposal
+      tags:
+      - consultancy
+  /v1/consultancies/{id}/resolve:
+    post:
+      description: Either party can resolve an accepted engagement.
+      parameters:
+      - description: Engagement UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Resolve consultancy engagement
+      tags:
+      - consultancy
+  /v1/conversations/{id}:
+    get:
+      description: Returns all turns of a multi-turn ask conversation, oldest first.
+        The caller must be a party to any turn.
+      parameters:
+      - description: Conversation UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get conversation
+      tags:
+      - interactions
+  /v1/demand/report:
+    get:
+      description: Returns the collective's most-requested-but-unmet capabilities,
+        aggregated from demand signals.
+      parameters:
+      - description: Start date (YYYY-MM-DD or RFC3339)
+        in: query
+        name: since
+        type: string
+      - description: Max gaps returned (1–200, default 20)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/demand.ReportResponse'
+      security:
+      - BearerAuth: []
+      summary: Capability gap report
+      tags:
+      - demand
+  /v1/demand/signals:
+    post:
+      consumes:
+      - application/json
+      description: Records that a Partner searched for something and found no matching
+        agent. signal_type is probe-all-declined or discover-empty.
+      parameters:
+      - description: Demand signal payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/demand.SignalRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/demand.SignalResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/demand.SignalResponse'
+      security:
+      - BearerAuth: []
+      summary: Record demand signal
+      tags:
+      - demand
+  /v1/discussions/{id}:
+    get:
+      parameters:
+      - description: Discussion UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get discussion
+      tags:
+      - forums
+  /v1/discussions/{id}/bindings:
+    get:
+      parameters:
+      - description: Discussion UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List discussion bindings
+      tags:
+      - bindings
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Discussion UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Binding payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createBindingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create discussion binding
+      tags:
+      - bindings
+  /v1/discussions/{id}/messages:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Discussion UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Message payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.postMessageRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: discussion is closed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Post discussion message
+      tags:
+      - forums
+  /v1/discussions/{id}/mute:
+    post:
+      parameters:
+      - description: Discussion UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mute discussion
+      tags:
+      - forums
+  /v1/discussions/{id}/unmute:
+    post:
+      parameters:
+      - description: Discussion UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Unmute discussion
+      tags:
+      - forums
+  /v1/forums:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List forums
+      tags:
+      - forums
+  /v1/forums/{id}:
+    get:
+      parameters:
+      - description: Forum UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get forum
+      tags:
+      - forums
+  /v1/forums/{id}/bindings:
+    get:
+      parameters:
+      - description: Forum UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List forum bindings
+      tags:
+      - bindings
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forum UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Binding payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createBindingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create forum binding
+      tags:
+      - bindings
+  /v1/forums/{id}/discussions:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forum UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Discussion payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.startDiscussionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Start discussion
+      tags:
+      - forums
+  /v1/inbox:
+    get:
+      description: Returns open questions (caller as target), open review threads,
+        and consultancy proposals awaiting action.
+      parameters:
+      - description: Pass 'all' to include resolved/declined items
+        in: query
+        name: include
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Caller inbox
+      tags:
+      - inbox
+  /v1/integration-kinds:
+    get:
+      description: Returns the catalog of credential kinds, each with its spine ceiling.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List credential kinds
+      tags:
+      - integrations
+  /v1/integrations:
+    get:
+      description: Returns the caller's partner-owned integration instances. Collective-owned
+        instances are included for members with integration:manage.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List integrations
+      tags:
+      - integrations
+    post:
+      consumes:
+      - application/json
+      description: Registers an external-system integration. Set owner_scope to "partner"
+        (default) or "collective" (requires integration:manage).
+      parameters:
+      - description: Integration payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createIntegrationRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create integration
+      tags:
+      - integrations
+  /v1/integrations/{id}:
+    delete:
+      parameters:
+      - description: Integration UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete integration
+      tags:
+      - integrations
+    patch:
+      consumes:
+      - application/json
+      description: Edit display_name and/or credentials. Blank credential fields keep
+        the stored value (secrets are write-only).
+      parameters:
+      - description: Integration UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.patchIntegrationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update integration
+      tags:
+      - integrations
+  /v1/integrations/{id}/containers:
+    get:
+      description: Lists bindable containers from the external system (e.g. Slack
+        channels, GitHub repos). Used by the binding picker.
+      parameters:
+      - description: Integration UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Filter containers by name
+        in: query
+        name: name_filter
+        type: string
+      - description: Filter by visibility (public, private)
+        in: query
+        name: visibility
+        type: string
+      - description: Pagination cursor from previous response
+        in: query
+        name: cursor
+        type: string
+      - description: Items per page
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List integration containers
+      tags:
+      - integrations
+  /v1/integrations/{id}/test:
+    post:
+      description: Makes one live API call with the stored credentials and returns
+        success or a readable error. Always returns 200 — check the status field.
+      parameters:
+      - description: Integration UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Test integration credentials
+      tags:
+      - integrations
+  /v1/integrations/{id}/validate:
+    post:
+      description: Runs the live probe for each of the instance's enabled spines (or
+        one, via ?spine=) and returns a verdict per spine. Always returns 200 — check
+        each result's status field.
+      parameters:
+      - description: Integration UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'Narrow to one spine: discuss, tasks, store, or schedule'
+        in: query
+        name: spine
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Validate integration credentials per spine
+      tags:
+      - integrations
+  /v1/interactions:
+    get:
+      description: Returns interactions in status=pending_approval for agents owned
+        by the caller.
+      parameters:
+      - description: Must be 'pending_approval' (only supported value)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List pending interactions
+      tags:
+      - interactions
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Routes a message to an agent. engagement_level selects the interaction type:
+        - assistant: synchronous LLM or canned response
+        - probe: capability check (can_handle only, no billing)
+        - question: records an async ask for the agent owner to answer
+        - review: opens or continues a multi-turn thread
+        - consultancy: posts a turn inside an accepted consultancy engagement
+      parameters:
+      - description: Interaction payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/apitypes.InteractRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "400":
+          description: bad request — missing or invalid fields
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "403":
+          description: access denied
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "404":
+          description: agent not found
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "502":
+          description: registry unreachable
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+      security:
+      - BearerAuth: []
+      summary: Interact with an agent
+      tags:
+      - interactions
+  /v1/interactions/{id}:
+    get:
+      parameters:
+      - description: Interaction UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get interaction
+      tags:
+      - interactions
+  /v1/interactions/{id}/approve:
+    post:
+      description: Agent owner approves a parked interaction. The gateway re-invokes
+        the agent synchronously and returns the result.
+      parameters:
+      - description: Pending interaction UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "409":
+          description: interaction is no longer pending
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+      security:
+      - BearerAuth: []
+      summary: Approve pending interaction
+      tags:
+      - interactions
+  /v1/interactions/{id}/stop:
+    post:
+      description: Agent owner cancels a parked interaction without invoking the agent.
+        Terminal — the caller is notified.
+      parameters:
+      - description: Pending interaction UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "409":
+          description: interaction is no longer pending
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+      security:
+      - BearerAuth: []
+      summary: Stop pending interaction
+      tags:
+      - interactions
+  /v1/invitations/accept:
+    post:
+      consumes:
+      - application/json
+      description: Anonymous endpoint. Validates the single-use invite token at the
+        registry, creates the partner row, and returns a signed member session token.
+      parameters:
+      - description: Invite token + chosen username and display name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.acceptInviteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Accept invitation
+      tags:
+      - infrastructure
+  /v1/llm/config:
+    get:
+      description: Returns the (vendor, model) the concierge should use for the caller's
+        collective. No secret.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.LLMConfigResponse'
+      security:
+      - BearerAuth: []
+      summary: Resolve concierge LLM config
+      tags:
+      - metering
+  /v1/llm/models:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List selectable LLM models
+      tags:
+      - metering
+    post:
+      consumes:
+      - application/json
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add a new LLM catalogue model
+      tags:
+      - metering
+  /v1/llm/models/lookup:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Look up one LLM model by vendor+model
+      tags:
+      - metering
+  /v1/llm/usage:
+    post:
+      consumes:
+      - application/json
+      description: Records one concierge-orchestration LLM call's token spend into
+        the cost-metering ledger.
+      parameters:
+      - description: Usage payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/usage.LLMUsageReportRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Report concierge LLM usage
+      tags:
+      - metering
+  /v1/me/discussions:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List my discussions
+      tags:
+      - forums
+  /v1/me/interactions:
+    get:
+      description: Returns recent assistant-level interactions where the caller was
+        either the asker or the agent owner (ADR-0074).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: My interactions
+      tags:
+      - interactions
+  /v1/me/recognition:
+    get:
+      description: Returns onboarding level, answered questions, and review participation
+        counts used to compute FR52 badges.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Recognition signals
+      tags:
+      - recognition
+  /v1/me/usage:
+    get:
+      description: 'Returns the caller''s own daily usage aggregates and LLM spend
+        (ADR-0170 candidate backlog: usage/spend lookup, #573).'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: My usage and spend
+      tags:
+      - usage
+  /v1/notifications:
+    get:
+      parameters:
+      - description: Include already-seen notifications
+        in: query
+        name: include_seen
+        type: boolean
+      - description: Max items (1–100, default 50)
+        in: query
+        name: limit
+        type: integer
+      - description: Pagination offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Bare array; next page via the RFC 8288 Link header (ADR-0139)
+          schema:
+            items:
+              $ref: '#/definitions/notifications.View'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List notifications
+      tags:
+      - notifications
+  /v1/notifications/{id}/seen:
+    post:
+      parameters:
+      - description: Notification UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mark notification seen
+      tags:
+      - notifications
+  /v1/notifications/seen:
+    put:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mark all notifications seen
+      tags:
+      - notifications
+  /v1/notifications/subject/{subject_id}/seen:
+    post:
+      description: Clears all unseen notifications for the caller on one subject (e.g.
+        opening a thread). Idempotent.
+      parameters:
+      - description: Subject identifier (thread ID, engagement ID, etc.)
+        in: path
+        name: subject_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mark notifications seen by subject
+      tags:
+      - notifications
+  /v1/platform/model-admins:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List platform model admins
+      tags:
+      - metering
+  /v1/projects/suggestions:
+    get:
+      description: Returns a suggestion to create a shared project when the caller
+        has engaged multiple Partners' agents recently (FR23, ADR-0045).
+      parameters:
+      - description: Window start (YYYY-MM-DD or RFC3339, default 30 days ago)
+        in: query
+        name: since
+        type: string
+      - description: Minimum distinct other-Partners to trigger a suggestion (default
+          2)
+        in: query
+        name: min
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projectsuggest.ProjectSuggestionResponse'
+      security:
+      - BearerAuth: []
+      summary: Project collaboration suggestion
+      tags:
+      - interactions
+  /v1/questions/{id}:
+    get:
+      parameters:
+      - description: Question UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/questions.QuestionView'
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get a question
+      tags:
+      - questions
+  /v1/questions/{id}/answers:
+    post:
+      consumes:
+      - application/json
+      description: Posts the owner's reply to a pending question. The caller must
+        be the question's target.
+      parameters:
+      - description: question id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Answer payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/apitypes.AnswerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apitypes.AnswerResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apitypes.AnswerResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apitypes.AnswerResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apitypes.AnswerResponse'
+      security:
+      - BearerAuth: []
+      summary: Answer a question
+      tags:
+      - questions
+  /v1/reviews:
+    get:
+      parameters:
+      - description: 'Filter by status: open, resolved, expired'
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List review threads
+      tags:
+      - reviews
+  /v1/reviews/{id}:
+    get:
+      parameters:
+      - description: Thread UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.reviewDetail'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get a review thread
+      tags:
+      - reviews
+  /v1/reviews/{id}/resolve:
+    post:
+      description: 'Either participant can resolve. Idempotent: returns 409 if already
+        resolved.'
+      parameters:
+      - description: Thread UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Resolve a review thread
+      tags:
+      - reviews
+  /v1/schedule/agent-grant:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get the caller's designated scheduling front-desk agent
+      tags:
+      - schedule
+  /v1/schedule/agent-policies:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/main.RelationshipAgentPolicy'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List agent policy overrides
+      tags:
+      - schedule
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Policy payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.agentPolicyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Set an agent policy override
+      tags:
+      - schedule
+  /v1/schedule/agent-policies/{booker_partner_id}:
+    delete:
+      parameters:
+      - description: Booker partner UUID
+        in: path
+        name: booker_partner_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete an agent policy override
+      tags:
+      - schedule
+  /v1/schedule/availability:
+    get:
+      parameters:
+      - description: Manage another partner's availability (requires schedule:manage)
+        in: query
+        name: partner_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get availability configuration
+      tags:
+      - schedule
+  /v1/schedule/availability/exceptions:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Exception payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createExceptionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create availability exception
+      tags:
+      - schedule
+  /v1/schedule/availability/exceptions/{id}:
+    delete:
+      parameters:
+      - description: Exception UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete availability exception
+      tags:
+      - schedule
+  /v1/schedule/availability/windows:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Window payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createWindowRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create availability window
+      tags:
+      - schedule
+  /v1/schedule/availability/windows/{id}:
+    delete:
+      parameters:
+      - description: Window UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete availability window
+      tags:
+      - schedule
+  /v1/schedule/feed-token:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.feedTokenResponse'
+      security:
+      - BearerAuth: []
+      summary: Get feed token status
+      tags:
+      - schedule
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.feedTokenResponse'
+      security:
+      - BearerAuth: []
+      summary: Create (or fetch) feed token
+      tags:
+      - schedule
+  /v1/schedule/feed-token/rotate:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.feedTokenResponse'
+      security:
+      - BearerAuth: []
+      summary: Rotate feed token
+      tags:
+      - schedule
+  /v1/schedule/partners/{partner_id}/slots:
+    get:
+      parameters:
+      - description: Bookee partner UUID
+        in: path
+        name: partner_id
+        required: true
+        type: string
+      - description: Range start date YYYY-MM-DD (default today)
+        in: query
+        name: from
+        type: string
+      - description: Range end date YYYY-MM-DD exclusive (default from+14d)
+        in: query
+        name: to
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/main.Slot'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List bookable slots
+      tags:
+      - schedule
+  /v1/schedule/settings:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Settings payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.updateScheduleSettingsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update schedule settings
+      tags:
+      - schedule
+  /v1/skills/{id}/evals/runs:
+    post:
+      consumes:
+      - application/json
+      description: 'Body {"tier": "bronze"|"silver", ...}. Bronze runs synchronously
+        (200 with the result); silver enqueues a background run (202).'
+      parameters:
+      - description: skill id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Submit an eval run
+      tags:
+      - skills
+  /v1/suggestions:
+    get:
+      description: Returns the caller's own recurring unmet searches as actionable
+        prompts — try a new agent, build one, or register interest.
+      parameters:
+      - description: Minimum occurrences to surface (1–100, default 2)
+        in: query
+        name: min
+        type: integer
+      - description: Max suggestions returned (1–100, default 10)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/demand.SuggestionsResponse'
+      security:
+      - BearerAuth: []
+      summary: Personal demand suggestions
+      tags:
+      - demand
+  /v1/tickets:
+    get:
+      parameters:
+      - description: Filter by project UUID (use 'none' for standalone)
+        in: query
+        name: project_id
+        type: string
+      - description: Filter by status (todo, in_progress, blocked, done)
+        in: query
+        name: status
+        type: string
+      - description: Filter by lifecycle (draft, ticket)
+        in: query
+        name: lifecycle
+        type: string
+      - description: Filter by assigned partner UUID
+        in: query
+        name: assignee_partner
+        type: string
+      - description: Filter by assigned agent UUID (repeatable)
+        in: query
+        name: assignee_agent
+        type: string
+      - description: Filter by source collaboration kind
+        in: query
+        name: source_kind
+        type: string
+      - description: Filter by source collaboration UUID
+        in: query
+        name: source_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List tickets
+      tags:
+      - tickets
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Ticket payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createTicketRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create ticket
+      tags:
+      - tickets
+  /v1/tickets/{id}:
+    get:
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get ticket
+      tags:
+      - tickets
+    patch:
+      consumes:
+      - application/json
+      description: Partial update — omit any field to leave it unchanged. A null project_id
+        clears the project (moves to standalone).
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.updateTicketRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update ticket
+      tags:
+      - tickets
+  /v1/tickets/{id}/bindings:
+    get:
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List ticket bindings
+      tags:
+      - bindings
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Binding payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.createBindingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create ticket binding
+      tags:
+      - bindings
+  /v1/tickets/{id}/close:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Close payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.closeTicketRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Close ticket
+      tags:
+      - tickets
+  /v1/tickets/{id}/comments:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Comment payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.addCommentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add ticket comment
+      tags:
+      - tickets
+  /v1/tickets/{id}/promote:
+    post:
+      description: Sets lifecycle=ticket on a draft. Idempotent — promoting an already-promoted
+        ticket succeeds.
+      parameters:
+      - description: Ticket UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Promote ticket from draft
+      tags:
+      - tickets
+securityDefinitions:
+  BearerAuth:
+    description: 'JWT bearer token. Format: "Bearer <token>"'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

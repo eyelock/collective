@@ -1,0 +1,187 @@
+{{/* ---- Persistent Concierge drawer (ADR-0058) -----------------------------
+     Reads the thread + open state straight off .Me (the session), so the same
+     fragment serves both the full-page render (data = the page) and the htmx
+     toggle response (data = ConciergePage); both carry .Me. */}}
+{{define "concierge_drawer"}}
+<aside class="col-concierge{{if .Me.ConciergeOpen}} is-open{{end}}" id="col-concierge" aria-label="Concierge">
+  <button type="button" class="col-concierge-tab" hx-post="/concierge/toggle"
+          hx-target="#col-concierge" hx-swap="outerHTML"
+          aria-expanded="{{if .Me.ConciergeOpen}}true{{else}}false{{end}}">
+    Concierge
+  </button>
+  <div class="col-concierge-panel">
+    <header class="col-concierge-head">
+      <div>
+        <strong>Concierge</strong>
+        {{if .Me.ConciergeTarget}}
+          {{/* ADR-0095: names are non-unique — say WHOSE copy is answering. */}}
+          <small>asking <strong>{{.Me.ConciergeTargetName}}</strong>{{with .Me.ConciergeTargetOwner}} by <strong>{{.}}</strong>{{end}} ·
+            <button type="button" class="col-concierge-backlink" hx-post="/concierge/target"
+                    hx-vals='{"agent_id":"","name":""}'
+                    hx-target="#col-concierge" hx-swap="outerHTML">back to the front door</button>
+          </small>
+        {{else}}
+          <small>the collective's front door</small>
+        {{end}}
+      </div>
+      <div class="col-concierge-head-actions">
+        {{/* Transcript actions. The #col-concierge-menu container is ALWAYS in the
+             header (its contents render only when there are turns) so the ask
+             response can refresh it out-of-band (see concierge_thread) — the ⋯
+             then appears the moment a conversation exists, without a full reload. */}}
+        <div class="col-concierge-menu" id="col-concierge-menu">{{template "concierge_menu_actions" .}}</div>
+        <button type="button" class="btn-icon-ghost col-concierge-max" aria-label="Maximize" data-tooltip="Maximize">
+          <i class="fas fa-expand" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="btn-icon-ghost" hx-post="/concierge/toggle"
+                hx-target="#col-concierge" hx-swap="outerHTML" aria-label="Collapse">×</button>
+      </div>
+    </header>
+    <div class="col-concierge-thread" id="col-concierge-thread">
+      {{template "concierge_turns" .Me.Concierge}}
+    </div>
+    <p id="col-concierge-thinking" class="htmx-indicator col-concierge-thinking" aria-live="polite">Thinking…</p>
+    {{$cerr := conciergeError .}}{{if $cerr}}<p class="col-concierge-error" role="alert" style="padding:0 0.7rem 0.3rem">{{$cerr}}</p>{{end}}
+    <form class="col-concierge-form" hx-post="/concierge/ask"
+          hx-target="#col-concierge-thread" hx-swap="innerHTML"
+          hx-encoding="multipart/form-data"
+          hx-indicator="#col-concierge-thinking"
+          hx-on:submit="conciergeOnSubmit(this)">
+      <textarea class="textarea" name="question" rows="2" placeholder="Ask what the collective can do… @agent to talk to one directly" required
+                data-mention
+                hx-on:keydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();var mn=document.querySelector('.col-mention-menu');if(!mn||mn.style.display==='none'){this.closest('form').requestSubmit();}}"></textarea>
+      <div class="col-concierge-actions">
+        <div class="col-concierge-attach-group">
+          <input type="file" name="image" accept="image/*" id="col-concierge-file" class="col-concierge-file">
+          <label for="col-concierge-file" class="btn-icon-ghost" data-tooltip="Attach image" tabindex="0">&#128206;</label>
+          <span class="col-concierge-filename"></span>
+        </div>
+        <div class="col-concierge-send-group">
+          <button type="button" class="btn-sm-ghost" hx-post="/concierge/clear"
+                  hx-target="#col-concierge" hx-swap="outerHTML">{{icon "x"}} Clear</button>
+          <button type="submit" class="btn-sm">{{icon "send"}} Ask</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</aside>
+{{end}}
+
+{{/* Transcript actions kebab contents — the button + menu render only when the
+     conversation has turns (raw markdown lives in each turn's data-md; concierge.js
+     assembles + copies/downloads it). Factored out so the header renders it inline
+     and the ask response can refresh it out-of-band. */}}
+{{define "concierge_menu_actions"}}
+{{if .Me.Concierge}}
+<button type="button" class="btn-icon-ghost col-concierge-menu-btn"
+        aria-haspopup="true" aria-expanded="false"
+        aria-label="Transcript actions" data-tooltip="Transcript actions"
+        onclick="colConciergeMenuToggle()">{{icon "more"}}</button>
+<ul class="col-concierge-menu-list" role="menu">
+  <li><button type="button" role="menuitem" data-col-transcript="md">{{icon "copy"}} Copy as Markdown</button></li>
+  <li><button type="button" role="menuitem" data-col-transcript="download">{{icon "download"}} Download .md</button></li>
+  <li><button type="button" role="menuitem" data-col-transcript="text">{{icon "copy"}} Copy as plain text</button></li>
+  {{/* Capture-from-use (ADR-0158, S5) — a real form, not a client-side copy:
+       /concierge/capture reads this conversation from the session. */}}
+  <li><a role="menuitem" href="/concierge/capture">{{icon "wand"}} Turn this into a skill…</a></li>
+</ul>
+{{end}}
+{{end}}
+
+{{/* htmx swap target for ask/clear — the turns, then the per-request error.
+     The error sits AFTER the turns so the thread's scroll-to-latest reveals it;
+     a banner above the turns would be scrolled out of view on a tall thread.
+     The out-of-band menu keeps the header's transcript kebab in sync as soon as
+     the first turn lands (ADR-0158) — the main swap still targets the thread. */}}
+{{define "concierge_thread"}}
+{{template "concierge_turns" .Me.Concierge}}
+{{if .Error}}<p class="col-concierge-error" role="alert">{{.Error}}</p>{{end}}
+<div class="col-concierge-menu" id="col-concierge-menu" hx-swap-oob="outerHTML">{{template "concierge_menu_actions" .}}</div>
+{{end}}
+
+{{/* shared turn rendering — data is []conciergeTurn. */}}
+{{define "concierge_turns"}}
+{{if .}}
+  {{range .}}
+    {{/* data-md carries the raw markdown source (concierge replies are stored
+         as markdown; user turns are plain text, itself valid markdown) so the
+         transcript export is faithful rather than reconstructed from HTML. */}}
+    <div class="col-concierge-turn col-concierge-{{.Role}}" data-role="{{.Role}}" data-md="{{.Text}}"
+         {{if not .At.IsZero}}data-time="{{.At.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}>
+      <span class="col-concierge-role">{{if eq .Role "you"}}You{{else if .AgentName}}{{.AgentName}}{{with .AgentOwnerUsername}} · {{.}}{{end}}{{else}}Concierge{{end}}</span>
+      {{if .ImageName}}<small class="col-concierge-imgname">&#128206; {{.ImageName}}</small>{{end}}
+      {{if .Confirmation}}
+        {{/* ADR-0168: a front-door discovery hand-off paused for consent — no
+             reply exists yet, so this renders in place of one. The copy is
+             the platform's own (agent name/owner/teaser from the gateway),
+             never anything the model produced. */}}
+        {{with .Confirmation}}
+        <div class="col-concierge-bubble col-concierge-confirm">
+          <p>This looks like a job for <strong>{{.AgentName}}</strong>{{with .AgentOwnerUsername}}, <strong>{{.}}</strong>'s agent{{end}}.</p>
+          {{if .Teaser}}<p class="col-concierge-confirm-teaser">{{.Teaser}}</p>{{end}}
+          {{if eq .Decided "declined"}}
+            <p class="col-concierge-confirm-decided">You chose not to continue.</p>
+          {{else if eq .Decided "confirmed"}}
+            <p class="col-concierge-confirm-decided">Confirmed.</p>
+          {{else}}
+            <div class="col-concierge-confirm-actions">
+              <button type="button" class="btn-sm" hx-post="/concierge/confirmations/{{.ID}}/confirm"
+                      hx-target="#col-concierge-thread" hx-swap="innerHTML"
+                      hx-indicator="#col-concierge-thinking">Continue</button>
+              <button type="button" class="btn-sm-ghost" hx-post="/concierge/confirmations/{{.ID}}/decline"
+                      hx-target="#col-concierge-thread" hx-swap="innerHTML"
+                      hx-indicator="#col-concierge-thinking">Not now</button>
+            </div>
+          {{end}}
+        </div>
+        {{end}}
+      {{else if .DiffCard}}
+        {{/* #575: a confirm-gated propose tool call (e.g. update_my_profile)
+             paused for consent — no reply exists yet. Copy is the platform's
+             own structured diff, never model prose, generalising ADR-0168's
+             confirm-card mechanism beyond hand-offs. */}}
+        {{with .DiffCard}}
+        <div class="col-concierge-bubble col-concierge-confirm">
+          <p><strong>{{.Title}}</strong></p>
+          {{template "diff_view" .}}
+          {{if eq .Decided "discarded"}}
+            <p class="col-concierge-confirm-decided">Discarded.</p>
+          {{else if eq .Decided "confirmed"}}
+            <p class="col-concierge-confirm-decided">Confirmed.</p>
+          {{else}}
+            <div class="col-concierge-confirm-actions">
+              <button type="button" class="btn-sm" hx-post="/concierge/tool-confirm"
+                      hx-vals='{"tool":"{{.Tool}}","confirm_token":"{{.ConfirmToken}}"}'
+                      hx-target="#col-concierge-thread" hx-swap="innerHTML"
+                      hx-indicator="#col-concierge-thinking">Confirm</button>
+              <button type="button" class="btn-sm-ghost" hx-post="/concierge/tool-discard"
+                      hx-vals='{"tool":"{{.Tool}}","confirm_token":"{{.ConfirmToken}}"}'
+                      hx-target="#col-concierge-thread" hx-swap="innerHTML"
+                      hx-indicator="#col-concierge-thinking">Discard</button>
+            </div>
+          {{end}}
+        </div>
+        {{end}}
+      {{else if eq .Role "concierge"}}
+        <div class="col-concierge-bubble">{{.Text | markdown}}</div>
+        {{with .Safeguards}}
+        <aside class="col-concierge-safeguards" aria-label="AI safeguards">
+          {{if .AIDeclaration}}<p class="col-concierge-ai-decl">⚠️ {{.AIDeclaration}}</p>{{end}}
+          {{if .GuidanceDisclaimer}}<p>{{.GuidanceDisclaimer}}</p>{{end}}
+          {{if .Escalation}}<p>{{.Escalation}}</p>{{end}}
+        </aside>
+        {{end}}
+      {{else}}
+        <p>{{.Text}}</p>
+      {{end}}
+    </div>
+  {{end}}
+  {{/* Capture affordance (ADR-0158) — a concise, always-present offer under the
+       latest response, so a Partner who didn't find a matching agent can turn the
+       chat into a skill. Deliberately terse: it recurs under every response. */}}
+  <p class="col-concierge-capture"><a href="/concierge/capture">{{icon "wand"}} Turn this into a skill</a></p>
+{{else}}
+  <p class="col-concierge-empty">Ask what the collective can do, who can help with a topic, or how to get started. The Concierge only knows what's been published — it won't make things up.</p>
+{{end}}
+{{end}}
+

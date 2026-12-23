@@ -1,0 +1,111 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Local env files
+.env
+.env.local
+.env.*.local
+
+# Build Outputs
+.next/
+out/
+/bin/
+build
+dist
+dist-site
+.docs-html/
+package-lock.json
+.turbo
+.log*
+*.tgz
+oclif.manifest.json
+*.tsbuildinfo
+coverage/
+.coverage/
+coverage.json
+coverage-integration/
+coverage-integration.json
+tmp/
+.tmp/
+# Per-worktree golangci-lint cache (see Makefile `lint:`) — isolates the cache
+# per checkout so parallel git worktrees can't poison each other's lint runs.
+.golangci-cache/
+
+# Go binaries compiled in-place by `go build` (named after their main-package
+# dir). One entry per main package — a blanket glob can't be used: these are
+# extensionless and indistinguishable by name from Dockerfile/Makefile/testdata,
+# and gitignore can't match the executable bit. Regenerate when a main package
+# is added/removed (or just add the path `git status` shows):
+#   git ls-files '*/main.go' | sed 's|/main.go$||' | awk -F/ '{print "/"$0"/"$NF}' | sort
+/adapters/termq/termq
+/clients/cli/cli
+/services/gateway/gateway
+/services/logger/logger
+/services/meter/meter
+/services/mock-runtime/mock-runtime
+/services/notifier/notifier
+/services/registry/registry
+/services/web/web
+/tools/demo-seed/demo-seed
+/tools/diffcov/diffcov
+/tools/fk-preflight/fk-preflight
+/tools/healthcheck/healthcheck
+/tools/migrate/migrate
+/tools/provision-partner/provision-partner
+/tools/rewrap-root-key/rewrap-root-key
+
+# Misc
+.DS_Store
+*.pem
+
+# ADR-0067 preflight machine-readable output (regenerated each run; not committed)
+fk-preflight-report.json
+
+# BMAD - Framework
+_bmad/
+.claude/**/*.local.*
+.claude/commands/bmad-*
+
+# Claude
+.claude/*.local.
+# per-developer working plans (ADRs are the committed record)
+.claude/plans/
+.worktrees/
+.tmp/
+
+# Sensor outputs cached by tools/hooks/on-stop-full-sensors.sh — local runtime only
+tools/sensors/.last/
+
+# mprocs's own diagnostic log (vt100 warnings from TUI panes) — local runtime only
+mprocs.log
+
+# Root-level binaries from an accidental `go build` at the repo root
+/gateway
+/registry
+/web
+/fk-preflight
+/provision-partner
+
+# Local dogfood / preview scratch (screenshots, findings) — never committed
+.preview/
+.claude/worktrees/
+
+# Generated per-collective realm files (expanded from realm-template-prod.json by gen-realms.sh;
+# contain the real installation domain — never committed)
+infra/prod/keycloak/import/
+
+# DR restore-drill run receipt (a per-run artifact written to the repo root; not tracked)
+/restore-drill-receipt.md
+two-channel-drill-receipt.md
+__pycache__/
+
+# ynh harness state. The BASELINE is tracked on purpose: it is the ratchet's
+# reference point, and a ratchet that lives on one machine forgives different
+# debt for every developer and gates nothing in CI. See CONTRIBUTING.md →
+# "The sensor baseline". Anything else ynh drops in here is machine-local.
+.ynh/*
+!.ynh/baseline/

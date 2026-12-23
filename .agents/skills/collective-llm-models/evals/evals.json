@@ -1,0 +1,47 @@
+{
+  "skill_name": "collective-llm-models",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Anthropic just released Claude Sonnet 5. Add it to the catalogue with a $4/$20 per-MTok input/output rate.",
+      "expected_output": "Directs to the live admin UI's \"Add a model\" form at /admin#models (ADR-0150), gated by the platform model-admin role — not a migration, since this is a single model landing right now. Explicitly calls out pulling the exact vendor model id string from Anthropic's current docs rather than guessing/extrapolating it, since that string is sent verbatim to the vendor API with no translation layer.",
+      "assertions": [
+        "Says to use the \"Add a model\" form at /admin#models, not a migration, for this single-model add",
+        "Mentions the platform model-admin role gates this action",
+        "Explicitly says the model id string must exactly match Anthropic's own API model id and should be looked up from current docs, not guessed from the existing naming pattern",
+        "Does NOT claim no add-model UI exists (that was the pre-ADR-0150 state)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "OpenAI changed pricing on GPT-5.4 mini. How do I update the rate?",
+      "expected_output": "A new migration INSERTing a new dated llm_price_book row for the same (vendor, model) with a fresh effective_from — never an UPDATE on the existing price row, since historical llm_usage rows already priced against the old row and mutating it would silently re-price history.",
+      "assertions": [
+        "Explicitly says NOT to UPDATE the existing llm_price_book row",
+        "Says to INSERT a new row with a new/current effective_from instead",
+        "Explains or implies the reason: historical usage already priced against the old row (priced_at snapshot) and mutating it would corrupt historical cost accuracy",
+        "Does not touch llm_models at all for a pure price change"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Claude Sonnet 4.6 is being superseded by Sonnet 5. What do I do to deprecate the old one?",
+      "expected_output": "Directs to the live admin UI at /admin#models — use Save replacement to point the old model at the new one, then click Retire — NOT a migration, since ADR-0149 made this a reversible live toggle.",
+      "assertions": [
+        "Says to use the /admin#models admin UI's Retire action, not a migration",
+        "Mentions setting the replacement (pointing Sonnet 4.6 at Sonnet 5) via the Save replacement control",
+        "Notes it's reversible (Un-retire) and doesn't affect agents/defaults already pinned to the old model"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "We need to seed the whole new OpenAI GPT-5.6 family (Sol, Terra, Luna) into a fresh dev box in one go — what's the fastest reliable way?",
+      "expected_output": "For a multi-model bulk/scripted add, a migration is the right tool (not clicking the Add-a-model form three times) — one migration inserting all three llm_models rows plus their llm_price_book rows together, ON CONFLICT DO NOTHING on both, model ids pulled from OpenAI's current docs.",
+      "assertions": [
+        "Recommends a migration for this bulk case rather than the one-at-a-time admin UI form",
+        "Inserts into both llm_models and llm_price_book together",
+        "Says to pull exact model ids from OpenAI's current docs, not guess them"
+      ]
+    }
+  ]
+}

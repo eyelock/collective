@@ -1,0 +1,35 @@
+# Two-channel dress-rehearsal overlay — CHANNEL layer (ADR-0163 S5 / Phase D1
+# CHECKPOINT DRAFT — not yet run against a real box).
+#
+# Layer over compose.channel.yml the SAME way for both channels (bring it up
+# twice, once per channel, per that file's own header):
+#
+#   docker compose -f compose.channel.yml -f compose.channel.drill.yml \
+#     -p collective-prod --env-file /etc/collective/prod.env up -d
+#   docker compose -f compose.channel.yml -f compose.channel.drill.yml \
+#     -p collective-edge --env-file /etc/collective/edge.env up -d
+#
+# Unlike compose.drill.yml (single-stack), this does NOT publish gateway/
+# concierge/keycloak on the box loopback for an on-box login proof — with
+# infra Caddy real (compose.infra.box.yml keeps it enabled), the login
+# proof goes THROUGH Caddy, exactly like it will on a real box, which is the
+# point of D1. Kept anyway as a narrow diagnostic escape hatch (commented
+# out below) in case Caddy itself is what's broken and the failure needs
+# isolating from the channel underneath it.
+#
+# What this changes vs compose.channel.yml: nothing, currently. Both channels
+# already join `collective-shared` and get their `${CHANNEL}-gateway` /
+# `${CHANNEL}-web` aliases from the base file — that machinery needs no drill-
+# specific change. This file exists as the named seam so a real drill-specific
+# need (found while running against a box) has an obvious place to land,
+# rather than hand-patching compose.channel.yml. If nothing is ever needed
+# here, that itself is worth recording as a receipt line ("no channel-layer
+# drill overlay needed").
+#
+# Diagnostic escape hatch (uncomment only if isolating a Caddy-vs-channel
+# failure; do not run with these active as the normal D1 path):
+# services:
+#   gateway:
+#     ports: ["127.0.0.1:${GATEWAY_HOST_PORT}:7100"]
+#   web:
+#     ports: ["127.0.0.1:${WEB_HOST_PORT}:7500"]

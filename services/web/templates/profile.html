@@ -1,0 +1,492 @@
+{{define "content"}}
+<hgroup>
+  <h1>My profile</h1>
+  <p>How Partners who list you in their network see you — your availability, skills, and how to reach you.</p>
+</hgroup>
+
+{{/* .Notice → toast (injectFlashes) */}}
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="tabs w-full" id="profile-tabs">
+<nav role="tablist" aria-label="Profile sections">
+  <button type="button" role="tab" id="profile-tab-profile" aria-controls="profile" aria-selected="true" tabindex="0">Profile</button>
+  <button type="button" role="tab" id="profile-tab-pat" aria-controls="pat" aria-selected="false" tabindex="0">API tokens</button>
+  <button type="button" role="tab" id="profile-tab-data" aria-controls="data" aria-selected="false" tabindex="0">Data &amp; Privacy</button>
+  <button type="button" role="tab" id="profile-tab-integrations" aria-controls="integration-identities" aria-selected="false" tabindex="0">Integration identities</button>
+  <button type="button" role="tab" id="profile-tab-concierge" aria-controls="concierge-settings" aria-selected="false" tabindex="0">Concierge</button>
+</nav>
+
+<!-- ── TAB: Profile ──────────────────────────────────────────────────── -->
+<div role="tabpanel" id="profile" aria-labelledby="profile-tab-profile" tabindex="-1">
+  {{$av := index .Profile "availability"}}
+
+  <!-- View mode -->
+  <div id="profile-view-mode">
+    <div class="card">
+    <section>
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:0.8rem">
+        <p style="margin:0">
+          <strong>{{with index .Profile "display_name"}}{{.}}{{else}}{{$.Me.Username}}{{end}}</strong>
+          &nbsp;·&nbsp; <code>{{.Me.Username}}</code>
+          &nbsp;·&nbsp; <span class="col-pill col-pill-{{if eq $av "available"}}open{{else if eq $av "unavailable"}}expired{{else}}private{{end}}">{{if $av}}{{$av}}{{else}}unavailable{{end}}</span>
+        </p>
+        <button type="button" class="btn-sm-outline" onclick="profileStartEdit()">{{icon "pencil"}} Edit profile</button>
+      </div>
+
+      {{$skills := index .Profile "skills"}}
+      {{if $skills}}
+        <p class="col-panel-help" style="margin-bottom:0.2rem">Skills</p>
+        <p>{{range $skills}}<span class="col-classification">{{.}}</span> {{end}}</p>
+      {{end}}
+
+      {{$bio := index .Profile "bio"}}
+      {{if $bio}}
+        <p class="col-panel-help" style="margin-top:0.6rem;margin-bottom:0.2rem">Bio</p>
+        <div class="col-bio-display">{{markdown $bio}}</div>
+      {{end}}
+
+      {{if index .Profile "contact"}}
+        <p class="col-panel-help" style="margin-top:0.6rem;margin-bottom:0.2rem">Contact</p>
+        <p><code>{{index .Profile "contact"}}</code></p>
+      {{end}}
+
+      {{if index .Profile "updated_at"}}
+        <small class="col-panel-help" style="display:block;margin-top:0.6rem">Last updated {{index .Profile "updated_at"}}.</small>
+      {{end}}
+    </section>
+    </div>
+  </div>
+
+  <!-- Edit mode (hidden until "Edit profile" is clicked) -->
+  <div id="profile-edit-mode" hidden>
+    <div class="card">
+    <section>
+      <h3>Edit your profile</h3>
+      <form class="form" method="post" action="/profile">
+        <div class="field">
+          <label class="label" for="display_name">Display name</label>
+          <input class="input" type="text" id="display_name" name="display_name" value="{{with index .Profile "display_name"}}{{.}}{{else}}{{$.Me.Username}}{{end}}" placeholder="{{$.Me.Username}}">
+        </div>
+        <div class="field">
+          <label class="label" for="availability-status">Availability</label>
+          <select class="select" id="availability-status" name="availability">
+            <option value="available"   {{if eq $av "available"}}selected{{end}}>Available</option>
+            <option value="limited"     {{if eq $av "limited"}}selected{{end}}>Limited</option>
+            <option value="unavailable" {{if eq $av "unavailable"}}selected{{end}}>Unavailable</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="skills">Skills <small>(comma-separated)</small></label>
+          <input class="input" type="text" id="skills" name="skills" value="{{.Skills}}" placeholder="photography, catering, bookkeeping">
+        </div>
+        <div class="field">
+          <label class="label" for="contact">Contact</label>
+          <input class="input" type="text" id="contact" name="contact" value="{{index .Profile "contact"}}" placeholder="dana@example.com">
+        </div>
+        <div class="field">
+          <label class="label" for="bio">Bio</label>
+          <textarea class="textarea" id="bio" name="bio" rows="6" data-rich>{{index .Profile "bio"}}</textarea>
+        </div>
+        {{$vis := index .Profile "profile_visibility"}}
+        <div class="field">
+          <label class="label" for="profile_visibility">Profile visibility</label>
+          <select class="select" id="profile_visibility" name="profile_visibility">
+            <option value="collective" {{if or (eq $vis "collective") (eq $vis "")}}selected{{end}}>Collective — visible to members only</option>
+            <option value="public"     {{if eq $vis "public"}}selected{{end}}>Public — visible on the collective's public page</option>
+            <option value="private"    {{if eq $vis "private"}}selected{{end}}>Private — visible only to you and admins</option>
+          </select>
+        </div>
+        <p>
+          <button type="submit" class="btn">{{icon "check"}} Save profile</button>
+          <button type="button" class="btn-ghost" onclick="profileCancelEdit()" style="margin-left:0.5rem">{{icon "x"}} Cancel</button>
+        </p>
+      </form>
+    </section>
+    </div>
+  </div>
+
+  {{if .OnboardingDismissed}}
+  {{/* Backed by the partner-preferences store (ADR-0080): the dismissal — and
+       this restore — follow the Partner across devices, not a per-browser cookie. */}}
+  <form class="form" method="post" action="/onboarding/restore" style="margin-top:0.8rem">
+    <p class="col-panel-help" style="margin:0">
+      You dismissed the welcome card on your dashboard.
+      <button type="submit" class="btn-sm-outline" style="margin-left:0.5rem">{{icon "eye"}} Show it again</button>
+    </p>
+  </form>
+  {{end}}
+</div>
+
+<!-- ── TAB: PAT ──────────────────────────────────────────────────────── -->
+<div role="tabpanel" id="pat" aria-labelledby="profile-tab-pat" tabindex="-1" hidden>
+  {{if .NewToken}}
+  <article class="col-panel" style="border-left:4px solid var(--pico-primary);padding:1rem;margin-bottom:1.5rem">
+    <strong>Token created — copy it now, it won't be shown again:</strong>
+    <div class="col-copyrow" style="margin-top:0.5rem">
+      <code id="new-token-value">{{.NewToken}}</code>
+      <button type="button" class="btn-sm-outline"
+              onclick="navigator.clipboard.writeText(document.getElementById('new-token-value').textContent).then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
+              aria-label="Copy token">{{icon "copy"}} Copy</button>
+    </div>
+  </article>
+  {{end}}
+
+  <div class="card">
+  <section>
+  {{if .Tokens}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <caption>Your API tokens</caption>
+    <thead><tr><th>Name</th><th>Scope</th><th>Created</th><th>Expires</th><th></th></tr></thead>
+    <tbody>
+      {{range .Tokens}}
+      <tr>
+        <td><strong>{{index . "name"}}</strong></td>
+        <td><code>{{index . "scope"}}</code></td>
+        <td>{{index . "created_at"}}</td>
+        <td>{{if index . "expires_at"}}{{index . "expires_at"}}{{else}}Never{{end}}</td>
+        <td>
+          <form class="form" action="/workspaces/{{$.Slug}}/tokens/{{index . "id"}}/revoke" method="post" style="display:inline"
+                onsubmit="return confirm('Revoke token «{{index . "name"}}»?')">
+            <input type="hidden" name="back" value="/profile?tab=pat">
+            <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Revoke</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <section class="empty"><header><h3>No tokens yet.</h3></header></section>
+  {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1.5rem">
+  <section>
+    <h3>Create a token</h3>
+    <p class="col-panel-help">PATs authenticate <code>ynh install</code> and ZIP downloads of your plugin bundles.</p>
+    <form class="form" action="/workspaces/{{.Slug}}/tokens" method="post">
+      <input type="hidden" name="back" value="/profile?tab=pat">
+      <div class="field">
+        <label class="label" for="token-name">Name (required)</label>
+        <input class="input" id="token-name" type="text" name="name" required maxlength="100" placeholder="e.g. laptop-work">
+      </div>
+      <div class="field">
+        <label class="label" for="token-scope">Scope</label>
+        <select class="select" id="token-scope" name="scope">
+          <option value="workspace:read">workspace:read (default)</option>
+          <option value="workspace:write">workspace:write</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="token-expires_at">Expires at <small>(optional)</small></label>
+        <input class="input" id="token-expires_at" type="datetime-local" name="expires_at">
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Create token</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Data & Privacy ───────────────────────────────────────────── -->
+<div role="tabpanel" id="data" aria-labelledby="profile-tab-data" tabindex="-1" hidden>
+
+  <div class="card">
+  <section>
+    <h3>Data held &amp; consent</h3>
+    <p class="col-panel-help">What data the platform holds about you, why it is processed, and what you can control.</p>
+    {{if .Consent}}
+      {{$held := index .Consent "data_held"}}
+      {{if $held}}
+      <ul>
+        <li><strong>Interactions:</strong> {{index $held "interaction_count"}} recorded
+          {{$earliest := index $held "earliest_interaction"}}
+          {{if $earliest}} — earliest {{$earliest}}{{end}}
+        </li>
+        <li><strong>Profile:</strong> {{if index $held "has_profile"}}stored{{else}}not set{{end}}</li>
+        <li><strong>Usage aggregates:</strong> {{if index $held "has_usage_aggregates"}}stored{{else}}none{{end}}</li>
+      </ul>
+      <small>All data is held within the collective and is not shared with third parties.</small>
+      {{end}}
+
+      {{$bases := index .Consent "processing_bases"}}
+      {{if $bases}}
+      <h4 style="margin-top:1rem">Always-active processing</h4>
+      {{range $bases}}
+      {{if index . "mandatory"}}
+      <details>
+        <summary><strong>{{index . "basis"}}</strong> — required</summary>
+        <p>{{index . "description"}}</p>
+        <p><em>This processing is necessary to operate the platform. It cannot be withdrawn while your account is active.</em></p>
+      </details>
+      {{end}}
+      {{end}}
+
+      <h4 style="margin-top:1rem">Your consent preferences</h4>
+      <p class="col-panel-help">You may withdraw consent for the following at any time. Changes take effect immediately.</p>
+      <form class="form" method="post" action="/consent">
+        <input type="hidden" name="back" value="/profile?tab=data">
+        {{range $bases}}
+        {{if not (index . "mandatory")}}
+        {{$basis := index . "basis"}}
+        <label class="label">
+          <input type="checkbox" name="basis_{{$basis}}" {{if index . "granted"}}checked{{end}}>
+          <span><strong>{{$basis}}</strong><br>
+          <small>{{index . "description"}}</small></span>
+        </label>
+        {{end}}
+        {{end}}
+        <p><button type="submit" class="btn">{{icon "check"}} Save preferences</button></p>
+      </form>
+      {{end}}
+    {{else}}
+      <section class="empty"><header><h3>Consent information unavailable — try refreshing.</h3></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Interaction history deletion</h3>
+    <p class="col-panel-help">
+      Permanently erases all interaction records where you are the caller — including event log
+      entries and usage aggregates derived from them. This is a hard delete and cannot be undone.
+    </p>
+    <form class="form" method="post" action="/privacy/deletion_requests" style="margin-top:1rem"
+          onsubmit="return confirm('Permanently delete your interaction history? This cannot be undone.')">
+      <input type="hidden" name="back" value="/profile?tab=data">
+      <button type="submit" class="btn-destructive">{{icon "trash"}} Request interaction history deletion</button>
+    </form>
+
+    {{if .Requests}}
+    <div class="overflow-x-auto">
+    <table class="table" style="margin-top:1rem">
+      <thead><tr><th>Submitted</th><th>Scope</th><th>Status</th><th>Records erased</th></tr></thead>
+      <tbody>
+        {{range .Requests}}
+        <tr>
+          <td>{{index . "requested_at"}}</td>
+          <td>{{index . "scope"}}</td>
+          <td>
+            {{$s := index . "status"}}
+            {{if eq $s "completed"}}<ins>{{$s}}</ins>
+            {{else if eq $s "failed"}}<mark>{{$s}}</mark>
+            {{else}}<em>{{$s}}</em>{{end}}
+          </td>
+          <td>{{if index . "deleted_count"}}{{index . "deleted_count"}}{{else}}—{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Data export</h3>
+    <p class="col-panel-help">
+      Download a machine-readable archive of everything the platform holds about you (GDPR Art. 20)
+      — interaction history, profile, usage, consent preferences, and your agent/workspace access
+      history. This runs as a background job; you'll be notified when it's ready.
+    </p>
+    <form class="form" method="post" action="/privacy/data-export" style="margin-top:1rem">
+      <input type="hidden" name="back" value="/profile?tab=data">
+      <button type="submit" class="btn">{{icon "download"}} Request my data export</button>
+    </form>
+
+    {{if .ExportRequests}}
+    <div class="overflow-x-auto">
+    <table class="table" style="margin-top:1rem">
+      <thead><tr><th>Requested</th><th>Status</th><th>Size</th><th></th></tr></thead>
+      <tbody>
+        {{range .ExportRequests}}
+        <tr>
+          <td>{{index . "requested_at"}}</td>
+          <td>
+            {{$es := index . "status"}}
+            {{if eq $es "completed"}}<ins>{{$es}}</ins>
+            {{else if eq $es "failed"}}<mark>{{$es}}</mark>
+            {{else}}<em>{{$es}}</em>{{end}}
+          </td>
+          <td>{{if index . "archive_bytes"}}{{index . "archive_bytes"}} bytes{{else}}—{{end}}</td>
+          <td>
+            {{if eq (index . "status") "completed"}}
+            <a class="btn" href="/privacy/data-export/{{index . "id"}}/download">{{icon "download"}} Download</a>
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{end}}
+  </section>
+  </div>
+
+</div>
+
+<!-- ── TAB: Integration identities (ADR-0135) ──────────────────────────── -->
+<div role="tabpanel" id="integration-identities" aria-labelledby="profile-tab-integrations" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Integration identities</h3>
+    <p class="col-panel-help">
+      Link your accounts on the systems this collective integrates with (Slack, GitHub, email).
+      When you post in a bound system — a reply in a Slack channel, a comment on a GitHub issue —
+      the platform attributes it to you; and when the collective mirrors your messages out, they
+      go as <em>you</em> rather than an anonymous app.
+    </p>
+    {{if .Identities}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Integration</th><th>Type</th><th>Address</th><th></th></tr></thead>
+        <tbody>
+          {{range .Identities}}
+            <tr>
+              <td>{{with index . "integration_name"}}<strong>{{.}}</strong>{{else}}<small class="col-warn">—</small>{{end}}</td>
+              <td>{{index . "adapter"}}</td>
+              <td><code>{{index . "address"}}</code></td>
+              <td>
+                <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/delete" style="display:inline"
+                      onsubmit="return confirm('Remove this identity?')">
+                  <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+                </form>
+              </td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else if .Carriers}}
+      <section class="empty"><header><h3>No integration identities linked yet.</h3><p>Pick a bound integration below and add your id in it, so your posts there are attributed to you.</p></header></section>
+    {{else}}
+      <section class="empty"><header><h3>No integration identities linked yet.</h3><p>You'll need a bound integration first — see below.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Link an identity</h3>
+    {{if .Carriers}}
+      <form class="form" action="/workspace/identity-links" method="post">
+        <div class="grid">
+          <div class="field">
+            <label class="label" for="identity-integration">Integration</label>
+            <select class="select" id="identity-integration" name="integration" required>
+              <option value="">— choose an integration —</option>
+              {{range .Carriers}}
+                <option value="{{index . "adapter"}}:{{index . "id"}}">{{index . "name"}} ({{index . "adapter"}}{{if eq (index . "scope") "collective"}}, collective{{end}})</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="identity-address">Your id there</label>
+            <input class="input" id="identity-address" name="address" type="text" required placeholder="U12345678 / you@example.com / alice">
+          </div>
+        </div>
+        <button type="submit" class="btn">Link identity</button>
+      </form>
+      <details class="col-inline-help">
+        <summary>How do I find my Slack user id?</summary>
+        <ol>
+          <li><small>In Slack, click your profile picture (top right) → <strong>Profile</strong>.</small></li>
+          <li><small>In the profile panel, click the <strong>⋯ More</strong> button.</small></li>
+          <li><small>Choose <strong>Copy member ID</strong> — it's the <code>U…</code> value to paste above.</small></li>
+        </ol>
+      </details>
+    {{else}}
+      <section class="empty"><header><h3>No integrations bound yet.</h3><p>An identity needs a bound integration to link into — ask a collective admin to add a Slack, GitHub, or email integration on the Integrations tab, then come back here to link your identity in it.</p></header></section>
+    {{end}}
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Concierge (ADR-0167) ────────────────────────────────────────── -->
+<div role="tabpanel" id="concierge-settings" aria-labelledby="profile-tab-concierge" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>How the Concierge treats you</h3>
+    <p class="col-panel-help">
+      By default the Concierge is told your bio. Set a custom prompt below to override that —
+      it's injected instead of your bio every time you talk to the Concierge. Leave it blank
+      to fall back to your bio.
+    </p>
+    <form class="form" method="post" action="/profile/concierge-settings">
+      <div class="field">
+        <label class="label" for="concierge-system-prompt">Custom Concierge prompt <small>(optional — falls back to your bio)</small></label>
+        <textarea class="textarea" id="concierge-system-prompt" name="system_prompt" rows="6">{{index .ConciergeSettings "system_prompt"}}</textarea>
+        <div style="display:flex;align-items:center;gap:0.6rem;margin-top:0.4rem">
+          <button type="button" class="btn-sm btn-secondary" id="improve-concierge-prompt-btn"
+                  hx-post="/profile/concierge-settings/improve"
+                  hx-target="#improve-concierge-prompt-result" hx-swap="innerHTML"
+                  hx-indicator="#improve-concierge-prompt-spin">
+            ✦ Improve / import from bio</button>
+          <span id="improve-concierge-prompt-spin" class="htmx-indicator">Drafting…</span>
+        </div>
+        <div id="improve-concierge-prompt-result" aria-live="polite" style="margin-top:0.4rem"></div>
+      </div>
+      <div class="field">
+        <label class="label" for="concierge-cache-ttl">Live-context cache (seconds)</label>
+        <input class="input" type="number" id="concierge-cache-ttl" name="context_cache_ttl_seconds" min="0" max="3600"
+               value="{{with index .ConciergeSettings "context_cache_ttl_seconds"}}{{.}}{{else}}600{{end}}">
+        <small>How long the Concierge holds your projects/tasks/reviews/consultancies summary before re-checking. Lower it toward 0 if you're mid-change on something and want it always fresh; raise it if you don't need minute-level freshness.</small>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save Concierge settings</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+</div>
+
+<script>
+// Profile edit toggle. The bio textarea[data-rich] is upgraded to a markdown
+// editor by the global initializer in base.html; it refreshes itself when the
+// edit panel becomes visible, so no per-template EasyMDE init is needed here.
+function profileStartEdit() {
+  document.getElementById('profile-view-mode').hidden = true;
+  document.getElementById('profile-edit-mode').hidden = false;
+}
+function profileCancelEdit() {
+  document.getElementById('profile-view-mode').hidden = false;
+  document.getElementById('profile-edit-mode').hidden = true;
+}
+
+// ?edit=1 deep-links straight into edit mode (e.g. the onboarding "Add your bio" CTA).
+if (new URLSearchParams(location.search).get('edit')) {
+  profileStartEdit();
+  var bioEl = document.getElementById('bio');
+  if (bioEl) bioEl.focus();
+}
+
+// Switching tabs drops the Profile panel back to view mode — it shouldn't stay
+// in edit mode after you leave and return (the old per-page tab script did this).
+document.addEventListener('click', function (e) {
+  if (e.target.closest && e.target.closest('[role="tab"]')) profileCancelEdit();
+});
+</script>
+{{end}}
+
+{{/* ADR-0167: candidates are deliberately UNRANKED — see the ADR for why a
+     fake ranking here would be worse than no ranking at all. */}}
+{{define "fragment_improve_concierge_prompt"}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+{{range .Candidates}}
+<div class="card" style="margin-top:0.4rem"><section>
+  <p style="margin:0">{{.}}</p>
+  <button type="button" class="btn-sm" style="margin-top:0.4rem"
+          onclick="document.getElementById('concierge-system-prompt').value={{. | js}}">
+    Use this</button>
+</section></div>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "profile.html"}}{{template "base" .}}{{end}}

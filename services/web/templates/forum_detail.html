@@ -1,0 +1,107 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+  <hgroup>
+    <h1>{{index .Forum "name"}}{{if .IsAnnouncement}} <span class="badge-secondary">announcements</span>{{end}}</h1>
+    <p>{{index .Forum "description"}} &nbsp;·&nbsp; <a href="/forums">← all forums</a></p>
+  </hgroup>
+
+  <div class="tabs w-full" id="forum-tabs">
+  <nav role="tablist" aria-label="Forum sections">
+    <button type="button" role="tab" id="forum-tab-discussions" aria-controls="discussions" aria-selected="true" tabindex="0">Discussions</button>
+    <button type="button" role="tab" id="forum-tab-integrations" aria-controls="integrations" aria-selected="false" tabindex="0">Spines</button>
+    <button type="button" role="tab" id="forum-tab-settings" aria-controls="settings" aria-selected="false" tabindex="0">Settings</button>
+    {{if .CanManage}}
+    <button type="button" role="tab" id="forum-tab-archive" aria-controls="archive" aria-selected="false" tabindex="0" class="col-tab-danger">Archive</button>
+    {{end}}
+  </nav>
+
+  <!-- ── TAB: Discussions ─────────────────────────────────────────────────── -->
+  <div role="tabpanel" id="discussions" aria-labelledby="forum-tab-discussions" tabindex="-1">
+    <div class="col-page-header">
+      <h3 style="margin:0">Discussions <span class="badge-secondary col-count">{{len .Discussions}}</span>{{if .DiscussionsRestricted}} <span class="badge-secondary" data-tooltip="Only the forum owner can start new discussions" tabindex="0">owner-only</span>{{end}}</h3>
+      <div class="col-page-actions">
+        {{if .Discussions}}<input type="search" class="input col-list-search" data-list-search="#discussions-table" data-search-empty="#discussions-empty" placeholder="Search discussions…" aria-label="Search discussions">{{end}}
+        {{if or .Owns .CanManage (not .DiscussionsRestricted)}}<a href="/forums/{{.ForumID}}/discussions/new" role="button" class="btn-sm">{{icon "plus"}} + New discussion</a>{{end}}
+      </div>
+    </div>
+
+    <div class="card">
+    <section>
+    {{if .Discussions}}
+      <div class="overflow-x-auto">
+      <table id="discussions-table" class="table">
+        <thead><tr><th>Topic</th><th>Status</th><th>Started by</th><th>Messages</th><th>Last activity</th></tr></thead>
+        <tbody>
+          {{range .Discussions}}
+            <tr>
+              <td><a href="/discussions/{{index . "discussion_id"}}">{{index . "topic"}}</a></td>
+              <td>{{statusPill (index . "status")}}</td>
+              <td><code>{{index . "started_by_username"}}</code></td>
+              <td><span class="badge-secondary col-count">{{index . "message_count"}}</span></td>
+              <td><small>{{index . "last_activity_at"}}</small></td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+      <section id="discussions-empty" class="empty" style="display:none"><header><h3>No discussions match your search.</h3></header></section>
+    {{else}}
+      <section class="empty"><header><h3>No discussions yet.</h3><p>Use <strong>+ New discussion</strong> to start the first thread.</p></header></section>
+    {{end}}
+    </section>
+    </div>
+  </div>
+
+  <!-- ── TAB: Spines (visible to all; changes need channel:manage) ──────────── -->
+  <div role="tabpanel" id="integrations" aria-labelledby="forum-tab-integrations" tabindex="-1" hidden>
+    {{template "external_integrations" (dict
+        "Bindings"           .Bindings
+        "Integrations"       .Integrations
+        "Spine"              "discuss"
+        "CanManage"          .CanManage
+        "Owns"               .Owns
+        "CreateAction"       (printf "/forums/%s/bindings" .ForumID)
+        "DeleteBase"         "/bindings/discussion"
+        "Return"             (printf "/forums/%s" .ForumID))}}
+  </div>
+
+  <!-- ── TAB: Settings (per-Partner) ──────────────────────────────────────── -->
+  <div role="tabpanel" id="settings" aria-labelledby="forum-tab-settings" tabindex="-1" hidden>
+    <div class="card">
+    <section>
+      <h3>Notifications</h3>
+      <p class="col-panel-help">Control whether you're notified about new activity in this forum. This is
+        personal to you — it doesn't change anyone else's notifications.</p>
+      <form class="form" method="post" action="/forums/{{.ForumID}}/notifications">
+        <label class="label">
+          <input type="checkbox" name="enabled" value="true" {{if .NotificationsEnabled}}checked{{end}}>
+          Notify me about activity in this forum
+        </label>
+        <button type="submit" class="btn-sm">{{icon "check"}} Save</button>
+      </form>
+    </section>
+    </div>
+  </div>
+
+  {{if .CanManage}}
+  <!-- ── TAB: Archive (danger) ────────────────────────────────────────────── -->
+  <div role="tabpanel" id="archive" aria-labelledby="forum-tab-archive" tabindex="-1" hidden>
+    <div class="card">
+    <section>
+      <h3>Archive forum</h3>
+      <p class="col-panel-help">Archiving hides this forum and its discussions from the collective.
+        Nothing is destroyed — the history is kept.</p>
+      <form class="form" method="post" action="/forums/{{.ForumID}}/archive"
+            onsubmit="return confirm('Archive this forum? It will disappear from the forums list.')">
+        <button type="submit" class="btn-destructive">{{icon "archive"}} Archive forum</button>
+      </form>
+    </section>
+    </div>
+  </div>
+  {{end}}
+  </div>
+{{end}}
+{{end}}
+{{define "forum_detail.html"}}{{template "base" .}}{{end}}

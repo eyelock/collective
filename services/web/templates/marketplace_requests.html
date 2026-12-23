@@ -1,0 +1,54 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">Install requests <span class="badge-secondary col-count">{{len .Requests}}</span></h1>
+  <p style="margin:0"><a href="/workspaces/{{.Slug}}/skills">← back to your skills</a></p>
+  <p class="col-muted" style="margin:0">Pending requests to install a copy of one of your listed skills. Approving copies your skill into the requester's own workspace — your original is unaffected.</p>
+</hgroup>
+<div class="col-page-actions">
+  <a href="/workspaces/{{.Slug}}/marketplace" role="button" class="btn-sm-outline">{{icon "eye"}} Browse marketplace</a>
+</div>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+<div class="card">
+<section>
+{{if .Requests}}
+<div class="overflow-x-auto">
+<table class="table">
+  <thead>
+    <tr>
+      <th>Skill</th>
+      <th>Requested by</th>
+      <th>Requested</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Requests}}
+    <tr style="vertical-align:top">
+      <td><code>{{index . "skill_name"}}</code></td>
+      <td>{{index . "requester_username"}}</td>
+      <td class="col-muted">{{index . "created_at"}}</td>
+      <td>
+        <form method="post" action="/workspaces/{{$.Slug}}/marketplace/requests/{{index . "request_id"}}/approve" style="display:inline">
+          <button type="submit" class="btn-sm">{{icon "check"}} Approve</button>
+        </form>
+        <form method="post" action="/workspaces/{{$.Slug}}/marketplace/requests/{{index . "request_id"}}/decline" style="display:inline">
+          <button type="submit" class="btn-sm-outline">{{icon "x"}} Decline</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+  <section class="empty"><header><h3>No pending requests.</h3><p>List a skill from your <a href="/workspaces/{{.Slug}}/skills">skills page</a> to make it installable by other Partners.</p></header></section>
+{{end}}
+</section>
+</div>
+{{end}}
+
+{{define "marketplace_requests.html"}}{{template "base" .}}{{end}}

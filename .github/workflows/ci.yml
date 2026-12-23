@@ -1,0 +1,671 @@
+name: ci
+
+# Two-tier model (ADR-0176): a PR pays for what its base branch protects.
+#   Tier 1 (any PR, including stacked PRs into a feature/integration branch):
+#     cheap guards + unit tests + format/lint — fast feedback on every slice.
+#   Tier 2 (PRs into develop/main, i.e. the consolidation point, and pushes to
+#     develop/main/hotfix): everything above plus the full-stack E2E suite and
+#     the coverage gates. Nothing reaches develop without the full suite
+#     passing on the exact merged tree — same guarantee as before the split.
+# A stacked PR that wants the full suite anyway can opt in with the `run-e2e`
+# label (see e2e-nightly.yml).
+on:
+  push:
+    branches: [main, develop, 'hotfix/*']
+  pull_request:
+    # No base-branch filter: stacked PRs targeting a feature branch get the
+    # Tier-1 fast lane instead of (previously) no CI at all. The heavy jobs
+    # gate themselves on the base branch below.
+    # ready_for_review is required: without it, a draft PR that goes green on
+    # the unit-test-only path (see e2e-test/coverage/quality below) would stay
+    # green forever once marked ready, since no new commit means no new event
+    # to re-run the now-required heavy jobs.
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+# Cancel a superseded run on the same ref (a re-push during PR iteration, or
+# back-to-back pushes to develop). Only the latest commit's result matters for
+# merge, so letting an older run finish is pure wasted compute.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# dorny/paths-filter lists a PR's changed files via the GitHub API, which
+# needs pull-requests:read. Declared explicitly because this repo's default
+# GITHUB_TOKEN permissions are restricted (otherwise: "Resource not
+# accessible by integration").
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Detect whether anything that affects build/test/coverage changed.
+  # Docs, harness config (.claude, .agents: manifest, dev skills/agents, plugins),
+  # and Claude-harness tooling (tools/hooks, tools/sensors) do NOT count as
+  # code — the heavy jobs skip, and All Clear still reports green so branch
+  # protection doesn't hang. The rest of tools/ (migrate, demo-seed,
+  # provision-partner, …) feeds the stack and does count.
+  changes:
+    name: detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      lintable: ${{ steps.filter.outputs.lintable }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            code:
+              - 'services/**'
+              - 'adapters/**'
+              - 'clients/**'
+              - 'domain/**'
+              - 'libs/**'
+              - 'policy/**'
+              - 'tests/**'
+              - 'tools/**'
+              - '!tools/hooks/**'
+              - '!tools/sensors/**'
+              - 'infra/**'
+              - 'docker-compose.yml'
+              - 'Makefile'
+              - 'go.work'
+              - 'go.work.sum'
+              - '**/go.mod'
+              - '**/go.sum'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - '.github/workflows/**'
+            # Anything the format/lint gate inspects. Broader than `code`:
+            # includes tools/ and bare source/config files so a formatting or
+            # lint regression there can't slip through on a docs-skip.
+            lintable:
+              - '**/*.go'
+              - '**/*.ts'
+              - '**/*.tsx'
+              - '**/*.js'
+              - '**/*.css'
+              - '**/go.mod'
+              - '**/go.sum'
+              - 'go.work'
+              - 'Makefile'
+              - '.golangci.yml'
+              - '.prettierignore'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - '.github/workflows/**'
+
+  docs-check:
+    name: docs manifest check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate tutorial order.yaml vs files
+        run: make docs-check
+
+  # ADR hygiene: no two ADRs share a number, and INDEX.md is current with the
+  # ADR headers. Cheap; always runs (docs-only edits skip the heavy jobs).
+  adr-check:
+    name: adr index check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate ADR numbers unique + INDEX.md current
+        run: make adr-index-check
+
+  # Validate the in-repo harness artifacts (.agents/skills, .agents/agents, .agents/plugins):
+  # frontmatter + that every referenced repo path still exists. Cheap; always runs
+  # (harness edits skip the heavy jobs via the changes filter, so this is their gate).
+  skills-check:
+    name: skills + agents check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate skill/agent frontmatter + referenced paths
+        run: make check-skills
+
+  # Enforce ADR-0157's mechanically-decidable /v1 path-convention rules (S3 no
+  # snake_case, S4 no bare top-level RPC verbs) against every registered route.
+  # Cheap (no build); always runs, same rationale as docs-check/skills-check.
+  api-lint:
+    name: api path-convention lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate /v1 path conventions (ADR-0157)
+        run: make api-lint
+
+  # ADR-0178 Part 1 §4 domain-moratorium lint: flags new top-level
+  # services/gateway/*.go files whose prefix isn't in DOMAINS.md's allow-list.
+  # Advisory only — the script always exits 0, visible in CI but not a
+  # hard-block, matching the ADR-0157 phase-in precedent (see api-lint above).
+  gateway-domain-check:
+    name: gateway domain moratorium check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check new gateway files against DOMAINS.md (ADR-0178)
+        run: make gateway-domain-check
+
+  # 1:1 check between tests/e2e/*.sh chapters and docs/feature-reference/order.yaml
+  # e2e entries (0.6-closeout S5, #432) — catches a chapter-number collision
+  # (#450), a manifest entry with no script, or a script with no manifest entry.
+  # Cheap (no build); always runs, same rationale as docs-check/skills-check.
+  e2e-order-check:
+    name: e2e chapter/order.yaml 1:1 check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate tests/e2e/*.sh vs order.yaml e2e entries
+        run: make e2e-order-check
+
+  # Lock in the AWS abstraction line (0.6-closeout S8, #435): fail if the AWS
+  # SDK (Go or Node) is imported anywhere outside tools/ and infra/. Cheap
+  # (grep-only, no build); always runs, same rationale as docs-check/api-lint.
+  abstraction-check:
+    name: aws abstraction check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate AWS SDK stays out of services/libs/adapters/domain
+        run: make check-aws-abstraction
+
+  # collective.css regrow guard (#429): fail if the selector count creeps past
+  # the committed baseline without a deliberate bump. Cheap (grep-only, no
+  # build); always runs, same rationale as abstraction-check.
+  css-regrow-check:
+    name: collective.css regrow check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate collective.css selector count against the committed baseline
+        run: make check-collective-css-regrow
+
+  # Live read of the `strict` (up-to-date-before-merge) flag on develop's
+  # ruleset ("Develop Branch Protection", infra/terraform/github-repo). The
+  # e2e-test/coverage/quality skip on a develop push (below) is only sound while
+  # that setting holds — it's what guarantees a squash-merge push carries a tree
+  # already proven on the PR. Strict is off by choice (PRs need not be up to
+  # date), so today this resolves to false; it is still read live rather than
+  # assumed, so turning strict back on brings the saving back with it.
+  #
+  # The rules that apply to a branch are readable with the default GITHUB_TOKEN
+  # (metadata read), so no admin PAT is needed. Fails closed: an API error or
+  # anything but a literal "true" resolves to strict=false, which just means the
+  # heavy jobs run as normal on that push — a broken check costs minutes, not
+  # safety.
+  strict-check:
+    name: develop strict-mode check
+    runs-on: ubuntu-latest
+    outputs:
+      strict: ${{ steps.check.outputs.strict }}
+    steps:
+      - name: Read develop ruleset strict flag
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "push" ] || [ "${{ github.ref }}" != "refs/heads/develop" ]; then
+            echo "strict=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          STRICT=$(gh api "repos/${{ github.repository }}/rules/branches/develop" \
+            -q '[.[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy] | any' 2>/dev/null || true)
+          if [ "$STRICT" != "true" ]; then
+            echo "::notice::develop's ruleset does not require up-to-date branches (got '${STRICT:-<empty>}') — heavy jobs will run on this develop push"
+            echo "strict=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "strict=true" >> "$GITHUB_OUTPUT"
+
+  # Fast lane: pure unit tests, no docker/e2e infra. Runs on every code push,
+  # draft or not — cheap enough to give quick feedback on every WIP commit.
+  unit-test:
+    name: unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          # Without this, setup-go looks for a root go.sum (this repo has
+          # none — go.work workspace) and silently skips its module+build
+          # cache, so every job compiled the world cold.
+          cache-dependency-path: go.work.sum
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Per-service unit tests
+        run: |
+          (cd libs              && go test ./...)
+          (cd domain            && go test ./...)
+          (cd adapters          && go test ./...)
+          (cd services/gateway  && go test ./...)
+          (cd services/registry && go test ./...)
+          (cd services/logger   && go test ./...)
+          (cd services/meter    && go test ./...)
+          (cd services/notifier && go test ./...)
+          (cd services/mock-runtime && go test ./...)
+          (cd services/web      && go test ./...)
+          (cd clients/cli       && go test ./...)
+          (cd tools/diffcov     && go test ./...)
+          (cd tools/fk-preflight && go test ./...)
+          (cd tools/migrate     && go test ./...)
+          (cd tools/provision-partner && go test ./...)
+          (cd tools/demo-seed   && GOWORK=off go test ./...)
+          (cd services/concierge && pnpm test -- --run)
+          (cd adapters/mcp-tools && pnpm test -- --run)
+          (cd adapters/collective-mcp && pnpm test -- --run)
+          (cd adapters/mcp-stdio && pnpm test -- --run)
+
+      # vitest runs TypeScript source; this starts the tsc-built dist/ of the
+      # MCP adapters that ship (no e2e chapter starts them). ~5s, no services.
+      - name: Node dist smoke (built MCP adapters start, #887)
+        run: ./tools/node-dist-smoke.sh
+
+      - name: Prod boot/deploy shim tests (offline, mocked aws)
+        run: make prod-shim-tests
+
+  # Slow lane: boots the real stack and runs the full E2E chapter suite
+  # (~9-11 min). Runs in parallel with unit-test rather than after it — the
+  # old `needs: unit-test` chaining saved E2E minutes on a red unit suite but
+  # cost ~5.5 min of wall clock on every green run, and green runs dominate.
+  #
+  # Skipped in three cases:
+  #  - PR targets a feature/integration branch (Tier 1, ADR-0176): the full
+  #    suite runs at the consolidation PR into develop instead. `run-e2e`
+  #    label opts a stacked PR in early (e2e-nightly.yml).
+  #  - PR is a draft: re-runs automatically once marked ready (see the
+  #    `ready_for_review` trigger above).
+  #  - push to develop, but ONLY while strict-check confirms develop's
+  #    up-to-date-before-merge protection is live right now: a squash-merge
+  #    push then carries the exact tree this suite already passed on the PR
+  #    seconds earlier, so rerunning it here would only catch a GitHub Actions
+  #    infra flake, not a real regression. If strict mode is off (deliberately,
+  #    during heavy-development periods) this condition is false and the
+  #    suite runs as normal — see strict-check above. `main` is excluded from
+  #    this skip entirely: it's only pushed to at release time (rare, so the
+  #    cost is negligible) and deserves its own belt-and-braces run before a
+  #    release is cut from it.
+  e2e-test:
+    name: e2e suite
+    needs: [changes, strict-check]
+    if: |
+      needs.changes.outputs.code == 'true' &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && contains(fromJSON('["main", "develop"]'), github.base_ref))) &&
+      !(github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.strict-check.outputs.strict == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          # Without this, setup-go looks for a root go.sum (this repo has
+          # none — go.work workspace) and silently skips its module+build
+          # cache, so every job compiled the world cold.
+          cache-dependency-path: go.work.sum
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Boot infra (Postgres + GreenMail)
+        run: |
+          docker compose up -d postgres greenmail
+
+      - name: Wait for Postgres
+        run: |
+          for i in $(seq 1 60); do
+            if docker compose exec -T postgres pg_isready -U collective >/dev/null 2>&1; then
+              echo "✓ Postgres ready after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Apply database migrations
+        run: |
+          (cd tools/migrate && go run . up)
+
+      # ADR-0067 guard (#931): every FK between two tenant-scoped tables must be
+      # (collective_id, col) composite. One catalog query on the fresh schema.
+      - name: Tenant FK check (ADR-0067)
+        run: ./tools/tenant-fk-check.sh
+
+      # Keycloak boots AFTER migrate — it now stores realms/users in the
+      # `keycloak` Postgres schema (ADR-0123), which the migration above creates.
+      - name: Boot Keycloak
+        run: |
+          docker compose up -d keycloak
+
+      - name: Wait for Keycloak realm
+        run: |
+          for i in $(seq 1 120); do
+            if curl -sf http://localhost:8080/realms/c0/.well-known/openid-configuration >/dev/null 2>&1; then
+              echo "✓ Realm ready after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Build service binaries
+        run: |
+          (cd services/gateway  && go build -o /tmp/gateway  .)
+          (cd services/registry && go build -o /tmp/registry .)
+          (cd services/logger   && go build -o /tmp/logger   .)
+          (cd services/meter    && go build -o /tmp/meter    .)
+          (cd services/notifier && go build -o /tmp/notifier .)
+          (cd services/mock-runtime && go build -o /tmp/mock-runtime .)
+
+      - name: Start services in background
+        env:
+          # Skill body encryption root key (ADR-0062). CI-only test key — 32 zero bytes.
+          COLLECTIVE_ROOT_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          # Generate a shared RSA signing key for the inbound-dispatch call-token
+          # hop (ADR-0071). Both gateway and notifier must use the same key.
+          COLLECTIVE_SIGNING_KEY_PEM="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
+          # Keycloak provisioner secret (ADR-0120) — matches the collective-provisioner
+          # client in infra/keycloak/realm-*.json so chapter 55 can create logins.
+          # GOLD_SWEEP_TOKEN enables POST /v1/internal/gold-sweep (ADR-0146) so
+          # chapter 64 can force a sweep tick instead of waiting on the hourly
+          # PeriodicJob; unset in production.
+          # SHADOW_SCAN_DISPATCH_TOKEN is the same pattern for POST
+          # /v1/internal/shadow-scan-dispatch (ADR-0181 §Slice 3), chapter 70.
+          # OUTBOUND_ALLOWED_HOSTS lets the gateway and registry reach the
+          # loopback calendar and git fixtures of chapters 66, 68 and 70.
+          # SCHEDULE_POLL_INTERVAL=2s tightens the calendar-adapter poll loop
+          # (ADR-0162 S4) so chapter 68's poll-driven scenarios (T68.32–36)
+          # land inside the wait budget — same convention as NOTIFIER_POLL_INTERVAL
+          # below; the production default is ~15min.
+          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" COLLECTIVE_PROVISIONER_SECRET=dev-provisioner-secret GOLD_SWEEP_TOKEN=dev-gold-sweep-token SHADOW_SCAN_DISPATCH_TOKEN=dev-shadow-scan-dispatch-token SCHEDULE_POLL_INTERVAL=2s ROUTING_CANDIDATE_SWEEP_TOKEN=dev-routing-sweep-token OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/gateway  > /tmp/gateway.log  2>&1 &
+          # DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 tightens the on-demand
+          # check-update floor (default 15min, ADR-0181 §Slice 2) so chapter 70
+          # can call check-update more than once per run.
+          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/registry > /tmp/registry.log 2>&1 &
+          # Short retention sweep so tutorial 25 (demand-retention) can exercise it within the suite.
+          DEMAND_RETENTION_SWEEP_SECONDS=5 FORUM_RETENTION_SWEEP_SECONDS=5 /tmp/logger > /tmp/logger.log 2>&1 &
+          /tmp/meter    > /tmp/meter.log    2>&1 &
+          # Fast expiry/SLA sweep so tutorial 34 (consultancy SLA, ADR-0052) can
+          # observe a breach within the suite (per-engagement window is set tiny too).
+          # NOTIFIER_POLL_INTERVAL=200ms tightens the inbox-projection hop so the
+          # notifier→inbox E2E poll windows (13/33) clear it with margin under CI load.
+          # NOTIFIER_CREDS_REFRESH_INTERVAL=10s keeps T20 in sync with the E2E
+          # sleep window (CREDS_REFRESH_INTERVAL=10 → sleep 14s in the script).
+          COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" EXPIRY_TICK_INTERVAL=2s NOTIFIER_POLL_INTERVAL=200ms NOTIFIER_CREDS_REFRESH_INTERVAL=10s OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/notifier > /tmp/notifier.log 2>&1 &
+          # Run the Concierge from its tsc-built dist/, exactly as its image does
+          # (Dockerfile: `pnpm --filter @collective/concierge run build`, then
+          # `node dist/index.js`), so the suite exercises the JavaScript that
+          # ships rather than tsx-transpiled source (#887).
+          pnpm --filter @collective/concierge run build
+          (cd services/concierge && node dist/index.js > /tmp/concierge.log 2>&1 &)
+          # mock-runtime verifies gateway-minted call-tokens; wait for the
+          # gateway's JWKS to be reachable before it primes (fail-closed).
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:7100/v1/.well-known/jwks.json >/dev/null 2>&1 && break
+            sleep 1
+          done
+          /tmp/mock-runtime > /tmp/mock-runtime.log 2>&1 &
+
+      - name: Wait for services
+        run: |
+          for port in 7100 7101 7200 7300 7400 7600; do
+            for i in $(seq 1 60); do
+              if curl -sf http://localhost:$port/health >/dev/null 2>&1; then
+                echo "✓ :$port ready"
+                break
+              fi
+              sleep 1
+            done
+          done
+
+      - name: Set up GreenMail notification sender (ADR-0102)
+        run: |
+          # Acquire Kai's token (collective admin in the seed). CLIENT_ID matches lib.sh default.
+          TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+            -d "client_id=collective-platform&grant_type=password&username=kai&password=dev" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['access_token'])")
+          [ -n "$TOKEN" ] || { echo "ERROR: failed to acquire token"; exit 1; }
+          # Create a collective GreenMail integration (single-line JSON avoids quoting issues).
+          BODY='{"owner_scope":"collective","kind":"email","display_name":"ci-greenmail","credentials":{"smtp_host":"localhost","smtp_port":"1025","smtp_security":"none","from_address":"noreply@collective.local","inbound_mode":"imap_poll","imap_host":"localhost","imap_port":"3143","imap_username":"noreply@collective.local","imap_password":"test"}}'
+          INT_ID=$(curl -s -X POST http://localhost:7100/v1/integrations \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            -d "$BODY" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['id'])")
+          [ -n "$INT_ID" ] || { echo "ERROR: failed to create integration"; exit 1; }
+          # Designate as notification sender.
+          curl -sf -X POST "http://localhost:7100/v1/integrations/$INT_ID/set-notification-sender" \
+            -H "Authorization: Bearer $TOKEN"
+          # Wait for the notifier's creds refresh tick (NOTIFIER_CREDS_REFRESH_INTERVAL=10s + margin).
+          sleep 14
+
+      - name: Run E2E suite
+        env:
+          CREDS_REFRESH_INTERVAL: "10"
+        run: make test-e2e
+
+      - name: Show service logs (on failure)
+        if: failure()
+        run: |
+          echo "===== gateway ====="
+          tail -100 /tmp/gateway.log || true
+          echo "===== registry ====="
+          tail -100 /tmp/registry.log || true
+          echo "===== logger ====="
+          tail -100 /tmp/logger.log || true
+          echo "===== meter ====="
+          tail -100 /tmp/meter.log || true
+          echo "===== notifier (full) ====="
+          cat /tmp/notifier.log || true
+          echo "===== notifier delivery/email/warn lines ====="
+          grep -i "delivery\|email\|warn\|error\|creds" /tmp/notifier.log || true
+          echo "===== mock-runtime ====="
+          tail -100 /tmp/mock-runtime.log || true
+          echo "===== concierge ====="
+          tail -100 /tmp/concierge.log || true
+
+      - name: Upload E2E summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-summary
+          path: tests/e2e/last-run.json
+          if-no-files-found: warn
+
+      - name: Upload service logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: service-logs
+          path: /tmp/*.log
+          if-no-files-found: ignore
+
+  # Tier 2 like e2e-test (ADR-0176): the diff-coverage gate on the
+  # consolidation PR sees the whole feature diff vs develop, so per-slice
+  # coverage runs on stacked PRs would duplicate that signal at full price.
+  coverage:
+    name: go test coverage
+    needs: [changes, strict-check]
+    if: |
+      needs.changes.outputs.code == 'true' &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && contains(fromJSON('["main", "develop"]'), github.base_ref))) &&
+      !(github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.strict-check.outputs.strict == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history so the diff-coverage gate can diff vs the base branch
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          # Without this, setup-go looks for a root go.sum (this repo has
+          # none — go.work workspace) and silently skips its module+build
+          # cache, so every job compiled the world cold.
+          cache-dependency-path: go.work.sum
+
+      - name: Per-service coverage
+        run: |
+          set -euo pipefail
+          mkdir -p .coverage
+          TOTAL_STMT=0
+          TOTAL_COV=0
+          for svc in gateway registry logger meter notifier mock-runtime web; do
+            echo "=== $svc ==="
+            (cd services/$svc && go test -coverprofile=../../.coverage/$svc.out ./...)
+            line=$(go tool cover -func=.coverage/$svc.out | tail -1)
+            pct=$(echo "$line" | awk '{print $NF}' | tr -d '%')
+            echo "  $svc total: $pct%"
+          done
+          echo "=== libs ==="
+          (cd libs && go test -coverprofile=../.coverage/libs.out ./...)
+          go tool cover -func=.coverage/libs.out | tail -1
+          echo "=== cli ==="
+          (cd clients/cli && go test -coverprofile=../../.coverage/cli.out ./...)
+          go tool cover -func=.coverage/cli.out | tail -1
+          echo "=== diffcov ==="
+          (cd tools/diffcov && go test -coverprofile=../../.coverage/diffcov.out ./...)
+          go tool cover -func=.coverage/diffcov.out | tail -1
+          echo "=== provision-partner ==="
+          (cd tools/provision-partner && go test -coverprofile=../../.coverage/provision-partner.out ./...)
+          go tool cover -func=.coverage/provision-partner.out | tail -1
+          # demo-seed is intentionally OUT of go.work, so `go tool cover -func`
+          # (run here in the go.work context) can't resolve its package — including
+          # its profile breaks this job. It needs no diff-coverage anyway: its only
+          # changed file is main.go (excluded), and its tests run in the unit step.
+          echo "=== combined ==="
+          go tool cover -func=.coverage/gateway.out  | tail -1
+          go tool cover -func=.coverage/registry.out | tail -1
+          go tool cover -func=.coverage/logger.out   | tail -1
+          go tool cover -func=.coverage/meter.out    | tail -1
+          go tool cover -func=.coverage/notifier.out | tail -1
+          go tool cover -func=.coverage/mock-runtime.out | tail -1
+          go tool cover -func=.coverage/web.out      | tail -1
+          { echo "mode: set"; grep -h -v '^mode:' .coverage/*.out; } > .coverage/combined.cov
+          COMBINED=$(go tool cover -func=.coverage/combined.cov | tail -1 | awk '{print $NF}' | tr -d '%')
+          echo "  combined total: ${COMBINED}%  (floor: 50%)"
+          awk -v pct="$COMBINED" 'BEGIN { if (pct+0 < 50) { print "combined coverage " pct "% is below the 50% floor"; exit 1 } }'
+
+      - name: Diff-coverage gate (>=60% on changed Go lines)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          # Merge every module's profile into one (single mode header). Write to
+          # *.cov, not *.out — else the *.out glob would include the output file
+          # and GNU grep errors with "input file is also the output".
+          { echo "mode: set"; grep -h -v '^mode:' .coverage/*.out; } > .coverage/merged.cov
+          # Force-create the remote-tracking ref so origin/<base> resolves.
+          git fetch --quiet origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+          # ADR-0036 E2E-owned seam/wiring exclusions — passed explicitly so CI
+          # and the local sensor (diff-coverage.sh) stay in sync.
+          go run ./tools/diffcov -profile .coverage/merged.cov -base "origin/${{ github.base_ref }}" -threshold 60 \
+            -exclude '*_store.go,main.go,clients/cli/cmd_interact.go,clients/cli/workspace_agents.go,clients/cli/channels.go,clients/cli/member.go,services/notifier/expiry.go,services/notifier/projection.go,services/web/auth_oidc.go,services/web/session.go,services/web/collective_resolver.go,services/registry/handlers_core_agents.go,services/registry/handlers_onboarding.go,services/registry/agent_nominations.go,clients/cli/agent_nominations.go,services/gateway/registry_client.go,services/gateway/keycloak.go,services/gateway/inbound_resolver.go,services/gateway/schedule_calendar_adapters.go,services/gateway/auth.go,services/meter/auth.go,services/registry/auth.go,services/registry/server.go,tools/provision-partner/realm_reconcile.go,tools/provision-partner/seed_fixtures.go,tools/provision-partner/collective_workspace.go,tools/provision-partner/store.go,services/gateway/internal/outbox/outbox.go,services/gateway/internal/pending/pending.go,services/gateway/internal/workspacekey/workspacekey.go,services/gateway/internal/partyclient/partyclient.go,services/gateway/internal/platformmodeladmin/store.go,services/gateway/internal/consultancy/store.go,services/gateway/internal/transitions/store.go,services/gateway/internal/integrations/store.go,services/gateway/internal/review/store.go,services/gateway/internal/tickets/store.go,services/gateway/internal/bindings/store.go,services/gateway/internal/webhooks/store.go,services/gateway/internal/forums/store.go,services/gateway/internal/schedule/store.go'
+
+      - name: Upload coverage profiles
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-profiles
+          path: .coverage/*.out
+          if-no-files-found: warn
+
+  # Format + lint gate. gofmt -s / goimports / prettier must be clean
+  # (`make fmt-check`), and golangci-lint + tsc must pass (`make lint`).
+  quality:
+    name: format + lint
+    needs: [changes, strict-check]
+    if: |
+      needs.changes.outputs.lintable == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
+      !(github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.strict-check.outputs.strict == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          # Without this, setup-go looks for a root go.sum (this repo has
+          # none — go.work workspace) and silently skips its module+build
+          # cache, so every job compiled the world cold.
+          cache-dependency-path: go.work.sum
+
+      - name: Install golangci-lint
+        # Pinned to match the version contributors run locally so the enabled
+        # check set (staticcheck QF/S/ST rules, etc.) is identical to CI.
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" v2.12.2
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check (make fmt-check)
+        run: make fmt-check
+
+      - name: Lint (make lint)
+        run: make lint
+
+  # The single check the develop and main rulesets require. It needs every other
+  # job — add a new job to this list. Always runs so a skipped test/coverage/
+  # quality (docs-only change) still reports a stable green status, and fails if
+  # any job failed or was cancelled (a skipped required check would count as
+  # passing, so it must never be skipped itself).
+  all-clear:
+    name: All Clear
+    runs-on: ubuntu-latest
+    needs: [changes, docs-check, skills-check, adr-check, api-lint, gateway-domain-check, e2e-order-check, abstraction-check, css-regrow-check, strict-check, unit-test, e2e-test, coverage, quality]
+    if: always()
+    steps:
+      - name: Check results
+        run: |
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]] || \
+             [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
+            echo "❌ One or more checks failed"
+            exit 1
+          fi
+          echo "✅ All checks passed or skipped appropriately"

@@ -1,0 +1,12 @@
+{
+  "name": "collective",
+  "version": "0.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.29.1",
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

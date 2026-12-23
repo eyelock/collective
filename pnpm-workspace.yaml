@@ -1,0 +1,16 @@
+packages:
+  - 'adapters/mcp-tools'
+  - 'adapters/mcp-stdio'
+  - 'adapters/collective-mcp'
+  - 'services/concierge'
+
+# Overrides live here, not in package.json "pnpm.overrides": pnpm 11 no longer reads
+# that, and Dependabot (pnpm 11) then regenerates the lockfile without the block
+# (collective-archive #1020).
+overrides:
+  ajv@8>fast-uri: ^3.1.9
+
+# pnpm 11 fails the install on an unapproved dependency build script
+# (ERR_PNPM_IGNORED_BUILDS). esbuild's postinstall is the one we allow.
+allowBuilds:
+  esbuild: true

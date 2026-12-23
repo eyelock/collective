@@ -1,0 +1,46 @@
+{{define "content"}}
+<hgroup>
+  <h1 style="margin:0">New forum</h1>
+</hgroup>
+<div class="col-page-actions">
+  <a href="/forums" role="button" class="btn-sm-ghost">← Forums</a>
+</div>
+
+{{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+<div class="card">
+<section>
+  <p class="col-panel-help">Opens a new collective-wide discussion channel. Any member can open one — you can archive it later from the forum page.</p>
+  <form class="form" action="/forums" method="post">
+    <div class="grid">
+      <div class="field">
+        <label class="label" for="forum-slug">Slug</label>
+        <input class="input" id="forum-slug" name="slug" type="text" required placeholder="general" pattern="[a-z0-9-]+">
+      </div>
+      <div class="field">
+        <label class="label" for="forum-name">Name</label>
+        <input class="input" id="forum-name" name="name" type="text" required placeholder="General">
+      </div>
+    </div>
+    <div class="field">
+      <label class="label" for="forum-desc">Description</label>
+      <textarea class="textarea" data-rich id="forum-desc" name="description" rows="4" placeholder="What this forum is for"></textarea>
+    </div>
+    <div class="field">
+      <label class="label">
+        <input type="checkbox" name="discussions_restricted" value="true">
+        Only I can start discussions (members can still reply)
+      </label>
+    </div>
+    <div class="field">
+      <label class="label">
+        <input type="checkbox" name="is_announcement" value="true">
+        Announcement forum — members are notified of new discussions on login
+      </label>
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Create forum</button>
+  </form>
+</section>
+</div>
+{{end}}
+{{define "forum_new.html"}}{{template "base" .}}{{end}}

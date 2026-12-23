@@ -1,0 +1,18 @@
+# golangci-lint v2 configuration.
+# Linter set mirrors the team `go-lang` skill: errcheck, govet, ineffassign,
+# staticcheck, unused (this is golangci-lint's `standard` default set).
+# Fix violations at the source — do not add //nolint to silence them.
+version: "2"
+
+linters:
+  default: standard
+  exclusions:
+    generated: lax
+    paths:
+      - testdata
+
+# Report every issue — no caps. A gate that silently hides the 4th identical
+# violation isn't a gate. CI must surface the full set.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

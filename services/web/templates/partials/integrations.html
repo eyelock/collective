@@ -1,0 +1,266 @@
+{{/* ---- Spine binding panel (shared) ------------------------------------------
+     The ONE component that binds a thing (forum, collaboration, ticket…) to an
+     external channel (Slack / GitHub / email) via a Credential (ADR-0180).
+     Always rendered as the FINAL section of a detail page so a user never
+     hunts for it. Caller passes a dict:
+       Bindings     — []map: the thing's current external bindings
+       Integrations — []map: caller's own credentials (the picker) — dict key
+                      name kept for now (internal plumbing, not shown copy)
+       Spine        — "discuss" or "tasks": which spine this binding is for —
+                      picks the legacy adapter string a github-kind row submits
+                      (github's one kind still dispatches through two distinct
+                      legacy adapters depending on which spine binds it,
+                      ADR-0180 S5)
+       CreateAction — POST URL to add a binding (e.g. /forums/{id}/bindings)
+       DeleteBase   — DELETE endpoint base (e.g. /bindings/discussion)
+       Return       — URL to return to after a delete (this page)
+     The binding picker JS in base.html (data-binding-* hooks) drives the form. */}}
+{{define "external_integrations"}}
+<details class="col-panel" style="margin-top:1.5rem" open>
+  <summary><strong>Spines</strong> · connect this to Slack, email, or another channel</summary>
+  {{if .Bindings}}
+    {{range .Bindings}}{{if index . "is_primary"}}{{$u := index . "deep_link"}}{{if $u}}
+      <p><a href="{{$u}}" role="button" class="btn-outline" target="_blank" rel="noopener">Continue in {{adapterLabel (index . "adapter_type")}} →</a></p>
+    {{end}}{{end}}{{end}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <caption>Bindings</caption>
+      <thead><tr><th>Adapter</th><th>External ref</th><th>Primary</th><th></th></tr></thead>
+      <tbody>
+        {{$ctx := .}}
+        {{range .Bindings}}
+        <tr>
+          <td>{{adapterIcon (index . "adapter_type")}}<strong>{{index . "adapter_type"}}</strong></td>
+          <td>
+            {{$u := index . "deep_link"}}
+            {{if $u}}<a href="{{$u}}" target="_blank" rel="noopener"><code>{{index . "external_ref"}}</code></a>
+            {{else}}<code>{{index . "external_ref"}}</code>{{end}}
+          </td>
+          <td>{{if index . "is_primary"}}<span class="col-pill">primary</span>{{else}}<small>—</small>{{end}}</td>
+          <td>
+            {{if $ctx.CanManage}}
+            <form class="form" method="post" action="{{$ctx.DeleteBase}}/{{index . "id"}}/delete" style="display:inline"
+                  onsubmit="return confirm('Remove this binding?')">
+              <input type="hidden" name="return" value="{{$ctx.Return}}">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  {{else}}
+    <section class="empty"><header><h3>Not connected to anything yet.</h3><p>Bind this to a Slack channel (or an email list) below to mirror it there.</p></header></section>
+  {{end}}
+  {{if not .CanManage}}
+  <p class="col-panel-help"><small>Only this forum's owner or a collective admin can change these bindings.</small></p>
+  {{else if .Integrations}}
+  <form class="form" action="{{.CreateAction}}" method="post" data-binding-form>
+    <input type="hidden" name="adapter_type" data-binding-adapter>
+    <div class="grid">
+      <div class="field">
+        <label class="label" for="binding-integration">Credential</label>
+        <select class="select" id="binding-integration" name="partner_integration_id" required data-binding-integration>
+          <option value="">— pick one of your credentials —</option>
+          {{range .Integrations}}
+            {{$kind := index . "kind"}}
+            {{/* A github credential dispatches through two distinct legacy
+                 adapters depending on which spine binds it (ADR-0180 S5) —
+                 every other kind is 1:1 with its legacy adapter string. */}}
+            <option value="{{index . "id"}}" data-adapter="{{if eq $kind "github"}}{{if eq $.Spine "discuss"}}github-discussions{{else}}github-issues{{end}}{{else}}{{$kind}}{{end}}">{{index . "display_name"}} · {{$kind}}</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="binding-container">Channel / container</label>
+        <input class="input" id="binding-container" name="container_id" type="text" required data-container-picker-partner
+               placeholder="Pick an integration first, then search…">
+      </div>
+    </div>
+    <label class="label"><input type="checkbox" name="is_primary"> Make this the primary destination (deep-links + inbox previews use it)</label>
+    <button type="submit" class="btn">{{icon "plus"}} Add binding</button>
+  </form>
+  <small>Slack and GitHub Issues list containers as you type. GitHub Discussions lists repositories first — pick one to list its categories. Email takes the list address directly. The credentials themselves (tokens, secrets) are managed at <a href="/workspace/spines#credentials">Spines → Credentials</a>.</small>
+  {{else}}
+  <section class="empty"><header><h3>No Slack, GitHub Discussions, or email credential yet.</h3><p>Add one at <a href="/workspace/spines#credentials">Spines → Credentials</a>, then come back to bind this to it.</p></header></section>
+  {{end}}
+</details>
+{{end}}
+
+
+{{/* ---- Per-kind credential fields (shared) -------------------------------
+     ONE field set per credential kind, used by BOTH the add form (Adapter
+     only) and the per-row edit form (ADR-0097, kind-keyed since ADR-0180 S5).
+     Dict keys:
+       Adapter — which field set, keyed by kind (slack/github/jira/s3/email/
+                 ical/caldav/anthropic/openai) — github shows the superset of
+                 its fields regardless of which spine(s) it's enabled for
+       Edit    — edit mode: non-secret fields prefill from the row's config
+                 projection; secrets show their PRESENCE (creds_present, names
+                 only) — "saved · leave blank to keep it" vs "not set yet" — so
+                 an empty input never reads as "nothing configured"
+       Row     — the integration row map (edit mode; cfg/credSet read it)
+     Secret values are write-only — they never prefill, in either mode. */}}
+{{define "integration_cred_fields"}}
+{{$e := .Edit}}{{$r := .Row}}
+{{if eq .Adapter "slack"}}
+  <div class="field">
+    <label class="label">Bot token <small>(starts with <code>xoxb-</code>{{if $e}}{{if credSet $r "bot_token"}} — saved · leave blank to keep it{{else}} — not set yet{{end}}{{end}})</small></label>
+    <input class="input" type="password" name="bot_token" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "bot_token")}}•••••••• saved{{else}}xoxb-...{{end}}">
+  </div>
+  <div class="field">
+    <label class="label">Signing secret{{if $e}} <small>({{if credSet $r "signing_secret"}}saved · leave blank to keep it{{else}}not set yet{{end}})</small>{{end}}</label>
+    <input class="input" type="password" name="signing_secret" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "signing_secret")}}•••••••• saved{{end}}">
+  </div>
+{{else if eq .Adapter "github"}}
+  <div class="field">
+    <label class="label">Personal access token <small>(needs <code>discussions</code> or <code>repo</code> scope{{if $e}}{{if credSet $r "token"}} — saved · leave blank to keep it{{else}} — not set yet{{end}}{{end}})</small></label>
+    <input class="input" type="password" name="token" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "token")}}•••••••• saved{{else}}ghp_...{{end}}">
+  </div>
+  <div class="field">
+    <label class="label">Organization or user <small>(GitHub username / org that owns the repos)</small></label>
+    <input class="input" type="text" name="org" autocomplete="off" placeholder="your-org" value="{{cfg $r "org"}}">
+  </div>
+  <div class="field">
+    <label class="label">Webhook secret <small>({{if $e}}{{if credSet $r "webhook_secret"}}saved · leave blank to keep it{{else}}not set yet — needed only for inbound events{{end}}{{else}}optional — needed only for inbound events{{end}} — needed for Discuss/Tasks binding, not Store — you choose the value: Generate one here, then paste the same value into the repository webhook config)</small></label>
+    <div class="col-copyrow">
+      <input class="input" type="password" name="webhook_secret" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "webhook_secret")}}•••••••• saved{{end}}">
+      <button type="button" class="btn-sm-outline" data-gen-secret>Generate</button>
+      <button type="button" class="btn-sm-outline" data-copy-input>Copy</button>
+    </div>
+  </div>
+{{else if eq .Adapter "jira"}}
+  <div class="field">
+    <label class="label">Atlassian site URL</label>
+    <input class="input" type="url" name="api_base" autocomplete="off" placeholder="https://yoursite.atlassian.net" value="{{cfg $r "api_base"}}">
+  </div>
+  <div class="field">
+    <label class="label">API token <small>(generate one at id.atlassian.com → Security → API tokens{{if $e}}{{if credSet $r "token"}} — saved · leave blank to keep it{{else}} — not set yet{{end}}{{end}})</small></label>
+    <input class="input" type="password" name="token" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "token")}}•••••••• saved{{end}}">
+  </div>
+  <div class="field">
+    <label class="label">Webhook secret <small>({{if $e}}{{if credSet $r "webhook_secret"}}saved · leave blank to keep it{{else}}not set yet — needed only for inbound events{{end}}{{else}}optional — needed only for inbound events{{end}} — you choose the value: Generate one here, then paste the same value into the Jira webhook's secret)</small></label>
+    <div class="col-copyrow">
+      <input class="input" type="password" name="webhook_secret" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "webhook_secret")}}•••••••• saved{{end}}">
+      <button type="button" class="btn-sm-outline" data-gen-secret>Generate</button>
+      <button type="button" class="btn-sm-outline" data-copy-input>Copy</button>
+    </div>
+  </div>
+{{else if eq .Adapter "s3"}}
+  <div class="field">
+    <label class="label">Endpoint URL <small>(the S3 API endpoint of your provider)</small></label>
+    <input class="input" type="url" name="endpoint_url" autocomplete="off" placeholder="https://s3.eu-central-1.amazonaws.com" value="{{cfg $r "endpoint_url"}}">
+  </div>
+  <div class="field">
+    <label class="label">Access key{{if $e}} <small>({{if credSet $r "access_key"}}saved · leave blank to keep it{{else}}not set yet{{end}})</small>{{end}}</label>
+    <input class="input" type="text" name="access_key" autocomplete="off" placeholder="{{if and $e (credSet $r "access_key")}}•••••••• saved{{else}}AKIA…{{end}}">
+  </div>
+  <div class="field">
+    <label class="label">Secret key <small>(write-only — {{if $e}}{{if credSet $r "secret_key"}}saved · leave blank to keep it{{else}}not set yet{{end}}{{else}}not shown again after save{{end}})</small></label>
+    <input class="input" type="password" name="secret_key" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "secret_key")}}•••••••• saved{{end}}">
+  </div>
+  <div class="field">
+    <label class="label">Default bucket <small>(optional — a store can override per-store)</small></label>
+    <input class="input" type="text" name="bucket" autocomplete="off" placeholder="my-bucket" value="{{cfg $r "bucket"}}">
+  </div>
+  <div class="field">
+    <label class="label">Region <small>(optional — defaults to us-east-1; fine for MinIO &amp; most providers)</small></label>
+    <input class="input" type="text" name="region" autocomplete="off" placeholder="us-east-1" value="{{cfg $r "region"}}">
+  </div>
+{{else if eq .Adapter "email"}}
+  <div class="grid">
+    <div class="field">
+      <label class="label">SMTP host</label>
+      <input class="input" type="text" name="smtp_host" autocomplete="off" placeholder="mail.example.com" value="{{cfg $r "smtp_host"}}">
+    </div>
+    <div class="field">
+      <label class="label">Port <small>(default 587)</small></label>
+      <input class="input" type="text" name="smtp_port" autocomplete="off" placeholder="587" value="{{cfg $r "smtp_port"}}">
+    </div>
+  </div>
+  <div class="field">
+    <label class="label">Security <small>(must match the port below, or the connection test fails)</small></label>
+    <select class="select" name="smtp_security">
+      <option value="starttls"{{if or (eq (cfg $r "smtp_security") "") (eq (cfg $r "smtp_security") "starttls")}} selected{{end}}>STARTTLS (recommended · port 587)</option>
+      <option value="tls"{{if eq (cfg $r "smtp_security") "tls"}} selected{{end}}>TLS/SSL (port 465)</option>
+      <option value="none"{{if eq (cfg $r "smtp_security") "none"}} selected{{end}}>None</option>
+    </select>
+  </div>
+  <div class="field">
+    <label class="label">From address <small>(the address outgoing messages are sent from)</small></label>
+    <input class="input" type="email" name="from_address" autocomplete="off" placeholder="noreply@example.com" value="{{cfg $r "from_address"}}">
+  </div>
+  <div class="field">
+    <label class="label">From name <small>(optional display name)</small></label>
+    <input class="input" type="text" name="from_name" autocomplete="off" placeholder="Collective" value="{{cfg $r "from_name"}}">
+  </div>
+  <div class="field">
+    <label class="label">Reply-To <small>(optional — if set, replies go here instead of the from address)</small></label>
+    <input class="input" type="email" name="reply_to" autocomplete="off" placeholder="replies@example.com" value="{{cfg $r "reply_to"}}">
+  </div>
+  <div class="field">
+    <label class="label">SMTP username <small>(leave blank if your server doesn't require authentication)</small></label>
+    <input class="input" type="text" name="smtp_username" autocomplete="off" value="{{cfg $r "smtp_username"}}">
+  </div>
+  <div class="field">
+    <label class="label">SMTP password{{if $e}} <small>({{if credSet $r "smtp_password"}}saved · leave blank to keep it{{else}}not set yet{{end}})</small>{{end}}</label>
+    <input class="input" type="password" name="smtp_password" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "smtp_password")}}•••••••• saved{{end}}">
+  </div>
+  <details class="col-inline-help">
+    <summary>Inbound (IMAP) — optional</summary>
+    <p>When configured, the platform polls this mailbox for replies and routes them back to the thread they came from.
+    Point your domain's <strong>Reply-To</strong> or catch-all at the address below so replies land here.</p>
+    <div class="field">
+      <label class="label">Inbound mode</label>
+      <select class="select" name="inbound_mode">
+        <option value=""{{if eq (cfg $r "inbound_mode") ""}} selected{{end}}>Disabled</option>
+        <option value="imap_poll"{{if eq (cfg $r "inbound_mode") "imap_poll"}} selected{{end}}>IMAP poll</option>
+      </select>
+    </div>
+    <div class="grid">
+      <div class="field">
+        <label class="label">IMAP host</label>
+        <input class="input" type="text" name="imap_host" autocomplete="off" placeholder="mail.example.com" value="{{cfg $r "imap_host"}}">
+      </div>
+      <div class="field">
+        <label class="label">IMAP port <small>(default 993)</small></label>
+        <input class="input" type="text" name="imap_port" autocomplete="off" placeholder="993" value="{{cfg $r "imap_port"}}">
+      </div>
+    </div>
+    <div class="field">
+      <label class="label">IMAP username</label>
+      <input class="input" type="text" name="imap_username" autocomplete="off" placeholder="noreply@example.com" value="{{cfg $r "imap_username"}}">
+    </div>
+    <div class="field">
+      <label class="label">IMAP password{{if $e}} <small>({{if credSet $r "imap_password"}}saved · leave blank to keep it{{else}}not set yet{{end}})</small>{{end}}</label>
+      <input class="input" type="password" name="imap_password" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "imap_password")}}•••••••• saved{{end}}">
+    </div>
+  </details>
+{{else if or (eq .Adapter "anthropic") (eq .Adapter "openai")}}
+  <div class="field">
+    <label class="label">API key <small>(write-only — {{if $e}}{{if credSet $r "api_key"}}saved · leave blank to keep it{{else}}not set yet{{end}}{{else}}not shown again after save{{end}})</small></label>
+    <input class="input" type="password" name="api_key" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "api_key")}}•••••••• saved{{else if eq .Adapter "anthropic"}}sk-ant-...{{else}}sk-...{{end}}">
+  </div>
+{{else if eq .Adapter "ical"}}
+  <div class="field">
+    <label class="label">Secret iCal feed URL <small>(write-only — {{if $e}}{{if credSet $r "feed_url"}}saved · leave blank to keep it{{else}}not set yet{{end}}{{else}}never shown again after save{{end}})</small></label>
+    <input class="input" type="password" name="feed_url" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "feed_url")}}•••••••• saved{{else}}https://calendar.google.com/calendar/ical/.../basic.ics{{end}}">
+  </div>
+{{else if eq .Adapter "caldav"}}
+  <div class="field">
+    <label class="label">Calendar URL <small>(the specific calendar collection, not your account root)</small></label>
+    <input class="input" type="url" name="caldav_url" autocomplete="off" placeholder="https://caldav.icloud.com/12345/calendars/home/" value="{{cfg $r "caldav_url"}}">
+  </div>
+  <div class="field">
+    <label class="label">Username</label>
+    <input class="input" type="text" name="caldav_username" autocomplete="off" value="{{cfg $r "caldav_username"}}">
+  </div>
+  <div class="field">
+    <label class="label">App-specific password <small>(write-only — {{if $e}}{{if credSet $r "app_password"}}saved · leave blank to keep it{{else}}not set yet{{end}}{{else}}never shown again after save{{end}}; not your account password)</small></label>
+    <input class="input" type="password" name="app_password" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "app_password")}}•••••••• saved{{end}}">
+  </div>
+{{end}}
+{{end}}
+

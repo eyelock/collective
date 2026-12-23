@@ -1,0 +1,48 @@
+{{define "about_status"}}
+{{/* Inner content only — the polling div lives in about.html and swaps its
+     innerHTML; the fragment must carry no hx-trigger of its own or every
+     swap re-fires `load` and the 30s poll becomes a tight loop. */}}
+<div>
+  {{if .Unknown}}
+  <div class="alert alert-warning" role="note">{{icon "warning"}}<section><p>Couldn't reach the status check just now — retrying.</p></section></div>
+  {{else if .OK}}
+  <div class="alert alert-success" role="note">{{icon "info"}}<section><p>All key services are healthy.</p></section></div>
+  {{else}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>One or more key services are unhealthy.</p></section></div>
+  {{end}}
+
+  {{if .IsAdmin}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Service</th><th>Status</th><th>Reachable</th><th>HTTP</th><th>Latency</th><th>Error</th></tr></thead>
+    <tbody>
+      {{range .AdminRows}}
+      <tr>
+        <td><code>{{.Service}}</code></td>
+        <td>{{if eq .Status "OK"}}<span class="badge-success">OK</span>{{else}}<span class="badge-destructive">Bad</span>{{end}}</td>
+        <td>{{if .Reachable}}yes{{else}}no{{end}}</td>
+        <td>{{if .HTTPStatus}}{{.HTTPStatus}}{{end}}</td>
+        <td>{{.LatencyMS}}ms</td>
+        <td class="col-muted">{{.Error}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Service</th><th>Status</th></tr></thead>
+    <tbody>
+      {{range .AnonRows}}
+      <tr>
+        <td><code>{{.Service}}</code></td>
+        <td>{{if .OK}}<span class="badge-success">OK</span>{{else}}<span class="badge-destructive">Bad</span>{{end}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
+</div>
+{{end}}

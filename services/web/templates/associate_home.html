@@ -1,0 +1,70 @@
+{{define "content"}}
+<hgroup>
+  <h1>Welcome{{if .Me}}, {{.Me.Username}}{{end}}</h1>
+  {{if .Introducer}}
+    <p>{{index .Introducer "display_name"}} brought you on board{{with index .Introducer "since"}} on {{shortDate .}}{{end}}.</p>
+  {{end}}
+</hgroup>
+
+{{/* .Notice → toast (injectFlashes) */}}
+
+<section>
+  <h2>Your projects</h2>
+  <p class="col-muted">The projects you've been pulled into. Open one to do the work.</p>
+  <div class="card">
+  <section>
+  {{if .Projects}}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th scope="col">Project</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        {{range .Projects}}
+        <tr>
+          <td><a href="/projects/{{index . "slug"}}">{{index . "display_name"}}</a></td>
+          <td>{{statusPill (index . "status")}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>You're not on any projects yet.</h3><p>The Partner who brought you on board will add you when there's work.</p></header></section>
+  {{end}}
+  </section>
+  </div>
+</section>
+
+<section style="margin-top:2rem">
+  <h2>Agents shared with you</h2>
+  <p class="col-muted">Agents the project owner has shared with you. Access lasts while the project is open — it ends when the project is archived.</p>
+  <div class="card">
+  <section>
+  {{if .SharedAgents}}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th scope="col">Agent</th><th scope="col">In project</th></tr></thead>
+      <tbody>
+        {{range .SharedAgents}}
+        <tr>
+          <td>{{index . "agent_name"}}</td>
+          <td><small>{{index . "project_name"}}</small></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>No agents shared with you yet.</h3></header></section>
+  {{end}}
+  </section>
+  </div>
+</section>
+
+{{if not .Introducer}}
+<section style="margin-top:2rem">
+  <p class="col-muted"><small>No one has brought you on board as an Associate. If you're a full Partner, your home is the <a href="/">Dashboard</a>.</small></p>
+</section>
+{{end}}
+{{end}}
+
+{{define "associate_home.html"}}{{template "base" .}}{{end}}

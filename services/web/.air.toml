@@ -1,0 +1,24 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  args_bin = []
+  bin = "tmp/main"
+  cmd = "go build -ldflags \"-X main.appVersion=$(git describe --tags --always --dirty 2>/dev/null || printf dev) -X main.appCommit=$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown) -X main.appBranch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || printf unknown)\" -o ./tmp/main.new . && mv ./tmp/main.new ./tmp/main"
+  delay = 1500
+  exclude_dir = ["tmp"]
+  include_ext = ["go", "html", "css"]
+  kill_delay = "300ms"
+  log = "build-errors.log"
+  send_interrupt = true
+  stop_on_error = true
+
+[log]
+  time = true
+
+[color]
+  app = ""
+  build = "yellow"
+  main = "magenta"
+  runner = "green"
+  watcher = "cyan"

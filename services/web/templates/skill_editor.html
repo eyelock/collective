@@ -1,0 +1,1808 @@
+{{define "content"}}
+<p class="col-back-link" style="margin:0 0 0.25rem">
+  {{if .PluginID}}
+    <a href="/workspaces/{{.Slug}}/plugins/{{.PluginID}}">← back to plugin</a>
+  {{else}}
+    <a href="/workspaces/{{.Slug}}/skills">← back to skills</a>
+  {{end}}
+</p>
+<div class="col-skill-head">
+  <h1 style="margin:0">{{if .SkillID}}{{if .Skill}}{{index .Skill "name"}}{{else}}Edit skill{{end}}{{else}}New skill{{end}}</h1>
+  {{template "fragment_skill_grade_chip" .}}
+</div>
+
+{{if .SkillID}}
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+{{if .Notice}}
+  {{/* Capture-from-use "append" pre-load (ADR-0158) — informational, not an error. */}}
+  <div class="alert" role="status">{{icon "info"}}<section><p>{{.Notice}}</p></section></div>
+{{end}}
+
+{{/* ── External import provenance (ADR-0152, honesty amendment) ───────────
+     Loud on the skill's OWN detail view, not just the marketplace browse
+     card (ADR-0161) — every surface must say where this content came from
+     and that the platform does not watch the source for changes. */}}
+{{if and .Skill (index .Skill "import")}}
+  {{$imp := index .Skill "import"}}
+  {{if .Imported}}
+    <div class="alert" role="status">{{icon "check"}}<section><p>
+      <strong>Imported successfully</strong> from <code>{{index $imp "source_url"}}</code>
+      @ <code>{{index $imp "resolved_commit_short"}}</code>. It's queued for a security scan and
+      won't be usable until that comes back clean.
+    </p></section></div>
+  {{end}}
+  {{if .Reimported}}
+    <div class="alert" role="status">{{icon "check"}}<section><p>
+      <strong>Re-import started</strong> — the skill's content was overwritten with the latest
+      fetch from <code>{{index $imp "source_url"}}</code> @ <code>{{index $imp "resolved_commit_short"}}</code>
+      and is queued for a fresh security scan.
+    </p></section></div>
+  {{end}}
+  {{if .Promoted}}
+    <div class="alert" role="status">{{icon "check"}}<section><p>
+      <strong>Update taken</strong> — the previously shadow-scanned clean candidate was installed
+      directly. No re-scan was needed and the skill stayed usable throughout.
+    </p></section></div>
+  {{end}}
+  {{if .Checked}}
+    <div class="alert" role="status">{{icon "check"}}<section><p>
+      <strong>Update check complete</strong> — the panel below shows this import's current
+      upstream state.
+    </p></section></div>
+  {{end}}
+  {{if eq (index .Skill "import_status") "rejected"}}
+    <div class="alert alert-destructive" role="alert">{{icon "error"}}<section>
+      <p><strong>This import was rejected by the security shield</strong> — it is not usable
+      (not attachable to any agent, not marketplace-eligible) until a re-import passes.</p>
+      {{$findings := index .Skill "rejection_findings"}}
+      {{if $findings}}
+        <ul style="margin:0.3rem 0 0 1.1rem">
+          {{range $findings}}
+            <li><strong>{{index . "adapter"}}</strong>: {{index . "message"}}
+              {{if index . "severity"}}<small class="text-muted">({{index . "severity"}})</small>{{end}}</li>
+          {{end}}
+        </ul>
+      {{else}}
+        <p class="col-muted">No structured findings were recorded for this rejection.</p>
+      {{end}}
+    </section></div>
+  {{end}}
+  <div class="card" style="margin-bottom:1rem">
+    <section>
+      <h3 style="margin-top:0">📦 External import</h3>
+      <p class="col-panel-help" style="margin:0">
+        Imported from <code>{{index $imp "source_url"}}</code>
+        {{if index $imp "source_ref"}} at ref <code>{{index $imp "source_ref"}}</code>{{else}} at the source's default branch{{end}}
+        — resolved to commit <code>{{index $imp "resolved_commit_short"}}</code>, fetched {{index $imp "imported_at"}}.
+      </p>
+      {{/* Drift state (ADR-0181 §Slice 2): a pinned SHA is a labeled opt-out of
+           monitoring; branch/tag imports are checked on a schedule and show
+           their last-known upstream state honestly. */}}
+      {{if eq (index $imp "monitored") false}}
+        <p style="margin:0.5rem 0 0.75rem"><strong>📌 {{index $imp "monitor_note"}}</strong></p>
+      {{else}}
+        {{if index $imp "update_available"}}
+          <p style="margin:0.5rem 0 0.75rem"><strong>⬆️ Update available:</strong>
+            upstream has moved to <code>{{index $imp "drift_commit_short"}}</code>
+            {{if index $imp "drift_detected_at"}}(detected {{index $imp "drift_detected_at"}}){{end}}.
+            Review and re-import to take it — updates are never applied automatically.</p>
+        {{else if index $imp "last_checked_at"}}
+          <p style="margin:0.5rem 0 0.75rem" class="col-muted">✓ Up to date with upstream as of the
+            last check ({{index $imp "last_checked_at"}}).</p>
+        {{else}}
+          <p style="margin:0.5rem 0 0.75rem" class="col-muted">Monitored for upstream changes —
+            not yet checked; the first scheduled check will run within the sweep interval.</p>
+        {{end}}
+        <p style="margin:0 0 0.75rem" class="col-panel-help">Re-importing replaces this skill's
+          content with whatever is at the source now, re-scanned from scratch — a rejected
+          re-import replaces working content too, same as a fresh import that fails.</p>
+      {{end}}
+      <div style="display:flex;gap:0.5rem">
+        <form method="post" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/reimport" style="margin:0">
+          <button type="submit" class="btn-sm btn-secondary">{{icon "download"}} Re-import latest</button>
+        </form>
+        {{if ne (index $imp "monitored") false}}
+          <form method="post" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/check-update" style="margin:0">
+            <button type="submit" class="btn-sm-outline">{{icon "reset"}} Check for updates</button>
+          </form>
+        {{end}}
+      </div>
+    </section>
+  </div>
+{{end}}
+
+{{/* ── Tabbed edit view ─────────────────────────────────────────────────── */}}
+<div class="tabs w-full" id="skill-tabs">
+<nav role="tablist" aria-label="Skill sections">
+  <button type="button" role="tab" id="skill-tab-frontmatter" aria-controls="frontmatter" aria-selected="true" tabindex="0">Frontmatter</button>
+  <button type="button" role="tab" id="skill-tab-contents" aria-controls="contents" aria-selected="false" tabindex="0">Contents</button>
+  <button type="button" role="tab" id="skill-tab-resources" aria-controls="resources" aria-selected="false" tabindex="0">Resources</button>
+  <button type="button" role="tab" id="skill-tab-permissions" aria-controls="permissions" aria-selected="false" tabindex="0">Permissions</button>
+  <button type="button" role="tab" id="skill-tab-tests" aria-controls="tests" aria-selected="false" tabindex="0">Tests</button>
+  <button type="button" role="tab" id="skill-tab-activity" aria-controls="activity" aria-selected="false" tabindex="0">Activity</button>
+  <button type="button" role="tab" id="skill-tab-delete" aria-controls="delete" aria-selected="false" tabindex="0" class="col-tab-danger">Delete</button>
+</nav>
+
+<!-- ── TAB: Frontmatter ───────────────────────────────────────────────────── -->
+<div role="tabpanel" id="frontmatter" aria-labelledby="skill-tab-frontmatter" tabindex="-1">
+  <div class="card">
+  <section>
+    <h3>Metadata</h3>
+    <p class="col-panel-help">
+      Frontmatter is surfaced in the Collective skill directory so others can discover your skill.
+    </p>
+    <form class="form" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/frontmatter" method="post">
+      <input type="hidden" id="skill-frontmatter" name="frontmatter"
+             value="{{if .Skill}}{{frontmatterJSON (index .Skill "frontmatter")}}{{end}}">
+
+      {{/* Name (maxlength tracks libs/skillspec MaxNameLen=64); description + the
+           optional spec fields come from the shared partials so the wizard can't
+           drift from this form. */}}
+      <div class="field">
+        <label class="label" for="fm-name">Name <span style="color:var(--pico-del-color)">*</span></label>
+        <input class="input" type="text" id="fm-name" name="name" required maxlength="64"
+               value="{{if .Skill}}{{index .Skill "name"}}{{end}}"
+               placeholder="e.g. code-review">
+      </div>
+
+      {{template "skill_fm_description" .}}
+      {{template "skill_fm_meta_fields" .}}
+
+      {{/* Runtime mode (ADR-0138). Sovereign is the default; Native ships
+           DISABLED until a later slice, and is hidden entirely where the
+           collective forbids it. */}}
+      {{$mode := .DefaultRuntimeMode}}{{if .Skill}}{{$mode = index .Skill "runtime_mode"}}{{end}}
+      <div class="field">
+        <label class="label" for="fm-runtime-mode">Runtime mode</label>
+        <select class="select" id="fm-runtime-mode" name="runtime_mode">
+          <option value="sovereign" {{if eq $mode "sovereign"}}selected{{end}}>🛡️ Sovereign — composed into the run on-platform (default)</option>
+          {{if .NativeAllowed}}<option value="native" disabled>⚡ Native — uploaded to the LLM vendor (coming soon)</option>{{end}}
+        </select>
+        <small class="text-muted">Sovereign keeps your skill on-platform, injected fresh each run. Native (vendor-hosted, progressive disclosure) arrives in a later release.</small>
+      </div>
+
+      <button type="submit" class="btn">{{icon "check"}} Save metadata</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Contents ──────────────────────────────────────────────────────── -->
+<div role="tabpanel" id="contents" aria-labelledby="skill-tab-contents" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Skill body</h3>
+    <p class="col-panel-help">
+      Your skill's prompt text — Markdown is supported. It's encrypted at rest, so
+      only your workspace can read it.
+    </p>
+    <form class="form" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/body" method="post">
+      {{/* data-scroll-end when a capture "append" draft is pre-loaded (ADR-0158):
+           the addition is at the end of the body, so reveal it on load. */}}
+      <textarea class="textarea" id="skill-body" name="body" data-rich data-line-numbers{{if .Notice}} data-scroll-end{{end}}
+                placeholder="# My skill&#10;&#10;Write your skill prompt here in Markdown…">{{if .Skill}}{{index .Skill "body"}}{{end}}</textarea>
+      <button type="submit" class="btn" style="margin-top:1rem">{{icon "check"}} Save contents</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Resources (stores, references/assets, scripts) ────────────────── -->
+<div role="tabpanel" id="resources" aria-labelledby="skill-tab-resources" tabindex="-1" hidden>
+  <!-- Store packaging panel — bind a store to THIS skill (loaded via htmx). -->
+  <div id="skill-stores-section"
+       hx-get="/workspace/skills/{{.SkillID}}/stores"
+       hx-trigger="load"
+       hx-swap="innerHTML">
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>References &amp; Assets</h3>
+    <p class="col-panel-help">
+      Reference files and media are first-class authored artifacts — <strong>stored,
+      validated, and scanned</strong> with the skill. They live in
+      <code>skills/&lt;name&gt;/references/</code> and <code>skills/&lt;name&gt;/assets/</code>
+      in every bundle that carries this skill, and you cite them from the skill body as
+      <code>./references/&lt;file&gt;</code>.
+    </p>
+    <p class="col-panel-help">
+      The recommended way to fill <code>references/</code> is to <strong>bind a Store to
+      this skill</strong> above — its items travel with the skill automatically, and the
+      paths stay stable even if you rename the store. Hand-authored files still work too:
+      add them under <code>references/</code> or <code>assets/</code> via git, alongside
+      the <code>.gitkeep</code> placeholders.
+    </p>
+  </section>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+  <section>
+    <h3>Scripts</h3>
+    <p class="col-panel-help">
+      Scripts live in <code>skills/&lt;name&gt;/scripts/</code> inside your plugin bundle.
+      They are standalone executables — shell, <code>uvx</code>, <code>npx</code>,
+      <code>go run</code> — with no interactive prompts, a <code>--help</code> flag,
+      and structured (JSON) output. Reference a script from your skill body as
+      <code>./scripts/&lt;name&gt;.sh</code>.
+    </p>
+    <p class="col-panel-help">
+      Scripts are first-class authored artifacts: <strong>stored, validated, and
+      scanned</strong> with the skill. The Collective never runs them. They execute
+      <strong>client-side — in your own harness</strong> when you pull this skill's
+      bundle down the git endpoint, so a script does whatever your local environment
+      allows.
+    </p>
+    <p class="col-panel-help">
+      Author scripts through the workspace git endpoint — clone it and push:
+    </p>
+    <pre><code>git clone http://&lt;username&gt;:&lt;pat&gt;@&lt;registry&gt;/git/&lt;collective&gt;/&lt;workspace&gt;
+# add scripts/myscript.sh, chmod +x, commit, push</code></pre>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Permissions ───────────────────────────────────────────────────── -->
+<div role="tabpanel" id="permissions" aria-labelledby="skill-tab-permissions" tabindex="-1" hidden>
+  <div id="skill-agents-section"
+       hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/agents"
+       hx-trigger="load"
+       hx-swap="innerHTML">
+  </div>
+</div>
+
+<!-- ── TAB: Tests (evals + Silver, ADR-0140) ──────────────────────────────── -->
+<div role="tabpanel" id="tests" aria-labelledby="skill-tab-tests" tabindex="-1" hidden>
+
+  {{/* ── Accordion: Bronze + Silver ──────────────────────────────────────── */}}
+  <div class="card">
+  <section style="padding:0">
+
+    {{/* Bronze panel */}}
+    <details id="acc-bronze" ontoggle="if(this.open){['acc-silver','acc-security','acc-gold'].forEach(function(id){var s=document.getElementById(id);if(s)s.removeAttribute('open')})}"
+             style="border-bottom:1px solid var(--col-border,#dee2e6)">
+      <summary style="padding:0.9rem 1rem;cursor:pointer;list-style:none;display:flex;align-items:center;gap:0.5rem;font-weight:600">
+        <span style="font-size:1.1rem">🥉</span> Bronze smoke run
+        <small class="text-muted" style="font-weight:400;margin-left:0.4rem">— one live run, no cases needed</small>
+      </summary>
+      <div style="padding:0 1rem 1rem">
+        <p class="col-panel-help">Loads this skill once on a neutral harness and reports what it did. Useful as a quick sanity check before writing eval cases.</p>
+        <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+          <button type="button" class="btn-sm btn-secondary" id="bronze-run-btn"
+                  hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/bronze"
+                  hx-target="#bronze-result" hx-swap="innerHTML"
+                  hx-indicator="#bronze-spin">{{icon "check"}} Run Bronze</button>
+          <span id="bronze-spin" class="htmx-indicator">Running a smoke test…</span>
+          <small class="text-muted">You're billed for the run.</small>
+        </div>
+        <div id="bronze-result" aria-live="polite" style="margin-top:0.6rem"></div>
+      </div>
+    </details>
+
+    {{/* Silver panel */}}
+    <details id="acc-silver" open ontoggle="if(this.open){['acc-bronze','acc-security','acc-gold'].forEach(function(id){var s=document.getElementById(id);if(s)s.removeAttribute('open')})}"
+             style="border-bottom:1px solid var(--col-border,#dee2e6)">
+      <summary style="padding:0.9rem 1rem;cursor:pointer;list-style:none;display:flex;align-items:center;gap:0.5rem;font-weight:600">
+        <span style="font-size:1.1rem">🥈</span> Silver eval suite
+        <small class="text-muted" style="font-weight:400;margin-left:0.4rem">— write cases, run them, earn the grade</small>
+      </summary>
+      <div style="padding:0 1rem 1rem">
+        <p class="col-panel-help">
+          Each case runs twice — once with your skill loaded, once without — and is graded.
+          Beat the baseline and pass the threshold to earn <strong>🥈 Silver</strong>.
+        </p>
+        <div class="alert" role="note" style="margin-bottom:0.8rem">
+          {{icon "info"}}<section><p>Eval prompts are stored <strong>unencrypted</strong> — don't include real customer data or secrets.</p></section>
+        </div>
+
+        {{/* Step 1 — cases */}}
+        <p class="label" style="margin-bottom:0.4rem">Step 1 — Write eval cases</p>
+        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.6rem">
+          <div class="col-eval-modes" role="group" aria-label="Authoring mode">
+            <button type="button" class="btn-sm" id="eval-mode-wizard" onclick="evalSetMode('wizard')">Wizard</button>
+            <button type="button" class="btn-sm btn-secondary" id="eval-mode-json" onclick="evalSetMode('json')">JSON</button>
+          </div>
+          <button type="button" class="btn-sm btn-secondary"
+                  hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/evals/suggest"
+                  hx-target="#evals-suggest-slot" hx-swap="innerHTML"
+                  hx-indicator="#evals-suggest-spin">{{icon "sparkles"}} Suggest cases</button>
+          <span id="evals-suggest-spin" class="htmx-indicator">Drafting…</span>
+        </div>
+        <div id="evals-suggest-slot"></div>
+
+        <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/evals"
+              hx-target="#evals-save-result" hx-swap="innerHTML" onsubmit="evalSyncBeforeSave()">
+
+          {{/* Wizard mode (default) */}}
+          <div id="eval-wizard">
+            <div id="eval-wizard-nav" style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap;margin-bottom:0.5rem">
+              <button type="button" class="btn-sm btn-secondary" onclick="evalPrev()">← Prev</button>
+              <span id="eval-wizard-pos" class="text-muted"></span>
+              <button type="button" class="btn-sm btn-secondary" onclick="evalNext()">Next →</button>
+              <button type="button" class="btn-sm" onclick="evalAddCase()">+ Add case</button>
+              <button type="button" class="btn-sm btn-destructive" onclick="evalDeleteCase()">Delete case</button>
+            </div>
+            <div class="field">
+              <label class="label">What should this skill help with?</label>
+              <small class="text-muted">Describe a realistic message a real user would send.</small>
+              <textarea class="textarea" id="eval-w-prompt" rows="3" oninput="evalFieldChange()"></textarea>
+            </div>
+            <div class="field">
+              <label class="label">What does good look like? <small class="text-muted">(optional)</small></label>
+              <small class="text-muted">Describe the ideal response in a sentence — it gives the AI judge context.</small>
+              <textarea class="textarea" id="eval-w-expected" rows="2" oninput="evalFieldChange()"></textarea>
+            </div>
+            <div class="field" style="margin-top:1rem">
+              <label class="label">Assertions <small class="text-muted">— graded by an AI judge (subjective)</small></label>
+              <div style="border:1px solid var(--col-border,#dee2e6);border-radius:6px;padding:0.75rem;margin-top:0.4rem">
+                <div id="eval-w-assertions"></div>
+                <button type="button" class="btn-sm btn-secondary" style="margin-top:0.25rem" onclick="evalAddAssertion()">+ Add assertion</button>
+              </div>
+            </div>
+            <div class="field" style="margin-top:1rem">
+              <label class="label">Checks <small class="text-muted">— exact &amp; deterministic, no AI (free)</small></label>
+              <div style="border:1px solid var(--col-border,#dee2e6);border-radius:6px;padding:0.75rem;margin-top:0.4rem">
+                <div id="eval-w-checks"></div>
+                <button type="button" class="btn-sm btn-secondary" style="margin-top:0.25rem" onclick="evalAddCheck()">+ Add check</button>
+              </div>
+            </div>
+            <p class="col-panel-help" style="margin-top:0.6rem">Each case needs at least one assertion or check.</p>
+          </div>
+
+          {{/* JSON mode (power user) */}}
+          <div id="eval-json" hidden>
+            <p class="col-panel-help">Raw <code>evals/evals.json</code> (agentskills.io format, plus the <code>checks</code> extension). Validated on save.</p>
+            <textarea class="textarea col-mono" id="evals-json-text" name="evals" rows="16"
+                      oninput="evalJsonChanged=true">{{.EvalsJSON}}</textarea>
+          </div>
+
+          <div style="display:flex;gap:0.6rem;align-items:center;margin-top:0.6rem">
+            <button type="submit" class="btn-sm">{{icon "check"}} Save evals</button>
+            <div id="evals-save-result" aria-live="polite"></div>
+          </div>
+        </form>
+
+        {{/* Step 2 — run */}}
+        <div style="border-top:1px solid var(--col-border,#dee2e6);margin-top:1.2rem;padding-top:1rem">
+          <p class="label" style="margin-bottom:0.4rem">Step 2 — Run Silver</p>
+          <p class="col-panel-help">
+            Threshold: <strong>{{.SilverThresholdPct}}%</strong> (collective minimum: {{.CollectiveFloorPct}}%).
+            {{if .MinCases}}Requires at least {{.MinCases}} cases.{{end}}
+          </p>
+          <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+            <button type="button" class="btn-sm" id="silver-run-btn"
+                    hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/silver"
+                    hx-target="#silver-result" hx-swap="innerHTML"
+                    hx-indicator="#silver-spin" {{if or (not .HasEvals) .ActiveRunID}}disabled{{end}}>
+              {{icon "play"}} Run Silver</button>
+            <span id="silver-spin" class="htmx-indicator">Queuing…</span>
+            {{if .HasEvals}}
+              <small class="text-muted">~{{.EstCalls}} model calls ({{.CaseCount}} cases × 2 runs + 1 judge each). You're billed for the run.</small>
+            {{else}}
+              <small class="text-muted">Save at least one eval case above to enable.</small>
+            {{end}}
+          </div>
+          <div id="silver-result" aria-live="polite" style="margin-top:0.6rem">{{if .ActiveRunID}}
+            <div hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/eval-runs/{{.ActiveRunID}}"
+                 hx-trigger="load delay:3s" hx-swap="outerHTML">
+              <p class="text-muted">Running the suite… each case runs twice plus a judge, so this can take a minute.</p>
+            </div>
+          {{end}}</div>
+        </div>
+
+      </div>
+    </details>
+
+    {{/* Security panel (ADR-0145, S6) — a separate axis from grade, its own
+         accordion section, findings from every registered scanner adapter. */}}
+    <details id="acc-security" ontoggle="if(this.open){['acc-bronze','acc-silver','acc-gold'].forEach(function(id){var s=document.getElementById(id);if(s)s.removeAttribute('open')})}"
+             style="border-bottom:1px solid var(--col-border,#dee2e6)">
+      <summary style="padding:0.9rem 1rem;cursor:pointer;list-style:none;display:flex;align-items:center;gap:0.5rem;font-weight:600">
+        <span style="font-size:1.1rem">🛡️</span> Security shield
+        <small class="text-muted" style="font-weight:400;margin-left:0.4rem">— automated scan, informational on your own skills</small>
+      </summary>
+      <div style="padding:0 1rem 1rem">
+        <p class="col-panel-help">Scans the skill for known risk patterns (prompt injection, data exfiltration, dangerous code, and more — OWASP Agentic Skills Top 10). Free — static analysis only, no model call.</p>
+        <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+          <button type="button" class="btn-sm btn-secondary" id="security-run-btn"
+                  hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/security"
+                  hx-target="#security-result" hx-swap="innerHTML"
+                  hx-indicator="#security-spin" {{if .ActiveSecurityScanID}}disabled{{end}}>{{icon "check"}} Run security scan</button>
+          <span id="security-spin" class="htmx-indicator">Queuing…</span>
+        </div>
+        <div id="security-result" aria-live="polite" style="margin-top:0.6rem">{{if .ActiveSecurityScanID}}
+          <div hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/security-runs/{{.ActiveSecurityScanID}}"
+               hx-trigger="load delay:3s" hx-swap="outerHTML">
+            <p class="text-muted">Scanning…</p>
+          </div>
+        {{end}}</div>
+      </div>
+    </details>
+
+    {{/* Gold panel (ADR-0146, S7) — continuous regression against a set of
+         Partner-chosen target models, each independently scheduled and
+         content-hash gated so a cadence tick only spends when a target's
+         proof is actually stale. Hydrated on page load; every action
+         (enroll/patch/add/remove target/unenroll) re-renders this fragment. */}}
+    <details id="acc-gold" ontoggle="if(this.open){['acc-bronze','acc-silver','acc-security'].forEach(function(id){var s=document.getElementById(id);if(s)s.removeAttribute('open')})}">
+      <summary style="padding:0.9rem 1rem;cursor:pointer;list-style:none;display:flex;align-items:center;gap:0.5rem;font-weight:600">
+        <span style="font-size:1.1rem">🥇</span> Gold continuous regression
+        <small class="text-muted" style="font-weight:400;margin-left:0.4rem">— watch a set of models over time, spend only when something changed</small>
+      </summary>
+      <div id="gold-panel" style="padding:0 1rem 1rem">
+        {{template "fragment_gold_panel" dict "Slug" .Slug "SkillID" .SkillID
+            "GoldLocked" .GoldLocked "GoldEnrolled" .GoldEnrolled "GoldPaused" .GoldPaused
+            "GoldCadenceDays" .GoldCadenceDays "GoldSpendCapCents" .GoldSpendCapCents
+            "GoldTargets" .GoldTargets "GoldModels" .GoldModels}}
+      </div>
+    </details>
+
+  </section>
+  </div>
+
+  {{/* ── History — always visible ───────────────────────────────────────── */}}
+  <div class="card">
+  <section>
+    <h3>Eval history</h3>
+    <div id="eval-history-slot"
+         hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/eval-history"
+         hx-trigger="load, refreshHistory from:body" hx-swap="innerHTML">
+      <p class="text-muted">Loading…</p>
+    </div>
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Security scan history</h3>
+    <div id="security-history-slot"
+         hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/security-history"
+         hx-trigger="load, refreshSecurityHistory from:body" hx-swap="innerHTML">
+      <p class="text-muted">Loading…</p>
+    </div>
+  </section>
+  </div>
+
+  <script>
+  // Eval wizard ⇄ JSON authoring (ADR-0140). The JSON textarea (#evals-json-text)
+  // is the single source of truth submitted to the server; the wizard reads from
+  // and writes to it so both modes save the same format.
+  (function () {
+    var cases = [];
+    var idx = 0;
+    var mode = 'wizard';
+    window.evalJsonChanged = false;
+
+    function ta() { return document.getElementById('evals-json-text'); }
+    function parseJSON() {
+      try {
+        var raw = (ta().value || '').trim();
+        if (!raw) return [];
+        var doc = JSON.parse(raw);
+        return Array.isArray(doc.evals) ? doc.evals : [];
+      } catch (e) { return null; }
+    }
+    function writeJSON() {
+      ta().value = JSON.stringify({ evals: cases }, null, 2);
+    }
+    function nextId() {
+      var max = 0;
+      cases.forEach(function (c) { if (c.id > max) max = c.id; });
+      return max + 1;
+    }
+
+    var CHECK_TYPES = ['no_error', 'contains', 'json_valid', 'exact_match'];
+    var CHECK_HINT = {
+      no_error: 'passes when the answer has no error/panic',
+      contains: 'passes when the answer contains your text',
+      json_valid: 'passes when the answer is valid JSON',
+      exact_match: 'passes when the answer equals your text'
+    };
+    function needsValue(t) { return t === 'contains' || t === 'exact_match'; }
+    function esc(s) { return (s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    var ROW = 'display:flex;gap:0.4rem;margin-bottom:0.4rem;align-items:center';
+    var ROW2 = 'margin-bottom:0.5rem;padding:0.5rem;background:var(--col-surface,#f8f9fa);border-radius:4px;border:1px solid var(--col-border,#dee2e6)';
+
+    // Grading is rendered as editable ROWS (not chips): every assertion/check value
+    // is always visible and editable inline, and "+ Add" always appends a row.
+    function renderGrading() {
+      var c = cases[idx] || {};
+      var a = document.getElementById('eval-w-assertions');
+      a.innerHTML = '';
+      (c.assertions || []).forEach(function (txt, i) {
+        var row = document.createElement('div');
+        row.style.cssText = ROW;
+        row.innerHTML =
+          '<input class="input" type="text" style="flex:1" value="' + esc(txt) + '" ' +
+          'placeholder="e.g. mentions the registry service" oninput="evalSetAssertion(' + i + ', this.value)">' +
+          '<button type="button" class="btn-sm btn-secondary" data-tooltip="Remove" onclick="evalRemoveAssertion(' + i + ')">✕</button>';
+        a.appendChild(row);
+      });
+      if (!(c.assertions || []).length) { a.innerHTML = '<p class="text-muted" style="margin:0.2rem 0">None yet.</p>'; }
+
+      var k = document.getElementById('eval-w-checks');
+      k.innerHTML = '';
+      (c.checks || []).forEach(function (chk, i) {
+        var opts = CHECK_TYPES.map(function (t) {
+          return '<option value="' + t + '"' + (t === chk.type ? ' selected' : '') + '>' + t + '</option>';
+        }).join('');
+        var valField = needsValue(chk.type)
+          ? '<input class="input" type="text" value="' + esc(chk.claim || '') + '" ' +
+            'placeholder="text the answer must contain" oninput="evalSetCheckClaim(' + i + ', this.value)" style="margin-top:0.3rem;width:100%">'
+          : '<small class="text-muted" style="display:block;margin-top:0.3rem">' + CHECK_HINT[chk.type] + '</small>';
+        var row = document.createElement('div');
+        row.style.cssText = ROW2;
+        row.innerHTML =
+          '<div style="display:flex;gap:0.4rem;align-items:center">' +
+          '<select class="select" style="flex:1" onchange="evalSetCheckType(' + i + ', this.value)">' + opts + '</select>' +
+          '<button type="button" class="btn-sm btn-secondary" data-tooltip="Remove" onclick="evalRemoveCheck(' + i + ')">✕</button>' +
+          '</div>' +
+          valField;
+        k.appendChild(row);
+      });
+      if (!(c.checks || []).length) { k.innerHTML = '<p class="text-muted" style="margin:0.2rem 0">None yet.</p>'; }
+    }
+    function renderCase() {
+      if (cases.length === 0) { cases = [{ id: 1, prompt: '', expected_output: '', assertions: [], checks: [] }]; idx = 0; }
+      if (idx >= cases.length) idx = cases.length - 1;
+      var c = cases[idx];
+      c.assertions = c.assertions || [];
+      c.checks = c.checks || [];
+      document.getElementById('eval-w-prompt').value = c.prompt || '';
+      document.getElementById('eval-w-expected').value = c.expected_output || '';
+      document.getElementById('eval-wizard-pos').textContent = 'Case ' + (idx + 1) + ' of ' + cases.length + ' (id ' + c.id + ')';
+      renderGrading();
+    }
+
+    window.evalFieldChange = function () {
+      var c = cases[idx]; if (!c) return;
+      c.prompt = document.getElementById('eval-w-prompt').value;
+      c.expected_output = document.getElementById('eval-w-expected').value;
+      writeJSON();
+    };
+    // Text edits update in place (no re-render → input keeps focus); structural
+    // changes (add/remove, check-type swap to show/hide its value) re-render.
+    window.evalSetAssertion = function (i, v) { cases[idx].assertions[i] = v; writeJSON(); };
+    window.evalRemoveAssertion = function (i) { cases[idx].assertions.splice(i, 1); renderGrading(); writeJSON(); };
+    window.evalAddAssertion = function () {
+      cases[idx].assertions.push(''); renderGrading(); writeJSON();
+      var rows = document.querySelectorAll('#eval-w-assertions input');
+      if (rows.length) rows[rows.length - 1].focus();
+    };
+    window.evalSetCheckType = function (i, t) {
+      cases[idx].checks[i].type = t;
+      if (!needsValue(t)) { delete cases[idx].checks[i].claim; }
+      renderGrading(); writeJSON();
+    };
+    window.evalSetCheckClaim = function (i, v) { cases[idx].checks[i].claim = v; writeJSON(); };
+    window.evalRemoveCheck = function (i) { cases[idx].checks.splice(i, 1); renderGrading(); writeJSON(); };
+    window.evalAddCheck = function () {
+      cases[idx].checks.push({ type: 'no_error' }); renderGrading(); writeJSON();
+    };
+    window.evalPrev = function () { evalFieldChange(); if (idx > 0) { idx--; renderCase(); } };
+    window.evalNext = function () { evalFieldChange(); if (idx < cases.length - 1) { idx++; renderCase(); } };
+    window.evalAddCase = function () { evalFieldChange(); cases.push({ id: nextId(), prompt: '', expected_output: '', assertions: [], checks: [] }); idx = cases.length - 1; renderCase(); writeJSON(); };
+    window.evalDeleteCase = function () { if (cases.length <= 1) { cases = []; } else { cases.splice(idx, 1); } renderCase(); writeJSON(); };
+
+    window.evalSetMode = function (m) {
+      if (m === 'json') {
+        evalFieldChange();
+        document.getElementById('eval-wizard').hidden = true;
+        document.getElementById('eval-json').hidden = false;
+      } else {
+        var parsed = parseJSON();
+        if (parsed === null) { alert('The JSON has a syntax error — fix it before switching to the wizard.'); return; }
+        cases = parsed; idx = 0; renderCase();
+        document.getElementById('eval-json').hidden = true;
+        document.getElementById('eval-wizard').hidden = false;
+      }
+      mode = m;
+      document.getElementById('eval-mode-wizard').className = 'btn-sm' + (m === 'wizard' ? '' : ' btn-secondary');
+      document.getElementById('eval-mode-json').className = 'btn-sm' + (m === 'json' ? '' : ' btn-secondary');
+    };
+    // Before save: pull the current fields into the model, then drop blank
+    // assertions and value-less contains/exact_match checks so we never persist
+    // a meaningless grader. An empty case surfaces as a per-case error from the
+    // gateway (handled by the save fragment).
+    window.evalSyncBeforeSave = function () {
+      if (mode === 'wizard') {
+        evalFieldChange();
+        cases.forEach(function (c) {
+          c.assertions = (c.assertions || []).map(function (s) { return (s || '').trim(); }).filter(Boolean);
+          c.checks = (c.checks || []).filter(function (k) { return !needsValue(k.type) || (k.claim || '').trim() !== ''; });
+          c.checks.forEach(function (k) { if (k.claim) { k.claim = k.claim.trim(); } });
+        });
+        writeJSON();
+      }
+      return true;
+    };
+
+    // Suggest fills the textarea then flips to JSON so the Partner can review.
+    document.body.addEventListener('evals:suggested', function (e) {
+      ta().value = e.detail.value; evalSetMode('json');
+    });
+
+    // Init from whatever the server prefilled.
+    var parsed = parseJSON();
+    cases = parsed || [];
+    renderCase();
+  }());
+  </script>
+</div>
+
+<!-- ── TAB: Activity ──────────────────────────────────────────────────────── -->
+<div role="tabpanel" id="activity" aria-labelledby="skill-tab-activity" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <h3>Usage</h3>
+    <p class="col-panel-help">
+      When this skill — or one of its versions — gets used by an agent, it shows up here.
+    </p>
+    {{/* TODO track skill/version usage — no skill-usage read is available yet
+         (the meter rolls up per-agent, not per-skill). Until that read exists,
+         render a clear empty state rather than blocking the UI. */}}
+    <p class="col-panel-help"><em>No activity yet — we'll track skill usage here.</em></p>
+  </section>
+  </div>
+</div>
+
+<!-- ── TAB: Delete (danger) ───────────────────────────────────────────────── -->
+<div role="tabpanel" id="delete" aria-labelledby="skill-tab-delete" tabindex="-1" hidden>
+  <div class="card col-danger-zone">
+  <section>
+    <h3>Delete this skill</h3>
+    <p class="col-panel-help">
+      Deleting removes this skill from your workspace library. Agents that had it
+      attached lose access immediately. <strong>This action cannot be undone.</strong>
+    </p>
+    <button type="button" class="btn-destructive" onclick="document.getElementById('skill-delete-dialog').showModal()">
+      {{icon "trash"}} Delete skill
+    </button>
+  </section>
+  </div>
+</div>
+</div>
+
+<dialog id="skill-delete-dialog" class="dialog" aria-labelledby="skill-delete-dialog-title"
+        onclick="if (event.target === this) this.close()">
+  <form class="form" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/delete" method="post">
+    <header>
+      <h2 id="skill-delete-dialog-title">Delete {{if .Skill}}<code>{{index .Skill "name"}}</code>{{else}}this skill{{end}}?</h2>
+    </header>
+    <section>
+      <p>This permanently removes the skill and detaches it from any agents. This cannot be undone.</p>
+    </section>
+    <footer>
+      <button type="button" class="btn-ghost" onclick="document.getElementById('skill-delete-dialog').close()">{{icon "x"}} Cancel</button>
+      <button type="submit" class="btn-destructive">{{icon "trash"}} Confirm delete</button>
+    </footer>
+    <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
+  </form>
+</dialog>
+
+{{/* Frontmatter field ↔ hidden-input sync (serialize/restore, metadata rows,
+     raw-JSON) is shared by both views — see the script after the if/else below.
+     The skill-body textarea[data-rich] is upgraded by the global initializer in
+     base.html; no per-template EasyMDE init needed. */}}
+
+{{else}}
+
+{{/* ── New skill — stepped wizard ───────────────────────────────────────────
+     Mirrors the New-Agent wizard's look (builder.html): a numbered step header
+     plus Next/Back/Create. The agent wizard persists each step server-side in an
+     agent_drafts table; there is no equivalent skill_drafts table, so this is a
+     single-page CLIENT-stepped wizard — every step's fields live in one <form>,
+     only one step is visible at a time, and the whole thing POSTs once at the
+     end. The body field stays a <textarea data-rich> EasyMDE editor. */}}
+<nav class="col-wizard-nav" aria-label="Wizard progress">
+  <ol id="skill-wizard-steps">
+    <li data-step="1" class="active">1 · Identify</li>
+    <li data-step="2">2 · Details</li>
+    <li data-step="3">3 · Body</li>
+    <li data-step="4">4 · Confirm</li>
+  </ol>
+</nav>
+
+<form class="form" id="skill-wizard-form"
+      {{if .PluginID}}action="/workspaces/{{.Slug}}/plugins/{{.PluginID}}/skills"{{else}}action="/workspaces/{{.Slug}}/skills"{{end}}
+      method="post">
+  <input type="hidden" id="skill-frontmatter" name="frontmatter" value="{}">
+
+  <!-- ── STEP 1 · Identify ─────────────────────────────────────────────── -->
+  <article class="col-wizard-step" data-step="1">
+    <h2>Identify the skill</h2>
+    <p>A short name and a one-sentence description. These show in the skills list and the Collective skill directory.</p>
+    {{/* Name maxlength tracks libs/skillspec MaxNameLen=64; the shared id fm-name
+         is what the frontmatter + validation scripts read. */}}
+    <div class="field">
+      <label class="label" for="fm-name">Name <span style="color:var(--pico-del-color)">*</span></label>
+      <input class="input" type="text" name="name" id="fm-name" required maxlength="64" placeholder="e.g. code-review">
+      <small>Lowercase letters, digits, and hyphens — like <code>tomato-care</code>.</small>
+    </div>
+    {{template "skill_fm_description" .}}
+    <p><button type="button" class="btn-sm-outline col-wizard-next" data-next="2">Next →</button>
+       <a href="/workspaces/{{.Slug}}/skills" role="button" class="btn-ghost">{{icon "x"}} Cancel</a></p>
+  </article>
+
+  <!-- ── STEP 2 · Details ──────────────────────────────────────────────── -->
+  <article class="col-wizard-step" data-step="2" hidden>
+    <h2>Details</h2>
+    <p>Optional agentskills.io frontmatter — license, compatibility, metadata, and the experimental allowed-tools.</p>
+    {{template "skill_fm_meta_fields" .}}
+    <p><button type="button" class="btn-sm-ghost col-wizard-back" data-back="1">← Back</button>
+       <button type="button" class="btn-sm-outline col-wizard-next" data-next="3">Next →</button></p>
+  </article>
+
+  <!-- ── STEP 3 · Body ─────────────────────────────────────────────────── -->
+  <article class="col-wizard-step" data-step="3" hidden>
+    <h2>Skill body</h2>
+    <p>Your skill's prompt text — Markdown is supported. It's encrypted at rest, so only your workspace can read it.</p>
+    <textarea class="textarea" id="skill-body" name="body" data-rich data-line-numbers
+              placeholder="# My skill&#10;&#10;Write your skill prompt here in Markdown…"></textarea>
+    <p><button type="button" class="btn-sm-ghost col-wizard-back" data-back="2">← Back</button>
+       <button type="button" class="btn-sm-outline col-wizard-next" data-next="4">Next →</button></p>
+  </article>
+
+  <!-- ── STEP 4 · Confirm ──────────────────────────────────────────────── -->
+  <article class="col-wizard-step" data-step="4" hidden>
+    <h2>Confirm and create</h2>
+    <p>Review what you're about to create.</p>
+    <dl>
+      <dt>Name</dt><dd><code id="rev-name"><em>—</em></code></dd>
+      <dt>Description</dt><dd id="rev-description"><em>(none)</em></dd>
+      <dt>License</dt><dd id="rev-license"><em>(none)</em></dd>
+      <dt>Compatibility</dt><dd id="rev-compatibility"><em>(none)</em></dd>
+      <dt>Allowed tools</dt><dd id="rev-allowed-tools"><em>(none)</em></dd>
+      <dt>Metadata</dt><dd id="rev-metadata"><em>(none)</em></dd>
+      <dt>Body</dt><dd id="rev-body"><em>(empty)</em></dd>
+    </dl>
+
+    {{/* Runtime mode (ADR-0138): new skills inherit the Partner default.
+         Native ships DISABLED; hidden where the collective forbids it. */}}
+    <div class="field">
+      <label class="label" for="wiz-runtime-mode">Runtime mode</label>
+      <select class="select" id="wiz-runtime-mode" name="runtime_mode">
+        <option value="sovereign" {{if ne .DefaultRuntimeMode "native"}}selected{{end}}>🛡️ Sovereign — composed into the run on-platform (default)</option>
+        {{if .NativeAllowed}}<option value="native" disabled>⚡ Native — uploaded to the LLM vendor (coming soon)</option>{{end}}
+      </select>
+      <small class="text-muted">Sovereign keeps your skill on-platform, injected fresh each run.</small>
+    </div>
+
+    <p><button type="button" class="btn-sm-ghost col-wizard-back" data-back="3">← Back</button>
+       <button type="submit" class="btn">{{icon "plus"}} Create skill</button></p>
+  </article>
+</form>
+
+<script>
+(function () {
+  var form    = document.getElementById('skill-wizard-form');
+  if (!form) return;
+  var nameEl  = document.getElementById('fm-name');
+  var bodyEl  = document.getElementById('skill-body');
+
+  var steps   = Array.prototype.slice.call(form.querySelectorAll('.col-wizard-step'));
+  var navItems = Array.prototype.slice.call(document.querySelectorAll('#skill-wizard-steps li'));
+
+  function setText(id, val, fallback) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (val) { el.textContent = val; }
+    else { el.innerHTML = '<em>' + fallback + '</em>'; }
+  }
+  function setMeta(id, meta) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var keys = (meta && typeof meta === 'object') ? Object.keys(meta) : [];
+    if (!keys.length) { el.innerHTML = '<em>(none)</em>'; return; }
+    el.textContent = keys.map(function (k) { return k + ': ' + meta[k]; }).join(', ');
+  }
+
+  function show(n) {
+    steps.forEach(function (s) { s.hidden = (s.dataset.step !== String(n)); });
+    navItems.forEach(function (li) { li.classList.toggle('active', li.dataset.step === String(n)); });
+    if (n === 4) {
+      // Review reads the shared frontmatter builder so it can't drift from the
+      // fields. EasyMDE keeps the body <textarea> value current.
+      var fm = (window.__skillFM ? window.__skillFM.toObj() : {});
+      setText('rev-name', nameEl.value.trim(), '—');
+      setText('rev-description', fm.description || '', '(none)');
+      setText('rev-license', fm.license || '', '(none)');
+      setText('rev-compatibility', fm.compatibility || '', '(none)');
+      setText('rev-allowed-tools', fm['allowed-tools'] || '', '(none)');
+      setMeta('rev-metadata', fm.metadata);
+      setText('rev-body', (bodyEl ? bodyEl.value : '').trim(), '(empty)');
+    }
+  }
+
+  form.addEventListener('click', function (e) {
+    var next = e.target.closest('.col-wizard-next');
+    if (next) {
+      // Don't advance past step 1 without a name (the only required field).
+      if (next.dataset.next !== '1' && nameEl && !nameEl.value.trim()) {
+        if (!steps[0].hidden) { nameEl.reportValidity(); return; }
+      }
+      show(parseInt(next.dataset.next, 10));
+      return;
+    }
+    var back = e.target.closest('.col-wizard-back');
+    if (back) { show(parseInt(back.dataset.back, 10)); }
+  });
+
+  // Name guard only — the shared frontmatter script writes the hidden input.
+  form.addEventListener('submit', function (e) {
+    if (nameEl && !nameEl.value.trim()) { e.preventDefault(); show(1); nameEl.reportValidity(); }
+  });
+
+  /* The skill-body textarea[data-rich] is upgraded to a markdown editor by the
+     global initializer in base.html; it lives in a hidden step but CodeMirror
+     refreshes when the step becomes visible (IntersectionObserver in base.html).
+     Frontmatter + live-validation wiring is shared — see the scripts below. */
+}());
+</script>
+
+{{end}}
+
+{{/* ── Shared frontmatter ↔ hidden-input wiring (both views) ─────────────────
+     ONE copy of the serialize/restore logic for the full agentskills.io
+     frontmatter object: description, license, compatibility, allowed-tools, and
+     a metadata key–value map. Reads the hidden #skill-frontmatter input on load
+     (edit: saved frontmatter via toJSON; new: {} → example metadata rows), keeps
+     the "Advanced: edit raw JSON" disclosure in sync, and writes the hidden input
+     on submit. Exposes window.__skillFM for the wizard review + live validation. */}}
+<script>
+(function () {
+  var hidden = document.getElementById('skill-frontmatter');
+  if (!hidden) return;
+  var descEl  = document.getElementById('fm-description');
+  var licEl   = document.getElementById('fm-license');
+  var compEl  = document.getElementById('fm-compatibility');
+  var toolsEl = document.getElementById('fm-allowed-tools');
+  var metaRows = document.getElementById('fm-metadata-rows');
+  var metaAdd  = document.getElementById('fm-metadata-add');
+  var rawEl   = document.getElementById('skill-frontmatter-raw');
+  var details = rawEl && rawEl.closest('details');
+
+  function richVal(el) { return el ? (el._mde ? el._mde.value() : el.value) : ''; }
+  function parseOrEmpty(s) { try { return JSON.parse(s || '{}') || {}; } catch (e) { return null; } }
+
+  /* ── metadata key–value rows ── */
+  function addMetaRow(k, v, kPh, vPh) {
+    if (!metaRows) return null;
+    var row = document.createElement('div');
+    row.className = 'col-kv-row';
+    var ki = document.createElement('input');
+    ki.className = 'input col-kv-key'; ki.type = 'text'; ki.value = k || ''; ki.placeholder = kPh || 'key';
+    var vi = document.createElement('input');
+    vi.className = 'input col-kv-val'; vi.type = 'text'; vi.value = v || ''; vi.placeholder = vPh || 'value';
+    var rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'btn-sm-ghost col-kv-remove';
+    rm.setAttribute('aria-label', 'Remove field'); rm.textContent = '×';
+    rm.addEventListener('click', function () { row.remove(); });
+    row.appendChild(ki); row.appendChild(vi); row.appendChild(rm);
+    metaRows.appendChild(row);
+    return row;
+  }
+  function rebuildMeta(meta) {
+    if (!metaRows) return;
+    metaRows.innerHTML = '';
+    var keys = (meta && typeof meta === 'object') ? Object.keys(meta) : [];
+    if (keys.length) {
+      keys.forEach(function (k) { addMetaRow(k, meta[k] == null ? '' : String(meta[k]), '', ''); });
+    } else {
+      // Spec example keys as placeholder rows — empty values, so not serialized
+      // unless the author fills them in.
+      addMetaRow('', '', 'author', 'e.g. Jane Doe');
+      addMetaRow('', '', 'version', 'e.g. 1.0.0');
+    }
+  }
+  function collectMeta() {
+    var meta = {};
+    if (metaRows) {
+      Array.prototype.forEach.call(metaRows.querySelectorAll('.col-kv-row'), function (row) {
+        var k = row.querySelector('.col-kv-key').value.trim();
+        var v = row.querySelector('.col-kv-val').value.trim();
+        if (k) meta[k] = v;
+      });
+    }
+    return meta;
+  }
+  if (metaAdd) metaAdd.addEventListener('click', function () { addMetaRow('', '', 'key', 'value'); });
+
+  /* ── full frontmatter object ↔ fields ── */
+  function toObj() {
+    var obj = {};
+    var d = richVal(descEl).trim(); if (d) obj.description = d;
+    var l = licEl ? licEl.value.trim() : ''; if (l) obj.license = l;
+    var c = compEl ? compEl.value.trim() : ''; if (c) obj.compatibility = c;
+    var t = toolsEl ? toolsEl.value.trim() : ''; if (t) obj['allowed-tools'] = t;
+    var m = collectMeta(); if (Object.keys(m).length) obj.metadata = m;
+    return obj;
+  }
+  function toJSON() {
+    var obj = toObj();
+    return Object.keys(obj).length ? JSON.stringify(obj) : '{}';
+  }
+  function populateFields(obj) {
+    if (!obj) return;
+    if (descEl) { if (descEl._mde) descEl._mde.value(obj.description || ''); else descEl.value = obj.description || ''; }
+    if (licEl) licEl.value = obj.license || '';
+    if (compEl) compEl.value = obj.compatibility || '';
+    if (toolsEl) toolsEl.value = obj['allowed-tools'] || '';
+    rebuildMeta(obj.metadata);
+  }
+
+  populateFields(parseOrEmpty(hidden.value));
+  window.__skillFM = { toObj: toObj, toJSON: toJSON };
+
+  /* ── Advanced: edit raw JSON (full frontmatter object) ── */
+  if (details && rawEl) {
+    details.addEventListener('toggle', function () {
+      if (details.open) {
+        rawEl.value = JSON.stringify(toObj(), null, 2);
+      } else {
+        var parsed = parseOrEmpty(rawEl.value);
+        if (parsed) { populateFields(parsed); rawEl.setCustomValidity(''); }
+        else { details.open = true; rawEl.setCustomValidity('Invalid JSON'); rawEl.reportValidity(); }
+      }
+    });
+    rawEl.addEventListener('blur', function () {
+      if (!rawEl.value.trim()) { rawEl.setCustomValidity(''); return; }
+      rawEl.setCustomValidity(parseOrEmpty(rawEl.value) ? '' : 'Invalid JSON');
+      rawEl.reportValidity();
+    });
+  }
+
+  /* ── write the hidden input on submit ── */
+  var form = hidden.closest('form');
+  if (form) {
+    form.addEventListener('submit', function (e) {
+      if (details && details.open) {
+        var parsed = parseOrEmpty(rawEl.value);
+        if (!parsed) { e.preventDefault(); rawEl.setCustomValidity('Invalid JSON'); rawEl.reportValidity(); return; }
+        hidden.value = JSON.stringify(parsed);
+      } else {
+        hidden.value = toJSON();
+      }
+    });
+  }
+}());
+</script>
+
+{{/* Validation right-rail (S1) — rendered once for both views; reflows the page
+     when open, collapses to a thin edge tab. Wiring in the shared script below. */}}
+{{template "skill_validate_rail" .}}
+
+{{/* ── Live validation control (S1), shared by both views ───────────────────
+     The Validate button ALWAYS runs the check; the "Auto-check as I type" toggle
+     (default ON, persisted per-user in the ADR-0080 prefs store) debounces edits.
+     ONE server-side validator does the work (libs/skillspec via /skills/validate)
+     — we read the live draft (EasyMDE values included, since they aren't plain
+     form fields) and POST it; never a JS port. */}}
+<script>
+(function () {
+  var panel = document.getElementById('skill-findings');
+  if (!panel || !window.htmx) return;
+  var wrap  = document.getElementById('skill-validate') || document.getElementById('skill-rail');
+  var url   = wrap ? wrap.getAttribute('data-validate-url') : '';
+  var acUrl = wrap ? wrap.getAttribute('data-autocheck-url') : '';
+  var btn   = document.getElementById('skill-validate-btn');
+  var auto  = document.getElementById('skill-autocheck');
+
+  // Freshest read of a (possibly EasyMDE) textarea: the live editor value when
+  // upgraded, else the raw textarea.
+  function richVal(el) { return el ? (el._mde ? el._mde.value() : el.value) : ''; }
+  function skillDraftVals(force) {
+    var nameEl = document.getElementById('fm-name');
+    // Reuse the shared frontmatter builder so live validation sees the EXACT
+    // frontmatter a save would write (full spec fields, no tags/classification).
+    var fm = (window.__skillFM ? window.__skillFM.toObj() : {});
+    var vals = { name: nameEl ? nameEl.value.trim() : '', frontmatter: JSON.stringify(fm), body: richVal(document.getElementById('skill-body')) };
+    // An explicit click forces evaluation so a blank form still reports its
+    // required-field errors; auto-check omits it and stays quiet while empty.
+    if (force) vals.force = '1';
+    return vals;
+  }
+  // htmx.ajax with explicit values — no hx-vals eval, no trigger plumbing, so the
+  // draft (name + description + body) is always carried.
+  function runValidate(force) {
+    if (!url) return;
+    window.htmx.ajax('POST', url, { target: '#skill-findings', swap: 'innerHTML', values: skillDraftVals(force) });
+  }
+  if (btn) btn.addEventListener('click', function () { runValidate(true); });
+
+  // Toggle: persist to the prefs store (best-effort) and validate once on enable.
+  if (auto) auto.addEventListener('change', function () {
+    if (acUrl) {
+      fetch(acUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'enabled=' + (auto.checked ? 'true' : 'false'),
+        credentials: 'same-origin'
+      }).catch(function () {});
+    }
+    if (auto.checked) runValidate();
+  });
+
+  // Auto-check (default ON): debounced 400ms. Plain inputs bubble `input` to the
+  // scope container; the EasyMDE editors don't, so hook their CodeMirror change too.
+  var timer = null;
+  function autoFire() {
+    if (!auto || !auto.checked) return;
+    clearTimeout(timer);
+    timer = setTimeout(runValidate, 400);
+  }
+  var scope = document.getElementById('skill-tabs') || document.getElementById('skill-wizard-form');
+  if (scope) scope.addEventListener('input', autoFire);
+  (function hookRich(tries) {
+    ['fm-description', 'skill-body'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el._mde && !el.dataset.findingsHook) {
+        el.dataset.findingsHook = '1';
+        el._mde.codemirror.on('change', autoFire);
+      }
+    });
+    if (tries > 0) setTimeout(function () { hookRich(tries - 1); }, 200);
+  })(15);
+
+  // ── Right-rail dock: reflow the page (not overlay), resizable, remembered in
+  // localStorage. Default OPEN — validation is the front door of the Skills IDE.
+  var rail = document.getElementById('skill-rail');
+  if (rail) {
+    var OPEN_KEY = 'skillRailOpen', W_KEY = 'skillRailWidth', MINW = 280, MAXW = 760;
+    function ls(get, key, val) {
+      try { return get ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch (e) { return null; }
+    }
+    function setWidth(w) {
+      w = Math.max(MINW, Math.min(MAXW, Math.round(w)));
+      document.body.style.setProperty('--skill-rail-w', w + 'px');
+      ls(false, W_KEY, String(w));
+    }
+    function setOpen(open) {
+      rail.classList.toggle('is-open', open);
+      document.body.classList.toggle('skill-rail-open', open);
+      ls(false, OPEN_KEY, open ? '1' : '0');
+    }
+    var savedW = parseInt(ls(true, W_KEY) || '', 10);
+    if (savedW) setWidth(savedW);
+    var savedOpen = ls(true, OPEN_KEY);
+    setOpen(savedOpen === null ? true : savedOpen === '1');
+
+    var tab = document.getElementById('skill-rail-tab');
+    var close = document.getElementById('skill-rail-close');
+    var handle = document.getElementById('skill-rail-resize');
+    if (tab) tab.addEventListener('click', function () { setOpen(true); });
+    if (close) close.addEventListener('click', function () { setOpen(false); });
+    if (handle) {
+      var dragging = false;
+      handle.addEventListener('mousedown', function (e) { dragging = true; document.body.classList.add('skill-rail-resizing'); e.preventDefault(); });
+      document.addEventListener('mousemove', function (e) { if (dragging) setWidth(window.innerWidth - e.clientX); });
+      document.addEventListener('mouseup', function () { if (dragging) { dragging = false; document.body.classList.remove('skill-rail-resizing'); } });
+    }
+  }
+}());
+</script>
+{{end}}
+
+{{define "fragment_skill_agents"}}
+<div class="card">
+<section>
+  <h3>Permissions</h3>
+  <p class="col-panel-help">Agents in this workspace permitted to use this skill. Enabling an agent grants it access — the skill is injected into that agent's context at runtime; disabling revokes access.</p>
+  {{if .SkillAgents}}
+
+  {{/* Two clearly-headed groups: the agents this skill is enabled on, and the
+       rest of the workspace's agents it's available to but not yet enabled. */}}
+  <h4>Enabled</h4>
+  {{$hasEnabled := false}}
+  {{range .SkillAgents}}{{if index . "enabled"}}{{$hasEnabled = true}}{{end}}{{end}}
+  {{if $hasEnabled}}
+  <div class="overflow-x-auto">
+  <table class="table col-skill-agents col-skill-agents-enabled">
+    <thead><tr><th>Agent</th><th></th></tr></thead>
+    <tbody>
+      {{range .SkillAgents}}{{if index . "enabled"}}
+      <tr>
+        <td><a href="/workspaces/{{$.Slug}}/agents/{{index . "id"}}">{{index . "name"}}</a></td>
+        <td>
+          <form class="form" method="post"
+                action="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/agent-toggle"
+                hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/agent-toggle"
+                hx-target="#skill-agents-section"
+                hx-swap="innerHTML">
+            <input type="hidden" name="agent_id" value="{{index . "id"}}">
+            <input type="hidden" name="enabled" value="false">
+            <button type="submit" class="btn-sm-outline">{{icon "ban"}} Disable</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}{{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help"><em>Not enabled on any agent yet.</em></p>
+  {{end}}
+
+  <h4 style="margin-top:1.5rem">Disabled / available</h4>
+  {{$hasDisabled := false}}
+  {{range .SkillAgents}}{{if not (index . "enabled")}}{{$hasDisabled = true}}{{end}}{{end}}
+  {{if $hasDisabled}}
+  <div class="overflow-x-auto">
+  <table class="table col-skill-agents col-skill-agents-disabled">
+    <thead><tr><th>Agent</th><th></th></tr></thead>
+    <tbody>
+      {{range .SkillAgents}}{{if not (index . "enabled")}}
+      <tr>
+        <td><a href="/workspaces/{{$.Slug}}/agents/{{index . "id"}}">{{index . "name"}}</a></td>
+        <td>
+          <form class="form" method="post"
+                action="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/agent-toggle"
+                hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/agent-toggle"
+                hx-target="#skill-agents-section"
+                hx-swap="innerHTML">
+            <input type="hidden" name="agent_id" value="{{index . "id"}}">
+            <input type="hidden" name="enabled" value="true">
+            <button type="submit" class="btn-sm">{{icon "check"}} Enable</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}{{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help"><em>Every agent in this workspace already has this skill enabled.</em></p>
+  {{end}}
+
+  {{else}}
+    <p class="col-panel-help">No agents in this workspace yet.</p>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+{{define "fragment_skill_stores"}}
+<div class="card">
+<section>
+  <h3>Packaged stores</h3>
+  <p class="col-panel-help">
+    Stores whose items ship with this skill — they travel in every plugin bundle that
+    carries the skill, flat under <code>references/</code>, so the skill body can cite
+    <code>./references/&lt;file&gt;</code>. Provenance lives in the binding, not the path:
+    rename a store and the reference paths stay put.
+  </p>
+
+  {{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+
+  {{if .Bound}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Store</th><th>Backend</th><th>Items</th><th></th></tr></thead>
+    <tbody>
+      {{range .Bound}}
+      <tr>
+        <td><a href="/workspace/stores/{{index . "store_id"}}"><strong>{{index . "name"}}</strong></a></td>
+        <td>{{index . "backend"}}</td>
+        <td>{{index . "item_count"}}</td>
+        <td>
+          <form class="form" action="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/stores/unbind"
+                method="post"
+                hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/stores/unbind"
+                hx-target="#skill-stores-section"
+                hx-swap="innerHTML">
+            <input type="hidden" name="binding_id" value="{{index . "binding_id"}}">
+            <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+    <p class="col-panel-help">No stores are packaged with this skill yet.</p>
+  {{end}}
+
+  {{if .StoreOptions}}
+  <form class="form" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/stores/bind"
+        method="post"
+        hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/stores/bind"
+        hx-target="#skill-stores-section"
+        hx-swap="innerHTML"
+        style="margin-top:1rem;display:flex;gap:0.5rem;align-items:center">
+    <select class="select" name="store_id" style="margin-bottom:0">
+      <option value="">— select a store —</option>
+      {{range .StoreOptions}}
+      <option value="{{.Value}}">{{.Label}}</option>
+      {{end}}
+    </select>
+    <button type="submit" class="btn-sm" style="white-space:nowrap">{{icon "plus"}} Package with this skill</button>
+  </form>
+  {{else}}
+    <p class="col-panel-help" style="margin-top:0.75rem">
+      No more stores to bind. <a href="/workspace/stores">Manage your stores →</a>
+    </p>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+{{/* ── Shared frontmatter field partials (agentskills.io spec) ──────────────
+     Used by BOTH the edit Frontmatter tab and the New-Skill wizard so the field
+     markup can't drift. The frontmatter JS (serialize/restore, metadata rows,
+     raw-JSON sync) is likewise shared — see the script after the if/else. */}}
+
+{{define "skill_fm_description"}}
+<div class="field">
+  <label class="label" for="fm-description">Description <span style="color:var(--pico-del-color)">*</span></label>
+  <textarea class="textarea" data-rich="minimal" id="fm-description" rows="2" maxlength="1024"
+            placeholder="What does this skill do — and when should an agent reach for it?"></textarea>
+  <small>Say what it does AND when to use it. Up to 1024 characters; ≤130 reads best in the catalog.</small>
+  <div style="display:flex;align-items:center;gap:0.6rem;margin-top:0.4rem">
+    <button type="button" class="btn-sm btn-secondary" id="improve-desc-btn"
+            hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/description/improve"
+            hx-target="#improve-desc-result" hx-swap="innerHTML"
+            hx-indicator="#improve-desc-spin">
+      ✦ Improve description</button>
+    <span id="improve-desc-spin" class="htmx-indicator">Drafting…</span>
+  </div>
+  <div id="improve-desc-result" aria-live="polite" style="margin-top:0.4rem"></div>
+</div>
+{{end}}
+
+{{define "skill_fm_meta_fields"}}
+{{/* Optional agentskills.io frontmatter: license, compatibility, metadata (a
+     key–value map), and the experimental allowed-tools — plus the raw-JSON
+     escape hatch. maxlengths track libs/skillspec (compatibility ≤500). */}}
+<div class="field">
+  <label class="label" for="fm-license">License <small style="font-weight:normal">(optional)</small></label>
+  <input class="input" type="text" id="fm-license" placeholder="e.g. Proprietary. LICENSE.txt has complete terms">
+  <small>A license name, or a reference to a bundled license file.</small>
+</div>
+
+<div class="field">
+  <label class="label" for="fm-compatibility">Compatibility <small style="font-weight:normal">(optional)</small></label>
+  <input class="input" type="text" id="fm-compatibility" maxlength="500" placeholder="e.g. Requires Python 3.14+ and uv">
+  <small>Environment needs an agent should know before running this skill. Up to 500 characters.</small>
+</div>
+
+<div class="field">
+  <label class="label">Metadata <small style="font-weight:normal">(optional key–value pairs)</small></label>
+  <p class="col-panel-help" style="margin:0 0 0.4rem">
+    Arbitrary string metadata carried in the frontmatter — for example <code>author</code> and <code>version</code>.
+  </p>
+  <div id="fm-metadata-rows" class="col-kv-rows"></div>
+  <button type="button" class="btn-sm-ghost" id="fm-metadata-add">{{icon "plus"}} Add field</button>
+</div>
+
+<details class="col-fm-advanced" style="margin-bottom:1rem">
+  <summary><small>Advanced — experimental</small></summary>
+  <div class="field" style="margin-top:0.6rem">
+    <label class="label" for="fm-allowed-tools">Allowed tools <small style="font-weight:normal">(experimental)</small></label>
+    <input class="input" type="text" id="fm-allowed-tools" placeholder="e.g. Bash(git:*) Read">
+    <small>Experimental. A space-separated list of tool grants the skill may use.</small>
+  </div>
+</details>
+
+<details style="margin-bottom:1rem">
+  <summary><small>Advanced: edit raw JSON</small></summary>
+  <textarea class="textarea" id="skill-frontmatter-raw" rows="5"
+            style="margin-top:0.5rem;font-family:monospace;font-size:0.85rem"
+            placeholder='{"description": "…", "license": "…", "compatibility": "…", "allowed-tools": "…", "metadata": {"author": "…"}}'></textarea>
+  <p class="col-panel-help" style="margin-top:0.25rem">Edits here sync back to the fields above when you close this.</p>
+</details>
+{{end}}
+
+{{/* Live-validation right-rail (S1, ADR-0133). Docked on the right edge; mirrors
+     the Concierge edge-tab look but REFLOWS the page (shrinks .col-main) instead
+     of overlaying. Collapsed = thin "Checks" edge tab; open = a resizable column.
+     Open/closed + width persist in localStorage (the auto-check *setting* uses the
+     prefs store). The Validate button always runs; auto-check (default ON) debounces.
+     data-validate-url / data-autocheck-url hand the endpoints to the shared script. */}}
+{{define "skill_validate_rail"}}
+<aside class="col-skill-rail" id="skill-rail"
+       data-validate-url="/workspaces/{{.Slug}}/skills/validate"
+       data-autocheck-url="/skills/autocheck">
+  <button type="button" class="col-skill-rail-tab" id="skill-rail-tab"
+          aria-label="Open validation panel" data-tooltip="Validation">Checks</button>
+  <div class="col-skill-rail-panel">
+    <div class="col-skill-rail-resize" id="skill-rail-resize" role="separator"
+         aria-orientation="vertical" aria-label="Resize validation panel"></div>
+    <div class="col-skill-rail-head">
+      <strong>Validation</strong>
+      <button type="button" class="col-skill-rail-close" id="skill-rail-close"
+              aria-label="Collapse validation panel" data-tooltip="Collapse">{{icon "x"}}</button>
+    </div>
+    <div class="col-skill-rail-body">
+      <div class="col-skill-validate-bar">
+        <button type="button" class="btn-sm" id="skill-validate-btn">{{icon "check"}} Validate</button>
+        <label class="col-skill-autocheck"><input type="checkbox" id="skill-autocheck" {{if .AutoCheck}}checked{{end}}> Auto-check as I type</label>
+      </div>
+      <div id="skill-findings" class="col-skill-findings" aria-live="polite"></div>
+    </div>
+  </div>
+</aside>
+{{end}}
+
+{{/* Live-validation findings (S1). Three visually-distinct tiers: spec errors
+     (destructive) and spec warnings (amber) come straight from libs/skillspec —
+     the same findings a save would report — while advisory suggestions (info)
+     are best-practice coaching that never blocks a save. */}}
+{{define "fragment_skill_findings"}}
+{{if .Evaluated}}
+{{if .Errors}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <section>
+    <h3>Won't pass the skill spec</h3>
+    <ul class="col-findings">
+      {{range .Errors}}<li><strong>{{.Field}}</strong> — {{.Message}}</li>{{end}}
+    </ul>
+    {{if .NormalizedName}}<p>Suggested name: <code>{{.NormalizedName}}</code></p>{{end}}
+  </section>
+</div>
+{{end}}
+
+{{if .Warnings}}
+<div class="alert alert-warning" role="alert">
+  {{icon "warning"}}
+  <section>
+    <h3>Saves, but worth a look</h3>
+    <ul class="col-findings">
+      {{range .Warnings}}<li><strong>{{.Field}}</strong> — {{.Message}}</li>{{end}}
+    </ul>
+  </section>
+</div>
+{{end}}
+
+{{if .Suggestions}}
+<div class="alert alert-info" role="status">
+  {{icon "info"}}
+  <section>
+    <h3>Authoring suggestions</h3>
+    <ul class="col-findings">
+      {{range .Suggestions}}<li><strong>{{.Field}}</strong> — {{.Message}}</li>{{end}}
+    </ul>
+  </section>
+</div>
+{{end}}
+
+{{if and .OK (not .Warnings) (not .Suggestions)}}
+<div class="alert alert-success" role="status">
+  {{icon "success"}}
+  <section><p>Looks good — this conforms to the skill spec.</p></section>
+</div>
+{{end}}
+{{end}}
+{{end}}
+
+{{/* Bronze smoke-run result (ADR-0138). Three outcomes: passed (🥉 + "here's
+     what it did"), failed (spec/run reason), error (couldn't run). */}}
+{{define "fragment_bronze_result"}}
+{{if eq .Status "passed"}}
+<div class="alert alert-success" role="status">
+  {{icon "success"}}
+  <section>
+    <h3>🥉 Bronze — it works</h3>
+    <p>The skill passed the spec and loaded into a live run{{if .SkillLoaded}} ✓{{end}}. Here's what it did:</p>
+    <p><strong>Prompt:</strong> {{.Prompt}}</p>
+    <pre class="col-bronze-output" style="white-space:pre-wrap">{{.Output}}</pre>
+    <p class="text-muted">{{if .Model}}{{.Model}} · {{end}}~{{.TotalTokens}} tokens{{if .KeySource}} · paid by {{.KeySource}}{{end}}. Reload to see the 🥉 chip.</p>
+  </section>
+</div>
+{{else if eq .Status "failed"}}
+<div class="alert alert-warning" role="alert">
+  {{icon "warning"}}
+  <section><h3>Not Bronze yet</h3><p>{{.Detail}}</p></section>
+</div>
+{{else}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <section><h3>Couldn't run the smoke test</h3><p>{{.Detail}}</p></section>
+</div>
+{{end}}
+{{end}}
+
+{{/* ── Evals + Silver fragments (ADR-0140) ─────────────────────────────────── */}}
+
+{{define "fragment_evals_saved"}}
+{{if .Saved}}
+<span class="text-success">{{icon "success"}} Saved {{.CaseCount}} case(s). Reload the page to enable Run Silver.</span>
+{{else}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <section>
+    <p>{{.Error}}</p>
+    {{if .CaseErrors}}<ul class="col-findings">{{range .CaseErrors}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </section>
+</div>
+{{end}}
+{{end}}
+
+{{define "fragment_evals_suggested"}}
+{{if .Error}}
+<p class="text-muted">{{.Error}}</p>
+{{else}}
+<p class="text-muted">{{icon "sparkles"}} Drafted {{.Count}} case(s) into the JSON editor — review and edit, then Save.</p>
+<script>
+(function () {
+  var v = {{ .JSON }};
+  document.body.dispatchEvent(new CustomEvent('evals:suggested', { detail: { value: v } }));
+}());
+</script>
+{{end}}
+{{end}}
+
+{{define "fragment_silver_precheck"}}
+<div class="alert alert-warning" role="alert">
+  {{icon "warning"}}
+  <section>
+    <h3>Description may not trigger reliably</h3>
+    <p>The validator found issues that could cause your skill to be skipped at routing time:</p>
+    <ul>
+      {{range .Hints}}<li>{{.}}</li>{{end}}
+    </ul>
+    <p>Fix the description above and save, or proceed anyway — the Silver run will measure the trigger score.</p>
+    <div style="display:flex;gap:0.6rem;margin-top:0.4rem">
+      <button type="button" class="btn-sm btn-secondary"
+              hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/silver?bypass=1"
+              hx-target="#silver-result" hx-swap="innerHTML">
+        Run anyway</button>
+    </div>
+  </section>
+</div>
+{{end}}
+
+{{define "fragment_improve_description"}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+{{if .AdviceHints}}
+<div class="alert alert-warning" role="alert" style="margin-bottom:0.4rem">
+  {{icon "warning"}}<section>{{range .AdviceHints}}<p>{{.}}</p>{{end}}</section>
+</div>
+{{end}}
+{{range $i, $c := .Candidates}}
+<div class="card" style="margin-top:0.4rem"><section>
+  <p style="margin:0">{{$c.Description}}</p>
+  <button type="button" class="btn-sm" style="margin-top:0.4rem"
+          onclick="document.getElementById('fm-description').value={{$c.Description | js}}">
+    Use this</button>
+</section></div>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "fragment_silver_polling"}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+<div hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/eval-runs/{{.RunID}}"
+     hx-trigger="load delay:3s" hx-swap="outerHTML">
+  <p class="text-muted">Running the suite… each case runs twice plus a judge, so this can take a minute.</p>
+</div>
+<button type="button" class="btn-sm" id="silver-run-btn" disabled hx-swap-oob="outerHTML">
+  {{icon "play"}} Run Silver</button>
+{{end}}
+{{end}}
+
+{{/* Silver scorecard (ADR-0140 §10): delta headline + applied threshold + per-case
+     assertion/check PASS·FAIL chips with evidence excerpts. */}}
+{{define "fragment_silver_scorecard"}}
+{{if .Errored}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}<section><h3>The run hit an error</h3><p>The eval engine couldn't finish this run. Try again.</p></section>
+</div>
+{{else}}
+<div class="alert {{if .Passed}}alert-success{{else}}alert-warning{{end}}" role="status">
+  {{if .Passed}}{{icon "success"}}{{else}}{{icon "warning"}}{{end}}
+  <section>
+    <h3>{{if .Passed}}🥈 Silver — earned{{else}}Not Silver yet{{end}}{{if .RunDate}} <small class="text-muted" style="font-weight:normal;font-size:0.8rem">{{.RunDate}}</small>{{end}}</h3>
+    <p><strong>{{.DeltaPct}} vs baseline</strong> — with skill {{.WithPct}}%, baseline {{.WithoutPct}}%.
+       {{if .Passed}}Above{{else}}Short of{{end}} your {{.ThresholdPct}}% Silver threshold.</p>
+    {{if .Passed}}<p class="text-muted">Reload to see the 🥈 chip.</p>{{end}}
+  </section>
+</div>
+{{with .Trigger}}
+<div class="card" style="margin-top:0.5rem"><section>
+  <strong>Trigger score: {{.ScorePct}}%</strong>
+  {{if .Passed}}<span class="badge badge-success" style="margin-left:0.4rem">PASS</span>{{else}}<span class="badge-destructive" style="margin-left:0.4rem">FAIL</span>{{end}}
+  <p class="text-muted" style="margin:0.3rem 0 0">Measures whether this skill's description is selected when presented alongside near-miss decoys.</p>
+  {{range .Cases}}
+  <div class="col-eval-line" style="margin-top:0.2rem">
+    {{if .Selected}}<span class="badge">PASS</span>{{else}}<span class="badge-destructive">FAIL</span>{{end}}
+    <span class="text-muted">{{.Prompt}}</span>
+    {{if .Evidence}}<small class="text-muted"> — {{.Evidence}}</small>{{end}}
+  </div>
+  {{end}}
+</section></div>
+{{end}}
+{{range .Cases}}
+<div class="card" style="margin-top:0.5rem"><section>
+  <strong>Case {{.CaseID}}</strong>
+  {{if .Skipped}}<span class="badge-secondary">skipped (input files not supported yet)</span>
+  {{else}}<span class="text-muted">— {{.WithPasses}}/{{.Total}} passed with skill ({{.WithoutPasses}}/{{.Total}} baseline)</span>{{end}}
+  {{if .Prompt}}<p class="text-muted" style="margin:0.3rem 0">{{.Prompt}}</p>{{end}}
+  {{if .DispatchError}}
+    <div class="col-eval-line"><span class="badge-destructive">FAIL</span> <span>{{.DispatchError}}</span></div>
+  {{end}}
+  {{range .Assertions}}
+    <div class="col-eval-line">
+      {{if .Passed}}<span class="badge">PASS</span>{{else}}<span class="badge-destructive">FAIL</span>{{end}}
+      <span>{{.Text}}</span>
+      {{if .Evidence}}<small class="text-muted"> — {{.Evidence}}</small>{{end}}
+    </div>
+  {{end}}
+  {{range .Checks}}
+    <div class="col-eval-line">
+      {{if .Passed}}<span class="badge">PASS</span>{{else}}<span class="badge-destructive">FAIL</span>{{end}}
+      <span><code>{{.Label}}</code></span>
+      {{if .Evidence}}<small class="text-muted"> — {{.Evidence}}</small>{{end}}
+    </div>
+  {{end}}
+</section></div>
+{{end}}
+{{end}}
+{{if .Slug}}
+<button type="button" class="btn-sm" id="silver-run-btn"
+        hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/silver"
+        hx-target="#silver-result" hx-swap="innerHTML"
+        hx-indicator="#silver-spin"
+        hx-swap-oob="outerHTML">
+  {{icon "play"}} Run Silver</button>
+{{end}}
+{{end}}
+
+{{define "fragment_eval_history"}}
+{{if .Error}}
+<p class="text-muted">{{.Error}}</p>
+{{else if .Runs}}
+<table class="table">
+  <thead><tr><th>When</th><th>Kind</th><th>Model</th><th>Status</th><th>Pass rate</th><th>Δ vs baseline</th></tr></thead>
+  <tbody>
+  {{range .Runs}}
+    <tr {{if and .Terminal (not .Skipped) (not $.HasActiveRun)}}style="cursor:pointer" hx-get="{{.ScoreURL}}" hx-target="#silver-result" hx-swap="innerHTML"{{end}}>
+      <td>{{.CreatedAt}}</td>
+      <td>{{if .Gold}}🥇 {{else if .Silver}}🥈 {{else if .Bronze}}🥉 {{end}}{{.Kind}}</td>
+      <td>{{if .Model}}<small>{{.Model}}</small>{{else}}<span class="text-muted">—</span>{{end}}</td>
+      <td>{{.Status}}{{if .TriggerFailed}} <span class="{{if $.HasActiveRun}}badge-secondary{{else}}badge{{end}}" data-tooltip="description routing check failed" tabindex="0" style="font-size:0.7rem">description</span>{{end}}</td>
+      <td>{{if and .Terminal (not .Skipped)}}{{.WithPct}}%{{else}}—{{end}}</td>
+      <td>{{if and .Terminal (not .Skipped)}}{{.DeltaPct}}{{else}}—{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="text-muted">No runs yet — author cases above, then Run Silver.</p>
+{{end}}
+{{end}}
+
+{{/* ── Grade + shield title chip (ADR-0138/0145) ───────────────────────────
+     Self-polls while a shield scan is in flight — including the very first
+     scan an external import always triggers (ADR-0152 §3) — instead of
+     requiring a manual refresh to see "Scanning…" resolve. Grade/stale
+     badges have no in-flight state of their own to poll for; only the
+     shield side ever needs it. Takes either the full page (initial render)
+     or the plain map handleSkillGradeChipPoll passes (subsequent polls) —
+     both expose the same field names, so one template serves both. */}}
+{{define "fragment_skill_grade_chip"}}
+<span class="col-skill-seam" id="skill-grade-chip" style="display:flex;gap:0.4rem;align-items:center"
+  {{if and (not .ShieldStatus) .ActiveSecurityScanID}}
+    hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/grade-chip"
+    hx-trigger="load delay:2s" hx-swap="outerHTML"
+  {{end}}>
+  {{if and .Skill (eq (index .Skill "grade") "gold")}}
+    <span class="badge" data-tooltip="Gold — top of the medallion ladder" tabindex="0">🥇 Gold</span>
+  {{else if and .Skill (eq (index .Skill "grade") "silver")}}
+    <span class="badge" data-tooltip="Silver — its evals pass the threshold and beat the no-skill baseline (ADR-0140)" tabindex="0">🥈 Silver</span>
+  {{else if and .Skill (eq (index .Skill "grade") "bronze")}}
+    <span class="badge" data-tooltip="Bronze — passes the skill spec and a live smoke run loaded it (ADR-0138)" tabindex="0">🥉 Bronze</span>
+  {{else}}
+    <span class="badge-secondary" data-tooltip="Run a Bronze smoke run to grade this skill" tabindex="0">Ungraded</span>
+  {{end}}
+  {{if .GradeStale}}
+    {{if eq .GradeStaleReason "model_changed"}}
+      <span class="badge-secondary" data-tooltip="The default model changed since this grade last passed — re-run to confirm it still holds" tabindex="0">stale</span>
+    {{else}}
+      <span class="badge-secondary" data-tooltip="The skill changed since this grade last passed — re-run to confirm it still holds" tabindex="0">stale</span>
+    {{end}}
+  {{end}}
+  {{if eq .ShieldStatus "clean"}}
+    <span class="badge" data-tooltip="Security shield — no findings from the last scan (ADR-0145)" tabindex="0">🛡️ Clean</span>
+  {{else if eq .ShieldStatus "flagged"}}
+    <span class="badge-destructive" data-tooltip="Security shield — the last scan raised findings, severity: {{.ShieldSeverity}}" tabindex="0">🛡️ Flagged</span>
+  {{else if eq .ShieldStatus "inconclusive"}}
+    <span class="badge-secondary" data-tooltip="Security shield — the last scan could not complete cleanly; treated as not-clean" tabindex="0">🛡️ Inconclusive</span>
+  {{else if .ActiveSecurityScanID}}
+    <span class="badge-secondary" data-tooltip="Security shield — a scan is running" tabindex="0">🛡️ Scanning…</span>
+  {{else}}
+    <span class="badge-secondary" data-tooltip="Run a security scan to shield this skill" tabindex="0">Not yet scanned</span>
+  {{end}}
+  {{if .ShieldStale}}
+    <span class="badge-secondary" data-tooltip="The skill changed since this scan — re-run to confirm the shield still holds" tabindex="0">stale</span>
+  {{end}}
+</span>
+{{end}}
+
+{{/* ── Security shield fragments (ADR-0145, S6) ────────────────────────────── */}}
+
+{{define "fragment_security_polling"}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+<div hx-get="/workspaces/{{.Slug}}/skills/{{.SkillID}}/security-runs/{{.ScanID}}"
+     hx-trigger="load delay:3s" hx-swap="outerHTML">
+  <p class="text-muted">Scanning…</p>
+</div>
+<button type="button" class="btn-sm btn-secondary" id="security-run-btn" disabled hx-swap-oob="outerHTML">
+  {{icon "check"}} Run security scan</button>
+{{end}}
+{{end}}
+
+{{/* Security scorecard: shield verdict + one card per registered adapter — a
+     second adapter landing later is automatically one more card, no template
+     restructuring (ADR-0145 §6). */}}
+{{define "fragment_security_scorecard"}}
+<div class="alert {{if .Clean}}alert-success{{else if .Inconclusive}}alert-warning{{else}}alert-destructive{{end}}" role="status">
+  {{if .Clean}}{{icon "success"}}{{else if .Inconclusive}}{{icon "warning"}}{{else}}{{icon "error"}}{{end}}
+  <section>
+    <h3>{{if .Clean}}🛡️ Clean{{else if .Flagged}}🛡️ Flagged{{else}}🛡️ Inconclusive{{end}}{{if .RunDate}} <small class="text-muted" style="font-weight:normal;font-size:0.8rem">{{.RunDate}}</small>{{end}}</h3>
+    {{if .Clean}}<p>No findings from any registered scanner. Reload to see the 🛡️ chip.</p>
+    {{else if .Inconclusive}}<p>At least one scanner could not complete — treated as not-clean until it can run cleanly. See details below.</p>
+    {{else}}<p>Findings below, severity: {{.Severity}}.</p>{{end}}
+  </section>
+</div>
+{{range .Results}}
+<div class="card" style="margin-top:0.5rem"><section>
+  <strong>{{.Adapter}}</strong>
+  {{if .Passed}}<span class="badge" style="margin-left:0.4rem">clean</span>
+  {{else if .Errored}}<span class="badge-secondary" style="margin-left:0.4rem">error</span>
+  {{else}}<span class="badge-destructive" style="margin-left:0.4rem">{{.Severity}}</span>{{end}}
+  {{if .RiskScore}}<span class="text-muted"> — risk score {{.RiskScore}}/100</span>{{end}}
+  {{range .Findings}}
+    <div class="col-eval-line" style="margin-top:0.3rem">
+      <span class="badge-destructive">{{.Severity}}</span>
+      <span>{{.Field}}</span>
+      <small class="text-muted"> — {{.Message}}</small>
+    </div>
+  {{end}}
+  {{if not .Findings}}<p class="text-muted" style="margin:0.3rem 0 0">No findings.</p>{{end}}
+</section></div>
+{{end}}
+{{if .Slug}}
+<button type="button" class="btn-sm btn-secondary" id="security-run-btn"
+        hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/security"
+        hx-target="#security-result" hx-swap="innerHTML"
+        hx-indicator="#security-spin"
+        hx-swap-oob="outerHTML">
+  {{icon "check"}} Run security scan</button>
+{{end}}
+{{end}}
+
+{{define "fragment_security_history"}}
+{{if .Error}}
+<p class="text-muted">{{.Error}}</p>
+{{else if .Scans}}
+<table class="table">
+  <thead><tr><th>When</th><th>Status</th><th>Severity</th></tr></thead>
+  <tbody>
+  {{range .Scans}}
+    <tr {{if and .Terminal (not $.HasActiveScan)}}style="cursor:pointer" hx-get="{{.ScoreURL}}" hx-target="#security-result" hx-swap="innerHTML"{{end}}>
+      <td>{{.CreatedAt}}</td>
+      <td>{{if .Clean}}🛡️ clean{{else if .Flagged}}🛡️ flagged{{else}}{{.Status}}{{end}}</td>
+      <td>{{if .Severity}}{{.Severity}}{{else}}—{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="text-muted">No scans yet — run a security scan above.</p>
+{{end}}
+{{end}}
+
+{{/* Gold panel (ADR-0146, S7). Three states: locked (no passing Silver row
+     yet), unenrolled (form to pick a first target model + cadence/cap), and
+     enrolled (per-target chip list + cadence/cap/pause controls). Every
+     action re-renders this whole fragment via hx-target="#gold-panel". */}}
+{{define "fragment_gold_panel"}}
+{{if .Error}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+{{if .GoldLocked}}
+<p class="col-panel-help">Earn 🥈 Silver first, then enroll this skill in Gold.</p>
+{{else if not .GoldEnrolled}}
+<p class="col-panel-help">Gold re-proves this skill on a schedule against models you choose, alerting you if it regresses. Watching a model costs nothing between changes — a cadence tick only spends when the skill or its evals actually changed.</p>
+<form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/enroll" hx-target="#gold-panel" hx-swap="innerHTML">
+  <div style="display:flex;gap:0.5rem;align-items:flex-end;flex-wrap:wrap">
+    <div class="field" style="min-width:14rem">
+      <label class="label">Target model</label>
+      {{template "required_model_picker" (dict "Name" "model_pick" "Models" .GoldModels)}}
+    </div>
+    <div class="field" style="width:8rem">
+      <label class="label">Cadence (days)</label>
+      <input class="input" type="number" name="cadence_days" value="7" min="1" max="90">
+    </div>
+    <div class="field" style="width:10rem">
+      <label class="label">Monthly cap (cents)</label>
+      <input class="input" type="number" name="spend_cap_cents" value="500" min="0">
+    </div>
+    <div class="field">
+      <label class="label">&nbsp;</label>
+      <button type="submit" class="btn-sm">{{icon "check"}} Enroll in Gold</button>
+    </div>
+  </div>
+</form>
+{{else}}
+<p class="col-panel-help">
+  Watching {{len .GoldTargets}} model(s), checked every {{.GoldCadenceDays}} day(s).
+  Shared cap: {{.GoldSpendCapCents}}¢/month across every watched model.
+</p>
+{{if .RunQueued}}
+<div class="alert" role="status" style="margin-bottom:0.6rem">{{icon "info"}}<section><p>Run queued — check the Eval history table below in a moment.</p></section></div>
+{{end}}
+<table class="table">
+  <thead><tr><th>Model</th><th>Next check</th><th>Last status</th><th>Pass rate</th><th colspan="2"></th></tr></thead>
+  <tbody>
+  {{range .GoldTargets}}
+    <tr>
+      <td>{{.Vendor}}/{{.Model}}</td>
+      <td>{{.NextCheckAt}}</td>
+      <td>{{if .Regressed}}<span class="badge-destructive">regressed</span>{{else if .LastStatus}}{{.LastStatus}}{{else}}<span class="text-muted">not yet run</span>{{end}}</td>
+      <td>{{if .LastStatus}}{{.PassPct}}%{{else}}—{{end}}</td>
+      <td><button type="button" class="btn-sm btn-secondary"
+                  hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/gold/targets/{{.ID}}/run"
+                  hx-target="#gold-panel" hx-swap="innerHTML">{{icon "play"}} Run now</button></td>
+      <td><button type="button" class="btn-sm btn-destructive"
+                  hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/gold/targets/{{.ID}}/remove"
+                  hx-target="#gold-panel" hx-swap="innerHTML"
+                  hx-confirm="Remove this target model from Gold?">Remove</button></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+
+<form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/targets" hx-target="#gold-panel" hx-swap="innerHTML"
+      style="display:flex;gap:0.5rem;align-items:flex-end;flex-wrap:wrap;margin:0.8rem 0">
+  <div class="field" style="min-width:14rem">
+    <label class="label">Add a model to watch</label>
+    {{template "required_model_picker" (dict "Name" "model_pick" "Models" .GoldModels)}}
+  </div>
+  <div class="field">
+    <label class="label">&nbsp;</label>
+    <button type="submit" class="btn-sm btn-secondary">{{icon "sparkles"}} Add model</button>
+  </div>
+</form>
+
+<div style="display:flex;gap:0.6rem;align-items:flex-end;flex-wrap:wrap;border-top:1px solid var(--col-border,#dee2e6);padding-top:0.8rem">
+  <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/patch" hx-target="#gold-panel" hx-swap="innerHTML"
+        style="display:flex;gap:0.5rem;align-items:flex-end;flex-wrap:wrap">
+    <div class="field" style="width:8rem">
+      <label class="label">Cadence (days)</label>
+      <input class="input" type="number" name="cadence_days" value="{{.GoldCadenceDays}}" min="1" max="90">
+    </div>
+    <div class="field" style="width:10rem">
+      <label class="label">Monthly cap (cents)</label>
+      <input class="input" type="number" name="spend_cap_cents" value="{{.GoldSpendCapCents}}" min="0">
+    </div>
+    <input type="hidden" name="paused" value="{{if .GoldPaused}}false{{else}}true{{end}}">
+    <div class="field">
+      <label class="label">&nbsp;</label>
+      <button type="submit" class="btn-sm btn-secondary">{{if .GoldPaused}}{{icon "play"}} Resume{{else}}Pause{{end}}</button>
+    </div>
+  </form>
+  <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/unenroll" hx-target="#gold-panel" hx-swap="innerHTML"
+        hx-confirm="Un-enroll this skill from Gold? History is kept.">
+    <div class="field">
+      <label class="label">&nbsp;</label>
+      <button type="submit" class="btn-sm btn-destructive">Un-enroll</button>
+    </div>
+  </form>
+</div>
+{{end}}
+{{end}}
+
+{{define "skill_editor.html"}}{{template "base" .}}{{end}}

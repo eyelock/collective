@@ -1,0 +1,7 @@
+{{define "cred_hint"}}
+  {{with credentialURL .}}<p class="col-panel-help">Format: <code>{{.}}</code></p>{{end}}
+  <p class="col-panel-help">
+    A token put in the address is stored in clear text: <code>ynh</code> keeps it in its install record and cache.
+    To avoid that, leave it out of the address and let git's credential helper supply it.
+  </p>
+{{end}}

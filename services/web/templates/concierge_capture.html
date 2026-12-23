@@ -1,0 +1,94 @@
+{{define "content"}}
+<p class="col-back-link" style="margin:0 0 0.25rem"><a href="/discover">← back</a></p>
+<h1 style="margin:0 0 0.25rem">Turn this into a skill</h1>
+<p class="col-muted">
+  Capture the reusable know-how from your Concierge conversation. An assistant drafts the skill from the
+  transcript below — you review and save it, nothing is stored automatically.
+</p>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+{{if not .Transcript}}
+  <div class="alert" role="status">{{icon "info"}}<section><p>
+    There's no Concierge conversation to capture yet. Ask the Concierge something, then come back here.
+  </p></section></div>
+{{else if not .Workspaces}}
+  <div class="alert" role="status">{{icon "info"}}<section><p>
+    You don't have a workspace you can add skills to yet. Create one, then come back to capture this conversation.
+  </p></section></div>
+{{else}}
+
+<label class="label" style="margin-top:0.5rem">The conversation to capture</label>
+<pre class="col-transcript-preview">{{.Transcript}}</pre>
+
+<form method="post" action="/concierge/capture" class="form" style="max-width:720px">
+  {{/* The transcript the Partner saw rides along verbatim, so billing matches it. */}}
+  <input type="hidden" name="transcript" value="{{.Transcript}}">
+
+  <div class="field">
+    <label class="label" for="capture-slug">Workspace</label>
+    {{/* A lone workspace is preselected (no placeholder); hx-trigger includes "load"
+         so the append skill picker populates for it without a manual change. */}}
+    <select class="select" id="capture-slug" name="slug" required
+            hx-get="/concierge/capture/skills" hx-target="#capture-skill-list" hx-trigger="load, change">
+      {{if gt (len .Workspaces) 1}}<option value="">— choose a workspace —</option>{{end}}
+      {{range .Workspaces}}<option value="{{.Slug}}"{{if eq (len $.Workspaces) 1}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </div>
+
+  <fieldset style="margin-top:1rem;border:0;padding:0">
+    <legend class="label">What to do</legend>
+    <label style="display:block;margin:0.25rem 0">
+      <input type="radio" name="mode" value="new" checked onchange="colCaptureMode(this.value)"> Create a new skill from this conversation
+    </label>
+    <label style="display:block;margin:0.25rem 0">
+      <input type="radio" name="mode" value="append" onchange="colCaptureMode(this.value)"> Add a correction to an existing skill
+    </label>
+  </fieldset>
+
+  <div id="capture-append-block" hidden style="margin-top:0.5rem">
+    <label class="label" for="capture-skill-select">Skill to add to</label>
+    <div id="capture-skill-list">
+      {{template "fragment_capture_skills" .}}
+    </div>
+    <p class="col-muted" style="margin-top:0.25rem">
+      The drafted addition loads into that skill's editor — you review and Save it there.
+    </p>
+  </div>
+
+  <div style="margin-top:1rem">
+    <button type="submit" class="btn-sm">{{icon "wand"}} Draft it</button>
+  </div>
+  <p class="col-muted" style="margin-top:0.5rem">Drafting uses a metered model call, billed to you like the other skill-authoring assists.</p>
+</form>
+
+<script>
+  // Show the "existing skill" picker only in append mode (vanilla, no build step).
+  function colCaptureMode(mode) {
+    var block = document.getElementById("capture-append-block");
+    if (block) block.hidden = mode !== "append";
+  }
+</script>
+
+{{end}}
+{{end}}
+
+{{/* Dependent picker: the chosen workspace's skills. Rendered on first page load
+     (empty until a workspace is picked) and swapped in by the /concierge/capture/skills
+     fragment endpoint on change. */}}
+{{define "fragment_capture_skills"}}
+<select class="select" id="capture-skill-select" name="skill_id">
+  {{if .Skills}}
+    <option value="">— choose a skill —</option>
+    {{range .Skills}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+  {{else if .Slug}}
+    <option value="">— this workspace has no skills yet —</option>
+  {{else}}
+    <option value="">— choose a workspace first —</option>
+  {{end}}
+</select>
+{{end}}
+
+{{define "concierge_capture.html"}}{{template "base" .}}{{end}}

@@ -1,0 +1,36 @@
+{
+  "skill_name": "collective-explorer",
+  "description": "Eval cases for the guided-exploration skill. Assertions pin the real doc layout so a regression to the old 14-tutorial map fails the eval. Run with-skill vs without-skill, then grade. See tools/artifacts/README.md.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm brand new to Collective. Where should I start?",
+      "expected_output": "Points at the getting-started tutorial arc.",
+      "assertions": [
+        "Points at the docs/tutorial/ getting-started arc, naming `your-first-session` as the first step",
+        "Does NOT reference a numbered '14 tutorials' map or any docs/tutorial/NN-*.md path",
+        "Frames the tutorials as web-UI, no-CLI walkthroughs"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Where do I learn how the email and Slack channels actually work, in depth?",
+      "expected_output": "Routes to the feature-reference catalog.",
+      "assertions": [
+        "Points at docs/feature-reference/ (e.g. channels or email-integration)",
+        "Does NOT describe channels as a future / Phase-2 / Phase-3 capability",
+        "Distinguishes the deep feature-reference docs from the getting-started tutorials"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Roughly how many tutorials are there and how are the docs structured?",
+      "expected_output": "Describes the real three-layer doc structure without stale counts.",
+      "assertions": [
+        "Describes the layout as ~4 getting-started tutorials plus the feature-reference catalog plus concepts",
+        "Does NOT state '14 tutorials' or '25 ADRs'",
+        "Mentions ADRs live under docs/architecture/adr/ as the decision record"
+      ]
+    }
+  ]
+}

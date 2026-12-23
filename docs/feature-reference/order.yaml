@@ -1,0 +1,268 @@
+# Canonical tutorial ordering.
+# Add one entry here per new tutorial — sidebar and README.md are derived from this list.
+# e2e: the matching script under tests/e2e/, or null for docs-only tutorials.
+
+tutorials:
+  - slug: first-interaction
+    title: "First Interaction"
+    e2e: "01-first-interaction.sh"
+
+  - slug: access-control
+    title: "Access Control"
+    e2e: "02-access-control.sh"
+
+  - slug: observability
+    title: "Observability"
+    e2e: "03-observability.sh"
+
+  - slug: architecture-walkthrough
+    title: "Architecture Walkthrough"
+    e2e: null
+
+  - slug: termq-adapter
+    title: "MCP Stdio Server"
+    e2e: null
+
+  - slug: capability-probes
+    title: "Capability Probes"
+    e2e: "06-capability-probes.sh"
+
+  - slug: questions
+    title: "Questions"
+    e2e: "07-questions.sh"
+
+  - slug: notifications
+    title: "Notifications"
+    e2e: "08-notifications.sh"
+
+  - slug: safety-wrapping
+    title: "Safety Wrapping"
+    e2e: "09-safety-wrapping.sh"
+
+  - slug: llm-agents
+    title: "LLM-Driven Agents"
+    e2e: "10-llm-agents.sh"
+
+  - slug: workspace-management
+    title: "Workspace Management"
+    e2e: "11-workspace-management.sh"
+
+  - slug: permission-changes-live
+    title: "Permission Changes Are Live"
+    e2e: "12-permission-changes-live.sh"
+
+  - slug: review-level
+    title: "Review Engagement Level"
+    e2e: "13-review-level.sh"
+
+  - slug: web-ui
+    title: "The Web UI"
+    e2e: null
+
+  - slug: agent-builder
+    title: "The Agent Builder"
+    e2e: "15-agent-builder.sh"
+
+  - slug: ynh-export
+    title: "Downloadable Plugins (YNH Export)"
+    e2e: "16-ynh-export.sh"
+
+  - slug: billing-reports
+    title: "Billing Reports"
+    e2e: "17-billing-reports.sh"
+
+  - slug: channels
+    title: "Channel Adapters"
+    e2e: "18-channels.sh"
+
+  - slug: onboarding
+    title: "Guided Onboarding"
+    e2e: "19-onboarding.sh"
+
+  - slug: inbound-channels
+    title: "Inbound Channels"
+    e2e: "20-inbound-channels.sh"
+
+  - slug: demand-signals
+    title: "Demand Signals"
+    e2e: "21-demand-signals.sh"
+
+  - slug: gap-reports
+    title: "Capability Gap Reports"
+    e2e: "23-gap-reports.sh"
+
+  - slug: agent-suggestions
+    title: "Agent Suggestions"
+    e2e: "24-agent-suggestions.sh"
+
+  - slug: demand-retention
+    title: "Demand Signal Retention"
+    e2e: "25-demand-retention.sh"
+
+  - slug: agent-recommendations
+    title: "Agent Recommendations"
+    e2e: "26-agent-recommendations.sh"
+
+  - slug: partner-runtime
+    title: "Partner-Hosted Runtimes"
+    e2e: "27-partner-runtime.sh"
+
+  - slug: recognition-dashboards
+    title: "Recognition & Dashboards"
+    e2e: "28-recognition-dashboards.sh"
+
+  - slug: admin-console
+    title: "Collective Admin Console"
+    e2e: "29-admin-console.sh"
+
+  - slug: service-health-status
+    title: "Service-Health Status"
+    e2e: "69-service-health-status.sh"
+
+  - slug: consultancy-level
+    title: "Consultancy Engagement Level"
+    e2e: "30-consultancy-level.sh"
+
+  - slug: collaboration-workspaces
+    title: "Collaboration Workspaces"
+    e2e: "31-collaboration-workspaces.sh"
+
+  - slug: contractor-network
+    title: "Contractor Network"
+    e2e: "32-contractor-network.sh"
+
+  - slug: discussion-forums
+    title: "Discussion Forums"
+    e2e: "33-discussion-forums.sh"
+
+  - slug: integrations
+    title: "External Integrations (Slack & GitHub Issues)"
+    e2e: null
+
+  - slug: consultancy-sla
+    title: "Consultancy SLA Enforcement"
+    e2e: "34-consultancy-sla.sh"
+
+  - slug: interaction-deletion
+    title: "Interaction History Deletion"
+    e2e: "36-interaction-deletion.sh"
+
+  - slug: consent-management
+    title: "Data-Processing Consent"
+    e2e: "37-consent-management.sh"
+
+  - slug: agent-withdrawal
+    title: "Agent Withdrawal"
+    e2e: "38-agent-withdrawal.sh"
+
+  - slug: intervene
+    title: "Intervening in an Interaction"
+    e2e: "39-fr31-intervene.sh"
+
+  - slug: concierge-orchestration
+    title: "The Orchestrated Concierge"
+    e2e: "40-concierge-tool-use.sh"
+
+  - slug: ynh-skills
+    title: "Skills + YNH Integration"
+    e2e: "41-ynh-skills.sh"
+
+  - slug: runtime-skill-injection
+    title: "Runtime Skill Injection (Sovereign)"
+    e2e: "60-runtime-skill-injection.sh"
+
+  - slug: bronze-smoke-run
+    title: "Bronze Smoke Run (🥉 Grade)"
+    e2e: "61-bronze-smoke-run.sh"
+
+  - slug: silver-evals
+    title: "Silver Grade — the Eval Loop (🥈)"
+    e2e: "62-silver-evals.sh"
+
+  - slug: gold-continuous-regression
+    title: "Gold Grade — Continuous Regression (🥇)"
+    e2e: "64-gold-regression.sh"
+
+  - slug: skill-marketplace
+    title: "Internal Collective Marketplace — Browse + Install"
+    e2e: "65-skill-marketplace.sh"
+
+  - slug: capture-from-use
+    title: "Capture from Use (Transcript → Skill)"
+    e2e: null
+
+  - slug: member-offboarding
+    title: "Member Offboarding — Deactivate and Purge (ADR-0143)"
+    e2e: "67-member-offboarding.sh"
+
+  - slug: public-profile
+    title: "Profile Visibility + Public Showcase"
+    e2e: "42-public-profile.sh"
+
+  - slug: invite-activation
+    title: "Invite Activation"
+    e2e: "43-invite-activation.sh"
+
+  - slug: schedule-spine
+    title: "The Schedule Spine"
+    e2e: "68-schedule-spine.sh"
+
+  - slug: async-tasks
+    title: "Async Task Mode for interact and ask"
+    e2e: null
+
+  - slug: tasks
+    title: "Tasks, First-Class"
+    e2e: "44-tasks-first-class.sh"
+
+  - slug: identity-moment
+    title: "The Identity Moment"
+    e2e: "45-identity-moment.sh"
+
+  - slug: deepen-and-graduate
+    title: "Deepen and Graduate"
+    e2e: "46-deepen-and-graduate.sh"
+
+  - slug: store-spine
+    title: "The Store Spine"
+    e2e: "47-store-spine.sh"
+
+  - slug: forum-retention
+    title: "Archived-Forum Retention"
+    e2e: "48-forum-retention.sh"
+
+  - slug: context-directory
+    title: "Context Directory"
+    e2e: "49-context-directory.sh"
+
+  - slug: collective-owned-agents
+    title: "Collective-Owned Agents"
+    e2e: "50-collective-owned-agents.sh"
+
+  - slug: template-agents
+    title: "Seeded Template Agents"
+    e2e: "51-template-agents.sh"
+
+  - slug: associate-visibility
+    title: "Associate Visibility"
+    e2e: "52-associate-visibility.sh"
+
+  - slug: email-integration
+    title: "Email Integration"
+    e2e: "53-email-integration.sh"
+
+  - slug: multi-vendor-byok
+    title: "Multi-Vendor LLM & Partner BYOK"
+    e2e: "57-multi-vendor-byok.sh"
+
+  - slug: true-cost-distribution
+    title: "True-Cost Distribution"
+    e2e: "58-true-cost-distribution.sh"
+
+  - slug: external-skill-import
+    title: "External Skill Import: Honesty + Re-import"
+    e2e: "66-skill-import-provenance.sh"
+
+  - slug: external-skill-drift-lifecycle
+    title: "External Skill Import: Update Lifecycle (Drift, Shadow Re-scan, Eval Interop)"
+    e2e: "70-external-skill-drift-lifecycle.sh"

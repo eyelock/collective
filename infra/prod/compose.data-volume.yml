@@ -1,0 +1,35 @@
+# compose.data-volume.yml — persistent-data overlay (ADR-0112 P2; ADR-0130).
+#
+# Applied ON THE BOX ONLY, via COLLECTIVE_COMPOSE_OVERLAY (cloud-init adds it when
+# a data volume is attached + mounted). Local/acceptance never layer this overlay.
+#
+# Since ADR-0130 the durable volumes are `external: true` in the base compose.yml,
+# so compose can never recreate or delete them (#292). The bind to the EBS data
+# volume at /mnt/collective-data — which used to live here as `driver_opts` — now
+# happens at volume-CREATE time in ensure-data-volumes.sh (deploy.sh / restore.sh
+# call it), because `external` and `driver_opts` are mutually exclusive: an
+# external volume is created out-of-band and compose only looks it up by name.
+#
+# This overlay is therefore now thin. It is retained — and must stay a VALID
+# compose file — because cloud-init bakes its path into COLLECTIVE_COMPOSE_OVERLAY
+# (/opt/collective/compose.data-volume.yml) and removing the reference would
+# re-render user_data and force a box replace. It re-asserts the durable volumes
+# as external (a no-op relative to the base) so the data-volume box's rendered
+# config documents, in one place, exactly which volumes are the durable EBS-backed
+# set. postgres-run (sockets) and pgbackrest-spool (transient WAL spool) stay on
+# the root volume as plain managed volumes — only durable state moves to the data
+# volume. Keycloak data is no longer a separate volume — since ADR-0123 it lives
+# in the `keycloak` Postgres schema, so it already rides postgres-data here.
+# (cloud-init still mkdir's a now-vestigial /mnt/collective-data/keycloak-data;
+# removing that line would re-render user_data and force a box replace, so it is
+# left in place.)
+volumes:
+  postgres-data:
+    external: true
+    name: collective-prod_postgres-data
+  caddy-data:
+    external: true
+    name: collective-prod_caddy-data
+  caddy-config:
+    external: true
+    name: collective-prod_caddy-config

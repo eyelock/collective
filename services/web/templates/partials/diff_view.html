@@ -1,0 +1,42 @@
+{{/* ---- Diff view (#575) ----------------------------------------------------
+     A reusable, presentational-only word-diff view — no Confirm/Discard here,
+     so any future feature that just needs to SHOW a diff (not run a
+     confirm-gated action) can reuse this directly. Expects a value exposing
+     .ID (unique per instance, for the tabs' DOM ids), .Title, and
+     .Fields[].Name/.InlineHTML/.FromHTML/.ToHTML — see conciergeDiffCard /
+     conciergeDiffCardField (session.go) and buildDiffCardField (diffview.go),
+     which precompute the highlighted HTML; this partial never diffs or
+     renders markdown itself.
+
+     Pure-Basecoat Tabs (collective-ux skill's Tabs convention) — Inline is
+     the default view (aria-selected="true"), Side by side is the second tab.
+     Basecoat's tabs JS only toggles `hidden` reactively on click — it never
+     sets it at init — so every non-default tabpanel MUST ship with `hidden`
+     already in the server-rendered markup, or both panels render at once
+     (confirmed against every other tabs usage in this codebase, e.g.
+     admin.html's non-first panels). data-no-hash because this is always
+     nested inside another page's own content, never the page's primary tab
+     bar (see admin.html's subtabs for the same pattern). */}}
+{{define "diff_view"}}
+<div class="tabs" id="diffview-{{.ID}}" data-no-hash>
+  <nav role="tablist" aria-label="Diff view">
+    <button type="button" role="tab" id="diffview-{{.ID}}-inline" aria-controls="diffview-{{.ID}}-inline-panel" aria-selected="true" tabindex="0">Inline</button>
+    <button type="button" role="tab" id="diffview-{{.ID}}-side" aria-controls="diffview-{{.ID}}-side-panel" aria-selected="false" tabindex="0">Side by side</button>
+  </nav>
+  <div role="tabpanel" id="diffview-{{.ID}}-inline-panel" aria-labelledby="diffview-{{.ID}}-inline" tabindex="-1">
+    {{range .Fields}}<p><strong>{{.Name}}:</strong> {{.InlineHTML}}</p>{{end}}
+  </div>
+  <div role="tabpanel" id="diffview-{{.ID}}-side-panel" aria-labelledby="diffview-{{.ID}}-side" tabindex="-1" hidden>
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Field</th><th>From</th><th>To</th></tr></thead>
+      <tbody>
+        {{range .Fields}}
+        <tr><td>{{.Name}}</td><td>{{.FromHTML}}</td><td>{{.ToHTML}}</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{{end}}

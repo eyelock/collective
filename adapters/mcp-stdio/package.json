@@ -1,0 +1,24 @@
+{
+  "name": "@collective/mcp-stdio",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "collective-mcp": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc && echo '#!/usr/bin/env node' | cat - dist/index.js > dist/collective-mcp && chmod +x dist/collective-mcp",
+    "dev": "tsx src/index.ts",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "@collective/mcp-tools": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

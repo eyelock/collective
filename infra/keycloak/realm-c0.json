@@ -1,0 +1,353 @@
+{
+  "realm": "c0",
+  "displayName": "Collective Zero",
+  "enabled": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "accessTokenLifespan": 1800,
+  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionMaxLifespan": 36000,
+  "users": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "username": "kai",
+      "email": "kai@example.com",
+      "firstName": "Kai",
+      "lastName": "Platform",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "partner_id": [
+          "00000000-0000-0000-0000-000000000001"
+        ],
+        "partner_role": [
+          "partner"
+        ],
+        "collective_id": [
+          "c0"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "username": "noor",
+      "email": "noor@example.com",
+      "firstName": "Noor",
+      "lastName": "Platform",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "partner_id": [
+          "00000000-0000-0000-0000-000000000002"
+        ],
+        "partner_role": [
+          "partner"
+        ],
+        "collective_id": [
+          "c0"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "username": "sam",
+      "email": "sam@example.com",
+      "firstName": "Sam",
+      "lastName": "Coordination",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "partner_id": [
+          "00000000-0000-0000-0000-000000000003"
+        ],
+        "partner_role": [
+          "partner"
+        ],
+        "collective_id": [
+          "c0"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000010",
+      "username": "priya",
+      "email": "priya@example.com",
+      "firstName": "Priya",
+      "lastName": "Gardening",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "partner_id": [
+          "00000000-0000-0000-0000-000000000010"
+        ],
+        "partner_role": [
+          "partner"
+        ],
+        "collective_id": [
+          "c0"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000011",
+      "username": "marcus",
+      "email": "marcus@example.com",
+      "firstName": "Marcus",
+      "lastName": "Events",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "partner_id": [
+          "00000000-0000-0000-0000-000000000011"
+        ],
+        "partner_role": [
+          "partner"
+        ],
+        "collective_id": [
+          "c0"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000012",
+      "username": "jo",
+      "email": "jo@example.com",
+      "firstName": "Jo",
+      "lastName": "Translation",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "partner_id": [
+          "00000000-0000-0000-0000-000000000012"
+        ],
+        "partner_role": [
+          "partner"
+        ],
+        "collective_id": [
+          "c0"
+        ]
+      }
+    },
+    {
+      "username": "service-account-collective-provisioner",
+      "enabled": true,
+      "serviceAccountClientId": "collective-provisioner",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "collective-platform",
+      "name": "Collective Platform",
+      "description": "Dev client for the Collective platform. Direct Access Grants enabled for local password-flow testing only.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": [
+        "http://localhost:*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "access.token.lifespan": "1800"
+      },
+      "protocolMappers": [
+        {
+          "name": "partner_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "partner_id",
+            "claim.name": "partner_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "partner_role",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "partner_role",
+            "claim.name": "partner_role",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "collective_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.value": "c0",
+            "claim.name": "collective_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "collective-platform",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "mcp-inspector",
+      "name": "MCP Inspector (dev)",
+      "description": "Public PKCE client for MCP Inspector and other dev MCP clients. No direct access grants \u2014 authorization code + PKCE only.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": [
+        "http://localhost:*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "access.token.lifespan": "1800",
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "partner_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "partner_id",
+            "claim.name": "partner_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "partner_role",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "partner_role",
+            "claim.name": "partner_role",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "collective_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.value": "c0",
+            "claim.name": "collective_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "collective-platform",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "collective-provisioner",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-provisioner-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": true
+    }
+  ]
+}

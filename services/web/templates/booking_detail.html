@@ -1,0 +1,131 @@
+{{define "content"}}
+{{/* Booking detail (ADR-0162 §3): status, both timestamps (rendered in the
+     viewer's own timezone client-side; the bookee's configured zone is noted
+     alongside since that's the frame the times were set in), the purpose, the
+     anchored collaboration if any, and the lifecycle actions the viewer's
+     role allows — confirm/decline for the bookee while a hold, cancel for
+     either party once confirmed (OQ3 cancel-only v1). */}}
+{{if .Error}}
+<hgroup><h1 style="margin:0">Booking</h1></hgroup>
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+{{$b := .Booking}}
+<hgroup>
+  <h1 style="margin:0">Booking with {{if .IsBookee}}{{.BookerHandle}}{{else}}{{.BookeeHandle}}{{end}}</h1>
+  <p style="margin:0">{{statusPill (index $b "status")}}</p>
+</hgroup>
+
+{{if .Notice}}<div class="alert alert-success" role="status">{{icon "success"}}<section><p>Done — booking {{.Notice}}.</p></section></div>{{end}}
+
+{{if index $b "escalated_to_human"}}
+<div class="alert" role="status">{{icon "info"}}<section><p>A human was asked for on this hold — it now needs {{.BookeeHandle}}'s direct decision.</p></section></div>
+{{end}}
+{{if index $b "confirmed_by_agent_id"}}
+<div class="alert" role="status">{{icon "info"}}<section><p>Confirmed by {{.BookeeHandle}}'s scheduling agent, within their granted policy.</p></section></div>
+{{end}}
+
+<div class="card">
+<section>
+  <p><strong>When:</strong>
+    <span class="js-local-range" data-starts="{{index $b "starts_at"}}" data-ends="{{index $b "ends_at"}}">{{index $b "starts_at"}} – {{index $b "ends_at"}}</span>
+    {{with .BookeeTZ}}<br><small class="col-panel-help">{{$.BookeeHandle}}'s time is in {{.}}.</small>{{end}}
+  </p>
+  <p><strong>Booked by</strong> {{.BookerHandle}} &middot; <strong>with</strong> {{.BookeeHandle}}</p>
+
+  <p class="col-panel-help" style="margin-bottom:0.2rem">Purpose</p>
+  <div class="col-bio-display">{{markdown (index $b "purpose")}}</div>
+
+  {{if $.CollabHref}}
+  <p style="margin-top:0.6rem"><a href="{{$.CollabHref}}">Linked {{$.CollabTitle}} →</a></p>
+  {{end}}
+
+  <div class="col-row-actions" style="margin-top:1rem">
+    {{if or .IsBookee .IsBooker}}
+      <a class="btn-sm-outline" href="/bookings/{{index $b "booking_id"}}/ics">{{icon "download"}} Add to calendar</a>
+    {{end}}
+    {{if eq (index $b "status") "hold"}}
+      {{if .IsBookee}}
+        <form class="form col-inline" method="post" action="/bookings/{{index $b "booking_id"}}/confirm">
+          <button type="submit" class="btn-sm">{{icon "check"}} Confirm</button>
+        </form>
+        <form class="form col-inline" method="post" action="/bookings/{{index $b "booking_id"}}/decline">
+          <button type="submit" class="btn-sm-destructive">{{icon "x"}} Decline</button>
+        </form>
+      {{end}}
+      {{if or .IsBookee .IsBooker}}
+        <details class="col-inline">
+          <summary class="btn-sm-outline" style="cursor:pointer">{{icon "ban"}} Cancel</summary>
+          <form class="form" method="post" action="/bookings/{{index $b "booking_id"}}/cancel" style="margin-top:0.5rem">
+            <div class="field">
+              <label class="label" for="cancel-reason-hold">Reason (the other party will see this)</label>
+              <textarea class="textarea" id="cancel-reason-hold" name="reason" rows="2" required placeholder="Why are you cancelling?"></textarea>
+            </div>
+            <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Confirm cancel</button>
+          </form>
+        </details>
+      {{end}}
+      {{if and (or .IsBookee .IsBooker) (not (index $b "escalated_to_human"))}}
+        {{/* ADR-0162 §2's fail-open invariant: always available on a live hold, agent-mediated or not. */}}
+        <form class="form col-inline" method="post" action="/bookings/{{index $b "booking_id"}}/escalate">
+          <button type="submit" class="btn-sm-outline">{{icon "info"}} Ask for a human</button>
+        </form>
+      {{end}}
+    {{else if eq (index $b "status") "confirmed"}}
+      {{if or .IsBookee .IsBooker}}
+        <details class="col-inline">
+          <summary class="btn-sm-destructive">{{icon "ban"}} Cancel</summary>
+          <form class="form" method="post" action="/bookings/{{index $b "booking_id"}}/cancel">
+            <div class="field">
+              <label class="label" for="cancel-reason-confirmed">Reason (the other party will see this)</label>
+              <textarea class="textarea" id="cancel-reason-confirmed" name="reason" rows="2" required placeholder="Why are you cancelling?"></textarea>
+            </div>
+            <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Confirm cancel</button>
+          </form>
+        </details>
+      {{end}}
+    {{end}}
+  </div>
+</section>
+</div>
+
+{{if or .IsBookee .IsBooker}}
+<div class="card" style="margin-top:1rem">
+<section>
+  <h3>Questions about this hold</h3>
+  <p class="col-panel-help">Visible to both of you (and the agent, if this hold is agent-mediated).</p>
+  {{if .Messages}}
+  <ul style="list-style:none; padding:0; margin:0">
+    {{range .Messages}}
+    <li style="margin-bottom:0.6rem"><strong>{{.sender_label}}:</strong> {{markdown (index . "body")}}</li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="col-panel-help">No messages yet.</p>
+  {{end}}
+  {{if eq (index $b "status") "hold"}}
+  <form class="form" method="post" action="/bookings/{{index $b "booking_id"}}/messages">
+    <div class="field">
+      <label class="label" for="msg-body">Message</label>
+      <textarea class="textarea" id="msg-body" name="body" rows="3" required placeholder="Ask a question, share prep material…"></textarea>
+    </div>
+    <button type="submit" class="btn-sm">{{icon "send"}} Send</button>
+  </form>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+<script>
+(function () {
+  document.querySelectorAll('.js-local-range').forEach(function (el) {
+    var s = new Date(el.getAttribute('data-starts'));
+    var e = new Date(el.getAttribute('data-ends'));
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return;
+    var opts = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+    el.textContent = s.toLocaleString(undefined, opts) + ' – ' + e.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
+  });
+})();
+</script>
+{{end}}
+{{end}}
+{{define "booking_detail.html"}}{{template "base" .}}{{end}}

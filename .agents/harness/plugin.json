@@ -1,0 +1,316 @@
+{
+  "$schema": "https://eyelock.github.io/ynh/schema/plugin.schema.json",
+  "name": "collective-dev",
+  "version": "0.2.0",
+  "description": "Development harness for the Collective platform \u2014 Go services + TypeScript concierge + htmx web + Go CLI. Drives the agent with timeless intent-based focuses + deterministic sensors.",
+  "author": {
+    "name": "eyelock"
+  },
+  "default_vendor": "claude",
+  "includes": [
+    {
+      "git": "https://github.com/eyelock/assistants",
+      "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
+      "path": "plugins/vendor-harness"
+    },
+    {
+      "git": "https://github.com/eyelock/assistants",
+      "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
+      "path": "plugins/gitflow"
+    },
+    {
+      "git": "https://github.com/eyelock/assistants",
+      "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
+      "path": "skills/tech",
+      "pick": [
+        "skills/go-lang"
+      ]
+    },
+    {
+      "git": "https://github.com/eyelock/assistants",
+      "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
+      "path": "skills/dev",
+      "pick": [
+        "skills/dev-quality",
+        "skills/dev-review",
+        "skills/skill-creator",
+        "skills/gh-cli"
+      ]
+    },
+    {
+      "git": "https://github.com/eyelock/assistants",
+      "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
+      "path": "skills/pause"
+    },
+    {
+      "git": "https://github.com/Jeffallan/claude-skills",
+      "ref": "2a775921812cc1621a104c29adc2a72d0d243b9d",
+      "path": "plugin",
+      "pick": [
+        "skills/golang-pro"
+      ]
+    },
+    {
+      "git": "https://github.com/eyelock/ynh",
+      "ref": "e16b50c9207dd27c5156db4e6f838785e53ec7b9",
+      "sensors": false
+    }
+  ],
+  "hooks": {
+    "before_tool": [
+      {
+        "matcher": "Bash",
+        "command": "./tools/hooks/guard-bash.sh"
+      }
+    ],
+    "on_stop": [
+      {
+        "command": "./tools/hooks/on-stop-summary.sh"
+      }
+    ]
+  },
+  "profiles": {
+    "coverage": {
+      "hooks": {
+        "after_tool": [
+          {
+            "matcher": "Edit|Write",
+            "command": "./tools/hooks/build-touched.sh"
+          }
+        ]
+      }
+    },
+    "factory": {
+      "sensor_overrides": {
+        "e2e-status": {
+          "tolerance": "advisory"
+        }
+      },
+      "hooks": {
+        "after_tool": [
+          {
+            "matcher": "Edit|Write",
+            "command": "./tools/hooks/build-touched.sh"
+          }
+        ]
+      }
+    },
+    "strict": {
+      "hooks": {
+        "after_tool": [
+          {
+            "matcher": "Edit|Write",
+            "command": "./tools/hooks/build-touched.sh"
+          }
+        ],
+        "on_stop": [
+          {
+            "command": "./tools/hooks/on-stop-e2e.sh"
+          }
+        ]
+      }
+    },
+    "tutorials": {
+      "includes": [
+        {
+          "git": "https://github.com/eyelock/assistants",
+          "ref": "bd2ca098a71603cc727534dc5f2cd99039011747",
+          "path": "skills/dev",
+          "pick": [
+            "skills/skill-creator"
+          ]
+        }
+      ]
+    }
+  },
+  "focuses": {
+    "adr-audit": {
+      "prompt": "Review the most recent git history (last ~30 commits or since the last ADR was added). For any non-trivial architectural decision not yet recorded in docs/architecture/adr/, draft an ADR following ADR-0001's format (Status / Context / Decision / Consequences / Alternatives / References). Number sequentially. Update docs/architecture/adr/README.md. Cross-reference related ADRs."
+    },
+    "audit-feature-readiness": {
+      "prompt": "For the feature/area referenced in the prompt: report whether it has (1) implementation, (2) unit tests with reasonable coverage, (3) an E2E covering the happy path + at least one failure path, (4) a tutorial that copy-pastes cleanly, (5) an ADR if the design involved non-obvious decisions, (6) a working UI surface, (7) CLI parity. Score 0-7 and list gaps."
+    },
+    "coverage-up-cli": {
+      "profile": "coverage",
+      "prompt": "Same as coverage-up-registry, for clients/cli. Cover JWT-claim extraction (cliIdentity, cliUsername), regCall + gwCall HTTP helpers, and printOrFail output formatting."
+    },
+    "coverage-up-concierge": {
+      "profile": "coverage",
+      "prompt": "Same as coverage-up-registry, for services/concierge (TypeScript). Use vitest. Cover the JWT validation prehandler, the broker forwarding, and discover endpoint scoping."
+    },
+    "coverage-up-gateway": {
+      "profile": "coverage",
+      "prompt": "Same as coverage-up-registry, for services/gateway. Pay special attention to engagement-level branches in handleInteract, review-thread routing in internal/review/, and the JWT/collective_id middleware in auth.go."
+    },
+    "coverage-up-registry": {
+      "profile": "coverage",
+      "prompt": "Improve unit-test coverage of services/registry. Identify untested handlers, helpers, and SQL paths. Write focused, table-driven Go tests. Stop when `go test -coverprofile` reports >80% line coverage on services/registry AND `make test-e2e` still passes."
+    },
+    "coverage-up-web": {
+      "profile": "coverage",
+      "prompt": "Same as coverage-up-registry, for services/web. Run the coverage sensor first and work the gaps it reports rather than assuming where they are. Likely candidates: OIDC redirect handlers (auth_oidc.go), the session store (session.go), registry/gateway client helpers, and template-rendering helpers (dict, acls)."
+    },
+    "e2e-regression": {
+      "prompt": "Run `make test-e2e`. If anything fails, read the failure IDs, trace each to its root cause in services/ or infra/, and fix the code (not the test). Stop when prior-passing tests are green again."
+    },
+    "implement-from-design": {
+      "prompt": "Read the design doc referenced in the prompt below. Implement the capability following the established pattern: schema -> registry/gateway handlers -> CLI verbs -> UI -> tutorial + E2E. Stop at each major boundary and ask for review. Land an ADR for any non-trivial decision."
+    },
+    "release-prep": {
+      "prompt": "Prepare a release: walk `git log <last-tag>..HEAD`, group commits by type (feat / fix / docs / refactor / chore), draft a CHANGELOG entry, propose the next semver tag, and surface anything that needs an ADR before tagging."
+    },
+    "sign-off-ui": {
+      "prompt": "Walk every page of the web UI (sidebar: Overview \u2192 Agents \u2192 Members \u2192 Settings \u2192 Inbox \u2192 Reviews \u2192 Notifications \u2192 Activity). For each, exercise primary actions. Report visual issues, broken behaviour, missing features, or inconsistencies between similar surfaces. Pair each finding with the file:line that owns it."
+    },
+    "tdd-feature": {
+      "profile": "strict",
+      "prompt": "For the feature described in the prompt below: write the failing tests first (E2E for behaviour, unit for logic), then implement the smallest change that makes them pass. Don't over-fit. Stop when the tests are green AND `make test-e2e` is still 100%."
+    },
+    "tutorial-validate": {
+      "profile": "tutorials",
+      "prompt": "Pick a tutorial in docs/tutorial/ (by name from the prompt, or the lowest unverified). Start from clean state \u2014 `make test-reset`. Copy-paste every command block in order. Report copy-paste failures (commands as comments, undefined env vars, missing CLI builds), expected-output mismatches, and missing setup steps for a fresh reader. Fix what you can in the tutorial markdown; flag real product bugs."
+    },
+    "ynf-docs": {
+      "profile": "factory",
+      "prompt": "You are running unattended for ynf on the issue below. Fix the documentation drift it describes: broken links, stale commands or paths, missing index entries, prose that no longer matches the code. Read the code to confirm what is true before editing; never change code to match the docs. Edit only Markdown. Keep each change minimal and in the surrounding style. Stop when docs-check is green and the issue's drift is fixed. If the fix needs a code or design decision, stop and say so instead of guessing."
+    },
+    "ynf-lint": {
+      "profile": "factory",
+      "prompt": "You are running unattended for ynf on the issue below. Remove the lint findings or suppressions it names, in the package it names, without changing behaviour. Fix each at the source; never add //nolint, never edit .golangci.yml, never weaken a test. Keep the diff to that package. Stop when lint, suppressions, build and unit-tests are green and the counts have gone down. If a finding cannot be fixed without a behaviour change, leave it and say why."
+    }
+  },
+  "sensors": {
+    "build": {
+      "category": "maintainability",
+      "tolerance": "blocking",
+      "version_command": "go version",
+      "source": {
+        "command": "make build"
+      },
+      "output": {
+        "format": "text"
+      }
+    },
+    "coverage": {
+      "category": "maintainability",
+      "tolerance": "blocking",
+      "version_command": "go version",
+      "reference": {
+        "path": "tools/sensors/fixtures/coverage-dirty",
+        "expect": "fail"
+      },
+      "source": {
+        "command": "\"$YNH_HARNESS_DIR/tools/sensors/coverage.sh\""
+      },
+      "output": {
+        "format": "json"
+      }
+    },
+    "diff-coverage": {
+      "category": "behaviour",
+      "tolerance": "blocking",
+      "version_command": "go version",
+      "source": {
+        "command": "\"$YNH_HARNESS_DIR/tools/sensors/diff-coverage.sh\""
+      },
+      "output": {
+        "format": "text"
+      }
+    },
+    "docs-check": {
+      "category": "maintainability",
+      "tolerance": "blocking",
+      "version_command": "python3 --version",
+      "reference": {
+        "path": "tools/sensors/fixtures/docs-check-dirty",
+        "expect": "fail"
+      },
+      "source": {
+        "command": "\"$YNH_HARNESS_DIR/tools/docs-check.sh\""
+      },
+      "output": {
+        "format": "text",
+        "match": "(MISSING FILE|MISSING ENTRY)"
+      }
+    },
+    "e2e-status": {
+      "category": "behaviour",
+      "tolerance": "blocking",
+      "source": {
+        "files": [
+          "tests/e2e/last-run.json"
+        ]
+      },
+      "observes": [
+        "services/**",
+        "clients/**",
+        "adapters/**",
+        "domain/**",
+        "libs/**",
+        "tools/migrate/**",
+        "docker-compose.yml",
+        "tests/e2e/**"
+      ],
+      "output": {
+        "format": "json"
+      }
+    },
+    "lint": {
+      "category": "maintainability",
+      "tolerance": "blocking",
+      "version_command": "golangci-lint --version",
+      "reference": {
+        "path": "tools/sensors/fixtures/lint-dirty",
+        "expect": "fail"
+      },
+      "source": {
+        "command": "\"$YNH_HARNESS_DIR/tools/sensors/lint.sh\""
+      },
+      "output": {
+        "format": "text"
+      }
+    },
+    "suppressions": {
+      "category": "maintainability",
+      "tolerance": "blocking",
+      "ratchet": "count",
+      "version_command": "git --version",
+      "reference": {
+        "path": "tools/sensors/fixtures/suppressions-dirty",
+        "expect": "fail"
+      },
+      "source": {
+        "command": "\"$YNH_HARNESS_DIR/tools/sensors/suppressions.sh\""
+      },
+      "output": {
+        "format": "text"
+      }
+    },
+    "unit-tests": {
+      "category": "behaviour",
+      "tolerance": "blocking",
+      "version_command": "go version",
+      "source": {
+        "command": "make test"
+      },
+      "output": {
+        "format": "text"
+      }
+    },
+    "web-health": {
+      "category": "maintainability",
+      "tolerance": "advisory",
+      "version_command": "curl --version | head -1",
+      "reference": {
+        "path": "tools/sensors/fixtures/web-health-down",
+        "expect": "fail"
+      },
+      "source": {
+        "command": "\"$YNH_HARNESS_DIR/tools/sensors/web-health.sh\""
+      },
+      "output": {
+        "format": "json"
+      }
+    }
+  }
+}

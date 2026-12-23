@@ -1,0 +1,96 @@
+{{define "content"}}
+<hgroup>
+  <h1>Nominations</h1>
+  <p>Promotions that are a collective-level decision — only a collective admin can act here.</p>
+</hgroup>
+
+<div class="card">
+<section>
+  <h2>Partner nominations</h2>
+  <p class="col-panel-help">Associates nominated for full Partner membership. Approving provisions their workspace and makes them a Partner.</p>
+
+  {{if .Forbidden}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <section><p>Only a collective admin can review partner nominations.</p></section>
+  </div>
+  {{else if .Error}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <section><p>{{.Error}}</p></section>
+  </div>
+  {{else if .Nominations}}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <caption>Pending partner nominations.</caption>
+      <thead><tr><th scope="col">Associate</th><th scope="col">Nominated by</th><th scope="col">Rationale</th><th scope="col">Actions</th></tr></thead>
+      <tbody>
+        {{range .Nominations}}
+        <tr>
+          <td>{{index . "associate_username"}}</td>
+          <td>{{index . "nominated_by_username"}}</td>
+          <td><small>{{index . "rationale"}}</small></td>
+          <td>
+            <form method="post" action="/nominations/{{index . "nomination_id"}}/approve" class="form col-inline"><button type="submit" class="btn-sm">{{icon "check"}} Approve</button></form>
+            <form method="post" action="/nominations/{{index . "nomination_id"}}/decline" class="form col-inline"><button type="submit" class="btn-sm-destructive">{{icon "x"}} Decline</button></form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>No pending partner nominations.</h3></header></section>
+  {{end}}
+</section>
+</div>
+
+<div class="card">
+<section>
+  <h2>Agent nominations</h2>
+  <p class="col-panel-help">Partner agents offered up to become <strong>collective-owned</strong>. Approving moves ownership to the collective — the agent leaves the owner's workspace and is managed in the admin console. Its access rules carry over.</p>
+
+  {{if .AgentForbidden}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <section><p>Only a collective admin can review agent nominations.</p></section>
+  </div>
+  {{else if .AgentError}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <section><p>{{.AgentError}}</p></section>
+  </div>
+  {{else if .AgentNominations}}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <caption>Pending agent nominations.</caption>
+      <thead><tr><th scope="col">Agent</th><th scope="col">Kind</th><th scope="col">Nominated by</th><th scope="col">Rationale</th><th scope="col">Actions</th></tr></thead>
+      <tbody>
+        {{range .AgentNominations}}
+        <tr>
+          <td>
+            <code>{{index . "agent_name"}}</code><br>
+            {{/* Open the agent's context to try it before deciding (ADR-0109/0098).
+                 The nominator is the owner, so {owner}/{name} resolves the agent. */}}
+            <a href="/agents/{{index . "nominated_by_username"}}/{{index . "agent_name"}}?from=nominations">Try it ↗</a>
+          </td>
+          <td>{{if index . "is_template"}}Per-partner template{{else}}Shared singleton{{end}}</td>
+          <td>{{index . "nominated_by_username"}}</td>
+          <td><small>{{index . "rationale"}}</small></td>
+          <td>
+            <form method="post" action="/agent-nominations/{{index . "nomination_id"}}/approve" class="form col-inline"><button type="submit" class="btn-sm">{{icon "check"}} Approve</button></form>
+            <form method="post" action="/agent-nominations/{{index . "nomination_id"}}/decline" class="form col-inline"><button type="submit" class="btn-sm-destructive">{{icon "x"}} Decline</button></form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>No pending agent nominations.</h3></header></section>
+  {{end}}
+</section>
+</div>
+{{end}}
+
+{{define "nominations.html"}}{{template "base" .}}{{end}}

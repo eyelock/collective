@@ -1,0 +1,172 @@
+{{define "content"}}
+{{/* Screen 1 — Home (ADR-0073): everything directed at you, as one filterable
+     stream. A question, review, consultancy, agent-task and self-task all appear
+     as rows, distinguished by from / label / medium / depth / state — never split
+     into type-lists. Read-only prototype. Layout = the shared .col-stream grid
+     (collective.css) so every row's columns line up crisply. */}}
+
+{{if .ShowOnboarding}}
+{{/* Orientation card: persists across visits and agent-building until the
+     Partner explicitly dismisses it — never vanishes on first click/sight. */}}
+<div class="card" style="margin-bottom:1rem">
+<section>
+  <h2 style="margin-top:0">You're in. Here's how the collective works…</h2>
+  <p class="col-panel-help">
+    The collective is a network of AI agents that work for you and for each other.
+    You can try an agent someone else has published, build your own, or just ask the
+    Concierge what to do next.
+  </p>
+  {{/* Plain flex row — NOT .col-page-actions, whose header-specific button
+       sizing (height 2.6rem) would mis-size the <button> CTA. */}}
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
+    <a class="btn-outline" href="/discover">{{icon "play"}} Try an agent</a>
+    <a class="btn" href="/workspace/agents/new">{{icon "plus"}} Build your first agent</a>
+    <a class="btn" href="/profile?edit=1">{{icon "plus"}} Add your bio</a>
+    <button type="button" class="btn col-concierge-open"
+            hx-post="/concierge/toggle" hx-target="#col-concierge" hx-swap="outerHTML">
+      {{icon "send"}} Ask the Concierge
+    </button>
+    <form class="form" method="post" action="/onboarding/dismiss" style="margin:0 0 0 auto">
+      <label class="label col-panel-help" style="margin:0;display:inline-flex;align-items:center;gap:0.35rem;cursor:pointer">
+        <input type="checkbox" onchange="this.form.submit()" style="margin:0"> Don't show this again
+      </label>
+      <noscript><button type="submit" class="btn-sm-ghost">{{icon "x"}} Don't show this again</button></noscript>
+    </form>
+  </div>
+</section>
+</div>
+{{end}}
+
+<hgroup>
+  <h1 style="margin:0">Dashboard <span class="col-stream-faded">· everything directed at you</span></h1>
+</hgroup>
+{{/* Whose-move tabs + the start-menu share one row — the tabs are the page's
+     primary filter, the menu is a persistent utility action, right-aligned
+     against them rather than stacked on its own row. */}}
+<div class="col-home-toprow">
+  <div class="tabs" id="whose-move-tabs">
+  <nav role="tablist" aria-label="Whose move">
+    <a role="tab" aria-selected="{{if eq .Show "needs"}}true{{else}}false{{end}}"
+       href="/?show=needs{{if .Medium}}&medium={{.Medium}}{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">Needs you</a>
+    <a role="tab" aria-selected="{{if eq .Show "waiting"}}true{{else}}false{{end}}"
+       href="/?show=waiting{{if .Medium}}&medium={{.Medium}}{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">Waiting on others</a>
+    <a role="tab" aria-selected="{{if eq .Show "yours"}}true{{else}}false{{end}}"
+       href="/?show=yours{{if .Medium}}&medium={{.Medium}}{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">Yours</a>
+  </nav>
+  </div>
+  <div class="col-page-actions">
+    {{template "start-menu" dict "With" ""}}
+    <span class="badge-secondary col-count">{{len .Collabs}}</span>
+  </div>
+</div>
+
+{{range .Notes}}<div class="alert alert-warning" role="note">{{icon "warning"}}<section><p>{{.}}</p></section></div>{{end}}
+
+{{/* D5 — agent-activity prominence strip (the identity moment). A quiet line
+     shown only when the caller's own agents have answered asks recently; it links
+     to the "Yours" view filtered to asks. Omitted when the count is 0 (or the
+     read failed → AgentAnswers stays 0). */}}
+{{if gt .AgentAnswers 0}}
+<a href="/?show=yours&depth=ask" class="col-stream-faded"
+   style="display:block;margin:0 0 0.8rem;text-decoration:none;">
+  🤖 Your agents answered {{.AgentAnswers}} ask{{if ne .AgentAnswers 1}}s{{end}} recently →
+</a>
+{{end}}
+
+{{/* Filter row: medium chips + the depth select share one row, wrapping on narrow
+     viewports. Each is a plain link that sets a query param, preserving the others. */}}
+<div class="col-stream-filters">
+  <div class="tabs w-full col-tabs-labeled" id="home-medium-tabs" data-no-hash>
+  <span class="col-stream-faded">spine:</span>
+  <nav role="tablist" aria-label="Filter by medium">
+    <a role="tab" aria-selected="{{if eq .Medium "talk"}}true{{else}}false{{end}}"
+       href="/?show={{.Show}}{{if ne .Medium "talk"}}&medium=talk{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">💬 Discuss</a>
+    <a role="tab" aria-selected="{{if eq .Medium "tasks"}}true{{else}}false{{end}}"
+       href="/?show={{.Show}}{{if ne .Medium "tasks"}}&medium=tasks{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">☑ Tasks</a>
+    <a role="tab" aria-selected="{{if eq .Medium "store"}}true{{else}}false{{end}}"
+       href="/?show={{.Show}}{{if ne .Medium "store"}}&medium=store{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">🗃 Store</a>
+    <a role="tab" aria-selected="{{if eq .Medium "schedule"}}true{{else}}false{{end}}"
+       href="/?show={{.Show}}{{if ne .Medium "schedule"}}&medium=schedule{{end}}{{if .Depth}}&depth={{.Depth}}{{end}}">📅 Schedule</a>
+  </nav>
+  </div>
+
+  <form method="get" action="/" class="form" style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;">
+    <input type="hidden" name="show" value="{{.Show}}">
+    {{if .Medium}}<input type="hidden" name="medium" value="{{.Medium}}">{{end}}
+    <label class="col-stream-faded" for="col-home-depth" style="margin:0;">depth:</label>
+    <select class="select" id="col-home-depth" name="depth" onchange="this.form.submit()" style="margin:0;width:auto;" aria-label="Filter by depth">
+      <option value="">any</option>
+      <option value="ask"{{if eq .Depth "ask"}} selected{{end}}>ask</option>
+      <option value="question"{{if eq .Depth "question"}} selected{{end}}>question</option>
+      <option value="review"{{if eq .Depth "review"}} selected{{end}}>review</option>
+      <option value="consultancy"{{if eq .Depth "consultancy"}} selected{{end}}>consultancy</option>
+      <option value="task"{{if eq .Depth "task"}} selected{{end}}>task</option>
+      <option value="discussion"{{if eq .Depth "discussion"}} selected{{end}}>discussion</option>
+      <option value="project"{{if eq .Depth "project"}} selected{{end}}>project</option>
+      <option value="booking"{{if eq .Depth "booking"}} selected{{end}}>booking</option>
+    </select>
+    <noscript><button type="submit" class="btn">Filter</button></noscript>
+  </form>
+</div>
+
+{{if .Collabs}}
+  <div class="overflow-x-auto">
+  <table class="table col-stream-table">
+    <thead>
+      <tr>
+        <th title="Whose move it is">Move</th>
+        <th title="Who asked or started this">Asker</th>
+        <th title="The agent(s) that answered, if any">Agent(s)</th>
+        <th title="What it's about">Title / Description</th>
+        <th title="Turn/message count, or a short summary">Turns</th>
+        <th title="Which spine it lives on: Discuss, Tasks, Store">Spine</th>
+        <th title="The kind of collaboration">Type</th>
+        <th title="Current status">Status</th>
+        <th title="When it last moved">Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Collabs}}
+        <tr data-search-item>
+          <td>
+            <span class="col-stream-dot {{if .NeedsMe}}is-needs{{else if .FromMe}}is-waiting{{end}}"
+                  data-tooltip="{{if .NeedsMe}}Your move — this needs a response from you{{else if .FromMe}}Waiting on others — you started this, someone/something else has it{{else}}Nothing pending — settled{{end}}" aria-hidden="true"></span>
+          </td>
+          <td class="col-stream-person">{{with .Asker}}{{.}}{{else}}<span class="col-stream-faded">you</span>{{end}}</td>
+          <td class="col-stream-person">
+            {{if .Agents}}
+              {{range $i, $a := .Agents}}{{if $i}}, {{end}}<a href="/people/{{$a}}">{{$a}}</a>{{end}}
+            {{else}}
+              <span class="col-stream-faded" data-tooltip="Answered by a person, not an agent">—</span>
+            {{end}}
+          </td>
+          <td class="col-stream-title"><a href="{{.Href}}"><strong>{{.Title}}</strong></a></td>
+          <td class="col-stream-meta">{{with .Summary}}{{.}}{{else}}<span class="col-stream-faded" data-tooltip="No turn/message count for this row">—</span>{{end}}</td>
+          <td class="col-stream-media" aria-label="spine">
+            {{if .HasMedium "talk"}}💬{{end}}{{if .HasMedium "tasks"}}☑{{end}}{{if .HasMedium "store"}}🗃{{end}}{{if .HasMedium "schedule"}}📅{{end}}
+          </td>
+          <td class="col-stream-depth">{{.Depth}}</td>
+          <td class="col-stream-state">{{statusPill .State}}</td>
+          <td class="col-stream-when" data-tooltip="{{.Updated}}">{{shortDate .Updated}}</td>
+        </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+{{else}}
+  <section class="empty"><header><h3>Nothing here right now.</h3><p>
+    {{if eq .Show "needs"}}When something needs your move — a question, a review, a task assigned to you — it shows up here.
+    {{else if eq .Show "waiting"}}Things you've started that are now on someone else will appear here.
+    {{else}}Your own work — self-tasks and drafts — collects here.{{end}}</p></header></section>
+{{end}}
+
+{{/* "Open a context" is now a first-class surface (ADR-0096): the label links to
+     the full filterable directory. The recent counterparties stay as inline
+     quick-links — resolvable-only (the footer hot-fix), the directory owns the
+     durable rule. */}}
+<div class="col-stream-contexts">
+  <a href="/directory" class="col-stream-faded">Open a context →</a>
+  {{range $i, $p := .People}}{{if $i}} · {{end}}<a href="/people/{{$p}}?from=home">{{$p}}</a>{{end}}
+</div>
+{{end}}
+{{define "home.html"}}{{template "base" .}}{{end}}

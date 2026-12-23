@@ -1,0 +1,441 @@
+{{define "content"}}
+{{/* Costs — the single, role-aware cost surface, tabbed (ADR-0073 consistency
+     pass). Everyone sees the shared summary (collective total + distribution
+     method/currency) and their OWN cost. Collective Admins additionally get the
+     Distribution tab (per-Partner breakdown + policy editor) and the Usage tab
+     (detailed explorer). A non-admin render NEVER emits another Partner's
+     name+cost row — every per-Partner element lives inside the
+     {{if .Me.IsCollectiveAdmin}} gate, so the admin tabs simply don't exist for
+     non-admins. Names not UUIDs everywhere. Left-aligned .col-tabs switched by
+     the scoped JS at the foot (mirrors /me + agent detail). */}}
+<hgroup>
+  <h1 style="margin:0">Costs</h1>
+  <p class="col-me-sub" style="color:var(--pico-muted-color);margin:.1rem 0 0">
+    What the collective spends, and your share of it. Cost is real LLM spend
+    (summed from the usage ledger) — settlement still happens out of band, so
+    this is a true-cost view, not an invoice.
+  </p>
+</hgroup>
+
+{{/* Tab bar — left-aligned; admin tabs (Usage, Distribution) only render for
+     Collective Admins. Order: your own first, then the collective-wide views. */}}
+<div class="tabs w-full" id="costs-tabs">
+<nav role="tablist" aria-label="Cost views">
+  <button type="button" role="tab" id="costs-tab-yours" aria-controls="yours" aria-selected="true" tabindex="0">Your costs</button>
+  {{if .Me.IsCollectiveAdmin}}<button type="button" role="tab" id="costs-tab-usage" aria-controls="usage" aria-selected="false" tabindex="0">Usage</button>{{end}}
+  <button type="button" role="tab" id="costs-tab-collective" aria-controls="collective" aria-selected="false" tabindex="0">Collective</button>
+  {{if .Me.IsCollectiveAdmin}}<button type="button" role="tab" id="costs-tab-distribution" aria-controls="distribution" aria-selected="false" tabindex="0">Distribution</button>{{end}}
+</nav>
+
+{{/* ── TAB: Collective summary (EVERYONE) ────────────────────────────────── */}}
+<div role="tabpanel" id="collective" aria-labelledby="costs-tab-collective" tabindex="-1" hidden>
+  {{if .HasDist}}
+  <div class="col-stats">
+    <article class="card">
+      <section>
+      <h6>Total interactions</h6>
+      <strong>{{.Dist.TotalInteractions}}</strong>
+      </section>
+    </article>
+    <article class="card">
+      <section>
+      <h6>Total billed</h6>
+      <strong>{{printf "%.4f" .Dist.TotalCost}} {{.Dist.Currency}}</strong>
+      </section>
+    </article>
+    <article class="card">
+      <section>
+      <h6>True cost</h6>
+      <strong>{{printf "%.4f" .Dist.TotalTrueCost}} {{.Dist.Currency}}</strong>
+      <p><small>Real vendor spend. Differs from billed when own-key (BYOK) or collective-key usage isn't re-billed.</small></p>
+      </section>
+    </article>
+    <article class="card">
+      <section>
+      <h6>Distribution method</h6>
+      <strong>{{.Dist.Method}}</strong>
+      </section>
+    </article>
+  </div>
+  {{else}}
+  <p class="col-empty">{{.DistNote}}</p>
+  {{end}}
+</div>
+
+{{/* ── TAB: Your costs (EVERYONE) — the default landing tab. ──────────────── */}}
+<div role="tabpanel" id="yours" aria-labelledby="costs-tab-yours" tabindex="-1">
+  <div class="col-stats">
+    <article class="card">
+      <section>
+      <h6>Your interactions</h6>
+      <strong>{{.YourInteractions}}</strong>
+      </section>
+    </article>
+    <article class="card">
+      <section>
+      <h6>Your billed cost</h6>
+      {{if .HasYourCost}}
+        <strong>{{printf "%.4f" .YourCost}} {{if .YourCurrency}}{{.YourCurrency}}{{end}}</strong>
+      {{else}}
+        <strong>—</strong>
+        <p><small>No usage attributed to you yet.</small></p>
+      {{end}}
+      </section>
+    </article>
+    {{if .HasYourCost}}
+    <article class="card">
+      <section>
+      <h6>Your true cost</h6>
+      <strong>{{printf "%.4f" .YourTrueCost}} {{if .YourCurrency}}{{.YourCurrency}}{{end}}</strong>
+      <p><small>What your usage really cost the vendor — including own-key (BYOK) usage you're not billed for.</small></p>
+      </section>
+    </article>
+    {{end}}
+  </div>
+  <p><small>This is your own share. For your interaction-by-interaction detail, see your <a href="/me#costs">personal Costs tab</a>.</small></p>
+</div>
+
+{{/* ── ADMIN TABS: Distribution + Usage ──────────────────────────────────── */}}
+{{if .Me.IsCollectiveAdmin}}
+
+{{/* TAB: Distribution — per-Partner breakdown + read-only policy values. The
+     policy EDITOR lives in Collective admin → Cost policy; this tab only shows
+     the current settings so everyone with cost visibility can see how cost is
+     shared without being able to change it. */}}
+<div role="tabpanel" id="distribution" aria-labelledby="costs-tab-distribution" tabindex="-1" hidden>
+  {{/* Per-Partner breakdown — names not UUIDs (username resolved server-side). */}}
+  <div class="card">
+  <section>
+    <header><strong>Per-Partner breakdown</strong> · who the cost lands on</header>
+    {{if .HasDist}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Partner</th><th>Interactions</th><th>Billed ({{.Dist.Currency}})</th><th>True cost ({{.Dist.Currency}})</th></tr></thead>
+      <tbody>
+        {{range .Dist.Partners}}
+        <tr>
+          <td>{{if .username}}{{.username}}{{else}}<small>a member</small>{{end}}</td>
+          <td>{{.interactions}}</td>
+          <td>{{printf "%.4f" .cost}}</td>
+          <td>{{printf "%.4f" .true_cost}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="4">No usage recorded yet.</td></tr>
+        {{end}}
+      </tbody>
+      <tfoot>
+        <tr><td>Total</td><td>{{.Dist.TotalInteractions}}</td><td>{{printf "%.4f" .Dist.TotalCost}}</td><td>{{printf "%.4f" .Dist.TotalTrueCost}}</td></tr>
+      </tfoot>
+    </table>
+    </div>
+    <p><small>Billed is each Partner's share after per-key-source markups; true cost is the raw vendor spend attributed to them — own-key (BYOK) and collective-key usage shows as true cost but isn't billed.</small></p>
+    {{else}}
+    <p>The per-Partner split isn't available yet — the metering distribution endpoint may not be deployed, or there's no usage to distribute.</p>
+    {{end}}
+  </section>
+  </div>
+
+  {{/* Policy — READ-ONLY here. The editable form lives in Collective admin →
+       Cost policy. Values come from the live distribution so this stays correct
+       without a separate policy fetch. */}}
+  <div class="card">
+  <section>
+    <header><strong>Policy</strong> · how cost is shared</header>
+    <div class="col-stats">
+      <article class="card">
+        <section>
+        <h6>Method</h6>
+        <strong>{{if .Dist.Method}}{{.Dist.Method}}{{else}}—{{end}}</strong>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>Platform-key markup</h6>
+        <strong>{{printf "%.2f×" .Dist.MarkupMultiplier}}</strong>
+        <p><small>1.00× = pass-through cost-sharing; above recovers overhead.</small></p>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>Collective-key markup</h6>
+        <strong>{{printf "%.2f×" .Dist.CollectiveKeyMarkup}}</strong>
+        <p><small>0 = the collective's own-key usage isn't re-billed.</small></p>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>Partner BYOK markup</h6>
+        <strong>{{printf "%.2f×" .Dist.PartnerKeyMarkup}}</strong>
+        <p><small>0 = own-key usage isn't re-billed (you already paid the vendor).</small></p>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>Concierge allocation</h6>
+        <strong>{{if .Dist.ConciergeAllocation}}{{.Dist.ConciergeAllocation}}{{else}}—{{end}}</strong>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>Currency</h6>
+        <strong>{{if .Dist.Currency}}{{.Dist.Currency}}{{else}}—{{end}}</strong>
+        </section>
+      </article>
+    </div>
+    <p><small>Changing how cost is shared is a governance action — edit it in
+      <a href="/admin#cost-policy">Collective admin → Cost policy</a>.</small></p>
+  </section>
+  </div>
+
+  {{/* True LLM cost — real token spend by (vendor, model) from the llm_usage
+       ledger (ADR-0117), distinct from the interaction-count proxy above. */}}
+  <div class="card">
+  <section>
+    <header><strong>True LLM cost</strong> · real token spend by vendor &amp; model · <a href="/admin#models">see the rate card →</a></header>
+    {{if .TrueCost.Has}}
+    <div class="col-stats">
+      <article class="card">
+        <section>
+        <h6>Total cost ({{.TrueCost.Currency}})</h6>
+        <strong>{{printf "%.4f" .TrueCost.TotalCost}}</strong>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>LLM calls</h6>
+        <strong>{{.TrueCost.TotalCalls}}</strong>
+        </section>
+      </article>
+    </div>
+    {{if .TrueCost.Rows}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th>Vendor</th><th>Model</th><th>Calls</th>
+        <th>Input</th><th>Cache&nbsp;write</th><th>Cache&nbsp;read</th><th>Output</th>
+        <th>Cost ({{.TrueCost.Currency}})</th>
+      </tr></thead>
+      <tbody>
+        {{range .TrueCost.Rows}}
+        <tr>
+          <td>{{.Vendor}}</td>
+          <td>{{.Model}}</td>
+          <td>{{.Calls}}</td>
+          <td>{{.InputTokens}}</td>
+          <td>{{.CacheWriteTokens}}</td>
+          <td>{{.CacheReadTokens}}</td>
+          <td>{{.OutputTokens}}</td>
+          <td>{{printf "%.4f" .Cost}}{{if gt .UnpricedCalls 0}} <small data-tooltip="calls with no price-book rate" tabindex="0">({{.UnpricedCalls}} unpriced)</small>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="2">Total</td>
+          <td>{{.TrueCost.TotalCalls}}</td>
+          <td colspan="4"></td>
+          <td>{{printf "%.4f" .TrueCost.TotalCost}}</td>
+        </tr>
+      </tfoot>
+    </table>
+    </div>
+    {{else}}
+    <p>No LLM spend recorded yet.</p>
+    {{end}}
+    <p><small>Real token cost from the metering ledger, priced per model. Visibility
+      only — cost is still shared by the interaction-count policy above (ADR-0117).</small></p>
+    {{else}}
+    <p>{{if .TrueCost.Note}}{{.TrueCost.Note}}{{else}}True LLM cost isn't available yet.{{end}}</p>
+    {{end}}
+  </section>
+  </div>
+
+  {{/* Routing — skills the eval-proven smart-model-routing tier (ADR-0159) has
+       switched to a cheaper model. Served cost is a metered FACT; every saving
+       figure is a labelled PROJECTION, priced against a counterfactual model
+       that never actually served the request — never shown as a bare "saving". */}}
+  <div class="card">
+  <section>
+    <header><strong>Routing</strong> · skills routed to a cheaper eval-proven model (ADR-0159)</header>
+    {{if .RoutingSavings.Has}}
+    {{if .RoutingSavings.BySkill}}
+    <div class="col-stats">
+      <article class="card">
+        <section>
+        <h6>Served cost ({{.RoutingSavings.Currency}})</h6>
+        <strong>{{printf "%.4f" .RoutingSavings.TotalServedCost}}</strong>
+        </section>
+      </article>
+      <article class="card">
+        <section>
+        <h6>Total projected saving ({{.RoutingSavings.Currency}})</h6>
+        <strong>{{printf "%.4f" .RoutingSavings.TotalProjectedSaving}}</strong>
+        </section>
+      </article>
+    </div>
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th>Skill</th><th>Calls</th><th>Served on</th><th>Counterfactual</th>
+        <th>Served cost ({{.RoutingSavings.Currency}})</th>
+        <th>Projected saving ({{.RoutingSavings.Currency}})</th>
+        <th>Evidence</th>
+      </tr></thead>
+      <tbody>
+        {{range .RoutingSavings.BySkill}}
+        <tr>
+          <td>{{.SkillName}}</td>
+          <td>{{.Calls}}</td>
+          <td>{{.ServedVendor}}/{{.ServedModel}}</td>
+          <td>{{.CounterfactualVendor}}/{{.CounterfactualModel}}</td>
+          <td>{{printf "%.4f" .ServedCost}}</td>
+          <td>{{printf "%.4f" .ProjectedSaving}} <small data-tooltip="a projection, not a metered fact — priced against a counterfactual model that never actually served the request; estimator: {{.Estimator}}{{if gt .UnpricedRows 0}}, {{.UnpricedRows}} row(s) excluded (no price-book rate for the counterfactual model){{end}}" tabindex="0">(projected saving)</small></td>
+          <td>{{if .WorkspaceSlug}}<a href="/workspaces/{{.WorkspaceSlug}}/skills/{{.SkillID}}/edit">eval evidence →</a>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="4">Total</td>
+          <td>{{printf "%.4f" .RoutingSavings.TotalServedCost}}</td>
+          <td>{{printf "%.4f" .RoutingSavings.TotalProjectedSaving}} <small data-tooltip="projected saving — a labelled projection, never a bare saving" tabindex="0">(projected saving)</small></td>
+          <td></td>
+        </tr>
+      </tfoot>
+    </table>
+    </div>
+    <p><small>Served cost is metered fact. Projected saving is always a projection — the
+      counterfactual model never actually served the request, so its cost is estimated
+      from real input tokens plus an estimated output-token count (shown per row).</small></p>
+    {{else}}
+    <p>No skills are routed to a cheaper model yet. Routing is opt-in per skill — a
+      skill's own Evals tab surfaces eval-proven routing suggestions once it has one.</p>
+    {{end}}
+    {{else}}
+    <p>{{if .RoutingSavings.Note}}{{.RoutingSavings.Note}}{{else}}Routing savings aren't available yet.{{end}}</p>
+    {{end}}
+  </section>
+  </div>
+</div>
+
+{{/* TAB: Usage — the detailed explorer (former /billing). Name-not-UUID
+     caller/agent pickers, date filters, group-by, htmx live update, CSV. */}}
+<div role="tabpanel" id="usage" aria-labelledby="costs-tab-usage" tabindex="-1" hidden>
+  <div class="card">
+  <section>
+    <p>Itemised usage for the collective. Read-only view over <code>usage_aggregates</code>.</p>
+    <form class="form" hx-get="/costs/data" hx-target="#costs-detail-data" hx-swap="innerHTML" hx-trigger="submit, change from:input,select">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="costs-since">Since</label>
+          <input class="input" id="costs-since" type="date" name="since" value="{{.Detail.Filters.Since}}">
+        </div>
+        <div class="field">
+          <label class="label" for="costs-to">To</label>
+          <input class="input" id="costs-to" type="date" name="to" value="{{.Detail.Filters.To}}">
+        </div>
+        <div class="field">
+          <label class="label" for="costs-caller">Caller</label>
+          <select class="select" id="costs-caller" name="caller">
+            <option value="">— all callers —</option>
+            {{range .Detail.CallerOptions}}<option value="{{.Value}}"{{if eq .Value $.Detail.Filters.Caller}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="costs-agent">Agent</label>
+          <select class="select" id="costs-agent" name="agent">
+            <option value="">— all agents —</option>
+            {{range .Detail.AgentOptions}}<option value="{{.Value}}"{{if eq .Value $.Detail.Filters.Agent}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+        </div>
+      </div>
+      <fieldset>
+        <legend>Group by</legend>
+        <label class="label"><input type="radio" name="group_by" value="agent"  {{if eq .Detail.GroupBy "agent"}}checked{{end}}>   agent</label>
+        <label class="label"><input type="radio" name="group_by" value="caller" {{if eq .Detail.GroupBy "caller"}}checked{{end}}>  caller</label>
+        <label class="label"><input type="radio" name="group_by" value="day"    {{if eq .Detail.GroupBy "day"}}checked{{end}}>     day</label>
+        <label class="label"><input type="radio" name="group_by" value="status" {{if eq .Detail.GroupBy "status"}}checked{{end}}>  status</label>
+        <label class="label"><input type="radio" name="group_by" value=""       {{if eq .Detail.GroupBy ""}}checked{{end}}>        no grouping (granular)</label>
+      </fieldset>
+      <p><button type="submit" class="btn">Apply</button>
+         <a id="download-link" href="/costs/download?group_by={{.Detail.GroupBy}}&since={{.Detail.Filters.Since}}&to={{.Detail.Filters.To}}&caller={{.Detail.Filters.Caller}}&agent={{.Detail.Filters.Agent}}" role="button" class="btn-outline">{{icon "download"}} Download CSV</a></p>
+    </form>
+
+    <div id="costs-detail-data">
+      {{template "costs_detail_data" .}}
+    </div>
+  </section>
+  </div>
+</div>
+{{end}}
+</div>
+{{end}}
+
+{{/* The detailed-usage fragment — names not UUIDs. The grouped tables drop the
+     raw-id column the old /billing showed; the meter rows carry the resolved
+     agent_name / caller_username, which we render directly. */}}
+{{define "costs_detail_data"}}
+{{if .Detail.Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Detail.Error}}</p></section></div>
+{{else}}
+  <div class="grid">
+    <article class="card"><section><strong>Total interactions</strong><br>{{.Detail.TotalCount}}</section></article>
+    <article class="card"><section><strong>OK</strong><br>{{.Detail.OKCount}}</section></article>
+    <article class="card"><section><strong>Denied</strong><br>{{.Detail.Denied}}</section></article>
+    <article class="card"><section><strong>Rows</strong><br>{{len .Detail.Rows}}</section></article>
+  </div>
+
+  {{if .Detail.Rows}}
+  <div class="overflow-x-auto">
+  <table class="table">
+    <caption>Itemised usage</caption>
+    <thead>
+      <tr>
+        {{if eq .Detail.GroupBy "agent"}}
+          <th>Agent</th><th>Interactions</th>
+        {{else if eq .Detail.GroupBy "caller"}}
+          <th>Caller</th><th>Interactions</th>
+        {{else if eq .Detail.GroupBy "day"}}
+          <th>Day</th><th>Interactions</th>
+        {{else if eq .Detail.GroupBy "status"}}
+          <th>Status</th><th>Interactions</th>
+        {{else}}
+          <th>Caller</th><th>Agent</th><th>Day</th><th>Status</th><th>Interactions</th>
+        {{end}}
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Detail.Rows}}
+        <tr>
+          {{if eq $.Detail.GroupBy "agent"}}
+            <td>{{if index . "agent_name"}}{{index . "agent_name"}}{{else}}<small>an agent</small>{{end}}</td><td>{{index . "interaction_count"}}</td>
+          {{else if eq $.Detail.GroupBy "caller"}}
+            <td>{{if index . "caller_username"}}{{index . "caller_username"}}{{else}}<small>a member</small>{{end}}</td><td>{{index . "interaction_count"}}</td>
+          {{else if eq $.Detail.GroupBy "day"}}
+            <td>{{index . "period_day"}}</td><td>{{index . "interaction_count"}}</td>
+          {{else if eq $.Detail.GroupBy "status"}}
+            <td>{{interactionStatusPill (index . "status")}}</td><td>{{index . "interaction_count"}}</td>
+          {{else}}
+            <td>{{if index . "caller_username"}}{{index . "caller_username"}}{{else}}<small>a member</small>{{end}}</td><td>{{if index . "agent_name"}}{{index . "agent_name"}}{{else}}<small>an agent</small>{{end}}</td><td>{{index . "period_day"}}</td><td>{{interactionStatusPill (index . "status")}}</td><td>{{index . "interaction_count"}}</td>
+          {{end}}
+        </tr>
+      {{end}}
+    </tbody>
+    <tfoot>
+      <tr>
+        {{if or (eq .Detail.GroupBy "agent") (eq .Detail.GroupBy "caller") (eq .Detail.GroupBy "day") (eq .Detail.GroupBy "status")}}
+          <td>Total</td><td>{{.Detail.TotalCount}}</td>
+        {{else}}
+          <td colspan="4">Total</td><td>{{.Detail.TotalCount}}</td>
+        {{end}}
+      </tr>
+    </tfoot>
+  </table>
+  </div>
+  {{else}}
+    <section class="empty"><header><h3>No usage data for these filters yet.</h3></header></section>
+  {{end}}
+{{end}}
+{{end}}
+
+{{define "costs.html"}}{{template "base" .}}{{end}}

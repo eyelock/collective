@@ -1,0 +1,224 @@
+package main
+
+import (
+	"math"
+	"strings"
+	"testing"
+)
+
+func approx(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func TestPartnerUsageSQL(t *testing.T) {
+	owner := partnerUsageSQL("agent_owner")
+	if !strings.Contains(owner, "a.owner_partner") || !strings.Contains(owner, "JOIN agents") {
+		t.Errorf("agent_owner query should group by agent owner:\n%s", owner)
+	}
+	for _, m := range []string{"usage_proportional", "even", ""} {
+		caller := partnerUsageSQL(m)
+		if !strings.Contains(caller, "ua.caller_partner") || strings.Contains(caller, "owner_partner") {
+			t.Errorf("method %q should group by caller:\n%s", m, caller)
+		}
+		// ADR-0046: an Associate's usage folds into their introducing Partner.
+		if !strings.Contains(caller, "network_membership") || !strings.Contains(caller, "introducer_partner_id") {
+			t.Errorf("method %q should attribute associate usage to the introducer:\n%s", m, caller)
+		}
+		if !strings.Contains(caller, "'associate'") {
+			t.Errorf("method %q should only fold associate-tier edges:\n%s", m, caller)
+		}
+	}
+}
+
+func TestPartnerCostSQL(t *testing.T) {
+	for _, m := range []string{"agent_owner", "usage_proportional", "even", ""} {
+		q := partnerCostSQL(m)
+		// Every variant sums the ledger's computed_cost split across the three
+		// key_source buckets (ADR-0118/0119) — the true-cost basis, not counts.
+		if !strings.Contains(q, "computed_cost") || strings.Contains(q, "interaction_count") {
+			t.Errorf("method %q must sum computed_cost, not interactions:\n%s", m, q)
+		}
+		for _, src := range []string{"'platform'", "'collective'", "'partner'"} {
+			if !strings.Contains(q, src) {
+				t.Errorf("method %q missing key_source bucket %s:\n%s", m, src, q)
+			}
+		}
+		// computed_cost is NUMERIC → cast to float8 for the wire (pgx numeric trap).
+		if !strings.Contains(q, "::float8") {
+			t.Errorf("method %q must cast computed_cost ::float8:\n%s", m, q)
+		}
+	}
+
+	owner := partnerCostSQL("agent_owner")
+	// agent_owner attributes agent rows to the owner, concierge rows to the caller.
+	if !strings.Contains(owner, "ELSE u.owner_partner END") {
+		t.Errorf("agent_owner must attribute agent rows to owner_partner:\n%s", owner)
+	}
+	for _, m := range []string{"usage_proportional", "even", ""} {
+		caller := partnerCostSQL(m)
+		// Caller attribution with the associate→introducer fold (ADR-0046/0049).
+		if !strings.Contains(caller, "COALESCE(nm.introducer_partner_id, u.caller_partner)") {
+			t.Errorf("method %q should attribute to the caller (folded):\n%s", m, caller)
+		}
+		if !strings.Contains(caller, "'associate'") || !strings.Contains(caller, "network_membership") {
+			t.Errorf("method %q should fold only active associate edges:\n%s", m, caller)
+		}
+	}
+}
+
+// policy helpers keep the compute tests readable.
+func passThrough(method string) distributionPolicy {
+	return distributionPolicy{Method: method, MarkupMultiplier: 1.0, ConciergeAllocation: "even", Currency: "USD"}
+}
+
+func TestComputeDistribution(t *testing.T) {
+	// Two partners, agent-attributable platform-key cost only (the common case).
+	agentRows := func() []partnerCostRow {
+		return []partnerCostRow{
+			{PartnerID: "p1", Username: "kai", AgentPlatform: 0.03},
+			{PartnerID: "p2", Username: "sam", AgentPlatform: 0.02},
+		}
+	}
+	interactions := []partnerCost{
+		{PartnerID: "p1", Username: "kai", Interactions: 3},
+		{PartnerID: "p2", Username: "sam", Interactions: 2},
+	}
+
+	t.Run("usage_proportional bills each Partner their own true cost", func(t *testing.T) {
+		d := computeDistribution(passThrough("usage_proportional"), agentRows(), interactions)
+		if !approx(d.TotalCost, 0.05) || !approx(d.TotalTrueCost, 0.05) {
+			t.Fatalf("totals wrong: billed %v true %v", d.TotalCost, d.TotalTrueCost)
+		}
+		if d.TotalInteractions != 5 {
+			t.Errorf("interactions side should still flow through: %d", d.TotalInteractions)
+		}
+		if !approx(d.Partners[0].Cost, 0.03) || !approx(d.Partners[1].Cost, 0.02) {
+			t.Errorf("per-partner billed wrong: %+v", d.Partners)
+		}
+	})
+
+	t.Run("even splits the total true cost equally", func(t *testing.T) {
+		d := computeDistribution(passThrough("even"), agentRows(), interactions)
+		if !approx(d.TotalCost, 0.05) {
+			t.Fatalf("total billed = %v, want 0.05", d.TotalCost)
+		}
+		for _, p := range d.Partners {
+			if !approx(p.Cost, 0.025) {
+				t.Errorf("even share = %v, want 0.025 (%s)", p.Cost, p.PartnerID)
+			}
+		}
+	})
+
+	t.Run("agent_owner uses each Partner's own attributed cost", func(t *testing.T) {
+		d := computeDistribution(passThrough("agent_owner"), agentRows(), interactions)
+		if !approx(d.Partners[0].Cost, 0.03) || !approx(d.Partners[1].Cost, 0.02) {
+			t.Errorf("owner cost wrong: %+v", d.Partners)
+		}
+	})
+
+	t.Run("markup_multiplier scales the platform bill, not the true cost", func(t *testing.T) {
+		p := passThrough("usage_proportional")
+		p.MarkupMultiplier = 2.0
+		d := computeDistribution(p, agentRows(), interactions)
+		if !approx(d.TotalCost, 0.10) || !approx(d.TotalTrueCost, 0.05) {
+			t.Errorf("markup should double the bill only: billed %v true %v", d.TotalCost, d.TotalTrueCost)
+		}
+		if !approx(d.Partners[0].Cost, 0.06) {
+			t.Errorf("p1 billed = %v, want 0.06", d.Partners[0].Cost)
+		}
+	})
+
+	t.Run("BYOK partner-key cost bills 0 by default but shows as true cost", func(t *testing.T) {
+		rows := []partnerCostRow{{PartnerID: "p1", Username: "kai", AgentPlatform: 0.05, AgentPartner: 0.03}}
+		d := computeDistribution(passThrough("usage_proportional"), rows, nil)
+		// Billed excludes the BYOK row (partner_key_markup 0); true cost includes it.
+		if !approx(d.Partners[0].Cost, 0.05) {
+			t.Errorf("BYOK row must not be billed: billed %v, want 0.05", d.Partners[0].Cost)
+		}
+		if !approx(d.Partners[0].TrueCost, 0.08) {
+			t.Errorf("BYOK row must surface in true cost: %v, want 0.08", d.Partners[0].TrueCost)
+		}
+	})
+
+	t.Run("collective-key cost bills 0 by default but shows as true cost", func(t *testing.T) {
+		rows := []partnerCostRow{{PartnerID: "p1", AgentPlatform: 0.05, AgentCollective: 0.04}}
+		d := computeDistribution(passThrough("usage_proportional"), rows, nil)
+		if !approx(d.Partners[0].Cost, 0.05) || !approx(d.Partners[0].TrueCost, 0.09) {
+			t.Errorf("collective-key default: billed %v (want 0.05) true %v (want 0.09)", d.Partners[0].Cost, d.Partners[0].TrueCost)
+		}
+	})
+
+	t.Run("a collective-key tax is a value change (markup > 0 bills it)", func(t *testing.T) {
+		p := passThrough("usage_proportional")
+		p.CollectiveKeyMarkup = 1.0 // recover collective-key cost fully
+		p.PartnerKeyMarkup = 0.5    // a small fee on BYOK
+		rows := []partnerCostRow{{PartnerID: "p1", AgentPlatform: 0.05, AgentCollective: 0.04, AgentPartner: 0.02}}
+		d := computeDistribution(p, rows, nil)
+		// 0.05*1.0 + 0.04*1.0 + 0.02*0.5 = 0.10
+		if !approx(d.Partners[0].Cost, 0.10) {
+			t.Errorf("taxed bill = %v, want 0.10", d.Partners[0].Cost)
+		}
+		if !approx(d.Partners[0].TrueCost, 0.11) {
+			t.Errorf("true cost unchanged by markup: %v, want 0.11", d.Partners[0].TrueCost)
+		}
+	})
+
+	t.Run("concierge per_caller attributes the discovery row to its caller", func(t *testing.T) {
+		rows := []partnerCostRow{
+			{PartnerID: "p1", ConciergePlatform: 0.10},
+			{PartnerID: "p2"},
+		}
+		p := passThrough("usage_proportional")
+		p.ConciergeAllocation = "per_caller"
+		d := computeDistribution(p, rows, nil)
+		if !approx(d.Partners[0].Cost, 0.10) || !approx(d.Partners[1].Cost, 0) {
+			t.Errorf("per_caller should bill the trigger only: %+v", d.Partners)
+		}
+	})
+
+	t.Run("concierge even spreads the discovery pool across participants", func(t *testing.T) {
+		rows := []partnerCostRow{
+			{PartnerID: "p1", ConciergePlatform: 0.10},
+			{PartnerID: "p2"},
+		}
+		d := computeDistribution(passThrough("usage_proportional"), rows, nil) // even is the default
+		if !approx(d.Partners[0].Cost, 0.05) || !approx(d.Partners[1].Cost, 0.05) {
+			t.Errorf("even concierge pool should split 0.10 → 0.05 each: %+v", d.Partners)
+		}
+	})
+
+	t.Run("method (agent) and concierge dial are independent", func(t *testing.T) {
+		// agent cost proportional to the caller; concierge cost split evenly.
+		rows := []partnerCostRow{
+			{PartnerID: "p1", AgentPlatform: 0.06, ConciergePlatform: 0.10},
+			{PartnerID: "p2", AgentPlatform: 0.02},
+		}
+		d := computeDistribution(passThrough("usage_proportional"), rows, nil)
+		// p1: 0.06 agent + 0.05 concierge-even = 0.11; p2: 0.02 + 0.05 = 0.07.
+		if !approx(d.Partners[0].Cost, 0.11) || !approx(d.Partners[1].Cost, 0.07) {
+			t.Errorf("mixed dials wrong: %+v", d.Partners)
+		}
+	})
+
+	t.Run("interactions-only Partner shows volume with zero cost", func(t *testing.T) {
+		d := computeDistribution(passThrough("usage_proportional"), nil,
+			[]partnerCost{{PartnerID: "p9", Username: "noor", Interactions: 4}})
+		if len(d.Partners) != 1 || d.Partners[0].Interactions != 4 || d.Partners[0].Cost != 0 {
+			t.Errorf("interactions-only partner wrong: %+v", d.Partners)
+		}
+	})
+
+	t.Run("no rows is safe (no divide-by-zero on even)", func(t *testing.T) {
+		d := computeDistribution(passThrough("even"), nil, nil)
+		if d.TotalInteractions != 0 || d.TotalCost != 0 || len(d.Partners) != 0 {
+			t.Errorf("empty distribution wrong: %+v", d)
+		}
+	})
+
+	t.Run("policy fields echo through", func(t *testing.T) {
+		p := distributionPolicy{Method: "even", MarkupMultiplier: 1.2, CollectiveKeyMarkup: 0.3, PartnerKeyMarkup: 0.1, ConciergeAllocation: "per_caller", Currency: "GBP"}
+		d := computeDistribution(p, agentRows(), nil)
+		if d.Method != "even" || d.Currency != "GBP" || !approx(d.MarkupMultiplier, 1.2) ||
+			!approx(d.CollectiveKeyMarkup, 0.3) || !approx(d.PartnerKeyMarkup, 0.1) || d.ConciergeAllocation != "per_caller" {
+			t.Errorf("policy echo wrong: %+v", d)
+		}
+	})
+}

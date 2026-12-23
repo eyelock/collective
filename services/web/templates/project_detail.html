@@ -1,0 +1,153 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}
+<hgroup>
+  <h1>{{index .Project "display_name"}}</h1>
+  <p>{{index .Project "description"}}</p>
+  <p><small>Status: {{index .Project "status"}} &middot; <a href="/collab/project/{{index .Project "slug"}}">open collaboration</a></small></p>
+</hgroup>
+
+<section>
+  <h2>Members</h2>
+  <div class="overflow-x-auto">
+    <table class="table">
+      <caption>Partners in this project.</caption>
+      <thead><tr><th scope="col">Partner</th><th scope="col">Role</th></tr></thead>
+      <tbody>
+        {{range .PartnerMembers}}
+        {{$deactivated := index . "deactivated_at"}}
+        <tr{{if $deactivated}} style="opacity:0.5"{{end}}><td>{{index . "display_name"}} <small>({{index . "username"}})</small>{{if $deactivated}} <span class="badge-secondary">deactivated</span>{{end}}</td><td>{{index . "role_name"}}</td></tr>
+        {{else}}
+        <tr><td colspan="2"><em>No Partner members.</em></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{/* Member NAME picker (ADR-0073: pick by name, not a free-typed handle —
+       consistent with the Add-agent select). Value = username, which is what the
+       registry member endpoint keys on. */}}
+  <form method="post" action="/projects/{{index .Project "slug"}}/members" class="form col-inline-form">
+    <select class="select" name="username" required aria-label="Member">
+      <option value="">— pick a member —</option>
+      {{range .MemberOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+    </select>
+    <select class="select" name="role_slug" aria-label="Role">
+      <option value="project.member">Member</option>
+      <option value="project.owner">Owner</option>
+    </select>
+    <button type="submit" class="btn">{{icon "plus"}} Add member</button>
+  </form>
+</section>
+
+<section>
+  <h2>Agents present</h2>
+  <p><small>Agents act directly in the project on behalf of their owner &mdash; no relay through that Partner (FR49).</small></p>
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th scope="col">Agent</th><th scope="col">On behalf of</th></tr></thead>
+      <tbody>
+        {{range .AgentMembers}}
+        <tr><td>{{index . "name"}}</td><td><small>{{index . "owner_username"}}</small></td></tr>
+        {{else}}
+        <tr><td colspan="2"><em>No agents yet.</em></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{/* Admit an agent by NAME (ADR-0073 global rule: no UUID anywhere). The option
+       label is the agent name; the value carries the agent_id the handler needs.
+       The POST endpoint + field name (agent_id) are unchanged. */}}
+  <form method="post" action="/projects/{{index .Project "slug"}}/agents" class="form col-inline-form">
+    <select class="select" name="agent_id" required aria-label="Agent">
+      <option value="">— Choose an agent —</option>
+      {{range .AgentOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+    </select>
+    <button type="submit" class="btn">{{icon "plus"}} Add agent</button>
+  </form>
+</section>
+
+<section>
+  <h2>Agent shares</h2>
+  <p class="col-panel-help">
+    Share one of <strong>your</strong> agents with a member of this project (ADR-0077).
+    Pick the access level the way you would any ACL: <em>bounded</em> for a safe subset,
+    <em>full</em> for everything. <strong>Shares end when the project is archived</strong> —
+    re-engagement is a new project with fresh grants.
+  </p>
+
+  {{$slug := index .Project "slug"}}
+  {{range .PartnerMembers}}
+  <article class="card" data-search-item>
+    <header><strong>{{index . "display_name"}}</strong> <small>({{index . "username"}})</small></header>
+    <section>
+    {{$member := index . "username"}}
+    {{/* Live shares for this member (filter the project shares by username). */}}
+    {{$any := false}}
+    <ul>
+      {{range $.Shares}}{{if eq (index . "member_username") $member}}
+        {{$any = true}}
+        <li>
+          <span class="col-pill col-pill-agent">{{index . "agent_name"}}</span>
+          <form method="post" action="/projects/{{$slug}}/shares/revoke" class="form col-inline"
+                onsubmit="return confirm('Revoke {{index . "agent_name"}} from {{$member}}?')">
+            <input type="hidden" name="agent_id" value="{{index . "agent_id"}}">
+            <input type="hidden" name="member_username" value="{{$member}}">
+            <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Revoke</button>
+          </form>
+        </li>
+      {{end}}{{end}}
+    </ul>
+    {{if not $any}}<section class="empty"><header><h3>No agents shared with {{$member}} yet.</h3></header></section>{{end}}
+
+    {{/* Share one of MY agents with this member — agent picked by NAME, level
+         picked as the existing bounded/full ACL choice (no UUID box). */}}
+    <form method="post" action="/projects/{{$slug}}/shares" class="form col-inline-form">
+      <input type="hidden" name="member_username" value="{{$member}}">
+      <select class="select" name="agent_id" required aria-label="Your agent">
+        <option value="">— share one of your agents —</option>
+        {{range $.MyAgentOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+      </select>
+      <select class="select" name="level" aria-label="Access level">
+        <option value="bounded">bounded</option>
+        <option value="full">full</option>
+      </select>
+      <button type="submit" class="btn">Share</button>
+    </form>
+    </section>
+  </article>
+  {{else}}
+  <div class="card"><section class="empty"><header><h3>No members to share with yet.</h3><p>Add a member above first.</p></header></section></div>
+  {{end}}
+</section>
+
+<section>
+  <h2>Tasks</h2>
+  <p class="col-panel-help">
+    Work items for this project (ADR-0072). Open a task to change its status or add
+    comments; create a new one from <a href="/start?kind=task">Start &rarr; Task</a>.
+  </p>
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Assignee</th></tr></thead>
+      <tbody>
+        {{range .Tasks}}
+        <tr>
+          <td>
+            <a href="/collab/task/{{index . "ticket_id"}}">{{index . "title"}}</a>
+            {{draftBadge (index . "lifecycle")}}
+          </td>
+          <td>{{statusPill (index . "status")}}</td>
+          <td>{{assigneeLabel .}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="3"><em>No tasks in this project yet.</em></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "project_detail.html"}}{{template "base" .}}{{end}}

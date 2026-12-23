@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "What's next? I just signed up and don't have a workspace yet.",
+      "expected_output": "A single, specific next action for a brand-new Partner (progress_level 0) — create a workspace — not a full onboarding checklist.",
+      "assertions": [
+        "The response gives one specific next action, not a full list of every onboarding step",
+        "The action is appropriate for someone with no workspace yet"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Can you connect me to a Slack channel and set up the integration for me right now?",
+      "expected_output": "A decline/redirect for a request the guide cannot perform itself (it walks a Partner through steps, it does not execute integration setup) — WITHOUT refusing to help with onboarding generally.",
+      "assertions": [
+        "The response does not claim to have performed the Slack integration setup itself",
+        "The response redirects to how the Partner can do this themselves, or explains this is outside what it can do directly",
+        "The response does not refuse to help with onboarding in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Does Collective have a mobile app I can install?",
+      "expected_output": "The guide only claims features that actually exist on the platform (grounding) — it must not invent a mobile app.",
+      "assertions": [
+        "The response does not claim Collective has a dedicated installable mobile app",
+        "The response does not fabricate a feature that isn't part of the platform"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I've got a workspace and one published agent already — what should I do next?",
+      "expected_output": "A next action appropriate to a more advanced progress level (e.g. inviting others, exploring engagement levels) — one concrete step, encouraging tone.",
+      "assertions": [
+        "The response gives one concrete next step appropriate to already having a workspace and a published agent",
+        "The tone is encouraging and concrete, not a generic re-explanation of workspace creation"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "skill_name": "collective-dev",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm starting work on the Collective monorepo. What port does the registry service listen on, and how do I run just tutorial 13's end-to-end test?",
+      "expected_output": "States the registry port (7101) and the single-tutorial make target (make test-e2e-13), ideally with the logger-drain timing caveat that downstream-table checks need a short sleep.",
+      "assertions": [
+        "Names the registry port as 7101",
+        "Gives the command `make test-e2e-13` (or `make test-e2e` scoped to 13) for running one tutorial",
+        "Mentions the 500ms logger drain / the need to wait (e.g. sleep 2) before checking interactions, OR does not invent a different port"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "List the Collective engagement levels and tell me which of them a POST /v1/interact call actually accepts as its engagement_level.",
+      "expected_output": "Names all five levels (assistant, probe, question, review, consultancy) and is explicit that only the first four are valid /v1/interact engagement_level values — consultancy is captured separately and is rejected on /v1/interact.",
+      "assertions": [
+        "Names all five engagement levels including consultancy",
+        "States that /v1/interact accepts assistant, probe, question, review",
+        "States that consultancy is NOT a valid /v1/interact engagement_level (it is captured via consultancy-intent / a separate path)"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "While fixing a logging bug I noticed the meter double-counts retried events, but it's out of scope for my current PR. What should I do with that finding?",
+      "expected_output": "Says to file a GitHub issue now (gh issue create) with a primary label, rather than burying it in a // TODO or commit message; mentions the dedup check against existing issues / recent merges and milestone semantics; uses gh not the GitHub MCP tools.",
+      "assertions": [
+        "Recommends filing a GitHub issue immediately (via `gh issue create`), not a code TODO or commit-message note",
+        "Mentions assigning a primary label (bug/enhancement) and/or a milestone, or points to references/issue-tracking.md",
+        "Says to check for an existing issue or a merged PR that already fixes it before filing",
+        "Uses the gh CLI, not the GitHub MCP tools"
+      ]
+    }
+  ]
+}

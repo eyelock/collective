@@ -1,0 +1,148 @@
+{{/* ── Shared ACL editor defines ───────────────────────────────────────────
+     Used by agent_detail.html (a partner's agent) AND admin_agent_detail.html
+     (a collective agent, ADR-0094/0095). Like every templates/partials/*.html
+     file, these are parsed into every page's template set, so pages and the
+     htmx fragment endpoints can render them by name. */}}
+
+{{define "acl_row"}}
+  <div class="col-acl-row">
+    <select class="select" name="subject" aria-label="ACL subject">
+      <option value="" {{if not .Subject}}selected{{end}} disabled>— who —</option>
+      <option value="open" {{if eq .Subject "open"}}selected{{end}}>open · anyone authenticated</option>
+      <option value="collective" {{if eq .Subject "collective"}}selected{{end}}>collective · every member</option>
+      {{range .Members}}
+        <option value="{{index . "username"}}" {{if eq $.Subject (index . "username")}}selected{{end}}>{{index . "username"}}</option>
+      {{end}}
+      {{if and .Subject (ne .Subject "open") (ne .Subject "collective")}}
+        {{$known := false}}{{range .Members}}{{if eq (index . "username") $.Subject}}{{$known = true}}{{end}}{{end}}
+        {{if not $known}}<option value="{{.Subject}}" selected>{{.Subject}}</option>{{end}}
+      {{end}}
+    </select>
+    <select class="select" name="level" aria-label="ACL level">
+      <option value="full"    {{if eq .Level "full"}}selected{{end}}>full</option>
+      <option value="bounded" {{if eq .Level "bounded"}}selected{{end}}>bounded</option>
+      <option value="denied"  {{if eq .Level "denied"}}selected{{end}}>denied</option>
+    </select>
+    <button type="button" class="btn-sm-ghost" onclick="this.closest('.col-acl-row').remove(); previewACLs();" aria-label="Remove">{{icon "x"}}</button>
+  </div>
+{{end}}
+
+{{define "fragment_acl_panels"}}
+  {{if .Error}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <section><p>{{.Error}}</p></section>
+  </div>
+  {{end}}
+  <div class="card">
+  <section>
+    <h3>Current ACLs <span class="badge-secondary col-count">{{len .ACLs}}</span></h3>
+    {{if .ACLs}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Subject</th><th>Level</th></tr></thead>
+        <tbody>
+          {{range .ACLs}}
+            <tr><td><code>{{index . "subject"}}</code></td><td><span class="col-level-{{index . "level"}}">{{index . "level"}}</span></td></tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else}}
+      <section class="empty"><header><h3>No ACL rows — fail-closed; only the owner override applies.</h3></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Effective access</h3>
+    <p class="col-panel-help">For every Partner in this collective, what level they'd get and which rule produced it.</p>
+    <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Partner</th><th>Level</th><th>Reason</th></tr></thead>
+      <tbody>
+        {{range .Effective}}
+          <tr>
+            <td><code>{{index . "username"}}</code></td>
+            <td><span class="col-level-{{index . "level"}}">{{index . "level"}}</span></td>
+            <td><small>{{index . "reason"}}</small></td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Change history <span class="badge-secondary col-count">{{len .History}}</span></h3>
+    {{if .History}}
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>When</th><th>By</th><th>Reason</th><th>Before → After</th></tr></thead>
+        <tbody>
+          {{range .History}}
+            <tr>
+              <td><small>{{index . "changed_at"}}</small></td>
+              <td><code>{{index . "changed_by_username"}}</code></td>
+              <td><small>{{if index . "reason"}}{{index . "reason"}}{{else}}<em>(no reason)</em>{{end}}</small></td>
+              <td><small><code>{{acls (index . "before_snapshot")}}</code> &nbsp;→&nbsp; <code>{{acls (index . "after_snapshot")}}</code></small></td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    {{else}}
+      <section class="empty"><header><h3>No changes yet.</h3></header></section>
+    {{end}}
+  </section>
+  </div>
+{{end}}
+
+{{define "fragment_preview"}}
+  {{if .Rows}}
+    <div class="overflow-x-auto">
+    <table class="table">
+      <caption>Proposed access changes by partner</caption>
+      <thead><tr><th>Partner</th><th>Before</th><th></th><th>After</th><th>Reason after</th></tr></thead>
+      <tbody>
+        {{range .Rows}}
+          <tr class="{{if index . "changed"}}col-diff-changed{{end}}">
+            <td><code>{{index . "username"}}</code></td>
+            <td><span class="col-level-{{index . "before_level"}}">{{index . "before_level"}}</span></td>
+            <td>{{if index . "changed"}}→{{end}}</td>
+            <td><span class="col-level-{{index . "after_level"}}">{{index . "after_level"}}</span></td>
+            <td><small>{{index . "after_reason"}}</small></td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+  {{else}}
+    <section class="empty"><header><h3>No partners would be affected.</h3></header></section>
+  {{end}}
+{{end}}
+
+{{define "fragment_access_test"}}
+  <div class="alert {{if index . "allowed"}}alert-success{{else}}alert-destructive{{end}}" role="status">
+    {{if index . "allowed"}}{{icon "success"}}{{else}}{{icon "error"}}{{end}}
+    <section>
+      <p><strong>{{if index . "allowed"}}ALLOWED{{else}}DENIED{{end}}</strong>
+         — level: <span class="col-level-{{index . "level"}}">{{index . "level"}}</span>
+         &nbsp; reason: <code>{{index . "reason"}}</code></p>
+      <details>
+        <summary><small>Decision path</small></summary>
+        <ol>
+          {{range index . "path"}}
+            <li><strong>{{index . "step"}}</strong>
+                — {{if index . "matched"}}<em>matched</em>{{else}}<em>no match</em>{{end}}
+                &nbsp;<small>{{index . "detail"}}</small></li>
+          {{end}}
+        </ol>
+      </details>
+    </section>
+  </div>
+{{end}}
+

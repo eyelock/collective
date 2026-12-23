@@ -1,0 +1,34 @@
+# Local acceptance overlay for a CHANNEL (ADR-0163 S2).
+#
+# Layered on compose.channel.yml for the local two-channel run only — never on
+# the box (the box fronts app services with Caddy, Phase B; it publishes no app
+# ports). Publishes each app service's port on the host so the acceptance run
+# can probe both channels' gateways directly.
+#
+# Applied to BOTH channel projects. The two channels don't collide because the
+# published host ports come from each channel's OWN env-file *_HOST_PORT values
+# (env.prod-channel uses 7100/7101/…, env.edge-channel uses 8100/8101/…). Same
+# overlay file, different env-file → different host ports. This is why the two
+# channels are env-differentiated rather than two separate compose files.
+services:
+  registry:
+    ports:
+      - "${REGISTRY_HOST_PORT:?set in the channel env-file}:7101"
+  gateway:
+    ports:
+      - "${GATEWAY_HOST_PORT:?set in the channel env-file}:7100"
+  meter:
+    ports:
+      - "${METER_HOST_PORT:?set in the channel env-file}:7300"
+  notifier:
+    ports:
+      - "${NOTIFIER_HOST_PORT:?set in the channel env-file}:7400"
+  collective-mcp:
+    ports:
+      - "${MCP_HOST_PORT:?set in the channel env-file}:7201"
+  concierge:
+    ports:
+      - "${CONCIERGE_HOST_PORT:?set in the channel env-file}:7200"
+  web:
+    ports:
+      - "${WEB_HOST_PORT:?set in the channel env-file}:7500"

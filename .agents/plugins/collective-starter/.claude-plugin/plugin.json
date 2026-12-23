@@ -1,0 +1,28 @@
+{
+  "name": "collective-starter",
+  "version": "0.1.0",
+  "description": "the collective's starter agents + the skills they compose — a checkout-able Claude Code harness, and the seed for a collective's owned workspace.",
+  "author": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock"
+  },
+  "homepage": "https://github.com/eyelock/collective",
+  "repository": "https://github.com/eyelock/collective",
+  "license": "Apache-2.0",
+  "keywords": ["collective", "eyelock", "starter", "agents", "skills"],
+
+  "skills": [
+    "./skills/collectives-voice-and-tone/",
+    "./skills/collectives-helping-method/",
+    "./skills/collectives-music-taste/",
+    "./skills/collectives-engineering-philosophy/"
+  ],
+
+  "agents": [
+    "./agents/pick-me-some-music.md",
+    "./agents/the-fixer.md",
+    "./agents/say-it-better.md",
+    "./agents/foundation-first.md",
+    "./agents/start-here.md"
+  ]
+}

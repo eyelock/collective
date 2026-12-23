@@ -1,0 +1,189 @@
+{{define "content"}}
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p><p><a href="/admin#agents-collective">← back to the admin console</a></p></section></div>
+{{else}}
+  {{/* Header — the same silhouette as the workspace agent page, minus the
+       workspace-only affordances (engage/reviews/publications don't apply to
+       a collective agent). */}}
+  <hgroup style="margin-bottom:0.5rem">
+    <h1>
+      <code>{{index .Agent "name"}}</code>
+      {{if index .Agent "is_template"}}&nbsp;<mark>template</mark>{{end}}
+    </h1>
+    <p>
+      <span class="col-classification">{{index .Agent "classification"}}</span>
+      &nbsp;·&nbsp; Owned by the <strong>collective</strong> (ADR-0094)
+      &nbsp;·&nbsp; <a href="/admin#agents-collective">← back to the admin console</a>
+    </p>
+  </hgroup>
+  {{if index .Agent "description"}}
+    <div class="col-mddesc" style="margin-bottom:1.5rem">{{markdown (index .Agent "description")}}</div>
+  {{end}}
+
+  {{if index .Agent "is_template"}}
+  <div class="card" style="margin-bottom:1rem">
+  <section>
+    <p>This agent is a <strong>template</strong> (ADR-0095): every new partner's workspace receives a
+       copy of it at creation. Edits here change what <strong>future</strong> partners get —
+       existing copies are never touched (no sync, by decision).</p>
+  </section>
+  </div>
+  {{end}}
+
+  {{/* IsCollectiveAdmin is a DISPLAY HINT only (ADR-0091): the registry
+       enforces agent:manage_collective on every write below. Non-admins get
+       the read-only view. */}}
+  {{if .Me.IsCollectiveAdmin}}
+
+  <div class="card">
+  <section>
+    <h3>Description</h3>
+    <form class="form" action="/admin/agents/{{.AgentID}}/description" method="post">
+      <div class="field">
+        <label class="label" for="description">What this agent is for</label>
+        <textarea class="textarea" id="description" name="description" rows="3" data-rich>{{index .Agent "description"}}</textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save description</button>
+    </form>
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>System prompt</h3>
+    <p class="col-panel-help">
+      The instructions sent to the model on every interaction with this agent.
+      Changing this takes effect immediately for all new interactions{{if index .Agent "is_template"}} — and
+      becomes the prompt every future partner's copy starts from{{end}}.
+    </p>
+    <form class="form" action="/admin/agents/{{.AgentID}}/system_prompt" method="post">
+      <div class="field">
+        <label class="label" for="system_prompt">System prompt</label>
+        <textarea class="textarea" id="system_prompt" name="system_prompt" rows="8" data-rich>{{index .Agent "system_prompt"}}</textarea>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save system prompt</button>
+    </form>
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Runtime</h3>
+    {{$rt := index .Agent "runtime_url"}}
+    {{if $rt}}
+      <p>This agent is <strong>partner-hosted</strong> — the gateway dispatches its interactions to the runtime below (ADR-0038):</p>
+      <p><code>{{$rt}}</code></p>
+    {{else}}
+      <p>This agent is <strong>platform-hosted</strong> — interactions run on the Collective's own invocation path.</p>
+    {{end}}
+    <form class="form" action="/admin/agents/{{.AgentID}}/runtime" method="post">
+      <div class="field">
+        <label class="label" for="runtime_url">Hosted runtime URL</label>
+        <input class="input" type="url" id="runtime_url" name="runtime_url" value="{{$rt}}" placeholder="https://runtime.example/agents/x">
+      </div>
+      <p class="col-panel-help">Leave it empty to revert to platform-hosted.</p>
+      <button type="submit" class="btn">{{icon "check"}} Save runtime</button>
+    </form>
+  </section>
+  </div>
+
+  {{/* The shared ACL editor — same defines the workspace agent page uses. */}}
+  <div id="acl-panels">
+    {{template "fragment_acl_panels" (dict "AgentID" .AgentID "ACLs" .ACLs "Effective" .Effective "History" .History)}}
+  </div>
+
+  <div class="card">
+  <section>
+    <h3>Edit ACLs</h3>
+    <p class="col-panel-help">
+      Atomic replace — submit the full set you want. Each row is one ACL: pick
+      <strong>who</strong> (a collective member by name, <code>open</code> for anyone, or
+      <code>collective</code> for every member) and <strong>what</strong> they get
+      (<code>full</code>, <code>bounded</code>, <code>denied</code>).
+      A reason is optional but stored in the audit log.
+    </p>
+    <form class="form" id="acl-form"
+          hx-put="/admin/agents/{{.AgentID}}/acls"
+          hx-target="#acl-panels"
+          hx-swap="innerHTML"
+          hx-vals='{"_unused":"true"}'>
+      <div id="acl-rows">
+        {{range .ACLs}}
+          {{template "acl_row" (dict "Subject" (index . "subject_display") "Level" (index . "level") "Members" $.Members)}}
+        {{end}}
+      </div>
+      <button type="button" class="btn-outline" onclick="document.getElementById('acl-rows').insertAdjacentHTML('beforeend', document.getElementById('acl-row-template').innerHTML); previewACLs();">{{icon "plus"}} + Add row</button>
+      <div class="field">
+        <label class="label" for="reason" style="margin-top:0.8rem">Reason (optional)</label>
+        <input class="input" type="text" id="reason" name="reason" placeholder="e.g. opening the template demo to everyone">
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save ACLs</button>
+    </form>
+    <template id="acl-row-template">
+      {{template "acl_row" (dict "Subject" "" "Level" "full" "Members" .Members)}}
+    </template>
+    <h4 style="margin-top:1.5rem">Preview</h4>
+    <div id="acl-preview" class="col-panel-help" aria-live="polite">Edit a row to see what would change.</div>
+  </section>
+  </div>
+
+  <section class="col-panel col-danger-zone">
+    <h3>Withdraw this agent</h3>
+    <p class="col-panel-help">
+      Withdrawing removes this collective agent from active service immediately.
+      {{if index .Agent "is_template"}}Withdrawing a template stops FUTURE partners receiving a copy —
+      every existing copy stays untouched (it belongs to its partner).{{end}}
+      <strong>This action cannot be undone.</strong>
+    </p>
+    <form class="form" action="/admin/agents/{{.AgentID}}/withdraw" method="post"
+          onsubmit="return confirm('Withdraw {{index .Agent "name"}}? This cannot be undone.');">
+      <button type="submit" class="btn-destructive">{{icon "ban"}} Withdraw agent</button>
+    </form>
+  </section>
+
+  <script>
+  // ACL preview — same flow as the workspace agent page, on the admin routes.
+  function previewACLs() {
+    const form = document.getElementById('acl-form');
+    if (!form) return;
+    const fd = new FormData(form);
+    const params = new URLSearchParams();
+    for (const [k, v] of fd.entries()) {
+      if (k === '_unused' || k === 'reason') continue;
+      params.append(k, v);
+    }
+    fetch('/admin/agents/{{.AgentID}}/acls/preview', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: params.toString(),
+    }).then(r => r.text()).then(html => {
+      const el = document.getElementById('acl-preview');
+      if (el) el.innerHTML = html;
+    });
+  }
+  document.addEventListener('change', e => {
+    if (e.target.closest('#acl-form') && !e.target.matches('[name=reason]')) previewACLs();
+  });
+  document.addEventListener('input', e => {
+    if (e.target.closest('#acl-form') && e.target.matches('[name=subject]')) previewACLs();
+  });
+  </script>
+
+  {{else}}
+
+  <div class="card">
+  <section>
+    <h3>System prompt</h3>
+    <pre style="white-space:pre-wrap">{{index .Agent "system_prompt"}}</pre>
+    <p class="col-panel-help">Managing a collective agent needs the Collective Admin role.</p>
+  </section>
+  </div>
+  <div id="acl-panels">
+    {{template "fragment_acl_panels" (dict "AgentID" .AgentID "ACLs" .ACLs "Effective" .Effective "History" .History)}}
+  </div>
+
+  {{end}}
+{{end}}
+{{end}}
+
+{{define "admin_agent_detail.html"}}{{template "base" .}}{{end}}

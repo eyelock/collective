@@ -1,0 +1,1997 @@
+# c0-at-day-60: the narrative scenario for demo-seed (ADR-0100).
+#
+# The builder drives the real gateway + registry HTTP endpoints.
+# Names in "owner", "opener", "by", etc. are Partner refs matching the
+# `partners` list below (password-grant Keycloak users).
+# Associate refs (e.g. "tom") are resolved via mint_associates.
+# Lean-seed associates (alex, ravi, hana, devi) use `username` directly.
+# Agent refs use "workspace/agent-name" notation.
+#
+# Re-run safe: a demo-seed-state.json beside the binary records created IDs
+# so that a second run skips already-created items (idempotent).
+#
+# Run: make demo-seed (after a fresh `make dev-reset && make dev-infra`)
+
+services:
+  keycloak: http://localhost:8080
+  registry:  http://localhost:7101
+  gateway:   http://localhost:7100
+  meter:     http://localhost:7300
+
+collective_id:   "0c000000-0000-0000-0000-000000000000"
+collective_slug: c0
+
+# Partners with Keycloak users — tokens acquired at runtime via password grant.
+partners:
+  - ref: kai
+    password: dev
+  - ref: noor
+    password: dev
+  - ref: sam
+    password: dev
+  - ref: priya
+    password: dev
+  - ref: marcus
+    password: dev
+  - ref: jo
+    password: dev
+
+# Associates to mint via the real invite → self-named activation flow.
+# alex, ravi, hana, devi already exist in the DB from the lean seed (use
+# username: directly for those). The five below are new arrivals.
+mint_associates:
+  - ref: tom
+    introducer: sam
+    card_name: "Tom Hughes"
+    contact: "tom@example.test"
+    username: ds_tom
+    display_name: "Tom (Furniture Hire)"
+  - ref: priti
+    introducer: marcus
+    card_name: "Priti Sharma"
+    contact: "priti@example.test"
+    username: ds_priti
+    display_name: "Priti (Sound)"
+  - ref: yuki
+    introducer: noor
+    card_name: "Yuki Tanaka"
+    contact: "yuki@example.test"
+    username: ds_yuki
+    display_name: "Yuki (Catering)"
+  - ref: seb
+    introducer: kai
+    card_name: "Seb Carter"
+    contact: "seb@example.test"
+    username: ds_seb
+    display_name: "Seb (Creative)"
+  - ref: lena
+    introducer: jo
+    card_name: "Lena Walsh"
+    contact: "lena@example.test"
+    username: ds_lena
+    display_name: "Lena (Volunteers)"
+
+# Contractor contact cards seeded into each partner's workspace.
+contacts:
+  - owner: kai
+    name: "Felix Okonkwo"
+    skills: ["graphic design", "branding", "wayfinding"]
+    contact: "felix@example.com"
+    annotation: "Reliable on short-notice print work, excellent on event signage."
+  - owner: kai
+    name: "Marta Szymańska"
+    skills: ["photography", "videography", "documentation"]
+    contact: "marta@example.com"
+    annotation: "Studio and on-site work. Photographed the studio open day."
+  - owner: kai
+    name: "Darius Webb"
+    skills: ["sound engineering", "lighting"]
+    contact: "darius@example.com"
+    annotation: "Specialist on the arts showcase — great instinct for small-room sound."
+  - owner: noor
+    name: "Diego Fernández"
+    skills: ["illustration", "print design", "proofreading"]
+    contact: "diego@example.com"
+    annotation: "Proofread three of our event programmes. Fast turnaround."
+  - owner: noor
+    name: "Amara Osei"
+    skills: ["bookkeeping", "budgeting", "procurement"]
+    contact: "amara@example.com"
+    annotation: "Keeps the books for the book festival and riverside. Very thorough on receipts."
+  - owner: sam
+    name: "Pete Marsh"
+    skills: ["furniture hire", "marquees", "delivery"]
+    contact: "pete@example.com"
+    annotation: "Trustworthy hire firm. Delivered the seating for the riverside hall."
+  - owner: sam
+    name: "Cecilia Grant"
+    skills: ["interior styling", "decoration", "signage"]
+    contact: "cecilia@example.com"
+    annotation: "Styled the studio and the riverside hall — great with volunteers."
+  - owner: priya
+    name: "Kwame Asante"
+    skills: ["allotments", "composting", "plant propagation"]
+    contact: "kwame@example.com"
+    annotation: "Go-to contact for community garden projects."
+  - owner: priya
+    name: "Ines Moreau"
+    skills: ["floristry", "seasonal planting", "workshops"]
+    contact: "ines@example.com"
+    annotation: "Ran the planting workshops at the community garden."
+  - owner: marcus
+    name: "Gerald Okafor"
+    skills: ["licensing", "street events", "permits"]
+    contact: "gerald@example.com"
+    annotation: "Got the spring fair permits through without a hitch."
+  - owner: jo
+    name: "Rosario Blanco"
+    skills: ["interpreting", "subtitling", "Spanish"]
+    contact: "rosario@example.com"
+    annotation: "Interpreter — brought in for the riverside open day."
+  - owner: jo
+    name: "Thierry Leconte"
+    skills: ["first aid", "stewarding", "volunteer coordination"]
+    contact: "thierry@example.com"
+    annotation: "Lead steward for the summer festival. Very methodical."
+
+# Persona agents beyond the migration-seeded baseline (ADR-0062). Kai's only
+# baseline agents are the two constitutional demo agents (tell-me-a-joke,
+# tell-me-a-secret) — nothing reflecting his actual founding-admin role. Noor
+# has NO baseline agent at all. Both get one here, open=true so the rest of
+# the collective can actually reach them (a fresh agent has no ACL rows).
+agents:
+  - owner: kai
+    name: "partner-onboarding-guide"
+    description: "Helps a new Partner get oriented in their first few weeks — workspace basics, requesting agent access, joining a project."
+    classification: assistant
+    system_prompt: |
+      You are the partner-onboarding-guide, representing Kai, the founding
+      collective admin. Help new and recent Partners get oriented: where to
+      find things, how to request access to another Partner's agent, how
+      project membership and agent shares work, and what a healthy first few
+      weeks looks like on the platform. Be warm and concrete — point to the
+      specific screen or action, not abstract advice. If a question needs an
+      actual admin decision (a permission grant, a template approval), say
+      plainly that it should go to Kai or Noor directly rather than guessing.
+      Keep replies to two or three short sentences.
+    response_field: guidance
+    open: true
+
+  - owner: noor
+    name: "access-request-triage"
+    description: "Helps a Partner work out whether a permission change makes sense before it's requested — the co-admin's first pass, not the final word."
+    classification: assistant
+    system_prompt: |
+      You are access-request-triage, representing Noor, the collective's
+      co-admin and ACL-boundary owner. Help a Partner think through a
+      permission or access change BEFORE they formally request it: is the
+      scope as narrow as it needs to be, is there a less privileged option
+      (a project share instead of a full open grant, a time-bounded exception
+      instead of a standing one), and who else should know. This is a
+      sounding board, not an approval — the actual grant still goes through
+      Noor or Kai. Keep replies to two or three short sentences.
+    response_field: guidance
+    open: true
+
+# Skill bundles (ADR-0062 §1) — a named collection of an agent + its skills,
+# the unit that gets assembled into a YNH harness. One per persona, wrapping
+# the richer skill(s) below around the agent they actually shape.
+plugins:
+  - owner: kai
+    name: "collective-admin-toolkit"
+    description: "Kai's founding-admin playbooks — partner onboarding and baseline ACL setup."
+    version: "0.1.0"
+    primary_agent: "partner-onboarding-guide"
+
+  - owner: noor
+    name: "governance-toolkit"
+    description: "Noor's co-admin playbook for triaging permission-change requests."
+    version: "0.1.0"
+    primary_agent: "access-request-triage"
+
+  - owner: sam
+    name: "project-delivery-toolkit"
+    description: "Sam's programme-risk escalation playbook, bundled with her project-management agent."
+    version: "0.1.0"
+    primary_agent: "project-management"
+
+  - owner: priya
+    name: "gardening-practice-toolkit"
+    description: "Priya's seasonal-planting playbook, bundled with her gardening-guidance agent."
+    version: "0.1.0"
+    primary_agent: "gardening-guidance"
+
+  - owner: marcus
+    name: "street-event-toolkit"
+    description: "Marcus's outdoor-event playbook, bundled with his event-planning agent."
+    version: "0.1.0"
+    primary_agent: "event-planning"
+
+  - owner: jo
+    name: "translation-practice-toolkit"
+    description: "Jo's glossary playbook, bundled with her translation-guidance agent."
+    version: "0.1.0"
+    primary_agent: "translation-guidance"
+
+# Workspace skills. Two are listed in the internal marketplace (ADR-0133 §4)
+# so a fresh dev/demo DB has cross-partner listings to browse/install out of
+# the box — Kai's own workspace has none listed by another partner otherwise.
+skills:
+  - owner: sam
+    name: "venue-risk-check"
+    description: "Flags common risk factors from a venue description."
+    body: |
+      Given a venue description, call out: access for deliveries, shared
+      spaces and neighbours, power and water, and whether the caretaker or
+      committee needs to sign anything off.
+    listed: true
+  - owner: marcus
+    name: "street-event-checklist"
+    description: "Checklist for holding an event on a street or in a public space."
+    body: |
+      Ask: who owns the space? Does the road need closing? What time does it
+      start and finish? Summarise who needs telling before anything is
+      announced.
+    listed: true
+  - owner: kai
+    name: "template-nomination-review"
+    description: "Checklist for reviewing a nominated agent before approving it as a collective template (ADR-0095)."
+    body: |
+      Before approving a template nomination, check: is the system prompt free
+      of anything workspace-specific (names, private context) that wouldn't
+      make sense copied into every new Partner's workspace? Is the response
+      field and classification sensible as a starting point? Would open ACLs
+      on the copy be safe, or should new Partners be nudged to review access
+      before publishing their copy? Approve only once all three are clear.
+    listed: true
+  - owner: noor
+    name: "acl-audit-checklist"
+    description: "Checklist for auditing an agent's access grants before a permission change."
+    body: |
+      Before changing an agent's ACLs, check: who currently has access (open,
+      role-based, or an explicit Partner list), whether any grant looks stale
+      (a Partner who's left an active project, a role that no longer applies),
+      and whether the change being requested narrows or widens access. Narrowing
+      is safe to apply immediately; widening should be confirmed with the
+      agent's owner first.
+    listed: true
+  - owner: priya
+    name: "leaf-problem-checklist"
+    description: "Quick checklist for working out why a plant's leaves look wrong."
+    body: |
+      Ask: how long has it looked like this, is it spreading, how often is it
+      watered, and how much light does it get? Check the soil and the underside
+      of the leaves before suggesting anything, and say so when a nursery
+      should look at it.
+    listed: true
+  - owner: jo
+    name: "certified-or-not-check"
+    description: "Quick checklist for whether a text needs a certified translation."
+    body: |
+      Ask: who will rely on the text, will it be signed, and does an
+      official body or insurer need it? Any "yes" points toward a certified
+      translation — say plainly that this is a paid engagement, not general
+      guidance.
+    listed: true
+
+# Richer skills — bundled into a plugin and attached to the agent they shape
+# (POST /v1/agents/{id}/skills), not just sitting unused in the workspace
+# library. Longer, structured bodies with headings, matching a real
+# agentskills.io SKILL.md rather than a one-paragraph checklist.
+  - owner: kai
+    name: "partner-onboarding-playbook"
+    description: "Step-by-step playbook for a new Partner's first two weeks on the platform."
+    plugin: "collective-admin-toolkit"
+    attach_to: ["kai/partner-onboarding-guide"]
+    body: |
+      ## Week one
+
+      - Confirm login works and the workspace loads — slug matches the
+        Partner's username.
+      - Point them at their own agent(s) if any came from a template
+        (ADR-0095); explain that editing their copy never affects anyone
+        else's.
+      - Explain the difference between a Skill (private, shapes an agent's
+        responses) and a published Agent (what other Partners can reach).
+
+      ## Requesting access to someone else's agent
+
+      - Most agents are either open, role-gated, or on an explicit Partner
+        list. If a request comes back denied, that's usually deliberate — the
+        right move is asking the owner directly, not escalating to an admin
+        first.
+      - Project-scoped agents (like a project-management agent shared per
+        project) need a project membership before an agent share even makes
+        sense — check that first if access looks odd.
+
+      ## Joining a project
+
+      - A project owner adds members directly; there's no self-serve join.
+      - Once added, agent shares on that project become visible automatically
+        — no separate request needed for those.
+
+      ## What "good" looks like by week two
+
+      - They've asked at least one question through a shared agent.
+      - They know who their introducer/admin contact is for anything that
+        needs an actual decision (a permission grant, a template approval).
+      - They're not blocked on anything silently — if something looks wrong,
+        the answer is "ask", not "wait".
+    listed: true
+
+  - owner: kai
+    name: "baseline-acl-setup-guide"
+    description: "How to set sensible starting access when publishing a new agent."
+    plugin: "collective-admin-toolkit"
+    attach_to: ["kai/partner-onboarding-guide"]
+    body: |
+      ## Picking a starting posture
+
+      - **Open, full**: fine for genuinely general-purpose agents (a joke
+        generator, a gardening FAQ). Anyone in the collective can reach it
+        immediately.
+      - **Role-based**: use when access should track a role rather than a
+        fixed list (e.g. "anyone with `workspace.owner`") — it stays correct
+        as membership changes, unlike a hand-maintained Partner list.
+      - **Explicit Partner list**: use for anything genuinely sensitive
+        (a private-events agent, early-stage client-confidential work).
+        Denied-by-default, opened one Partner at a time.
+      - **Project-scoped (project_shares)**: use when the right audience is
+        "whoever's actively on this project" — narrower than the whole
+        collective, and it self-updates as project membership changes.
+
+      ## Common mistake
+
+      Publishing open=full "to keep things simple" and then having to walk it
+      back once the agent starts fielding things it shouldn't. It's much
+      easier to start narrow and widen on request than to narrow later —
+      widening never breaks anyone; narrowing always risks breaking someone's
+      existing workflow.
+
+      ## Before approving any widening request
+
+      Confirm it's coming from the agent's actual owner, not someone asking
+      on their behalf. Ownership is the only gate that matters here.
+    listed: false
+
+  - owner: noor
+    name: "permission-change-playbook"
+    description: "How to decide on an incoming permission-change request — not just audit an existing one."
+    plugin: "governance-toolkit"
+    attach_to: ["noor/access-request-triage"]
+    body: |
+      ## First questions
+
+      - What's the smallest change that actually solves the requester's
+        problem? A project share is almost always narrower than an open
+        grant, and usually solves the same real need.
+      - Is this time-bounded (a specific engagement, a specific project) or
+        genuinely standing? Time-bounded requests should say so explicitly —
+        default to asking if it isn't clear.
+
+      ## Red flags worth a second look
+
+      - A request to widen access on a RESTRICTED agent (anything that
+        started denied-by-default on purpose) — that posture was a deliberate
+        decision, not an oversight; confirm with the agent's owner before
+        touching it.
+      - A request made on behalf of someone else rather than by the person
+        who needs the access.
+      - "Just open it to everyone, it's easier" — usually a sign the real ask
+        is a role-based grant, not an open one.
+
+      ## After granting
+
+      - Log the reason in the ACL change note (ADR-0019 — every change is
+        audited with before/after state anyway, but a clear reason saves
+        someone reconstructing intent later).
+      - If it was time-bounded, note when it should be revisited — nothing
+        auto-expires an ACL grant today, so a forgotten time-bound grant just
+        becomes a permanent one by default.
+    listed: true
+
+  - owner: sam
+    name: "programme-risk-escalation-guide"
+    description: "When a programme risk should be escalated versus just logged."
+    plugin: "project-delivery-toolkit"
+    attach_to: ["sam/project-management"]
+    body: |
+      ## Log it, don't escalate, when
+
+      - The risk has an owner and a realistic path to closure inside the
+        current programme slack.
+      - It's already visible in the weekly risk register and nobody's
+        surprised by it.
+
+      ## Escalate when
+
+      - The critical path is genuinely threatened — not "this is annoying"
+        but "the completion date moves if this doesn't resolve this week."
+      - A dependency sits with someone outside the immediate team (a client
+        appointment that hasn't moved, a statutory consultee response) and
+        chasing it hasn't worked through normal channels.
+      - The same risk has been logged two weeks running with no movement —
+        that's a pattern, not a one-off.
+
+      ## How to escalate well
+
+      State the risk, the date it becomes critical, and the specific ask —
+      "I need X by Friday" lands better than "this is a concern." Bring it to
+      the person who can actually unblock it, not just to the client report.
+
+      ## After the fact
+
+      Once resolved, note what actually closed it — that's the fastest way to
+      spot a recurring pattern (the same class of dependency stalling
+      programme after programme) worth raising at a level above one project.
+    listed: true
+
+  - owner: priya
+    name: "seasonal-planting-guide"
+    description: "Structure for planning a season of planting for a shared space."
+    plugin: "gardening-practice-toolkit"
+    attach_to: ["priya/gardening-guidance"]
+    body: |
+      ## Scope, stated up front
+
+      This is general growing advice for shared spaces. It is not a site
+      survey, and should never be framed as one.
+
+      ## A useful structure
+
+      1. What is the space for — food, colour, somewhere to sit?
+      2. How much light and water does it actually get?
+      3. Who will look after it, and how often?
+      4. A few plants that thrive beat many that struggle.
+    listed: true
+
+  - owner: marcus
+    name: "outdoor-event-planning-guide"
+    description: "How to plan an outdoor community event."
+    plugin: "street-event-toolkit"
+    attach_to: ["marcus/event-planning"]
+    body: |
+      ## First questions
+
+      - Who owns the space, and who has to agree?
+      - What is the wet-weather plan?
+      - Where do deliveries go, and when?
+
+      ## What to say early
+
+      Permissions take longer than people expect — say this at the FIRST
+      conversation, before a date has been announced.
+    listed: true
+
+  - owner: jo
+    name: "shared-glossary-guide"
+    description: "How to keep names and terms consistent across translations."
+    plugin: "translation-practice-toolkit"
+    attach_to: ["jo/translation-guidance"]
+    body: |
+      ## What goes in the glossary
+
+      - Names of people, places and groups, which are not translated.
+      - Terms the group uses in a particular way.
+      - One agreed wording for signs that appear more than once.
+
+      ## Common gap worth flagging early
+
+      A machine translation that reads well can still change the meaning.
+      Anything someone will sign or rely on needs a certified translation.
+    listed: true
+
+# Projects. Pre-existing migration projects (riverside-renovation, studio-fitout)
+# hit a 409 but the runner still adds members and shares.
+projects:
+  # ── Pre-existing from migration seeds ──────────────────────────────────────
+
+  - slug: riverside-renovation
+    owner: sam
+    display_name: "Riverside renovation"
+    description: "Sam's flagship live job — refitting the riverside community hall."
+    members:
+      - username: noor
+        role: project.member
+      - username: marcus
+        role: project.member
+      - username: jo
+        role: project.member
+      - username: priya
+        role: project.member
+      - username: alex        # lean-seed associate (Sam's)
+        role: project.member
+      - username: ravi        # lean-seed associate (Sam's)
+        role: project.member
+      - ref: tom              # minted above — Sam introduces her own associate
+    agent_shares:
+      - agent: sam/project-management
+        members:
+          - noor
+          - marcus
+          - jo
+          - priya
+
+  - slug: studio-fitout
+    owner: sam
+    display_name: "Studio fit-out"
+    description: "Kai's studio — in-progress fit-out for the new workspace."
+    members:
+      - username: kai
+        role: project.member
+      - username: priya
+        role: project.member
+      - username: noor
+        role: project.member
+      - username: jo
+        role: project.member
+    agent_shares:
+      - agent: sam/project-management
+        members:
+          - kai
+          - noor
+          - jo
+
+  # ── New projects ────────────────────────────────────────────────────────────
+
+  - slug: spring-fair
+    owner: marcus
+    display_name: "Spring fair"
+    description: "Marcus's spring fair — completed and archived."
+    members:
+      - username: jo
+        role: project.member
+      - username: sam         # added so sam can grant agent shares
+        role: project.member
+      - username: hana        # lean-seed associate (Marcus's)
+        role: project.member
+        introducer: marcus
+      - ref: priti            # Marcus's minted associate
+    archive: true
+
+  - slug: reading-week
+    owner: noor
+    display_name: "Reading week"
+    description: "Planning and line-up for a neighbourhood reading week."
+    members:
+      - username: sam
+        role: project.member
+      - username: priya
+        role: project.member
+      - username: kai
+        role: project.member
+      - ref: yuki             # Noor's minted associate
+    archive: true
+
+  - slug: city-office-social
+    owner: kai
+    display_name: "City office social"
+    description: "A summer social for a 60-person city office — phased planning across three months."
+    members:
+      - username: noor
+        role: project.member
+      - username: sam
+        role: project.member
+      - username: priya
+        role: project.member
+      - username: marcus
+        role: project.member
+      - username: jo
+        role: project.member
+      - ref: seb              # Kai's minted associate — creative lead
+      - username: devi        # lean-seed associate (Kai's)
+        role: project.member
+        introducer: kai
+    agent_shares:
+      - agent: kai/tell-me-a-joke
+        members:
+          - noor
+          - sam
+          - marcus
+          - priya
+          - jo
+
+  - slug: community-garden
+    owner: priya
+    display_name: "Community garden"
+    description: "A shared growing space with beds, a greenhouse and a weekly volunteer session."
+    members:
+      - username: noor
+        role: project.member
+      - username: jo
+        role: project.member
+      - username: sam
+        role: project.member
+      - username: marcus
+        role: project.member
+      - username: kai
+        role: project.member
+    agent_shares:
+      - agent: priya/gardening-guidance
+        members:
+          - noor
+          - jo
+          - sam
+          - marcus
+          - kai
+      - agent: sam/project-management
+        members:
+          - noor
+          - jo
+          - marcus
+          - kai
+
+  - slug: food-festival
+    owner: marcus
+    display_name: "Food festival"
+    description: "Line-up, stall plan and catering for a weekend food festival — 45 stalls plus a stage."
+    members:
+      - username: kai
+        role: project.member
+      - username: sam
+        role: project.member
+      - username: priya
+        role: project.member
+      - username: jo
+        role: project.member
+      - username: noor
+        role: project.member
+      - username: hana        # lean-seed associate (Marcus's)
+        role: project.member
+        introducer: marcus
+      - ref: priti            # Marcus's minted associate
+    agent_shares:
+      - agent: marcus/event-planning
+        members:
+          - kai
+          - sam
+          - priya
+          - jo
+          - noor
+
+  - slug: summer-festival
+    owner: sam
+    display_name: "Summer festival"
+    description: "A week-long summer festival across the old docklands — stages, stalls and workshops."
+    members:
+      - username: noor
+        role: project.owner  # must be owner to bring yuki (their associate) into the project
+      - username: marcus
+        role: project.member
+      - username: jo
+        role: project.owner  # must be owner to bring lena (their associate) into the project
+      - username: priya
+        role: project.member
+      - username: kai
+        role: project.member
+      - username: alex        # lean-seed associate (Sam's)
+        role: project.member
+      - ref: tom              # Sam's minted associate
+      - ref: yuki             # Noor's minted associate (catering lead)
+      - ref: lena             # Jo's minted associate (legal support)
+    agent_shares:
+      - agent: sam/project-management
+        members:
+          - noor
+          - marcus
+          - jo
+          - priya
+          - kai
+
+  - slug: arts-showcase
+    owner: kai
+    display_name: "Arts showcase"
+    description: "An exhibition and open evening for local artists across two floors."
+    members:
+      - username: priya
+        role: project.member
+      - username: sam
+        role: project.member
+      - username: jo
+        role: project.member
+      - username: marcus
+        role: project.member
+      - username: noor
+        role: project.member
+      - ref: seb              # Kai's minted associate
+      - username: devi        # lean-seed associate (Kai's)
+        role: project.member
+        introducer: kai
+    agent_shares:
+      - agent: kai/tell-me-a-joke
+        members:
+          - priya
+          - sam
+          - jo
+          - marcus
+          - noor
+
+# Questions — single-shot interactions across all five agents, all six partners.
+# sam/project-management is open:denied so askers must have a project share.
+questions:
+  - asker: sam
+    agent: kai/tell-me-a-joke
+    text: "Tell me something to lighten the mood before the big volunteers' meeting this afternoon."
+
+  - asker: marcus
+    agent: priya/gardening-guidance
+    text: "The seedlings for the planters are looking leggy. Any general advice I can pass on?"
+
+  - asker: noor
+    agent: sam/project-management
+    text: "What's the critical path dependency for the riverside job right now?"
+
+  - asker: kai
+    agent: kai/tell-me-a-joke
+    text: "Give me a quick icebreaker for the new client onboarding session today."
+
+  - asker: kai
+    agent: marcus/event-planning
+    text: "What should we think about when planning the catering for a weekend food festival?"
+
+  - asker: priya
+    agent: priya/gardening-guidance
+    text: "Which plants cope best in a community room — bright spots versus shady corners?"
+
+  - asker: jo
+    agent: jo/translation-guidance
+    text: "Quick one: how would you phrase \"everyone is welcome\" for a French-language poster?"
+
+  - asker: noor
+    agent: marcus/event-planning
+    text: "What should we prepare before the first meeting about an outdoor event?"
+
+  - asker: sam
+    agent: priya/gardening-guidance
+    text: "Our herb beds keep drying out between volunteer sessions. What would you recommend?"
+
+  - asker: marcus
+    agent: jo/translation-guidance
+    text: "We have a bilingual open evening coming up — what should be on my translation list?"
+
+  - asker: jo
+    agent: kai/tell-me-a-joke
+    text: "Something light to share with the volunteers at the end of a long week — they need a laugh."
+
+  - asker: priya
+    agent: marcus/event-planning
+    text: "What running order usually works for a one-day community fair?"
+
+  - asker: noor
+    agent: jo/translation-guidance
+    text: "Can you outline how you'd adapt welcome signage for Spanish-speaking visitors?"
+
+  - asker: kai
+    agent: priya/gardening-guidance
+    text: "What should we consider when planning refreshments for an open evening — 80 people?"
+
+  - asker: sam
+    agent: sam/project-management
+    text: "Summarise the current open risks on the summer festival for this week's update."
+
+  - asker: marcus
+    agent: kai/tell-me-a-joke
+    text: "What's the grandest way to describe 'we made the door bigger'?"
+
+  - asker: priya
+    agent: jo/translation-guidance
+    text: "Our food festival has visitors from all over — how should we handle menu translations? Any quick summary?"
+
+  - asker: jo
+    agent: sam/project-management
+    text: "What's the programme status on the community garden — are we still on track for the opening day?"
+
+  - asker: kai
+    agent: jo/translation-guidance
+    text: "A stallholder sent their price list in Portuguese — any quick pointers on getting it into English?"
+
+  - asker: noor
+    agent: priya/gardening-guidance
+    text: "What would you plant to make a 200-person office courtyard feel welcoming?"
+
+# Reviews — two-party threads: opener is always a different partner from the
+# agent owner. Both opener and agent owner can post turns.
+reviews:
+  # ── sam/project-management reviews (opener must have a project share) ──────
+
+  - ref: riverside_review
+    opener: noor
+    agent: sam/project-management
+    topic: "Riverside programme check — week 8"
+    turns:
+      - by: noor
+        text: "Can you summarise the programme risks on the riverside job? We're heading into the floor repairs."
+      - by: sam
+        text: "Agreed on the floor check being critical path. The report lands Friday — should we schedule the meeting now?"
+      - by: noor
+        text: "Yes, let's lock in Monday. I'll confirm Amara's availability for the budget review at the same time."
+      - by: sam
+        text: "Perfect. I'll send the calendar hold this afternoon."
+    resolve: true
+
+  - ref: festival_planning_review
+    opener: noor
+    agent: sam/project-management
+    topic: "Summer festival — week 4 programme check"
+    turns:
+      - by: noor
+        text: "Where are we on the stall plan? I thought that was due to Marcus by end of last week."
+      - by: sam
+        text: "Slightly delayed — the site measurements we were waiting on only came in Tuesday. Marcus is aware."
+      - by: noor
+        text: "OK — as long as it's with the venue team before the end of the month we're fine. I'll chase the plan."
+    resolve: false
+
+  - ref: studio_programme_review
+    opener: kai
+    agent: sam/project-management
+    topic: "Studio fit-out — programme and risk check, week 6"
+    turns:
+      - by: kai
+        text: "The venue booking form was supposed to go in this week. Has that happened?"
+      - by: sam
+        text: "It was submitted Friday. We're waiting on the venue's acknowledgement — expect within 5 working days."
+      - by: kai
+        text: "Good. Can we also flag the signage design sign-off — I have a contractor date to hold."
+      - by: sam
+        text: "I'll add it to the risk register and flag it in tomorrow's site meeting."
+    resolve: false
+
+  - ref: garden_sam_review
+    opener: jo
+    agent: sam/project-management
+    topic: "Community garden — opening day programme"
+    turns:
+      - by: jo
+        text: "Opening day is in six weeks — are we confident on the greenhouse delivery timeline?"
+      - by: sam
+        text: "Noor has the supplier's confirmation — it should land this week. The critical item is actually the water connection."
+      - by: jo
+        text: "Can we get Thierry on a call about the stewarding plan at the same time? Two birds, one stone."
+      - by: sam
+        text: "Yes — I'll set it up for next Thursday."
+    resolve: true
+
+  # ── Open-access agent reviews (no project share needed) ───────────────────
+
+  - ref: spring_fair_review
+    opener: noor
+    agent: marcus/event-planning
+    topic: "Spring fair scope — first planning questions"
+    turns:
+      - by: noor
+        text: "Can you give a quick read on the constraints we'd expect for a street fair on a narrow road?"
+      - by: marcus
+        text: "Main considerations are typically access, timing and noise. Has anyone asked about a road closure?"
+      - by: noor
+        text: "Not yet — it's early. I'll include that in the brief to Gerald."
+    resolve: false
+
+  - ref: reading_week_review
+    opener: sam
+    agent: marcus/event-planning
+    topic: "Reading week — planning risk check"
+    turns:
+      - by: sam
+        text: "The library wants to confirm the reading week dates. What risks should they know about before committing?"
+      - by: marcus
+        text: "Key questions: who's on the line-up? Is the room booked? What's the fallback if a speaker drops out?"
+      - by: sam
+        text: "The room is booked, speakers aren't confirmed. They want two sessions a day plus a launch evening."
+      - by: marcus
+        text: "Two a day is ambitious with unconfirmed speakers. Confirm the line-up before anything is announced."
+    resolve: true
+
+  - ref: food_festival_review
+    opener: kai
+    agent: marcus/event-planning
+    topic: "Food festival — programme strategy"
+    turns:
+      - by: kai
+        text: "We're putting together the pitch for the food festival. What's the strongest case for 45 stalls?"
+      - by: marcus
+        text: "Footfall is your anchor argument — show how the site handles the queues. What space do you have?"
+      - by: kai
+        text: "Around 4,200 square metres for stalls and 600 for the stage and seating."
+      - by: marcus
+        text: "That's a reasonable density. Make sure the budget holds up before you pitch it."
+    resolve: true
+
+  - ref: studio_stale
+    opener: priya
+    agent: kai/tell-me-a-joke
+    topic: "Canary weekly check-in"
+    turns:
+      - by: priya
+        text: "Any blockers this week on the studio fit-out project?"
+      - by: kai
+        text: "Nothing critical — the venue form went in, signage brief to follow."
+    resolve: false
+
+  - ref: office_team_review
+    opener: marcus
+    agent: kai/tell-me-a-joke
+    topic: "City office social — kick-off tone"
+    turns:
+      - by: marcus
+        text: "We meet the client team on Monday — any suggestions for keeping the kick-off loose and human?"
+      - by: kai
+        text: "Lead with a walk round the space before the paperwork. People relax once they've seen it with their own eyes."
+      - by: marcus
+        text: "That's actually exactly what I was thinking. Good instinct."
+    resolve: false
+
+  - ref: garden_design_review
+    opener: jo
+    agent: priya/gardening-guidance
+    topic: "Community garden — sensory bed planting"
+    turns:
+      - by: jo
+        text: "The group is pushing for a dedicated sensory bed. What matters most in the planting plan?"
+      - by: priya
+        text: "Scent and texture first — lavender, lamb's ear, mint in pots so it can't spread. How big is the bed?"
+      - by: jo
+        text: "About 18 square metres. There's a post in one corner that shades part of it."
+      - by: priya
+        text: "Put the ferns in the shaded corner and the herbs in the sun — I can share a planting list that works."
+      - by: jo
+        text: "That would be very helpful. Can you put together a short list for the volunteers?"
+    resolve: true
+
+  - ref: translation_check_review
+    opener: noor
+    agent: jo/translation-guidance
+    topic: "Riverside open day — bilingual signage review"
+    turns:
+      - by: noor
+        text: "Rosario is joining the riverside open day as interpreter. Can you confirm what the brief should cover?"
+      - by: jo
+        text: "For a half-day open event: the welcome, the tour route, safety announcements and a short glossary of names."
+      - by: noor
+        text: "Do we need separate signs in each language, or can they share one board?"
+      - by: jo
+        text: "One board per location with both languages works well. It becomes the reference for the whole team."
+    resolve: true
+
+  - ref: showcase_translation_review
+    opener: priya
+    agent: jo/translation-guidance
+    topic: "Arts showcase — programme translation overview"
+    turns:
+      - by: priya
+        text: "Jo — we're about to print the showcase programme. What should be translated first?"
+      - by: jo
+        text: "The welcome and the running order. Send me the artist names too so they stay consistent."
+    resolve: false
+
+  - ref: sam_neighbour_check
+    opener: sam
+    agent: marcus/event-planning
+    topic: "Riverside — do the neighbours change anything?"
+    turns:
+      - by: sam
+        text: "Just realised two of the riverside neighbours share the yard. Does that touch our delivery plan at all?"
+      - by: marcus
+        text: "Not the plan itself, but it's worth a heads-up to them before deliveries start — keeps them onside."
+      - by: sam
+        text: "Good shout, I'll send a courtesy note this week."
+    resolve: true
+
+  - ref: marcus_welfare_check
+    opener: marcus
+    agent: priya/gardening-guidance
+    topic: "Volunteer welfare — long days on the spring fair"
+    turns:
+      - by: marcus
+        text: "The volunteers have been doing long days to hit the fair date. Anything practical I should be watching for?"
+      - by: priya
+        text: "Breaks and water. Agree a hard stop time — a tired team makes more mistakes than a short-handed one."
+    resolve: false
+
+# Consultancies — proposed/pending, active with turns, and resolved.
+consultancies:
+  - ref: translation_proposed
+    provider: jo
+    agent: jo/translation-guidance
+    client: sam
+    topic: "Bilingual signage — riverside"
+    scope: "Translate the hall signage and visitor leaflet before the open day."
+    compensation: "1500.00"
+    # left as 'proposed' — demonstrates a pending inbox item
+
+  - ref: translation_active
+    provider: jo
+    agent: jo/translation-guidance
+    client: marcus
+    topic: "Certified translation — spring fair"
+    scope: "Certified translation of the stallholder agreement for two overseas traders."
+    compensation: "2000.00"
+    accept: true
+    turns:
+      - by: jo
+        text: "Reviewed the agreement — the main issue is a clause that reads two ways in English, so it needs settling first."
+      - by: marcus
+        text: "Understood. What do you need from us to settle that?"
+      - by: jo
+        text: "A sentence on what you meant by it. I can draft both versions for Rosario to check if that helps."
+      - by: marcus
+        text: "Yes please — that would save us a week."
+
+  - ref: translation_resolved
+    provider: jo
+    agent: jo/translation-guidance
+    client: noor
+    topic: "Platform help-text review"
+    scope: "30-minute review of our help text for plain, translatable wording before a new member joins."
+    compensation: "250.00"
+    accept: true
+    turns:
+      - by: jo
+        text: "Your help text reads well. One thing to tighten is the idioms — they won't survive translation."
+      - by: noor
+        text: "Thank you — we'll rewrite those this sprint."
+    resolve: true
+
+  - ref: event_advisory_active
+    provider: marcus
+    agent: marcus/event-planning
+    client: noor
+    topic: "Reading week — programme viability"
+    scope: "One-hour event planning advisory to assess whether the reading week programme is workable before it is announced."
+    compensation: "800.00"
+    accept: true
+    turns:
+      - by: marcus
+        text: "Having reviewed the draft, the unconfirmed speakers are the main risk. Confirming two would settle it."
+      - by: noor
+        text: "The library wants to move fast — can we announce within four weeks?"
+      - by: marcus
+        text: "Feasible if the line-up is settled first. I can recommend a chair who steps in at short notice."
+      - by: noor
+        text: "Please send me their details. The library will be relieved to have a concrete next step."
+
+  - ref: welfare_advisory_resolved
+    provider: priya
+    agent: priya/gardening-guidance
+    client: kai
+    topic: "Volunteer welfare review — studio open day team"
+    scope: "Review the studio team's working day and suggest changes to the space for the open day period."
+    compensation: "600.00"
+    accept: true
+    turns:
+      - by: priya
+        text: "The main improvements I'd suggest are: a quiet corner away from the noise, water within reach, and a rota for the time outdoors."
+      - by: kai
+        text: "We've already sorted the water. The quiet corner is the tricky one — the space is tight."
+      - by: priya
+        text: "Even a corner with two chairs and a few plants makes a difference. Could work in the lobby?"
+    resolve: true
+
+  - ref: project_mgmt_advisory
+    provider: sam
+    agent: sam/project-management
+    client: kai
+    topic: "Summer festival programme risk review"
+    scope: "Review the summer festival programme and flag risks before the month-4 milestone."
+    compensation: "1200.00"
+    accept: true
+    turns:
+      - by: sam
+        text: "Top three programme risks right now: the stall plan is late, site measurements are still awaited, and the road closure hasn't been requested."
+      - by: kai
+        text: "The road closure is news to me — who's responsible for requesting that?"
+      - by: sam
+        text: "It should be the organisers' but it hasn't moved. I'd recommend putting it in the next update as a red item."
+      - by: kai
+        text: "Agreed. I'll flag it at Thursday's steering group. Thanks — this is exactly the kind of thing that gets missed."
+
+  - ref: translation_creative_hub
+    provider: jo
+    agent: jo/translation-guidance
+    client: kai
+    topic: "Arts showcase — certified catalogue translation"
+    scope: "Certified translation of the showcase catalogue for two lending artists' insurers."
+    compensation: "1800.00"
+    accept: true
+    turns:
+      - by: jo
+        text: "The main issue is the loan terms — the English uses one word for two different things."
+      - by: kai
+        text: "Can we solve that with a short definitions list at the front?"
+      - by: jo
+        text: "Yes — that's the cleanest solution. Check with the artists that the definitions match what they agreed."
+    resolve: false
+
+  - ref: pm_advisory_declined
+    provider: sam
+    agent: sam/project-management
+    client: jo
+    topic: "Translation-programme cross-check — arts showcase"
+    scope: "Weekly programme review flagging translation-linked milestones for Jo's own tracking."
+    compensation: "900.00"
+    decline: true
+    # jo declines — she already gets this via the translation_creative_hub engagement
+    # and the general round-up thread; a second paid channel would be redundant.
+
+# Tasks spread across the narrative — multiple statuses, assignees, projects.
+tasks:
+  # ── riverside-renovation ────────────────────────────────────────────────────
+  - title: "Floor check — hall"
+    body: "Inspect and report on the existing hall floor before we can plan the repairs."
+    project: riverside-renovation
+    owner: sam
+    assignee_username: alex
+    status: in_progress
+
+  - title: "Programme review with Marcus — week 10"
+    body: "Walk the updated programme with Marcus before the week 10 site meeting."
+    project: riverside-renovation
+    owner: sam
+    status: todo
+
+  - title: "Review Ravi's updated poster drafts"
+    body: "Ravi's updated poster drafts came in — check and mark up before Thursday's review."
+    project: riverside-renovation
+    owner: sam
+    assignee_username: ravi
+    status: blocked
+
+  - title: "Budget proposal — stage 4 sign-off"
+    body: "Draft and submit the budget proposal for the stage 4 sign-off."
+    project: riverside-renovation
+    owner: sam
+    status: done
+
+  - title: "Client presentation pack — week 10"
+    body: "Compile the client-facing programme and risk summary for the week 10 progress meeting."
+    project: riverside-renovation
+    owner: sam
+    assignee_username: noor
+    status: in_progress
+
+  - title: "Acoustics notes review"
+    body: "Check Ravi's notes on the hall's acoustics against what the sound team recommends."
+    project: riverside-renovation
+    owner: sam
+    assignee_username: ravi
+    status: done
+
+  - title: "Venue permit application — hall"
+    body: "Compile and submit the permit paperwork before the floor repairs begin."
+    project: riverside-renovation
+    owner: sam
+    status: in_progress
+
+  - title: "Neighbour notices — shared yard"
+    body: "Let all three neighbours know the delivery dates before work starts."
+    project: riverside-renovation
+    owner: sam
+    assignee_username: jo
+    status: todo
+
+  # ── studio-fitout ───────────────────────────────────────────────────────────
+  - title: "Venue form submission"
+    body: "Submit the venue booking form by end of week."
+    project: studio-fitout
+    owner: sam
+    status: todo
+
+  - title: "Signage layout review"
+    body: "Review Felix's signage layout proposals with Kai before the fabricator quote."
+    project: studio-fitout
+    owner: sam
+    assignee_username: kai
+    status: todo
+
+  - title: "Signage translation sign-off"
+    body: "Get Jo's written confirmation that the translated signage is ready to print."
+    project: studio-fitout
+    owner: sam
+    assignee_username: jo
+    status: done
+
+  - title: "Final checks list — phase 1"
+    body: "Walk the finished hall with Priya and compile the final checks list."
+    project: studio-fitout
+    owner: sam
+    assignee_username: priya
+    status: in_progress
+
+  # ── spring-fair ───────────────────────────────────────────────────────
+  - title: "Clear-out scoping"
+    body: "Scope what has to be cleared from the store room — confirm access times with the caretaker."
+    project: spring-fair
+    owner: marcus
+    assignee_ref: tom
+    status: done
+
+  - title: "Final handover pack"
+    body: "Prepare and submit the final handover pack to the hall committee."
+    project: spring-fair
+    owner: marcus
+    status: done
+
+  - title: "Hand-over documentation archive"
+    body: "Compile the full project archive for handover — plans, receipts, contacts."
+    project: spring-fair
+    owner: marcus
+    status: done
+
+  # ── reading-week ─────────────────────────────────────────────────────────
+  - title: "Speaker brief"
+    body: "Draft the brief for the reading week speakers."
+    project: reading-week
+    owner: noor
+    status: done
+
+  - title: "Line-up review and library summary"
+    body: "Review Diego's draft programme booklet and prepare a plain-English summary for the library."
+    project: reading-week
+    owner: noor
+    assignee_ref: yuki
+    status: done
+
+  - title: "Library planning meeting"
+    body: "Present the draft line-up and risk notes to the library."
+    project: reading-week
+    owner: noor
+    status: done
+
+  - title: "Final programme delivery"
+    body: "Issue the final programme and close the booking."
+    project: reading-week
+    owner: noor
+    status: done
+
+  # ── city-office-social ──────────────────────────────────────────────────────
+  - title: "Supplier brief — catering"
+    body: "Prepare the catering brief to send out for quotes."
+    project: city-office-social
+    owner: kai
+    status: in_progress
+
+  - title: "AV and seating layout sign-off"
+    body: "Confirm the AV and seating layout with the sound team before setup."
+    project: city-office-social
+    owner: kai
+    assignee_ref: seb
+    status: todo
+
+  - title: "Lighting plan review"
+    body: "Review the lighting plan against what the client asked for."
+    project: city-office-social
+    owner: kai
+    assignee_username: noor
+    status: in_progress
+
+  - title: "Planning walkthrough schedule"
+    body: "Book dates for the venue walkthrough and rehearsal."
+    project: city-office-social
+    owner: kai
+    status: todo
+
+  - title: "Rehearsal fix list"
+    body: "Compile the fix list after the rehearsal walk-through."
+    project: city-office-social
+    owner: kai
+    assignee_ref: seb
+    status: blocked
+
+  - title: "Seating layout revision — floor 2"
+    body: "Revise the seating layout on floor 2 following feedback from week 3."
+    project: city-office-social
+    owner: kai
+    assignee_username: marcus
+    status: todo
+
+  # ── community-garden ───────────────────────────────────────────────────────
+  - title: "Sensory bed planting plan"
+    body: "Prepare the planting plan for the sensory bed — scent, texture, shade and access."
+    project: community-garden
+    owner: priya
+    status: in_progress
+
+  - title: "Greenhouse layout review"
+    body: "Review the supplier's greenhouse layout for the growing space."
+    project: community-garden
+    owner: priya
+    assignee_username: noor
+    status: todo
+
+  - title: "Watering rota audit"
+    body: "Check the watering rota covers every bed through the summer."
+    project: community-garden
+    owner: priya
+    assignee_username: jo
+    status: in_progress
+
+  - title: "Committee sign-off — garden design"
+    body: "Present the garden design to the committee for sign-off."
+    project: community-garden
+    owner: priya
+    status: done
+
+  - title: "Seating and shade plan"
+    body: "Plan seating and shade for the volunteer and community area."
+    project: community-garden
+    owner: priya
+    assignee_username: marcus
+    status: todo
+
+  # ── food-festival ─────────────────────────────────────────────────
+  - title: "Venue meeting prep"
+    body: "Prepare the pack and presentation for the venue meeting."
+    project: food-festival
+    owner: marcus
+    status: todo
+
+  - title: "Stall plan brief"
+    body: "Draft the stall plan brief for the appointed site steward."
+    project: food-festival
+    owner: marcus
+    assignee_username: kai
+    status: todo
+
+  - title: "Road closure request"
+    body: "Prepare and submit the road closure request for the festival weekend."
+    project: food-festival
+    owner: marcus
+    status: in_progress
+
+  - title: "Stall fee calculation"
+    body: "Calculate indicative stall fees for food and craft traders."
+    project: food-festival
+    owner: marcus
+    assignee_username: priya
+    status: todo
+
+  - title: "Site plan — draft 1"
+    body: "Produce the first site plan for the stalls and stage."
+    project: food-festival
+    owner: marcus
+    assignee_username: hana
+    status: done
+
+  - title: "Community consultation summary"
+    body: "Summarise findings from the neighbourhood open meeting for the festival plan."
+    project: food-festival
+    owner: marcus
+    status: done
+
+  # ── summer-festival ──────────────────────────────────────────────────
+  - title: "Festival programme — draft 1"
+    body: "Produce the first draft of the festival programme."
+    project: summer-festival
+    owner: sam
+    status: in_progress
+
+  - title: "Neighbourhood open meeting"
+    body: "Organise and facilitate the first open meeting with neighbours."
+    project: summer-festival
+    owner: sam
+    assignee_username: noor
+    status: todo
+
+  - title: "Access and travel plan"
+    body: "Develop the access and travel plan for the festival."
+    project: summer-festival
+    owner: sam
+    assignee_username: marcus
+    status: in_progress
+
+  - title: "Stall and seating guidelines"
+    body: "Draft guidelines for how stalls and seating are laid out."
+    project: summer-festival
+    owner: sam
+    assignee_username: noor
+    status: todo
+
+  - title: "Opening day — brief"
+    body: "Define the brief for the opening day."
+    project: summer-festival
+    owner: sam
+    assignee_ref: tom
+    status: todo
+
+  - title: "Site measurement brief"
+    body: "Arrange measurements of the former docklands site."
+    project: summer-festival
+    owner: sam
+    assignee_username: alex
+    status: done
+
+  - title: "Local history display"
+    body: "Commission and review the local history display for the festival."
+    project: summer-festival
+    owner: sam
+    assignee_username: priya
+    status: in_progress
+
+  - title: "Noise check"
+    body: "Check whether the stage needs a noise plan and who has to be told."
+    project: summer-festival
+    owner: sam
+    assignee_username: jo
+    status: todo
+
+  - title: "Client interim report — month 2"
+    body: "Prepare and issue the month 2 interim progress report to the client."
+    project: summer-festival
+    owner: sam
+    status: done
+
+  - title: "Programme update — post measurements"
+    body: "Update the project programme once the site measurements are in."
+    project: summer-festival
+    owner: sam
+    assignee_ref: yuki
+    status: todo
+
+  # ── arts-showcase ─────────────────────────────────────────────────────
+  - title: "Visual identity brief"
+    body: "Develop the visual identity brief with the artists' group."
+    project: arts-showcase
+    owner: kai
+    status: in_progress
+
+  - title: "Sound and power layout"
+    body: "Finalise the sound and power layout for both floors with the sound team."
+    project: arts-showcase
+    owner: kai
+    assignee_ref: seb
+    status: in_progress
+
+  - title: "Sound plan — open floors"
+    body: "Plan where speakers and soft furnishings go on the two open floors."
+    project: arts-showcase
+    owner: kai
+    assignee_username: marcus
+    status: todo
+
+  - title: "Wayfinding system design"
+    body: "Design the wayfinding and room-naming system for the hub."
+    project: arts-showcase
+    owner: kai
+    assignee_ref: seb
+    status: todo
+
+  - title: "Furniture specification"
+    body: "Produce the furniture hire list for all shared spaces."
+    project: arts-showcase
+    owner: kai
+    assignee_username: priya
+    status: in_progress
+
+  - title: "Design presentation — week 6"
+    body: "Present the week 6 design package to the client and management board."
+    project: arts-showcase
+    owner: kai
+    status: done
+
+  # ── Personal tasks (no project) ─────────────────────────────────────────────
+  - title: "Plain-language checklist for new starters"
+    body: "Compile a quick-reference plain-language checklist following Jo's help-text review."
+    owner: noor
+    status: todo
+
+  - title: "Update supplier register"
+    body: "Update the collective supplier register with Q2 additions and removals."
+    owner: jo
+    status: todo
+
+  - title: "Annual glossary update"
+    body: "Refresh the shared glossary of names and terms for the year."
+    owner: jo
+    status: in_progress
+
+  - title: "Bilingual signage copy — riverside hall"
+    body: "Draft the signage copy in both languages for every room in the hall."
+    project: riverside-renovation
+    owner: jo
+    status: in_progress
+
+  - title: "Stewarding plan — arts showcase"
+    body: "Review Thierry's stewarding plan and volunteer list before sign-off."
+    owner: jo
+    status: todo
+
+  - title: "Help-text review write-up"
+    body: "Write up findings from the platform help-text review for the shared folder."
+    owner: jo
+    status: done
+
+  - title: "Agent review — gardening guidance"
+    body: "Review the gardening-guidance agent responses over the past quarter and update the knowledge scope."
+    owner: priya
+    status: todo
+
+# Forums and discussions — rich multi-partner conversations.
+forums:
+  - slug: riverside-general
+    name: "Riverside — general"
+    discussions:
+      - ref: riverside_live
+        topic: "Week 10 — programme update"
+        starter: sam
+        messages:
+          - by: sam
+            text: "The floor check came back clean — we're green to proceed with the repair plan."
+          - by: noor
+            text: "Good news. What's the revised programme look like from here?"
+          - by: sam
+            text: "@alex can you update the budget once the repair plan is finalised? Should be end of this week."
+          - by: marcus
+            text: "Noted on my side too — let me know when the floor report lands. I need to line up the delivery dates."
+          - by: jo
+            text: "I'll need the updated programme to schedule the signage translation. Can you flag me when it's live?"
+          - by: sam
+            text: "Will do — I'll drop it in here as soon as Alex has it updated."
+          - by: noor
+            text: "Also worth flagging to Priya — she's planting up the entrance and needs the programme dates."
+          - by: priya
+            text: "Yes, I'll hold off on ordering plants until the programme is confirmed. Thanks for the heads up."
+
+      - ref: riverside_floor
+        topic: "Floor check — what it means for the repair plan"
+        starter: noor
+        messages:
+          - by: noor
+            text: "Diego's been through the report. The floor is sound but there's some wear at the far corner — nothing alarming."
+          - by: sam
+            text: "That matches what Pete noticed when delivering last month. The repair plan will focus on that corner."
+          - by: marcus
+            text: "Does that affect the yard access on that side? I'd want to check with the neighbour."
+          - by: jo
+            text: "Good flag, Marcus. The delivery notice needs to mention the corner work — worth a call before Pete starts."
+          - by: noor
+            text: "Agreed. Sam — can you set that up? Diego can join if needed."
+          - by: sam
+            text: "I'll arrange it for next week. Ravi — can you make sure the latest room plan is on the portal before then?"
+
+  - slug: summer-festival-general
+    name: "Summer festival — general"
+    discussions:
+      - ref: festival_week4
+        topic: "Week 4 check-in — festival progress"
+        starter: sam
+        messages:
+          - by: sam
+            text: "Week 4 update: site measurements are booked and back in 10 days. The road closure is the outstanding item — still waiting on the organisers."
+          - by: noor
+            text: "I chased them yesterday — they're asking Gerald to handle it. Should have confirmation by end of week."
+          - by: marcus
+            text: "The stall plan brief is drafted — sending it round for comments before issuing it to the steward."
+          - by: kai
+            text: "Worth flagging: neighbours asked about bike parking at the last meeting. Make sure the plan covers that."
+          - by: marcus
+            text: "Good point — I'll add a specific item on bike parking and routes."
+          - by: jo
+            text: "Thierry has suggested a first aid point near the stage. Worth a check."
+          - by: sam
+            text: "Already in the plan — good instinct though, it was nearly missed in the first draft."
+          - by: priya
+            text: "On the planting side: some planters by the seating would soften the space. Happy to advise."
+          - by: sam
+            text: "Yes — stall and seating guidelines are on my task list. Can you feed in once the first draft is ready, Priya?"
+
+      - ref: festival_neighbours
+        topic: "Neighbourhood engagement approach"
+        starter: noor
+        messages:
+          - by: noor
+            text: "Thinking through the open meeting format. We'll likely have strong local interest — what's the best approach?"
+          - by: marcus
+            text: "For an event this size, I'd suggest phases: a small session first to test the message, then an open evening."
+          - by: jo
+            text: "Agree with the phased approach. Also worth an early chat with the traders — it smooths the day itself."
+          - by: kai
+            text: "For the open evening, we've had good results with boards people can write on rather than static panels."
+          - by: noor
+            text: "Agreed — and an online form for people who can't attend. Yuki, can you help put together a simple brief for refreshments?"
+          - by: sam
+            text: "I'll add the open meeting to the programme and book a room for week 7. Marcus, can you draft the agenda?"
+
+  - slug: general
+    name: "General"
+    discussions:
+      - ref: collective_roundup
+        topic: "Round-up — week 10"
+        starter: marcus
+        messages:
+          - by: marcus
+            text: "Brief round-up: the spring fair is wrapping up well — final thank-yous this week. Priti did a solid job on the sound."
+          - by: sam
+            text: "Nice work on that one, Marcus. Clean finish."
+          - by: kai
+            text: "The studio venue form went in Friday. Waiting on the acknowledgement."
+          - by: noor
+            text: "Riverside floor check is positive — it's sound. Repair plan in progress."
+          - by: jo
+            text: "Good week all round. The help-text review for Noor is wrapped — notes sent."
+          - by: priya
+            text: "The community garden design is signed off. The group is happy. Moving on to ordering next week."
+          - by: marcus
+            text: "@hana could you put together a short timeline summary for the spring fair archive before end of week?"
+          - by: kai
+            text: "Also — anyone interested in a quick collective lunch next Thursday? Good excuse to debrief properly."
+          - by: noor
+            text: "I'm in for Thursday."
+          - by: sam
+            text: "Thursday works for me too."
+          - by: priya
+            text: "Count me in."
+          - by: jo
+            text: "I'll join if the showcase visit wraps by 1pm."
+
+      - ref: collective_roundup_week8
+        topic: "Round-up — week 8"
+        starter: kai
+        messages:
+          - by: kai
+            text: "Week 8: the studio is looking really good. Final checks are in progress. Big thanks to Jo for turning the translations around so quickly."
+          - by: jo
+            text: "Glad it helped — it was a tight one. The final running order Noor sent made it much more straightforward."
+          - by: noor
+            text: "That change came from Priya actually — she spotted it while planning the sensory bed."
+          - by: priya
+            text: "Happy to help. The layout is much better now — easier to water and easier to get round."
+          - by: marcus
+            text: "The spring fair archive is on track for week 10. Gerald confirmed the permit paperwork is all filed."
+          - by: sam
+            text: "Great news all round. Riverside is also tracking well — just waiting on the floor check."
+
+      - ref: tools_discussion
+        topic: "Tools and templates — sharing what works"
+        starter: jo
+        messages:
+          - by: jo
+            text: "Starting a thread for sharing useful tools and templates — no agenda, just pooling what we're each using. I'll kick off: I've been using a shared glossary sheet and it's saved me hours."
+          - by: marcus
+            text: "For event risk registers, I have a template that Gerald helped refine after the spring fair. Happy to share — covers weather, access, and suppliers."
+          - by: noor
+            text: "Diego shared a proofreading checklist that's been really useful. I can put it in the shared drive."
+          - by: sam
+            text: "I'd love the checklist. Also — for programme management, I've been using a simple RAG status sheet that Ravi built for the riverside job. It's very readable."
+          - by: kai
+            text: "For creative briefs and posters, Seb put together a visual identity brief template that's become our go-to."
+          - by: priya
+            text: "On the gardening side, I have a month-by-month sowing calendar that might be useful for anyone planting up a space."
+          - by: jo
+            text: "Yes please on the calendar, Priya. And Marcus — the event risk register would be really useful for the summer festival."
+          - by: marcus
+            text: "I'll add both to the shared folder this week."
+
+      - ref: welfare_thread
+        topic: "Volunteer welfare — a standing reminder before the next push"
+        starter: priya
+        messages:
+          - by: priya
+            text: "A few of you have mentioned long days lately (spring fair, riverside). Standing offer: if anyone wants help setting up a calmer break space, message me directly."
+          - by: marcus
+            text: "Appreciate that — genuinely useful given where the fair volunteers are right now."
+          - by: sam
+            text: "Same for the riverside team once the repairs start. Good to have on record."
+          - by: jo
+            text: "Worth putting in the stewarding plan too, Priya — happy to cross-reference if useful."
+          - by: priya
+            text: "Yes please, Jo — I'll ping you separately on that."
+
+# Schedule spine (ADR-0162/0163) — weekly recurring availability + bookings.
+# Every persona gets ≥2 weekly windows (Europe/London) so there's enough free-
+# slot supply for the bookings below. `slot: 0` everywhere is deliberate, not
+# lazy: a booking in hold/confirmed permanently consumes its slot going
+# forward (declined/cancelled free it back up), so requesting slot 0 for every
+# NEW booking against a given bookee naturally walks to the next free time —
+# no manual offset bookkeeping needed, and reruns stay correct because
+# already-created bookings are skipped by the purpose-match idempotency check
+# before any slot is computed.
+availability:
+  - { owner: kai,    weekday: 1, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: kai,    weekday: 3, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: noor,   weekday: 2, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: noor,   weekday: 4, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: sam,    weekday: 1, start_time: "08:00", end_time: "16:00", timezone: Europe/London }
+  - { owner: sam,    weekday: 3, start_time: "08:00", end_time: "16:00", timezone: Europe/London }
+  - { owner: sam,    weekday: 5, start_time: "08:00", end_time: "16:00", timezone: Europe/London }
+  - { owner: priya,  weekday: 2, start_time: "10:00", end_time: "18:00", timezone: Europe/London }
+  - { owner: priya,  weekday: 4, start_time: "10:00", end_time: "18:00", timezone: Europe/London }
+  - { owner: marcus, weekday: 1, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: marcus, weekday: 5, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: jo,     weekday: 3, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+  - { owner: jo,     weekday: 5, start_time: "09:00", end_time: "17:00", timezone: Europe/London }
+
+# Bookings — every lifecycle state represented (hold/confirmed/declined/
+# cancelled/escalated), spread so every persona is involved (booker or
+# bookee) at least 4 times.
+bookings:
+  - ref: booking_riverside_handover
+    booker: sam
+    bookee: marcus
+    purpose: "Handover briefing — riverside floor repairs, delivery timeline to confirm."
+    slot: 0
+    state: hold
+
+  - ref: booking_showcase_translation
+    booker: noor
+    bookee: jo
+    purpose: "Translation walk-through — arts showcase catalogue and signage."
+    slot: 0
+    state: confirmed
+    messages:
+      - by: noor
+        text: "Can we also cover the sensory bed while we're at it, or is that a separate slot?"
+      - by: jo
+        text: "Happy to fold it in — bring the measurements and I'll flag anything that needs translating on the plant labels."
+
+  - ref: booking_studio_steering
+    booker: kai
+    bookee: sam
+    purpose: "Studio steering catch-up — venue acknowledgement, signage sign-off."
+    slot: 0
+    state: confirmed
+
+  - ref: booking_welfare_debrief
+    booker: priya
+    bookee: kai
+    purpose: "Volunteer welfare debrief — studio open day team."
+    slot: 0
+    state: hold
+
+  - ref: booking_reading_week_risk
+    booker: marcus
+    bookee: noor
+    purpose: "Reading week risk review — speaker confirmations ahead of the announcement."
+    slot: 0
+    state: declined
+    messages:
+      - by: noor
+        text: "Can we push this a week? The library's date just moved and I need Gerald's input first."
+
+  - ref: booking_riverside_delivery
+    booker: jo
+    bookee: sam
+    purpose: "Riverside delivery coordination — water connection date, Rosario's sign-off."
+    slot: 0
+    state: cancelled
+    messages:
+      - by: sam
+        text: "Actually Rosario can join Thursday's meeting instead — cancelling this, we'll cover it there."
+
+  - ref: booking_garden_checkup_walk
+    booker: sam
+    bookee: priya
+    purpose: "Community garden check-up walk — sensory bed and watering setup."
+    slot: 0
+    state: confirmed
+
+  - ref: booking_showcase_signoff
+    booker: kai
+    bookee: jo
+    purpose: "Arts showcase sign-off — catalogue definitions list."
+    slot: 0
+    state: escalated
+    messages:
+      - by: kai
+        text: "This one probably needs Thierry in the room too — can you loop him in directly rather than through here?"
+
+  - ref: booking_festival_strategy
+    booker: noor
+    bookee: marcus
+    purpose: "Summer festival strategy session — stall plan, bike parking comments."
+    slot: 0
+    state: confirmed
+
+  - ref: booking_menu_check
+    booker: priya
+    bookee: jo
+    purpose: "Menu translation quick check — food festival query."
+    slot: 0
+    state: hold
+
+  - ref: booking_roundup_slot
+    booker: jo
+    bookee: kai
+    purpose: "Weekly round-up slot — showcase visit debrief."
+    slot: 0
+    state: declined
+    messages:
+      - by: kai
+        text: "Clashes with the presentation prep, sorry — can we just cover it in Thursday's round-up instead?"
+
+  - ref: booking_fair_archive_walk
+    booker: marcus
+    bookee: sam
+    purpose: "Spring fair archive walk-through — final handover documentation."
+    slot: 0
+    state: hold
+
+  - ref: booking_client_report_prep
+    booker: sam
+    bookee: noor
+    purpose: "Update prep — riverside week 10 programme and risk summary."
+    slot: 0
+    state: cancelled
+    messages:
+      - by: sam
+        text: "Pushing this — Priya's planting order needs the programme dates confirmed first, will rebook once that lands."
+
+  - ref: booking_food_festival_viability
+    booker: kai
+    bookee: marcus
+    purpose: "Food festival viability review — stall numbers, footfall argument."
+    slot: 0
+    state: confirmed
+
+  - ref: booking_sensory_bed_followup
+    booker: noor
+    bookee: priya
+    purpose: "Sensory bed follow-up — planting list, shade detail."
+    slot: 0
+    state: hold
+
+  - ref: booking_fair_signoff
+    booker: jo
+    bookee: marcus
+    purpose: "Sign-off — certified stallholder agreement, final reference copy."
+    slot: 0
+    state: confirmed
+
+# LLM ledger spend (ADR-0117/0118) — drives the real POST /v1/llm/usage so the
+# Costs page shows true cost out of the box. Seeded into an empty ledger only
+# (idempotent), then spread across the 60-day window by the backdating pass.
+# key_source picks the billable bucket: `platform` bills at the policy markup;
+# `collective` (the collective's shared key) and `partner` (a Partner's own BYOK
+# key) bill 0 by default but surface as true cost. All three anthropic models are
+# priced in the seed price book. Token counts are illustrative, not real calls.
+spend:
+  # kai (collective admin) — a heavy platform-key user across the period.
+  - { by: kai, vendor: anthropic, model: claude-sonnet-4-6, input: 1200000, cache_read: 400000, output: 90000, key_source: platform, calls: 4 }
+  - { by: kai, vendor: anthropic, model: claude-haiku-4-5,  input: 900000,  output: 70000,  key_source: platform, calls: 6 }
+  # noor — steady platform usage.
+  - { by: noor, vendor: anthropic, model: claude-sonnet-4-6, input: 600000, cache_read: 200000, output: 45000, key_source: platform, calls: 3 }
+  # sam — some platform, plus her OWN key (BYOK → bills 0, shown as an estimate).
+  - { by: sam, vendor: anthropic, model: claude-sonnet-4-6, input: 500000, output: 40000, key_source: platform, calls: 2 }
+  - { by: sam, vendor: anthropic, model: claude-opus-4-8,   input: 300000, output: 25000, key_source: partner,  calls: 3 }
+  # marcus — runs on the collective's shared key (collective bucket → bills 0).
+  - { by: marcus, vendor: anthropic, model: claude-sonnet-4-6, input: 700000, cache_read: 150000, output: 55000, key_source: collective, calls: 3 }
+  # priya — a lighter platform user.
+  - { by: priya, vendor: anthropic, model: claude-haiku-4-5, input: 250000, output: 18000, key_source: platform, calls: 2 }
+  # jo — occasional platform usage.
+  - { by: jo, vendor: anthropic, model: claude-sonnet-4-6, input: 400000, output: 30000, key_source: platform, calls: 1 }
+
+# Network lifecycle events — run last, after all the work is in place.
+network_events:
+  # Remove Tom's edge after the spring fair is archived (the ADR-0099 headline lifecycle).
+  - type: remove_edge
+    introducer: sam
+    associate_ref: tom
+
+  # Nominate Priti for Partnership and have kai approve.
+  - type: nominate
+    nominator: marcus
+    associate_ref: priti
+    approver: kai
+
+# Backdating — distribute timestamps across ~60 days.
+# All values are "days ago" relative to now(). The backdating pass adjusts
+# timestamp columns only — never statuses, edges, or ACLs.
+backdate:
+  projects:
+    riverside-renovation:
+      created_at: 58
+    spring-fair:
+      created_at: 55
+    studio-fitout:
+      created_at: 45
+    reading-week:
+      created_at: 52
+    city-office-social:
+      created_at: 35
+    community-garden:
+      created_at: 40
+    food-festival:
+      created_at: 25
+    summer-festival:
+      created_at: 15
+    arts-showcase:
+      created_at: 8
+
+  reviews:
+    riverside_review:
+      opened_at: 50
+      resolved_at: 48
+      last_activity_at: 48
+    spring_fair_review:
+      opened_at: 45
+      last_activity_at: 43
+    reading_week_review:
+      opened_at: 52
+      resolved_at: 50
+      last_activity_at: 50
+    studio_stale:
+      opened_at: 30
+      last_activity_at: 28
+      expire: true
+    garden_design_review:
+      opened_at: 35
+      resolved_at: 32
+      last_activity_at: 32
+    office_team_review:
+      opened_at: 20
+      last_activity_at: 18
+    festival_planning_review:
+      opened_at: 10
+      last_activity_at: 8
+    studio_programme_review:
+      opened_at: 22
+      last_activity_at: 20
+    translation_check_review:
+      opened_at: 40
+      resolved_at: 38
+      last_activity_at: 38
+    food_festival_review:
+      opened_at: 25
+      resolved_at: 22
+      last_activity_at: 22
+    garden_sam_review:
+      opened_at: 12
+      resolved_at: 10
+      last_activity_at: 10
+    showcase_translation_review:
+      opened_at: 9
+      last_activity_at: 8
+    sam_neighbour_check:
+      opened_at: 16
+      resolved_at: 15
+      last_activity_at: 15
+    marcus_welfare_check:
+      opened_at: 6
+      last_activity_at: 5
+
+  consultancies:
+    translation_proposed:
+      proposed_at: 3
+    translation_active:
+      proposed_at: 30
+      responded_at: 28
+      last_activity_at: 20
+    translation_resolved:
+      proposed_at: 55
+      responded_at: 53
+      resolved_at: 50
+      last_activity_at: 50
+    event_advisory_active:
+      proposed_at: 45
+      responded_at: 43
+      last_activity_at: 35
+    welfare_advisory_resolved:
+      proposed_at: 40
+      responded_at: 38
+      resolved_at: 32
+      last_activity_at: 32
+    project_mgmt_advisory:
+      proposed_at: 20
+      responded_at: 18
+      last_activity_at: 12
+    translation_creative_hub:
+      proposed_at: 8
+      responded_at: 7
+      last_activity_at: 5
+
+  discussions:
+    riverside_live:
+      opened_at: 7
+    riverside_floor:
+      opened_at: 12
+    collective_roundup:
+      opened_at: 10
+    collective_roundup_week8:
+      opened_at: 18
+    tools_discussion:
+      opened_at: 25
+    festival_week4:
+      opened_at: 15
+    festival_neighbours:
+      opened_at: 20
+    welfare_thread:
+      opened_at: 4

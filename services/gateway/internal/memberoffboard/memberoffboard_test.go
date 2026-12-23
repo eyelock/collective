@@ -1,0 +1,345 @@
+package memberoffboard
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/eyelock/collective/services/gateway/internal/authctx"
+)
+
+// fakeIdP is a minimal identityProvider stub covering only the three methods
+// this domain needs (unlike the invitations domain's fakeIdP, which also
+// needs Configured/CreateUser).
+type fakeIdP struct {
+	deleted    bool
+	enabled    bool
+	disableErr error
+	enableErr  error
+	deleteErr  error
+}
+
+func (f *fakeIdP) DisableUser(context.Context, string, string) error { return f.disableErr }
+func (f *fakeIdP) EnableUser(context.Context, string, string) error {
+	f.enabled = true
+	return f.enableErr
+}
+func (f *fakeIdP) DeleteUser(context.Context, string, string) error {
+	f.deleted = true
+	return f.deleteErr
+}
+
+// fakeOffboarder satisfies Offboarder for handler unit tests.
+type fakeOffboarder struct {
+	deactivateStatus int
+	deactivateErr    error
+	reactivateStatus int
+	reactivateErr    error
+	purgeStatus      int
+	purgeErr         error
+}
+
+func (f *fakeOffboarder) DeactivateMemberDB(_ context.Context, _, _, _, _, _ string) (int, error) {
+	return f.deactivateStatus, f.deactivateErr
+}
+
+func (f *fakeOffboarder) ReactivateMemberDB(_ context.Context, _, _, _ string) (int, error) {
+	return f.reactivateStatus, f.reactivateErr
+}
+
+func (f *fakeOffboarder) PurgeMemberDB(_ context.Context, _, _, _ string) (int, error) {
+	return f.purgeStatus, f.purgeErr
+}
+
+type fakePerms struct{ allow bool }
+
+func (f *fakePerms) HasPermission(context.Context, string, string, string, string, string) (bool, error) {
+	return f.allow, nil
+}
+
+type happyResolver struct{}
+
+func (happyResolver) Resolve(_ context.Context, _ string) (string, error) { return "c-uuid", nil }
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+const vCaller = "11111111-1111-1111-1111-111111111111"
+const vSlug = "c0"
+
+// offboardDeps builds a minimal Deps wired for offboard handler tests.
+func offboardDeps(kc IdentityProvider, mo Offboarder, permsAllow bool) *Deps {
+	return &Deps{
+		Logger:      discardLogger(),
+		Collectives: happyResolver{},
+		KC:          kc,
+		Offboarder:  mo,
+		Perms:       &fakePerms{allow: permsAllow},
+	}
+}
+
+func ctxReq(method, target, body, partnerID, collectiveSlug string, paths map[string]string) *http.Request {
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	ctx := authctx.WithIdentity(r.Context(), partnerID, collectiveSlug, "", "")
+	for k, v := range paths {
+		r.SetPathValue(k, v)
+	}
+	return r.WithContext(ctx)
+}
+
+// ---- HandleDeactivateMember -------------------------------------------------
+
+func TestHandleDeactivateMember_NonAdmin(t *testing.T) {
+	deps := offboardDeps(&fakeIdP{}, &fakeOffboarder{}, false)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
+		`{"reason_category":"inactivity"}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_SelfDeactivate(t *testing.T) {
+	deps := offboardDeps(&fakeIdP{}, &fakeOffboarder{}, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/"+vCaller+"/deactivate",
+		`{"reason_category":"inactivity"}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": vCaller})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_MissingReasonCategory(t *testing.T) {
+	deps := offboardDeps(&fakeIdP{}, &fakeOffboarder{}, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
+		`{}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_KCDisableFails(t *testing.T) {
+	kc := &fakeIdP{disableErr: errors.New("kc down")}
+	deps := offboardDeps(kc, &fakeOffboarder{}, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
+		`{"reason_category":"inactivity"}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_RegistryConflict(t *testing.T) {
+	mo := &fakeOffboarder{deactivateStatus: http.StatusConflict}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
+		`{"reason_category":"inactivity"}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status = %d, want 409", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_RegistryError(t *testing.T) {
+	mo := &fakeOffboarder{deactivateErr: errors.New("db down")}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
+		`{"reason_category":"inactivity"}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_HappyPath(t *testing.T) {
+	mo := &fakeOffboarder{deactivateStatus: http.StatusOK}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
+		`{"reason_category":"inactivity","reason_note":"gone quiet"}`,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}
+
+// ---- HandleReactivateMember -------------------------------------------------
+
+func TestHandleReactivateMember_NonAdmin(t *testing.T) {
+	deps := offboardDeps(&fakeIdP{}, &fakeOffboarder{}, false)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/reactivate",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleReactivateMember(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestHandleReactivateMember_KCEnableFails(t *testing.T) {
+	kc := &fakeIdP{enableErr: errors.New("kc down")}
+	deps := offboardDeps(kc, &fakeOffboarder{}, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/reactivate",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleReactivateMember(rec, r)
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", rec.Code)
+	}
+}
+
+func TestHandleReactivateMember_RegistryConflict(t *testing.T) {
+	mo := &fakeOffboarder{reactivateStatus: http.StatusConflict}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/reactivate",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleReactivateMember(rec, r)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status = %d, want 409", rec.Code)
+	}
+}
+
+func TestHandleReactivateMember_HappyPath(t *testing.T) {
+	mo := &fakeOffboarder{reactivateStatus: http.StatusOK}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/reactivate",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandleReactivateMember(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestHandleReactivateMember_Self(t *testing.T) {
+	const caller = "0a1b2c3d-1111-2222-3333-444455556666"
+	for name, target := range map[string]string{
+		"same spelling": caller,
+		"upper case":    strings.ToUpper(caller),
+		"no hyphens":    strings.ReplaceAll(caller, "-", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			kc := &fakeIdP{}
+			deps := offboardDeps(kc, &fakeOffboarder{reactivateStatus: http.StatusOK}, true)
+			rec := httptest.NewRecorder()
+			r := ctxReq(http.MethodPost, "/v1/admin/members/"+target+"/reactivate", ``,
+				caller, vSlug, map[string]string{"partner_id": target})
+			deps.HandleReactivateMember(rec, r)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("status = %d, want 403", rec.Code)
+			}
+			if kc.enabled {
+				t.Error("login was re-enabled for a refused request")
+			}
+		})
+	}
+}
+
+// ---- HandlePurgeMember ------------------------------------------------------
+
+func TestHandlePurgeMember_SelfPurge(t *testing.T) {
+	deps := offboardDeps(&fakeIdP{}, &fakeOffboarder{}, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodDelete, "/v1/admin/members/"+vCaller,
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": vCaller})
+	deps.HandlePurgeMember(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestHandlePurgeMember_RegistryConflict(t *testing.T) {
+	mo := &fakeOffboarder{purgeStatus: http.StatusConflict}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodDelete, "/v1/admin/members/target-uuid",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandlePurgeMember(rec, r)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status = %d, want 409", rec.Code)
+	}
+}
+
+func TestHandlePurgeMember_RegistryError(t *testing.T) {
+	mo := &fakeOffboarder{purgeErr: errors.New("db down")}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodDelete, "/v1/admin/members/target-uuid",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandlePurgeMember(rec, r)
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", rec.Code)
+	}
+}
+
+func TestHandlePurgeMember_KCDeleteFailsAfterRegistrySuccess(t *testing.T) {
+	// KC delete failure is non-fatal: the registry row is already gone.
+	mo := &fakeOffboarder{purgeStatus: http.StatusOK}
+	kc := &fakeIdP{deleteErr: errors.New("kc down")}
+	deps := offboardDeps(kc, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodDelete, "/v1/admin/members/target-uuid",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandlePurgeMember(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 (KC failure non-fatal after registry purge)", rec.Code)
+	}
+}
+
+func TestHandlePurgeMember_HappyPath(t *testing.T) {
+	mo := &fakeOffboarder{purgeStatus: http.StatusOK}
+	deps := offboardDeps(&fakeIdP{}, mo, true)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodDelete, "/v1/admin/members/target-uuid",
+		``,
+		vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	deps.HandlePurgeMember(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}

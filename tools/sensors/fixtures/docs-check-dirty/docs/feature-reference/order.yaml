@@ -1,0 +1,8 @@
+# Reference fixture for the docs-check sensor. Deliberately inconsistent, in
+# both directions the check exists to catch:
+#   - "ordered-but-absent" is listed here with no matching .md file
+#   - "orphan-page.md" exists on disk with no entry here
+# If docs-check stops noticing either, --calibrate fails and says so.
+entries:
+  - slug: "present-and-listed"
+  - slug: "ordered-but-absent"

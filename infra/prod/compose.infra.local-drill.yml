@@ -1,0 +1,44 @@
+# LOCAL two-channel dress-rehearsal overlay — INFRA layer (ADR-0163 S5 / Phase
+# D1). The local twin of compose.infra.box.yml (which targets a REAL scratch
+# box). Used ONLY by two-channel-drill.sh --local, layered over compose.infra.yml.
+#
+# The critical difference from compose.infra.acceptance.yml: this does NOT add
+# `--import-realm`. That is the whole point of the drill's identity proof — the
+# realms MUST come back from the RESTORED `keycloak` database (produced by
+# restore-transform.sh), never from a realm-JSON import. If we imported here, a
+# restore that silently lost the keycloak database would be MASKED by the import
+# (Keycloak would come up with freshly-imported realms) — the exact FALSE PASS
+# the ELEVATED seam in compose.infra.yml warns about. No import => a lost
+# keycloak DB is a visibly failed login, which is what the drill must prove it
+# catches.
+#
+# What it DOES change vs compose.infra.yml:
+#   - Pins KC_HOSTNAME_URL to the in-network issuer (same trick as
+#     compose.infra.acceptance.yml / compose.drill.yml). A local box has no real
+#     per-collective hostname + TLS, so without this pin a token minted through
+#     Caddy would carry the request's Host (c0.acceptance.local) as its issuer,
+#     which the channel gateways — configured with OIDC_ISSUER_URL=
+#     http://keycloak:8080/auth/realms/c0 — would reject. On a REAL box this pin
+#     is WRONG (Keycloak must derive per-collective issuers from X-Forwarded-Host),
+#     which is exactly why it lives in this LOCAL overlay and NOT in
+#     compose.infra.box.yml.
+#   - Publishes Postgres (15432) and Keycloak (18080) on the host so the drill can
+#     psql the three databases (the keycloak-DB false-pass assertion reads
+#     keycloak.public.credential directly) and probe realms. Same host-port
+#     offsets as compose.infra.acceptance.yml so it coexists with `make dev`.
+#
+# pgbackrest is deliberately ABSENT here (unlike compose.infra.box.yml): the
+# local drill has no real pgBackRest repo to restore from — it MODELS the restore
+# by building a representative old-topology `collective` database directly (see
+# two-channel-drill.sh's local_restore step), the same way the transform's own
+# local test does.
+services:
+  postgres:
+    ports:
+      - "15432:5432"
+
+  keycloak:
+    environment:
+      KC_HOSTNAME_URL: http://keycloak:8080/auth
+    ports:
+      - "18080:8080"

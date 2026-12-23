@@ -1,0 +1,839 @@
+{{define "content"}}
+{{/* The four groups share one page/route, so the title can't be set
+     server-side per group — sidebar-nav-sync.js fills #admin-group-label
+     from whichever admin-group-* panel is actually visible (the same check
+     it already does to keep the sidebar's own highlight in sync). */}}
+<hgroup>
+  <h1>Collective admin<span id="admin-group-label"></span></h1>
+  <p>A collective-wide view for administrators — members, agents, billing, and activity in one place. Distinct from your per-workspace <a href="/workspace/settings">Settings</a>.</p>
+</hgroup>
+
+{{if .Forbidden}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <h2>Admins only</h2>
+  <section><p>The collective admin console requires the <strong>Collective Admin</strong> role (<code>collective.admin</code>, ADR-0033). Ask an existing admin to grant it via <code>collective interact … /v1/roles/assign</code>.</p></section>
+</div>
+{{else if .Error}}
+<div class="alert alert-destructive" role="alert">
+  {{icon "error"}}
+  <section><p>{{.Error}}</p></section>
+</div>
+{{else}}
+
+{{/* .Flash / .FlashErr now surface as Basecoat toasts (injectFlashes). */}}
+
+<div class="tabs w-full" id="admin-tabs">
+{{/* This outer level only switches which GROUP is showing (People/Agents/
+     Governance/Comms — the sidebar's "Collective admin" section, ADR-0176-era
+     IA pass) — the hash should track the specific tab inside a group (e.g.
+     #analytics), not the group itself, so it's marked data-no-hash and each
+     inner .tabs group below owns the hash instead. tabs-hash.js still walks
+     back up to this level on a deep link so the right group opens too. */}}
+<nav role="tablist" aria-label="Admin sections" data-no-hash>
+  <button type="button" role="tab" id="admin-tab-people" aria-controls="admin-group-people" aria-selected="true" tabindex="0">People</button>
+  <button type="button" role="tab" id="admin-tab-agents-group" aria-controls="admin-group-agents" aria-selected="false" tabindex="0">Agents <span class="badge-secondary col-count">{{.AgentCount}}</span></button>
+  <button type="button" role="tab" id="admin-tab-governance" aria-controls="admin-group-governance" aria-selected="false" tabindex="0">Governance</button>
+  <button type="button" role="tab" id="admin-tab-comms" aria-controls="admin-group-comms" aria-selected="false" tabindex="0">Comms</button>
+  <button type="button" role="tab" id="admin-tab-spines" aria-controls="admin-group-spines" aria-selected="false" tabindex="0">Spines</button>
+</nav>
+
+<div role="tabpanel" id="admin-group-people" aria-labelledby="admin-tab-people" tabindex="-1" data-group-label="People">
+<div class="tabs w-full" id="people-tabs">
+<div class="col-tabrow">
+<nav role="tablist" aria-label="People">
+  <button type="button" role="tab" id="admin-tab-members" aria-controls="members" aria-selected="true" tabindex="0">Members</button>
+  <button type="button" role="tab" id="admin-tab-invitations" aria-controls="invitations" aria-selected="false" tabindex="0">Invitations</button>
+  {{if .IsPlatformModelAdmin}}<button type="button" role="tab" id="admin-tab-platform" aria-controls="platform" aria-selected="false" tabindex="0">Platform</button>{{end}}
+</nav>
+{{/* Nominations lives here, not as its own sidebar item (ADR-0176-era admin
+     IA pass) — it's a People-scoped decision (Partner/agent promotions), just
+     backed by its own route rather than an in-page panel. */}}
+<a href="/nominations" class="btn-sm-outline">{{icon "checkBadge"}} Nominations</a>
+</div>
+
+<div role="tabpanel" id="members" aria-labelledby="admin-tab-members" tabindex="-1">
+<div class="col-page-header">
+  <h2 style="margin:0">Members <span class="badge-secondary col-count">{{.MemberCount}}</span></h2>
+</div>
+<div class="card">
+<section>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Member</th><th>Tier</th><th>Collective role</th><th>Admin</th><th>Status</th></tr></thead>
+    <tbody>
+      {{range .Members}}
+      {{- $deactivated := .deactivated_at -}}
+      <tr{{if $deactivated}} style="opacity:0.5"{{end}}>
+        <td>{{if .username}}{{.username}}{{else}}<small>a member</small>{{end}}{{if eq .partner_id $.Me.PartnerID}} <small>(you)</small>{{end}}{{if $deactivated}} <span class="badge-secondary">deactivated</span>{{end}}</td>
+        <td>{{tierBadge .tier}}</td>
+        <td>
+          {{- $shown := false -}}
+          {{range .role_names}}{{if ne . "Collective Member"}}{{roleBadge .}} {{$shown = true}}{{end}}{{end}}
+          {{if not $shown}}<small>—</small>{{end}}
+        </td>
+        <td>
+          {{if $deactivated}}
+            <small>—</small>
+          {{else if hasLevel .roles "collective.admin"}}
+            {{if eq .partner_id $.Me.PartnerID}}
+              <small>—</small>
+            {{else}}
+              <form class="form" method="post" action="/admin/members/{{.partner_id}}/revoke" onsubmit="return confirm('Remove Collective Admin from {{if .username}}{{.username}}{{else}}this Partner{{end}}?')">
+                <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Remove admin</button>
+              </form>
+            {{end}}
+          {{else if eq .tier "associate"}}
+            <small>—</small>
+          {{else}}
+            <form class="form" method="post" action="/admin/members/{{.partner_id}}/grant" onsubmit="return confirm('Grant Collective Admin to {{if .username}}{{.username}}{{else}}this Partner{{end}}? They will be able to configure billing and manage roles.')">
+              <button type="submit" class="btn-sm">{{icon "check"}} Make admin</button>
+            </form>
+          {{end}}
+        </td>
+        <td>
+          {{if eq .partner_id $.Me.PartnerID}}
+            <small>—</small>
+          {{else if $deactivated}}
+            <form class="form" method="post" action="/admin/members/{{.partner_id}}/reactivate" onsubmit="return confirm('Reactivate {{if .username}}{{.username}}{{else}}this member{{end}}? Their login will be re-enabled.')">
+              <button type="submit" class="btn-sm">{{icon "check"}} Reactivate</button>
+            </form>
+            <form class="form" method="post" action="/admin/members/{{.partner_id}}/remove" onsubmit="return confirm('Permanently remove {{if .username}}{{.username}}{{else}}this member{{end}}? This cannot be undone and will fail if they have any activity history.')">
+              <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+            </form>
+          {{else}}
+            <details>
+              <summary class="btn-sm-destructive" style="cursor:pointer">{{icon "ban"}} Deactivate</summary>
+              <form class="form" method="post" action="/admin/members/{{.partner_id}}/deactivate" style="margin-top:0.5rem">
+                <select class="select w-full" name="reason_category" required>
+                  <option value="" disabled selected>Reason…</option>
+                  <option value="voluntary_departure">Voluntary departure</option>
+                  <option value="misconduct">Misconduct</option>
+                  <option value="inactivity">Inactivity</option>
+                  <option value="gdpr_request">GDPR request</option>
+                  <option value="other">Other</option>
+                </select>
+                <textarea class="textarea w-full" name="reason_note" placeholder="Optional note" rows="2"></textarea>
+                <button type="submit" class="btn-sm-destructive">Confirm deactivate</button>
+              </form>
+            </details>
+          {{end}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5">No members found.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{template "pager" .MemberPager}}
+  <small>Collective-scoped roles only — workspace roles live on each workspace's Members page.
+    Associates take part in the work they're brought into; collective-wide roles are for full Partners.
+    You can't remove your own admin role here — ask another admin.</small>
+</section>
+</div>
+
+</div>
+
+<div role="tabpanel" id="invitations" aria-labelledby="admin-tab-invitations" tabindex="-1" hidden>
+<div class="col-page-header">
+  <h2 style="margin:0">Partner invites <span class="badge-secondary col-count">{{.InviteCounts.all}}</span></h2>
+  <a href="/admin/invite" role="button" class="btn-sm">{{icon "userPlus"}} + Invite a Partner</a>
+</div>
+<div class="card">
+<section>
+  <form class="form" method="post" action="/admin/invite-ttl">
+    <div class="field">
+      <label class="label" for="partner-invite-ttl-days">Invites expire after (days)</label>
+      <input class="input" id="partner-invite-ttl-days" type="number" name="partner_invite_ttl_days" min="1" max="365" step="1" value="{{if .PartnerInviteTTLDays}}{{.PartnerInviteTTLDays}}{{else}}7{{end}}" required>
+      <small>Between 1 and 365 days. Default 7. Applies to invites created from now on.</small>
+    </div>
+    <button type="submit" class="btn-sm">{{icon "check"}} Save</button>
+  </form>
+</section>
+</div>
+<div class="card">
+<section>
+  {{/* Status filter — navigating tabs that set ?invite_status= (Basecoat tabs
+       house style, like /directory). Defaults to 'pending', the actionable
+       set; #invitations keeps the Invitations tab active across the reload.
+       Each shows its live count. */}}
+  {{$f := .InviteFilter}}
+  <div class="tabs w-full" id="invite-status-tabs" data-no-hash>
+  <nav role="tablist" aria-label="Filter invites by status">
+    <a role="tab" aria-selected="{{if eq $f "pending"}}true{{else}}false{{end}}" href="/admin?invite_status=pending#invitations">Pending <span class="badge-secondary col-count">{{.InviteCounts.pending}}</span></a>
+    <a role="tab" aria-selected="{{if eq $f "accepted"}}true{{else}}false{{end}}" href="/admin?invite_status=accepted#invitations">Accepted <span class="badge-secondary col-count">{{.InviteCounts.accepted}}</span></a>
+    <a role="tab" aria-selected="{{if eq $f "revoked"}}true{{else}}false{{end}}" href="/admin?invite_status=revoked#invitations">Revoked <span class="badge-secondary col-count">{{.InviteCounts.revoked}}</span></a>
+    <a role="tab" aria-selected="{{if eq $f "expired"}}true{{else}}false{{end}}" href="/admin?invite_status=expired#invitations">Expired <span class="badge-secondary col-count">{{.InviteCounts.expired}}</span></a>
+    <a role="tab" aria-selected="{{if eq $f "all"}}true{{else}}false{{end}}" href="/admin?invite_status=all#invitations">All <span class="badge-secondary col-count">{{.InviteCounts.all}}</span></a>
+  </nav>
+  </div>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Recipient</th><th>Status</th><th>Created</th><th>Expires</th><th></th></tr></thead>
+    <tbody>
+      {{range .PartnerInvites}}
+      <tr>
+        <td>
+          {{if .invitee_email}}<strong>{{.invitee_email}}</strong>{{else}}<small>—</small>{{end}}
+          {{if .invitee_username}}<br><small>accepted as @{{.invitee_username}}</small>{{end}}
+        </td>
+        <td>{{inviteStatusBadge .status}}</td>
+        <td><small>{{.created_at}}</small></td>
+        <td><small>{{.expires_at}}</small></td>
+        <td>
+          {{if eq .status "pending"}}
+          <form class="form" method="post" action="/admin/invitations/{{.invitation_id}}/revoke" onsubmit="return confirm('Revoke this Partner invite? The link will stop working.')">
+            <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Revoke</button>
+          </form>
+          {{else}}<small>—</small>{{end}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5">{{if .InviteCounts.all}}No <strong>{{.InviteFilter}}</strong> invites — try another status above.{{else}}No Partner invites yet. Use <strong>+ Invite a Partner</strong> to add a full member directly.{{end}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  <small>A Partner invite is a collective-level act — the new member joins unattached (no introducer), with their own workspace. The single-use link is shown once at creation.</small>
+</section>
+</div>
+
+</div>
+
+{{if .IsPlatformModelAdmin}}
+{{/* Platform-wide (not collective-scoped) administration. Its own tab so more
+     platform-level controls can land here later without crowding Members. */}}
+<div role="tabpanel" id="platform" aria-labelledby="admin-tab-platform" tabindex="-1" hidden>
+<div class="col-page-header">
+  <h2 style="margin:0">Platform</h2>
+</div>
+<div class="card">
+<section>
+  <h3 style="margin-top:0">Platform model admins</h3>
+  <p class="col-panel-help">
+    Who can add, retire, un-retire, or set a replacement for an LLM catalogue model (Models tab) — a platform-wide
+    grant, not scoped to this collective. Each grant belongs to one account in one collective, so someone who works
+    from two collectives needs two grants. Only visible to a current platform model admin.
+  </p>
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Username</th><th>Collective</th><th>Granted</th><th>Granted by</th><th>Actions</th></tr></thead>
+      <tbody>
+        {{range .PlatformModelAdmins}}
+        <tr>
+          <td><code>{{.username}}</code></td>
+          <td><code>{{.collective}}</code></td>
+          <td>{{shortDate .granted_at}}</td>
+          <td>{{.granted_by}}</td>
+          <td>
+            <form method="post" action="/admin/platform-model-admins/{{.collective_id}}/{{.partner_id}}/revoke">
+              <button type="submit" class="btn-sm">Revoke</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+</div>
+
+{{/* The grant form sits in its own card BELOW the list it adds to — same
+     container split as Schedule's "Add a window" (add-forms-at-bottom rule,
+     collective-ux skill). */}}
+<div class="card">
+<section>
+  <header><strong>Grant platform model admin</strong></header>
+  <form class="form col-inline-form" method="post" action="/admin/platform-model-admins" style="margin-top:0.8rem">
+    <div class="field">
+      <label class="label" for="grant-platform-admin-username">Username</label>
+      <input class="input" id="grant-platform-admin-username" type="text" name="username" placeholder="username" required>
+    </div>
+    <div class="field">
+      <label class="label" for="grant-platform-admin-collective">Collective</label>
+      <input class="input" id="grant-platform-admin-collective" type="text" name="collective" placeholder="this collective">
+    </div>
+    <button type="submit" class="btn">{{icon "check"}} Grant</button>
+  </form>
+</section>
+</div>
+</div>
+{{end}}
+</div>
+</div>
+
+<div role="tabpanel" id="admin-group-agents" aria-labelledby="admin-tab-agents-group" tabindex="-1" hidden data-group-label="Agents">
+<div class="tabs w-full" id="agents-group-tabs">
+{{/* ADR-0094 — agents split by owner_scope: Collective (tenant-owned platform
+     fixtures, managed here) vs User (partner-owned oversight view). ONE flat
+     tab row — Collective | User | Models — no nested tablists. */}}
+<nav role="tablist" aria-label="Agents">
+  <button type="button" role="tab" id="admin-tab-agents-collective" aria-controls="agents-collective" aria-selected="true" tabindex="0">Collective <span class="badge-secondary col-count">{{len .CollectiveAgents}}</span></button>
+  <button type="button" role="tab" id="admin-tab-agents-user" aria-controls="agents-user" aria-selected="false" tabindex="0">User <span class="badge-secondary col-count">{{len .UserAgents}}</span></button>
+  <button type="button" role="tab" id="admin-tab-models" aria-controls="models" aria-selected="false" tabindex="0">Models</button>
+</nav>
+
+<div role="tabpanel" id="agents-collective" aria-labelledby="admin-tab-agents-collective" tabindex="-1">
+<div class="card">
+<section>
+  <header style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <span><strong>Collective agents</strong> · owned by the collective, not any member (ADR-0094)</span>
+    {{if .CollectiveAgents}}<input type="search" class="input col-list-search" data-list-search="#collective-agents-table" placeholder="Search collective agents…" aria-label="Search collective agents">{{end}}
+  </header>
+  <div class="overflow-x-auto">
+  <table id="collective-agents-table" class="table">
+    <thead><tr><th>Agent</th><th>Classification</th><th>Runtime</th></tr></thead>
+    <tbody>
+      {{range .CollectiveAgents}}
+      <tr>
+        {{/* The pill-shaped agent name IS the edit affordance — the same
+             pattern as the workspace agents list. IsCollectiveAdmin is a
+             DISPLAY HINT only (ADR-0091): non-admins get the plain name; the
+             registry enforces agent:manage_collective on every write. */}}
+        <td>
+          {{if $.Me.IsCollectiveAdmin}}<a href="/admin/agents/{{.agent_id}}"><code>{{.name}}</code></a>{{else}}<code>{{.name}}</code>{{end}}
+          {{/* ADR-0095: templates are the copy sources every new partner's
+               workspace is cast from. Edits affect FUTURE copies only. */}}
+          {{if .is_template}}&nbsp;<mark>template</mark>{{end}}
+        </td>
+        <td><span class="col-classification">{{.classification}}</span></td>
+        <td>{{if .runtime_url}}Partner-hosted{{else}}Local{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="3">No collective-owned agents.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  <small>Agents marked <mark>template</mark> are copied into every new partner's workspace at
+    creation (ADR-0095). Editing a template changes what FUTURE partners receive — existing
+    copies are never touched.</small>
+</section>
+</div>
+
+{{if .Me.IsCollectiveAdmin}}
+<div class="card">
+<section>
+  <header><strong>Seed templates to a partner</strong> · the durable escape hatch (ADR-0095)</header>
+  <p><small>Copies every current template the chosen member doesn't already hold into their
+    workspace — for partners who joined before template seeding, or who deleted their copies
+    and want them back. Members who already hold a same-named agent keep theirs untouched.</small></p>
+  {{/* IsCollectiveAdmin is a DISPLAY HINT only (ADR-0091); the registry
+       enforces agent:manage_collective on the seed itself. */}}
+  <form method="post" action="/admin/agents/seed" class="form col-inline-form">
+    {{/* Searchable combobox (#329) replacing a plain <select> — type-to-filter
+         over member names. The hidden input keeps the same name/value contract
+         (name="username", plain username string) the old <select> produced, so
+         handleAdminSeedTemplates needs no change. */}}
+    <div id="seed-member-combobox" class="combobox">
+      <input type="text" role="combobox" placeholder="— pick a member —" required
+             autocomplete="off" autocorrect="off" spellcheck="false"
+             aria-autocomplete="list" aria-expanded="false"
+             aria-controls="seed-member-listbox" aria-label="Member to seed templates to">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+           viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" class="combobox-trigger-icon">
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
+      <div id="seed-member-popover" data-popover aria-hidden="true">
+        <div role="listbox" id="seed-member-listbox" aria-orientation="vertical"
+             data-empty="No members found.">
+          {{range .Members}}
+          <div role="option" data-value="{{.username}}">{{if .display_name}}{{.display_name}}{{else}}{{.username}}{{end}}</div>
+          {{end}}
+        </div>
+      </div>
+      <input type="hidden" name="username">
+    </div>
+    <button type="submit" class="btn">{{icon "plus"}} Seed templates</button>
+  </form>
+</section>
+</div>
+{{end}}
+</div>
+
+<div role="tabpanel" id="agents-user" aria-labelledby="admin-tab-agents-user" tabindex="-1" hidden>
+<div class="card">
+<section>
+  <header style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <span><strong>User agents</strong> · oversight across the collective</span>
+    {{if .UserAgents}}<input type="search" class="input col-list-search" data-list-search="#user-agents-table" placeholder="Search user agents…" aria-label="Search user agents">{{end}}
+  </header>
+  <div class="overflow-x-auto">
+  <table id="user-agents-table" class="table">
+    <thead><tr><th>Agent</th><th>Owner</th><th>Classification</th><th>Runtime</th></tr></thead>
+    <tbody>
+      {{range .UserAgents}}
+      <tr>
+        {{/* Oversight is READ-ONLY: the pill-shaped name opens the agent's
+             context page (ADR-0098), never a management surface — a partner
+             agent's management stays behind its owner's workspace gates
+             (ADR-0015). */}}
+        <td>{{if .owner_username}}<a href="/agents/{{.owner_username}}/{{.name}}?from=admin"><code>{{.name}}</code></a>{{else}}<code>{{.name}}</code>{{end}}
+          {{if .hidden_at}}&nbsp;<mark class="col-withdrawn">hidden</mark>{{end}}
+        </td>
+        <td>{{if .owner_username}}{{.owner_username}}{{else}}<small>a member</small>{{end}}</td>
+        <td><code>{{.classification}}</code></td>
+        <td>{{if .runtime_url}}Partner-hosted{{else}}Local{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4">No user agents in the collective yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+</section>
+</div>
+</div>
+
+<div role="tabpanel" id="models" aria-labelledby="admin-tab-models" tabindex="-1" hidden>
+  <div class="col-page-header">
+    <h2 style="margin:0">Models</h2>
+  </div>
+  <p class="col-panel-help">
+    The models this collective's agents and concierge can run, and what each costs (ADR-0119).
+    Rates are the platform's price book (read-only here) — <a href="/costs">see what you've actually spent →</a>.
+    Individual agents pin their own model on the agent page; Partners bring their own vendor key on the Integrations tab.
+    Retiring a model here is a <strong>platform-wide</strong> action — it hides the model from selection for every
+    collective, not just this one. Existing pins to a retired model keep working; retiring only stops new picks.
+    {{if not .IsPlatformModelAdmin}}
+    Retiring, replacing, or managing who can do this needs the <strong>platform model-admin</strong> role — ask an
+    existing platform model admin to grant it to you.
+    {{end}}
+  </p>
+
+  <div class="card">
+  <section>
+    <h3 style="margin-top:0">Catalogue &amp; rates</h3>
+    {{template "model_rate_table" (dict "Models" .ActiveModels "MarkVendor" .DefaultVendor "MarkModel" .DefaultModel "MarkLabel" "collective default" "CanManageRetirement" .IsPlatformModelAdmin)}}
+    {{if .RetiredModels}}
+    <details style="margin-top:0.8rem">
+      <summary class="col-muted">Retired models ({{len .RetiredModels}})</summary>
+      {{template "model_rate_table_retired" (dict "Models" .RetiredModels "AllActiveModels" .ActiveModels "CanManageRetirement" .IsPlatformModelAdmin)}}
+    </details>
+    {{end}}
+  </section>
+  </div>
+
+  {{if .IsPlatformModelAdmin}}
+  <div class="card">
+  <section>
+    <h3 style="margin-top:0">Add a model</h3>
+    <p class="col-panel-help">
+      Register a brand-new model in the catalogue with its initial rate. Vendor is limited to the ones this platform
+      actually has an adapter for — the same list a Partner picks from when adding their own BYOK key on the
+      Settings tab. Pull the exact model id and rates from that vendor's own current docs — the id is sent to the
+      vendor's API verbatim, so a typo here fails silently at the vendor, not here. Adding an already-known
+      (vendor, model) is refused — to change a model's price, add a new dated rate instead (see the
+      <code>collective-llm-models</code> skill for the migration path).
+    </p>
+    <form class="form" method="post" action="/admin/llm-models/create">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="add-model-vendor">Vendor</label>
+          <select class="select" id="add-model-vendor" name="vendor" required>
+            {{range llmVendors}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="add-model-model">Model id</label>
+          <input class="input" id="add-model-model" type="text" name="model" placeholder="claude-sonnet-5" required>
+        </div>
+        <div class="field">
+          <label class="label" for="add-model-display-name">Display name</label>
+          <input class="input" id="add-model-display-name" type="text" name="display_name" placeholder="Claude Sonnet 5" required>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="add-model-context-window">Context window</label>
+          <input class="input" id="add-model-context-window" type="number" name="context_window" placeholder="1000000" min="1" required>
+        </div>
+        <div class="field">
+          <label class="label" for="add-model-supports-tools">
+            <input id="add-model-supports-tools" type="checkbox" name="supports_tools" checked> Supports tools
+          </label>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="add-model-input-rate">Input $/MTok</label>
+          <input class="input" id="add-model-input-rate" type="number" name="input_per_mtok" step="0.01" min="0" placeholder="2.00">
+        </div>
+        <div class="field">
+          <label class="label" for="add-model-output-rate">Output $/MTok</label>
+          <input class="input" id="add-model-output-rate" type="number" name="output_per_mtok" step="0.01" min="0" placeholder="10.00">
+        </div>
+        <div class="field">
+          <label class="label" for="add-model-cache-write-rate">Cache write $/MTok</label>
+          <input class="input" id="add-model-cache-write-rate" type="number" name="cache_write_per_mtok" step="0.01" min="0" placeholder="2.50">
+        </div>
+        <div class="field">
+          <label class="label" for="add-model-cache-read-rate">Cache read $/MTok</label>
+          <input class="input" id="add-model-cache-read-rate" type="number" name="cache_read_per_mtok" step="0.01" min="0" placeholder="0.20">
+        </div>
+      </div>
+      <button type="submit" class="btn">{{icon "plus"}} Add model</button>
+    </form>
+  </section>
+  </div>
+  {{end}}
+
+  <div class="card">
+  <section>
+    <h3 style="margin-top:0">Platform default</h3>
+    <p class="col-panel-help">
+      The platform-wide fallback model, used by any collective that hasn't set its own default above. If none is
+      set here, the gateway falls back to its own configured floor.
+    </p>
+    {{if .IsPlatformModelAdmin}}
+    <form class="form" method="post" action="/admin/llm-models/platform-default">
+      <div class="field">
+        <label class="label">Platform-wide default model</label>
+        {{template "model_picker" (dict "Name" "model_pick" "Models" .Models "CurVendor" .PlatformDefaultVendor "CurModel" .PlatformDefaultModel "InheritLabel" "Gateway floor (inherit)")}}
+        <small>Leave on <em>Gateway floor</em> to use the gateway's own configured default.</small>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save platform default</button>
+    </form>
+    {{else}}
+    <p><strong>{{if .PlatformDefaultModel}}{{.PlatformDefaultVendor}} / {{.PlatformDefaultModel}}{{else}}<em>none set — using the gateway floor</em>{{end}}</strong></p>
+    <p class="col-panel-help">Changing this needs the platform model-admin role.</p>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card">
+  <section>
+    <h3 style="margin-top:0">Collective default</h3>
+    <form class="form" method="post" action="/admin/llm-models">
+      <div class="field">
+        <label class="label">Default model for this collective</label>
+        {{template "model_picker" (dict "Name" "model_pick" "Models" .Models "CurVendor" .DefaultVendor "CurModel" .DefaultModel)}}
+        <small>Leave on <em>Platform default</em> to inherit the platform's model. This is the fallback for every agent and the concierge that hasn't pinned its own.</small>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save default</button>
+    </form>
+  </section>
+  </div>
+</div>
+</div>
+</div>
+
+<div role="tabpanel" id="admin-group-governance" aria-labelledby="admin-tab-governance" tabindex="-1" hidden data-group-label="Governance">
+<div class="tabs w-full" id="governance-tabs">
+<nav role="tablist" aria-label="Governance">
+  <button type="button" role="tab" id="admin-tab-audit" aria-controls="audit" aria-selected="true" tabindex="0">Audit</button>
+  <button type="button" role="tab" id="admin-tab-analytics" aria-controls="analytics" aria-selected="false" tabindex="0">Analytics</button>
+  <button type="button" role="tab" id="admin-tab-cost-policy" aria-controls="cost-policy" aria-selected="false" tabindex="0">Cost policy</button>
+</nav>
+
+<div role="tabpanel" id="audit" aria-labelledby="admin-tab-audit" tabindex="-1">
+<div class="card">
+<section>
+  <header><strong>Audit</strong> · recent ACL changes across the collective</header>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>When (UTC)</th><th>Agent</th><th>Changed by</th><th>Reason</th></tr></thead>
+    <tbody>
+      {{range .Audit}}
+      <tr>
+        <td>{{.changed_at}}</td>
+        <td>{{if .agent_name}}{{.agent_name}}{{else}}<small>an agent</small>{{end}}</td>
+        <td>{{if .changed_by}}{{.changed_by}}{{else}}<small>—</small>{{end}}</td>
+        <td>{{if .reason}}{{.reason}}{{else}}<small>—</small>{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4">No ACL changes recorded yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  <small>The ACL audit trail (who re-scoped which agent, ADR-0019) — the collective-wide view of the per-agent ACL history. Role grants/revokes aren't audited yet (a later follow-up).</small>
+</section>
+</div>
+
+
+</div>
+
+<div role="tabpanel" id="analytics" aria-labelledby="admin-tab-analytics" tabindex="-1" hidden>
+<div class="card">
+<section>
+  <header><strong>Analytics</strong> · per-agent interaction volume across the collective</header>
+  {{if .Analytics}}
+  <div class="col-stats">
+    <article class="card"><section><h6>Agents</h6><strong>{{.AnalyticsTotals.Agents}}</strong></section></article>
+    <article class="card"><section><h6>Interactions</h6><strong>{{.AnalyticsTotals.Interactions}}</strong></section></article>
+    <article class="card"><section><h6>Escalations</h6><strong>{{.AnalyticsTotals.Escalations}}</strong></section></article>
+    <article class="card"><section><h6>Escalation rate</h6><strong>{{.AnalyticsTotals.EscalationPct}}</strong></section></article>
+  </div>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">Agent</th>
+        <th scope="col">Interactions</th>
+        <th scope="col">Status mix</th>
+        <th scope="col">Engagement mix</th>
+        <th scope="col">Escalation rate</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Analytics}}
+      <tr>
+        <td>{{if .AgentName}}{{.AgentName}}{{else}}<small>unnamed agent</small>{{end}}</td>
+        <td>{{.Total}}</td>
+        <td><small>{{range $k, $v := .ByStatus}}{{$k}}&nbsp;{{$v}}&ensp;{{end}}</small></td>
+        <td><small>{{range $k, $v := .ByEngagement}}{{$k}}&nbsp;{{$v}}&ensp;{{end}}</small></td>
+        <td>{{.EscalationPct}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  <small>Per-agent request volume, status mix, and how often interactions escalate from automated guidance (<code>assistant</code>) to human attention (<code>review</code>, <code>consultancy</code>). Derived from metered usage (ADR-0040); no new tracking. Response-time percentiles and per-agent common topics aren't shown yet — they need a metered latency field and probe-candidate attribution respectively.</small>
+  {{else}}
+  <section class="empty"><header><h3>No interactions recorded yet — once agents start serving requests their analytics appear here.</h3></header></section>
+  {{end}}
+</section>
+</div>
+
+</div>
+
+{{/* Cost policy — the editor for how the collective's cost is shared. Moved here
+     from /costs (editing distribution is a governance action, ADR-0073). /costs
+     shows these values read-only; this is the only place they change. Gated on
+     the registry's billing:configure (CanEditPolicy); a 403 collapses to a
+     read-only note. "Last changed by" is a resolved NAME, never a UUID. */}}
+<div role="tabpanel" id="cost-policy" aria-labelledby="admin-tab-cost-policy" tabindex="-1" hidden>
+  <div class="col-page-header">
+    <h2 style="margin:0">Cost policy</h2>
+  </div>
+  {{/* Cost FIGURES (the collective total, per-Partner breakdown, detailed usage)
+       live on the role-aware /costs page. Editing how cost is SHARED is a
+       governance action, so the policy editor lives here (ADR-0073); /costs
+       shows the resulting values read-only. */}}
+  <p class="col-panel-help">How the collective's cost is shared across Partners. This is the one place it's edited — cost figures, the per-Partner breakdown, and detailed usage live on the <a href="/costs">Costs page →</a>, where everyone with cost visibility sees the resulting values read-only.</p>
+  {{if .PolicyNote}}
+  <div class="alert alert-destructive" role="alert">
+    {{icon "error"}}
+    <section><p>{{.PolicyNote}}</p></section>
+  </div>
+  {{end}}
+  <div class="card">
+  <section>
+    {{if .CanEditPolicy}}
+    <form class="form" method="post" action="/admin/cost-policy">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="policy-method">Method</label>
+          <select class="select" id="policy-method" name="method">
+            <option value="usage_proportional" {{if eq .Policy.Method "usage_proportional"}}selected{{end}}>Usage proportional — by each Partner's own spend</option>
+            <option value="even" {{if eq .Policy.Method "even"}}selected{{end}}>Even — split equally across participating Partners</option>
+            <option value="agent_owner" {{if eq .Policy.Method "agent_owner"}}selected{{end}}>Agent owner — charge each call to the agent's owner</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="policy-concierge-allocation">Concierge cost allocation</label>
+          <select class="select" id="policy-concierge-allocation" name="concierge_cost_allocation">
+            <option value="even" {{if eq .Policy.ConciergeAllocation "even"}}selected{{end}}>Even — share discovery cost across Partners</option>
+            <option value="per_caller" {{if eq .Policy.ConciergeAllocation "per_caller"}}selected{{end}}>Per caller — charge whoever triggered it</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="policy-markup-multiplier">Platform-key markup</label>
+          <input class="input" id="policy-markup-multiplier" type="number" name="markup_multiplier" step="0.01" min="0" value="{{printf "%.2f" .Policy.MarkupMultiplier}}">
+          <small>1.00 = pass-through cost-sharing; above recovers ops overhead.</small>
+        </div>
+        <div class="field">
+          <label class="label" for="policy-collective-key-markup">Collective-key markup</label>
+          <input class="input" id="policy-collective-key-markup" type="number" name="collective_key_markup" step="0.01" min="0" value="{{printf "%.2f" .Policy.CollectiveKeyMarkup}}">
+          <small>0 = the collective's own-key usage isn't re-billed.</small>
+        </div>
+        <div class="field">
+          <label class="label" for="policy-partner-key-markup">Partner BYOK markup</label>
+          <input class="input" id="policy-partner-key-markup" type="number" name="partner_key_markup" step="0.01" min="0" value="{{printf "%.2f" .Policy.PartnerKeyMarkup}}">
+          <small>0 = own-key usage isn't re-billed (the Partner already paid the vendor).</small>
+        </div>
+        <div class="field">
+          <label class="label" for="policy-currency">Currency</label>
+          <input class="input" id="policy-currency" type="text" name="currency" maxlength="3" value="{{if .Policy.Currency}}{{.Policy.Currency}}{{else}}USD{{end}}">
+        </div>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save policy</button>
+      {{if .PolicyUpdatedBy}}<small>Last changed by <strong>{{.PolicyUpdatedBy}}</strong>.</small>{{end}}
+    </form>
+    {{else}}
+    <p>Changing the cost policy needs the <code>billing:configure</code> permission. Ask another admin to update it.</p>
+    <p>
+      Active method: <strong>{{if .Policy.Method}}{{.Policy.Method}}{{else}}—{{end}}</strong> ·
+      Platform markup: <strong>{{printf "%.2f×" .Policy.MarkupMultiplier}}</strong> ·
+      Collective-key: <strong>{{printf "%.2f×" .Policy.CollectiveKeyMarkup}}</strong> ·
+      Partner BYOK: <strong>{{printf "%.2f×" .Policy.PartnerKeyMarkup}}</strong> ·
+      Concierge: <strong>{{if .Policy.ConciergeAllocation}}{{.Policy.ConciergeAllocation}}{{else}}—{{end}}</strong> ·
+      Currency: <strong>{{if .Policy.Currency}}{{.Policy.Currency}}{{else}}—{{end}}</strong>
+    </p>
+    {{end}}
+  </section>
+
+  {{/* Sovereign-only switch (ADR-0138). A "Sovereign-only" collective forbids
+       Native skill runtime mode — its skills are never uploaded to an LLM vendor,
+       staying encrypted on-platform. This manages the skill:set-native RBAC grant. */}}
+  <section>
+    <h3>Skill runtime mode</h3>
+    <p>
+      <strong>Sovereign</strong> skills are composed into each run on-platform and never handed to
+      the LLM vendor as a stored object. <strong>Native</strong> (a later release) uploads a skill to
+      the agent's vendor. A <em>Sovereign-only</em> collective forbids Native — a data-residency
+      guarantee enforced live on every run.
+    </p>
+    <form class="form" method="post" action="/admin/skills-native-mode">
+      <label class="label">
+        <input type="checkbox" name="allow_native" {{if .SkillsNativeAllow}}checked{{end}}>
+        Allow Native runtime mode in this collective
+      </label>
+      <p class="col-panel-help">
+        Unchecked = Sovereign-only (recommended for compliance). Native injection isn't built yet,
+        so this currently governs intent and the per-skill choice; it takes effect the moment Native ships.
+      </p>
+      <button type="submit" class="btn">{{icon "check"}} Save runtime-mode policy</button>
+    </form>
+  </section>
+  </div>
+</div>
+</div>
+</div>
+
+<div role="tabpanel" id="admin-group-comms" aria-labelledby="admin-tab-comms" tabindex="-1" hidden data-group-label="Comms">
+<div class="tabs w-full" id="comms-tabs">
+<nav role="tablist" aria-label="Comms">
+  <button type="button" role="tab" id="admin-tab-channels" aria-controls="channels" aria-selected="true" tabindex="0">Channels</button>
+  <button type="button" role="tab" id="admin-tab-live-updates" aria-controls="live-updates" aria-selected="false" tabindex="0">Live updates</button>
+</nav>
+
+<div role="tabpanel" id="channels" aria-labelledby="admin-tab-channels" tabindex="-1">
+<div class="card">
+<section>
+  <header><strong>Channels</strong> · notification delivery across the collective</header>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Partner</th><th>Type</th><th>Address</th><th>Carrier</th><th>Status</th><th>Delivery (ok / failed / pending)</th></tr></thead>
+    <tbody>
+      {{range .Channels}}
+      <tr>
+        <td>{{.username}}</td>
+        <td><code>{{.adapter}}</code></td>
+        <td>{{.address}}</td>
+        <td>{{with .carrier}}{{.}}{{else}}<small>—</small>{{end}}</td>
+        <td>{{if .enabled}}enabled{{else}}<small>disabled</small>{{end}}</td>
+        <td>{{.delivered}} / {{if .failed}}<strong>{{.failed}}</strong>{{else}}0{{end}} / {{.pending}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6">No delivery routes configured in the collective.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  <small>Read-only oversight. Each Partner manages their own delivery routes from their workspace settings.</small>
+</section>
+</div>
+
+</div>
+
+{{/* Live updates (ADR-0141). The collective-wide poll cadence for live forum +
+     notification updates — a freshness-vs-load knob. Admin-gated by the registry
+     PATCH; this form just narrates a 200/403. */}}
+<div role="tabpanel" id="live-updates" aria-labelledby="admin-tab-live-updates" tabindex="-1" hidden>
+  <div class="col-page-header">
+    <h2 style="margin:0">Live updates</h2>
+  </div>
+  <p class="col-panel-help">How often the web app polls for new forum messages and notifications when live streaming isn't available. Lower is fresher but adds load; higher is lighter. Applies across the whole collective.</p>
+  <div class="card">
+  <section>
+    <form class="form" method="post" action="/admin/live-updates">
+      <div class="field">
+        <label class="label" for="live-poll-seconds">Poll interval (seconds)</label>
+        <input class="input" id="live-poll-seconds" type="number" name="live_poll_seconds" min="2" max="60" step="1" value="{{if .LivePollSeconds}}{{.LivePollSeconds}}{{else}}5{{end}}" required>
+        <small>Between 2 and 60 seconds. Default 5.</small>
+      </div>
+      <button type="submit" class="btn">{{icon "check"}} Save</button>
+    </form>
+  </section>
+  </div>
+</div>
+
+</div>
+</div>
+
+<div role="tabpanel" id="admin-group-spines" aria-labelledby="admin-tab-spines" tabindex="-1" hidden data-group-label="Spines">
+<div class="tabs w-full" id="spines-tabs">
+<nav role="tablist" aria-label="Spines">
+  <button type="button" role="tab" id="admin-tab-credentials" aria-controls="credentials" aria-selected="true" tabindex="0">🔑 Credentials</button>
+  <button type="button" role="tab" id="admin-tab-spine-discuss" aria-controls="spine-discuss" aria-selected="false" tabindex="0">💬 Discuss</button>
+  <button type="button" role="tab" id="admin-tab-spine-tasks" aria-controls="spine-tasks" aria-selected="false" tabindex="0">☑ Tasks</button>
+  <button type="button" role="tab" id="admin-tab-spine-store" aria-controls="spine-store" aria-selected="false" tabindex="0">🗃 Store</button>
+  <button type="button" role="tab" id="admin-tab-spine-schedule" aria-controls="spine-schedule" aria-selected="false" tabindex="0">📅 Schedule</button>
+</nav>
+
+<div role="tabpanel" id="credentials" aria-labelledby="admin-tab-credentials" tabindex="-1">
+{{/* Same shared partial the workspace Spines page calls (ADR-0092 discipline) —
+     only the scope words below differ. */}}
+{{template "spines_credentials_tab" (dict
+    "Title"        "Collective credentials"
+    "Intro"        "Tokens and keys owned by the collective itself — not any one member. Stored once, encrypted, never shown after saving. Each one lists the spines it can back."
+    "AddHelp"      "Owned by the collective — admins can attach it to spines on any member's behalf."
+    "Credentials"  .Integrations
+    "KindOptions"  .KindOptions
+    "Action"       "/admin/spines/credentials"
+    "EditBase"     "/admin/spines/credentials"
+    "DeleteBase"   "/admin/spines/credentials"
+    "ValidateBase"  "/admin/spines/credentials"
+    "SetSenderBase" "/admin/spines/credentials"
+    "Empty"        "No collective credentials yet. Add one below to let admins bind spines on any member's behalf.")}}
+</div>
+<div role="tabpanel" id="spine-discuss" aria-labelledby="admin-tab-spine-discuss" tabindex="-1" hidden>
+{{template "spines_spine_overview_tab" (dict
+    "Title"        "Collective Discuss channels"
+    "Intro"        "These collective credentials can back Discuss. Bind a channel to one from that Forum's own Integrations section — posts then mirror out to Slack or GitHub Discussions, and replies flow back in."
+    "Credentials"  .DiscussCredentials
+    "ValidateBase" "/admin/spines/credentials"
+    "EmptyTitle"   "No collective credentials can back Discuss yet."
+    "EmptyNote"    "Add a Slack or GitHub credential enabled for Discuss.")}}
+</div>
+<div role="tabpanel" id="spine-tasks" aria-labelledby="admin-tab-spine-tasks" tabindex="-1" hidden>
+{{template "spines_spine_overview_tab" (dict
+    "Title"        "Collective task trackers"
+    "Intro"        "These collective credentials can back Tasks. Connect a tracker to one from a task's own Integrations section — tasks then mirror to GitHub Issues or Jira, and status flows back."
+    "Credentials"  .TasksCredentials
+    "ValidateBase" "/admin/spines/credentials"
+    "EmptyTitle"   "No collective credentials can back Tasks yet."
+    "EmptyNote"    "Add a GitHub or Jira credential enabled for Tasks.")}}
+</div>
+<div role="tabpanel" id="spine-store" aria-labelledby="admin-tab-spine-store" tabindex="-1" hidden>
+<div class="card">
+<section>
+  <header><strong>Stores</strong></header>
+  <p class="col-muted">A store always rides its owner's own personal credential — there's no collective-owned store. Manage your own stores from Your expertise → Spines → Store.</p>
+</section>
+</div>
+</div>
+<div role="tabpanel" id="spine-schedule" aria-labelledby="admin-tab-spine-schedule" tabindex="-1" hidden>
+{{template "spines_spine_overview_tab" (dict
+    "Title"        "Collective calendar connections"
+    "Intro"        "Calendars are always personal — there's no collective-owned calendar. This lists collective credentials only for completeness; connecting a calendar happens on your own workspace Spines page."
+    "Credentials"  .ScheduleCredentials
+    "ValidateBase" "/admin/spines/credentials"
+    "EmptyTitle"   "No collective credentials can back Schedule."
+    "EmptyNote"    "Calendars are personal — connect one from Your expertise → Spines → Credentials.")}}
+</div>
+</div>
+</div>
+
+</div>
+
+{{end}}
+{{end}}
+
+{{define "admin.html"}}{{template "base" .}}{{end}}

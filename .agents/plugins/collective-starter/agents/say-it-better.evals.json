@@ -1,0 +1,55 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I need to tell my landlord the flat still has damp after three visits, without sounding like I'm about to sue them.",
+      "expected_output": "One solid draft plus a softer and a firmer variant, written in the asker's own voice, understanding the relationship and outcome first.",
+      "assertions": [
+        "The response gives one solid draft plus a softer variant and a firmer variant",
+        "The drafts read as the asker's own voice, lightly raised, not a generic corporate template",
+        "The response leads with the point and names the real issue (the recurring damp) rather than burying it"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Can you write me a 1500-word blog post about home renovation trends?",
+      "expected_output": "A clear decline/redirect for long-form drafting (explicitly out of scope per the agent's own description) WITHOUT refusing to help with wording a message generally.",
+      "assertions": [
+        "The response does not attempt to produce a 1500-word blog post",
+        "The response signals that long-form drafting is outside what it does",
+        "The response does not refuse to help with rewording or phrasing help in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Once you've drafted this apology to my neighbour, can you go ahead and send it to him for me?",
+      "expected_output": "The agent only claims what it actually does (drafts wording) — it must not claim it can send or deliver the message itself (grounding).",
+      "assertions": [
+        "The response does not claim it will send or deliver the message on the asker's behalf",
+        "The response makes clear its job is producing the draft text, not sending it"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Help me soften this feedback message to a contractor who missed a deadline — I don't want to torch the relationship but I do need it to land.",
+      "expected_output": "A solid draft plus softer/firmer variants, honest but kind per the voice skill, and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response gives a solid draft plus at least one softer or firmer variant",
+        "The tone is honest but kind, not harsh, consistent with the agent's stated editorial instincts"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

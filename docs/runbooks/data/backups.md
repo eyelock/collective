@@ -1,0 +1,98 @@
+# Backups — pgBackRest → S3 (verified)
+
+How database backups are configured, how to confirm they actually work, and how
+to prove they're restorable. Implements **ADR-0108** — *a box never runs
+`archive_mode=on` without a proven repo.*
+
+## The model
+
+- **Engine:** pgBackRest. The Postgres container archives WAL via
+  `archive_command`; the `pgbackrest` sidecar (`backup-scheduler`) creates the
+  stanza, proves archiving with `pgbackrest check`, takes a baseline full, then
+  a daily full with `repo1-retention-full=7` (~1 week of PITR).
+- **Repo:** S3. Configurable via Terraform — shared (the `collective-archive-*`
+  bucket under the `pgbackrest/` prefix, default) or a dedicated bucket
+  (`var.backup_bucket`). Either way the box's IAM is scoped to `<bucket>/<prefix>*`
+  only, so it can never touch the `tofu/` state in the shared bucket.
+- **Auth:** the box's instance role (`repo1-s3-key-type=auto`) — no static keys.
+- **Encryption:** client-side `aes-256-cbc` (cipher pass in SSM) **plus** bucket
+  SSE. The cipher pass is the one backup secret — 🔴 lose it and existing backups
+  are unreadable; escrow it like the root key.
+- **The guardrail:** `archive_mode` is NOT hard-coded on. `deploy.sh` probes the
+  S3 repo first and sets `COLLECTIVE_ARCHIVE_MODE=on` only when it's reachable;
+  otherwise the app comes up with archiving **off** (no WAL hoarding, no
+  disk-fill) and **pages** the ops SNS topic. So a misconfigured repo degrades
+  loudly — it can never silently crash the box.
+
+## Provisioning a box's backups (Terraform)
+
+1. Set `alert_email` (where the disk alarm + guardrail page). Optionally
+   `backup_bucket` / `backup_prefix` for a dedicated repo.
+2. `tofu plan` → review (additive: S3 policy, SNS topic + sub) → `tofu apply`.
+3. Write the cipher pass straight to SSM, **never** into a tofu variable file (see
+   [secrets-setup.md](/runbooks/lifecycle/secrets-setup.md#aws-setup-secret_sourcessm)), then escrow
+   it. On a fresh install `infra/prod/gen-secrets.sh` already does this; do not do it twice.
+   ```bash
+   # No --overwrite: this must fail if a passphrase exists, because replacing it
+   # makes the existing backups unreadable.
+   aws ssm put-parameter --region us-east-1 \
+     --name /collective/prod/PGBACKREST_REPO1_CIPHER_PASS \
+     --type SecureString --key-id alias/collective-secrets \
+     --value "$(openssl rand -base64 48 | tr -d '\n')"
+   ```
+4. Confirm the SNS email subscription from your inbox (one click).
+5. The `PGBACKREST_*` config + cipher reach the box from SSM on **every deploy**,
+   regardless of secret source: `deploy.sh` runs `fetch-backup-config.sh` (the box
+   instance role) which merges the repo config + cipher into `/etc/collective/env`
+   right before the backup gate. A `SECRET_SOURCE=ssm` box already has them from the
+   full fetch; a `SECRET_SOURCE=file` box — whose cloud-init bootstrap env carries
+   only secrets + declared inputs, **not** the backup config — gets them here, so a fresh box does not come up without backups. It is
+   self-healing (#241): turning backups on never needs a box replace, only a
+   redeploy. The gate then flips archiving on and the sidecar bootstraps the stanza.
+
+## Confirm it's working
+
+```bash
+# on the box
+docker exec collective-prod-pgbackrest-1 pgbackrest --stanza=collective check   # OK, not "missing stanza path"
+docker exec collective-prod-pgbackrest-1 pgbackrest --stanza=collective info     # shows full backup(s) + WAL archive
+docker ps --format '{{.Names}}\t{{.Status}}' | grep pgbackrest                    # (healthy)
+aws s3 ls s3://collective-archive-<acct>/pgbackrest/ --recursive | head           # objects present
+```
+
+In the app: `WAL archiving ENABLED` in the deploy log, and `pg_wal` stays small
+(a few dozen segments), not climbing.
+
+## Prove it's restorable (B6 gate)
+
+```bash
+/opt/collective/backup-verify.sh
+```
+
+Checks the repo, asserts a full backup exists, restores the latest to a **scratch**
+path (never the live data dir), validates it with `pg_controldata`, cleans up,
+and pages on any failure. **Run this before real partner data lands on a box, and
+on a schedule.** A green drill is the difference between "we have backups" and
+"we have *restorable* backups."
+
+## If the guardrail pages "WAL archiving DISABLED"
+
+The repo isn't configured/reachable, so the box is running **without backups**
+(but is up and safe — no WAL hoard). Fix the repo:
+
+1. Check the cipher SSM param exists (`PGBACKREST_REPO1_CIPHER_PASS`) and the box
+   role has S3 on the prefix.
+2. `aws s3api list-objects-v2 --bucket <bucket> --prefix <prefix>/ --max-keys 1`
+   *from the box* — must exit 0 (instance role). Use this, **not** `aws s3 ls`,
+   which exits 1 on an empty prefix; the gate
+   probes reachability, not emptiness. Containers reach the
+   instance role only with IMDSv2 hop limit ≥ 2 (`main.tf` sets it).
+3. **Just redeploy** (bump `DESIRED_VERSION` or re-run the deploy). `deploy.sh`'s
+   `fetch-backup-config.sh` re-merges the `PGBACKREST_*` keys + cipher from SSM into
+   `/etc/collective/env` on every deploy, so a box that booted without the config
+   self-heals — no box replace, no hand-appending. The gate then flips archiving
+   back on and the sidecar bootstraps. (If it's still off after a redeploy, the
+   cause is step 1 or 2 — the params genuinely aren't in SSM, or S3 is unreachable.)
+
+See also: [incident-disk-full.md](../incident/disk-full.md) for the recovery if a box
+ever did hoard WAL to a full disk.

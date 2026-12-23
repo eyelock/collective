@@ -1,0 +1,26 @@
+# compose.infra.data-volume.yml — persistent-data overlay for the INFRA layer
+# (ADR-0112 P2 / ADR-0130, split shape per ADR-0163 — the Phase-C seam called
+# out in compose.infra.yml's volumes block, delivered at the #519 close-out).
+#
+# Applied ON THE BOX ONLY, layered after compose.infra.box.yml via the infra
+# bring-up (deploy-infra.sh). Local/acceptance and drill runs never layer this —
+# their volumes stay managed/throwaway.
+#
+# Same thin shape as compose.data-volume.yml (see its header for the full
+# history): the durable volumes become `external: true` so compose can never
+# recreate or delete them; the bind to the EBS data volume happens at volume-
+# CREATE time in ensure-data-volumes.sh (COLLECTIVE_PROJECT=collective-infra).
+# postgres-run (sockets) and pgbackrest-spool (transient WAL spool) stay on the
+# root volume as plain managed volumes — only durable state moves. The one
+# postgres-data volume carries all three databases (collective_prod,
+# collective_edge, keycloak), so the identity store rides the EBS volume too.
+volumes:
+  postgres-data:
+    external: true
+    name: collective-infra_postgres-data
+  caddy-data:
+    external: true
+    name: collective-infra_caddy-data
+  caddy-config:
+    external: true
+    name: collective-infra_caddy-config

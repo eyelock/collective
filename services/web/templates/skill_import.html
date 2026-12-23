@@ -1,0 +1,47 @@
+{{define "content"}}
+<p class="col-back-link" style="margin:0 0 0.25rem">
+  <a href="/workspaces/{{.Slug}}/skills">← back to skills</a>
+</p>
+<h1 style="margin:0 0 0.25rem">Import a skill from git</h1>
+<p class="col-muted">
+  Fetches the skill's SKILL.md from any git remote (any host — github.com, a
+  self-hosted instance, GitLab, Gitea, a bare server) at the commit you name,
+  validates it, and runs it through the same security shield scan every skill
+  gets. It only becomes usable once that scan comes back clean — no manual
+  override, so a flagged or inconclusive result is rejected outright.
+</p>
+<div class="alert" role="status">{{icon "info"}}<section><p>
+  <strong>Not monitored for upstream changes.</strong> Once imported, this is a frozen
+  snapshot at the commit resolved below — Collective does not watch the source repository
+  for later patches or compromises. Use "Re-import latest" on the skill's own page any
+  time you want to re-fetch and re-scan it.
+</p></section></div>
+
+{{if .Error}}
+  <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{end}}
+
+<form method="post" action="/workspaces/{{.Slug}}/skills/import" class="form" style="max-width:640px">
+  <div class="field">
+    <label class="label" for="source_url">Git URL <small class="text-muted">— required</small></label>
+    <input class="input" type="text" id="source_url" name="source_url" required
+           placeholder="https://github.com/example/skills.git" value="{{.SourceURL}}">
+  </div>
+
+  <div class="field">
+    <label class="label" for="source_ref">Ref <small class="text-muted">— branch, tag, or commit SHA; blank = the remote's default branch</small></label>
+    <input class="input" type="text" id="source_ref" name="source_ref" placeholder="main" value="{{.SourceRef}}">
+  </div>
+
+  <div class="field">
+    <label class="label" for="skill_path">Path to SKILL.md's directory <small class="text-muted">— blank = repo root</small></label>
+    <input class="input" type="text" id="skill_path" name="skill_path" placeholder="skills/my-skill" value="{{.SkillPath}}">
+  </div>
+
+  <div style="margin-top:0.75rem">
+    <button type="submit" class="btn-sm">{{icon "download"}} Fetch and scan</button>
+  </div>
+</form>
+{{end}}
+
+{{define "skill_import.html"}}{{template "base" .}}{{end}}

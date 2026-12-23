@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discussions
+    url: https://github.com/eyelock/collective/discussions
+    about: Ask questions and discuss ideas
+  - name: Architecture decisions (ADR index)
+    url: https://github.com/eyelock/collective/blob/develop/docs/architecture/adr/README.md
+    about: Check the decision log before proposing a change to something deliberate
+  - name: Tutorials — what demonstrably works
+    url: https://github.com/eyelock/collective/blob/develop/docs/tutorial/README.md
+    about: Every capability has a walkthrough with an executable e2e twin

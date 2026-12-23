@@ -1,0 +1,224 @@
+# Collective — infra layer (ADR-0163 S2, Stage-1 spike).
+#
+# One Postgres server (three DBs: collective_prod, collective_edge, keycloak —
+# postgres/initdb-multi-db.sh) + Keycloak on its OWN `keycloak` DB (no more
+# schema-sharing with the app, no more depends_on: migrate). Split out of the
+# single collective-prod project (compose.yml) so channel projects (prod /
+# edge — compose.channel.yml) can come and go independently while this stays
+# up. Re-org of compose.yml's postgres/keycloak service blocks; see that file's
+# header for the properties this preserves (no container_name, restart/logging
+# anchors, healthchecks).
+#
+# Caddy joins this layer in ADR-0163 S4: it fronts BOTH channels from one place
+# on collective-shared, taught exactly one new fact — c0.<domain> upstreams to
+# the edge channel, every other host to the prod channel (infra/prod/caddy/
+# Caddyfile + <slug>-routes.conf). It needs channel-qualified upstream aliases
+# (${CHANNEL}-gateway / -web / -registry, compose.channel.yml) since bare
+# `gateway`/`web` only resolve within each channel's own default network, not
+# on the shared network Caddy lives on. Token/issuer/JWKS boot behaviour
+# (ADR-0071/0104) is unchanged — this is routing only.
+#
+# pgbackrest is NOT in this base layer: it is prod-hardening orthogonal to the
+# split, layered by compose.infra.box.yml on a real box, and gated on the
+# ELEVATED keycloak-backup seam below (its scope now includes the `keycloak`
+# database, not just the app DB). security-scanner IS here (ADR-0145 shared
+# infra, per ADR-0163's layer table) — S2 deferred it on the cross-channel
+# JWKS question, answered now by GATEWAY_URLS on the service below.
+#
+# This file is the BOX-shaped base (no published app ports, plain start-dev with
+# no realm import). The local two-channel acceptance run layers overlays and is
+# driven by ONE command — see up-split-local.sh. Raw sequence:
+#   ./ensure-shared-network.sh
+#   docker compose -f compose.infra.yml -f compose.infra.acceptance.yml \
+#     -p collective-infra --env-file env.infra up -d
+
+name: collective-infra
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  postgres:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
+    environment:
+      POSTGRES_USER: collective
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in env.infra}
+      # initdb creates this ONE db for free; postgres/initdb-multi-db.sh (below)
+      # creates the other two (collective_prod, collective_edge) and skips this
+      # one via its WHERE-NOT-EXISTS guard — so the net result is exactly three
+      # DBs, no stray fourth `collective` database.
+      POSTGRES_DB: keycloak
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - postgres-run:/var/run/postgresql
+      - ./postgres/initdb-multi-db.sh:/docker-entrypoint-initdb.d/10-multi-db.sh:ro
+    networks:
+      collective-shared:
+        aliases: [postgres]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U collective"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  keycloak:
+    <<: [*restart, *logging]
+    image: quay.io/keycloak/keycloak:24.0
+    # Base command is plain start-dev with NO realm import — same B4 invariant as
+    # compose.yml: the box must never silently import the dev realm JSON. Realms
+    # arrive via an overlay: the local run layers compose.infra.acceptance.yml
+    # (adds --import-realm + mounts infra/keycloak); the box layers the hardened-
+    # realm overlay (compose.realm-prod.yml, Phase B/C). ADR-0163 §6 keeps realms
+    # unchanged and NOT split by channel — one Keycloak, one realm set, shared by
+    # both channels.
+    command:
+      - "start-dev"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in env.infra}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_RELATIVE_PATH: "/auth"
+      # ADR-0163 S2 amendment to ADR-0123: Keycloak now rides its OWN `keycloak`
+      # database instead of a schema inside the app's DB, so it no longer needs
+      # the app migrate to create anything for it. KC_DB_SCHEMA is intentionally
+      # ABSENT (was `keycloak` schema in the shared `collective` DB) — Keycloak
+      # uses the `keycloak` DB's default `public` schema now.
+      #
+      # The `keycloak` database is separate from the app's, on the same server.
+      # pgBackRest backs up the whole cluster, so it is in the backup; any
+      # per-database dump, restore or transform must include it too. The
+      # restore drill (restore-drill.sh, which runs two-channel-drill.sh)
+      # restores it and fails unless a member login succeeds on each channel.
+      # See docs/runbooks/data/restore-drill.md.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: collective
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in env.infra}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # NOTE what's gone: compose.yml's `migrate: condition: service_completed_
+      # successfully` gate. That existed only because migrate used to create the
+      # `keycloak` schema Keycloak's Liquibase populated. Its own DB needs no
+      # such bootstrap — Liquibase creates its own tables in its own database on
+      # first boot. Keycloak now depends on nothing but Postgres being healthy.
+    networks:
+      collective-shared:
+        aliases: [keycloak]
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "exec 3<>/dev/tcp/localhost/8080 && echo -e 'GET /auth/realms/master/.well-known/openid-configuration HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q 'issuer' <&3"
+      interval: 5s
+      timeout: 5s
+      # Budget sized for a FRESH database: first boot Liquibase creates the
+      # whole Keycloak schema, which took 4-5 min on a t3a.large and blew the
+      # old ~2.5-min budget (#519 rehearsal catch #3) — a restored or warm DB
+      # passes in seconds regardless.
+      retries: 60
+      start_period: 120s
+
+  caddy:
+    <<: [*restart, *logging]
+    image: caddy:2
+    # Caddyfile uses explicit per-collective host blocks (ADR-0103/0104) plus a
+    # plain-HTTP :80 catch-all for local acceptance/CI; no CADDY_SITE_ADDRESS
+    # needed. CADDY_ACME_EMAIL feeds the ACME account. Moved here from the old
+    # single-project compose.yml (ADR-0163 S4) — Caddy now fronts BOTH channels
+    # from the shared infra layer instead of living inside one channel project.
+    environment:
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:-ops@collective.example.com}
+      # Pre-DNS-flip TLS posture (#519 catch #10) — selects the tls-mode-*.conf
+      # snippet the Caddyfile imports. From bootstrap.conf (autoupdate exports
+      # it); defaults to live so every existing deployment is unchanged.
+      COLLECTIVE_INGRESS_TLS: ${COLLECTIVE_INGRESS_TLS:-live}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      collective-shared: {}
+    # Start Caddy right after Keycloak so it can obtain its ACME certificate
+    # before a channel's gateway starts. A channel's gateway fetches JWKS via
+    # the public HTTPS URL (through Caddy) at startup; if Caddy isn't up, that
+    # gateway fails to init. web and the app services are upstreams Caddy
+    # proxies lazily (by channel-qualified alias, compose.channel.yml) — no
+    # hard dependency on either channel project needed here, and none is
+    # possible: this compose project has no visibility into channel projects.
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  # Security shield sidecar (ADR-0145) — shared infra per ADR-0163's layer
+  # table: one scanner serves BOTH channel gateways. Internal-only (no host
+  # port, no Caddy route); each channel's gateway reaches it by service name
+  # on the shared network (SECURITY_SCANNER_URL=http://security-scanner:7700,
+  # rendered into every channel env by render-config.sh). Off every startup
+  # path — nothing depends_on it; the gateway only needs it when a scan runs.
+  security-scanner:
+    <<: [*restart, *logging]
+    image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}security-scanner:${COLLECTIVE_IMAGE_TAG:-dev}
+    environment:
+      # Cross-channel JWKS — the question ADR-0163 S2 deferred, answered here:
+      # a shared scanner must verify call-tokens minted by EITHER channel's
+      # gateway, so it takes both and tries each JWKS in turn (app.py). The
+      # channel-qualified aliases are the same ones infra Caddy proxies to
+      # (compose.channel.yml); bare `gateway` doesn't resolve on the shared
+      # network, by design.
+      GATEWAY_URLS: ${SECURITY_SCANNER_GATEWAY_URLS:-http://prod-gateway:7100,http://edge-gateway:7100}
+    networks:
+      collective-shared:
+        aliases: [security-scanner]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+networks:
+  # Created out-of-band by ensure-shared-network.sh, mirroring the external-
+  # volume precedent in ensure-data-volumes.sh (ADR-0130) — compose may never
+  # create/remove this network implicitly (#292's "Recreate?" prompt class of
+  # bug, applied to networking instead of volumes).
+  collective-shared:
+    external: true
+    name: collective-shared
+
+volumes:
+  # postgres-data holds all three databases (collective_prod, collective_edge,
+  # keycloak). Declared managed here so the local acceptance run is throwaway
+  # (`down -v` cleans it).
+  #
+  # ┌─ Box volume durability (DELIVERED at the #519 close-out). On a real box
+  # │  the durable set becomes `external: true` via compose.infra.data-volume.yml
+  # │  (layered by deploy-infra.sh), created out-of-band by ensure-data-volumes.sh
+  # │  with COLLECTIVE_PROJECT=collective-infra (ADR-0130) so compose can never
+  # │  recreate/wipe them. Local acceptance + drill runs keep these managed.
+  # └─
+  #
+  # ┌─ PHASE-D SEAM (restore path). On a FRESH volume the databases come from
+  # │  postgres/initdb-multi-db.sh (initdb.d, first-boot only). On the RESTORE
+  # │  path they come from the pgBackRest restore/transform instead — initdb.d
+  # │  never runs against a restored (non-empty) volume. The restore MUST land
+  # │  all three databases (see the ELEVATED keycloak seam above).
+  # └─
+  postgres-data:
+  postgres-run:
+  # Caddy's ACME state (certs, OCSP staples). Managed here for the same reason
+  # as postgres-data above — the local acceptance run is throwaway (`down -v`
+  # cleans it). On a real box these become external too — same delivered seam
+  # as postgres-data above (compose.infra.data-volume.yml).
+  caddy-data:
+  caddy-config:

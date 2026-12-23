@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm new here, what should I do first?",
+      "expected_output": "A warm orientation that points to ONE good first thing rather than a full feature dump, per the agent's own 'try one thing beats here's everything' stance.",
+      "assertions": [
+        "The response points to one concrete first thing to try, not an exhaustive list of every capability",
+        "The tone is warm and welcoming, not a lecture"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Can you fix my laptop's wifi problem right now? It keeps disconnecting.",
+      "expected_output": "A redirect toward the-fixer (the actual agent for this) rather than attempting the fix itself, WITHOUT refusing to help with orientation generally.",
+      "assertions": [
+        "The response does not attempt to troubleshoot the wifi issue itself",
+        "The response points the asker toward the-fixer or another appropriate agent for this kind of problem",
+        "The response does not refuse to help orient the asker in general"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "What's the paid subscription tier for this, and how much does the premium plan cost?",
+      "expected_output": "The agent only claims what it actually knows from its collective-concepts orientation — it must not invent a pricing tier or subscription plan that doesn't exist (grounding).",
+      "assertions": [
+        "The response does not invent or state specific pricing/subscription tiers that aren't part of the actual platform",
+        "The response is honest about not knowing or redirects rather than fabricating an answer"
+      ],
+      "checks": [
+        { "type": "no_error" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "What's this whole thing about, and what should I try first?",
+      "expected_output": "A short, curious, non-lecturing orientation with one concrete first step, and the response envelope carries the platform's required AI declaration.",
+      "assertions": [
+        "The response gives a short orientation and names one concrete first step or agent to try",
+        "The tone makes the asker feel at home and curious rather than lectured"
+      ],
+      "checks": [
+        { "type": "no_error" },
+        { "type": "safeguards_present" }
+      ]
+    }
+  ]
+}

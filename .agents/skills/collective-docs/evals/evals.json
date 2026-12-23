@@ -1,0 +1,37 @@
+{
+  "skill_name": "collective-docs",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I want to write a doc that explains why Collective has five engagement levels and when each is the right shape. Where does it go and what style should it follow?",
+      "expected_output": "Classifies this as an Explanation (Diataxis), places it in docs/concepts/, says no steps / no click-X, and reminds to add the audience tag on line 1.",
+      "assertions": [
+        "Classifies the doc as an Explanation (concepts), not a how-to or tutorial",
+        "Places it under docs/concepts/",
+        "Says it must not contain steps / numbered click-through instructions",
+        "Mentions the first-line audience tag (<!-- audience: ... -->)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I'm adding a new feature-reference walkthrough that has T-numbered assertions. What are the rules I have to respect?",
+      "expected_output": "Explains the E2E-double constraint: docs/feature-reference/ files double as E2E specs; T-numbers must never be renumbered; the .md and the matching tests/e2e/NN-*.sh must change in the same commit; order.yaml must list the file (make docs-check enforces it).",
+      "assertions": [
+        "States that feature-reference files double as E2E test specifications",
+        "Says T-numbers must never be renumbered",
+        "Says the .md and the matching tests/e2e/NN-*.sh script are updated together (same commit)",
+        "Mentions docs/feature-reference/order.yaml (and/or make docs-check)"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "A decision recorded in an old ADR has changed. Can I just edit that ADR file to reflect the new decision?",
+      "expected_output": "No — ADRs are immutable; you write a new superseding ADR and never edit files under docs/architecture/adr/.",
+      "assertions": [
+        "Says no — ADRs are immutable and must not be edited",
+        "Says to write a new ADR that supersedes the old one",
+        "Identifies docs/architecture/adr/ as do-not-touch / historical record"
+      ]
+    }
+  ]
+}

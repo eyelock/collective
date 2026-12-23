@@ -1,0 +1,21 @@
+go 1.26.0
+
+use (
+	./adapters
+	./clients/cli
+	./domain
+	./libs
+	./services/gateway
+	./services/logger
+	./services/meter
+	./services/mock-runtime
+	./services/notifier
+	./services/registry
+	./services/web
+	./tools/diffcov
+	./tools/fk-preflight
+	./tools/healthcheck
+	./tools/migrate
+	./tools/provision-partner
+	./tools/rewrap-root-key
+)

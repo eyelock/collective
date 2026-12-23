@@ -1,0 +1,28 @@
+# Build context is the repo root (service go.mod files use ../../{libs,domain,
+# adapters} replace directives; concierge needs the root pnpm workspace). Keep
+# the context lean so image builds stay fast and reproducible.
+.git
+.github
+.claude
+.claude-plugin
+.agents
+.worktrees
+
+# Node/Go build outputs — re-created inside the image, never copied in.
+node_modules
+**/node_modules
+**/dist
+**/tmp
+**/.tmp
+bin
+
+# Local dev material that must never enter an image.
+infra/dev
+*.pem
+.env
+.env.*
+
+# Docs, tests, and tutorials are not part of any runtime image except web's
+# help drawer, which embeds its own copy at build time from services/web.
+docs/_site
+dist-site

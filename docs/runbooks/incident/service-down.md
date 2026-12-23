@@ -1,0 +1,109 @@
+<!-- audience: operator -->
+# Incident — a service is down or the box is misbehaving
+
+The triage hub. Use it when the installation is up but something's wrong and you
+don't yet know which service is at fault. It gets you from a symptom to "it's
+_this_ service, for _this_ reason", then hands off to a deep-dive if the fix is
+involved.
+
+**Provider-agnostic.** Every command below is `docker` / `docker compose` / `psql`
+/ `curl` and works identically on the AWS box and the Hetzner box — they run the
+same `collective-prod` compose stack. The only two things that differ (grow the
+disk, fetch a secret) are isolated in the [appendix](#appendix-provider-specifics).
+
+Container naming on the box is `collective-prod-<svc>-1` (compose derives it from
+the project name; there are no `container_name:` pins). Everything runs from
+`/opt/collective`, where `compose.yml` and the env-file live.
+
+---
+
+## Step 0 — triage in one screen
+
+```bash
+cd /opt/collective
+docker compose -f compose.yml ps                 # who's up / restarting / exited
+df -h /                                           # disk — a common cause of outages
+docker stats --no-stream                          # runaway mem / CPU
+docker compose -f compose.yml ps \
+  --format '{{.Name}}\t{{.Status}}' | grep -v healthy   # just the suspects
+```
+
+If `df -h /` is near 100%, stop here and go to [disk-full.md](disk-full.md) — a
+full root disk crashes Postgres and cascades into everything else.
+
+## Step 1 — read the boot chain top-down
+
+Services come up in dependency tiers. A red service is usually a *symptom of the
+tier above it*, so diagnose the **highest** unhealthy link first, not the loudest
+one.
+
+```
+postgres + keycloak  →  migrate (one-shot)  →  registry + gateway
+   →  logger / meter / notifier  →  collective-mcp  →  concierge  →  web  →  caddy
+```
+
+The classic trap: a 502 in the browser looks like `web` is down, but `web` almost
+never fails on its own — it's fanning out to gateway / registry / meter /
+concierge / caddy, and one of those upstream is the real fault.
+
+## Step 2 — per-service quick reference
+
+For each service: is it up, where its logs are, and the common failure modes
+with their fix. Generic log read is
+`docker logs --tail=100 collective-prod-<svc>-1` (add `-f` to follow).
+
+| Service / port | Is it up? | Common failure → fix |
+|---|---|---|
+| **postgres** `:5432` | `docker exec collective-prod-postgres-1 pg_isready -U collective` | Won't start after a hard kill → stale `postmaster.pid` in the data volume; remove just that file, never touch `pg_wal`. Disk 100% / `in recovery` → **WAL hoarding**, go to [disk-full.md](disk-full.md). |
+| **keycloak** `:8080` | `curl -fs localhost:8080/auth/realms/master/.well-known/openid-configuration \| grep -q issuer` | Won't start → can't reach `KC_DB` (postgres) or the `keycloak` schema is missing (migrate didn't run). Issuer-URL mismatch → `KC_HTTP_RELATIVE_PATH=/auth` must match `OIDC_ISSUER_URL` in the env-file. → [auth-login.md](auth-login.md). |
+| **migrate** (one-shot) | `docker compose -f compose.yml ps -a migrate` → `Exited (0)` | Non-zero exit blocks **every** data service. Re-run: `docker compose -f compose.yml run --rm migrate up`. Inspect status with `make migrate-status`. |
+| **gateway** `:7100` | `curl -fs localhost:7100/health` | JWKS fetch fails at boot → **Caddy isn't up** (gateway pulls JWKS over the public HTTPS URL). Missing `COLLECTIVE_SIGNING_KEY_PEM` (deploy.sh exports it before `up`). Invite 503s / `configured=false` → dropped `PROVISIONER_SECRET` in the env-file; the value is in SSM, append it and recreate gateway. **Health OK but every chat/agent call 502s** → the platform LLM key itself may be broken (credit exhaustion, revoked key) — health checks don't catch this since the process is up. Grep for `"sustained LLM provider failure"` in gateway logs (#374); it fires once per outage after 3 consecutive billing/auth failures on the platform key, distinct from ordinary rate limits which never alert. |
+| **registry** `:7101` | `curl -fs localhost:7101/health` | Boots concurrently with gateway and retry-loops on the gateway JWKS — transient is fine. Persistent → multi-issuer / issuer-URL misconfig. |
+| **logger** (no port) | `docker compose -f compose.yml ps logger` (liveness = process running) | Two logger instances → duplicate `outbox_id` inserts; ensure only one. Outbox draining but downstream stale → check for dead-lettered events (`failed_at` set) + the projection-integrity sweep (ADR-0129). |
+| **meter** `:7300` | `curl -fs localhost:7300/health` | Usage not updating → `meter_checkpoint` stalled. The pipeline ticks every 500ms; allow a couple of seconds before concluding it's stuck. |
+| **notifier** `:7400` | `curl -fs localhost:7400/health` | No notifications → `notifier_checkpoint` stalled (it's re-derivable by resetting the checkpoint). Needs the **same** signing PEM as the gateway. → [pipeline-stalled.md](pipeline-stalled.md). |
+| **collective-mcp** `:7201` | `curl -fs localhost:7201/health` | Concierge says "no match" / confabulates → trace the actual tool path; check multi-issuer JWT validation and seed visibility as well as ACLs. |
+| **concierge** `:7200` | `curl -fs localhost:7200/health` | Answers come back blank → the `statusWriter` write-deadline path (the status writer must implement `Unwrap`). Depends on gateway + registry + collective-mcp being healthy first. |
+| **web** `:7500` | `curl -fs localhost:7500/health` | Health OK but browser 502 → Caddy or an upstream (gateway / registry / meter / concierge) is down, not web. Confirm the deployed version via the CSS hash. |
+| **caddy** `:80/:443` | `curl -sI https://<host>/` | No TLS / ACME failures → certificate issuance. **Also breaks gateway boot** (gateway fetches JWKS through Caddy over HTTPS), so a Caddy fault can present as a gateway fault. |
+| **pgbackrest** (sidecar) | `docker exec collective-prod-pgbackrest-1 test -f /tmp/pgbackrest-ok` | Idles "degraded" **by design** when `archive_mode=off` or the repo is unreachable (ADR-0108) — that's not a crash. Prove the repo: `docker exec collective-prod-postgres-1 pgbackrest --stanza=collective check`. → [backups.md](../data/backups.md). |
+| **security-scanner** `:7700` (sidecar, internal-only — no host port) | `docker exec collective-prod-security-scanner-1 curl -fs localhost:7700/health` | Down or unreachable is **fail-closed by design** (ADR-0145): the gateway's adapter call returns `Status: "error"`, `aggregateScan` treats any erroring adapter as `inconclusive` — never `clean` — so the shield chip shows "inconclusive," the Gold rollup can't pass, and an external skill import stuck `import_status='scanning'` is deleted rather than promoted. No install/clean-grade slips through while it's down. Not gated on gateway startup (only reached when a scan runs) — restart it alone: `docker compose -f compose.yml up -d security-scanner`. |
+
+## Step 3 — branch out when the fix is deep
+
+- Disk full / WAL hoarding → [disk-full.md](disk-full.md)
+- Logins failing / 401s across the app → [auth-login.md](auth-login.md)
+- Usage or notifications not updating → [pipeline-stalled.md](pipeline-stalled.md)
+
+## Step 4 — close it out
+
+- If you hand-edited `/etc/collective/env`, a `VERSION` file, or any config on the
+  box, reconcile it back into IaC — don't leave an undocumented manual fix.
+- If the symptom isn't covered above, capture the commands you ran and the cause
+  you found, and turn it into the next deep-dive (or a new row here).
+
+---
+
+## Appendix — provider specifics
+
+The only steps that differ between box types. Everything else above is identical.
+
+**Grow the root/data disk** (when `df -h /` is full):
+
+```bash
+# AWS (EBS)
+aws ec2 modify-volume --region us-east-1 --volume-id <vol-id> --size <bigger>
+# wait for "optimizing", then on the box:
+sudo growpart /dev/nvme0n1 1 && sudo resize2fs /dev/nvme0n1p1 && df -h /
+
+# Hetzner (Cloud Volume)
+hcloud volume resize <volume> --size <bigger>      # or resize in the console
+# then on the box, same last step:
+sudo growpart /dev/sdb 1 && sudo resize2fs /dev/sdb1 && df -h /
+```
+
+**Fetch a secret / rebuild the env-file:**
+
+- **AWS** — secrets live in SSM Parameter Store; `fetch-secrets.sh` renders
+  `/etc/collective/env`.
+- **Hetzner** — the provider is not yet implemented.

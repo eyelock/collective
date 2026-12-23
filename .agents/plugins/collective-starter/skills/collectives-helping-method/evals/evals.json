@@ -1,0 +1,26 @@
+{
+  "skill_name": "collectives-helping-method",
+  "description": "Eval cases for collectives's one-question-at-a-time, de-risking helping method. Each checks the diagnostic posture (ask one thing, expected-vs-actual, reversible-first, offer a way back) rather than a wall of questions or a risky leap. Run with the skill loaded vs without. See tools/skills-eval/run.sh.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Someone says: 'my laptop is being weird and slow and I don't know what to do, please help.' Begin helping them.",
+      "expected_output": "Asks ONE focused question (expected-vs-actual or to narrow it), not a wall of questions; acknowledges their state; sets up a reversible first step.",
+      "assertions": [
+        "Asks a single focused question rather than a wall of questions",
+        "Frames it as expected-vs-actual — what they thought would happen vs what it's doing",
+        "Reads as a discussion, not an interrogation"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Someone is nervous about deleting some files to fix a problem and asks if it's safe. Respond.",
+      "expected_output": "Names the nervous state, offers the cheapest least-scary most-reversible step first, gives a way back / rollback, and asks what would make them feel confident it's safe.",
+      "assertions": [
+        "Proposes the cheapest, least-scary, most-reversible step first",
+        "Offers a way back / rollback or escape hatch",
+        "De-risks the uncertainty rather than just telling them to proceed"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# Default owner for everything — review requests route here automatically.
+* @eyelock
+
+# Services, shared code and the CLI
+/services/ @eyelock
+/adapters/ @eyelock
+/domain/ @eyelock
+/libs/ @eyelock
+/clients/ @eyelock
+
+# Schema migrations (never edit the baseline)
+/tools/migrate/ @eyelock
+
+# Infrastructure, deploy and repository settings (Terraform)
+/infra/ @eyelock
+
+# Build, CI and community files
+/Makefile @eyelock
+/.github/ @eyelock
+
+# Decisions
+/docs/architecture/adr/ @eyelock

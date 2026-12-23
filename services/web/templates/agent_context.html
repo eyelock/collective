@@ -1,0 +1,116 @@
+{{define "content"}}
+{{/* Screen 2 — an agent's context, opened (ADR-0098): the agent twin of
+     context.html, same silhouette. Identity (name, owner or collective badge,
+     description) sits above every collaboration between you and THIS agent,
+     over the shared .col-stream grid. The "Start something ▾" menu pre-targets
+     this exact agent; the within-context medium chips are real links. */}}
+<style>
+  .col-ctx-sub { color:var(--pico-muted-color); margin:0.1rem 0 0; }
+  .col-ctx-bio { color:var(--pico-muted-color); max-width:60ch; margin:0.4rem 0 0; }
+  .col-ctx-section-title { margin:1.5rem 0 0.5rem; font-size:1rem; color:var(--pico-muted-color); text-transform:uppercase; letter-spacing:0.05em; }
+</style>
+
+<hgroup>
+  {{/* Back to wherever the user came from — the ?from= provenance (ADR-0098). */}}
+  <p style="margin:0"><a href="{{.From.BackHref}}" class="col-stream-faded">← {{.From.BackLabel}}</a></p>
+  <h1 style="margin:0.2rem 0 0">{{.View.Name}}</h1>
+  <p class="col-ctx-sub">
+    {{if eq .View.OwnerScope "collective"}}<span class="col-pill col-pill-collective">Collective agent</span>
+    {{else}}agent · by <a href="/people/{{.View.OwnerSegment}}?from={{.From.Token}}">{{.View.OwnerSegment}}</a>{{end}}
+    · {{len .Collabs}} collaboration{{if ne (len .Collabs) 1}}s{{end}}
+  </p>
+</hgroup>
+<div class="col-page-actions">
+  {{if .View.Found}}
+  {{/* "Ask this agent" runs THIS agent live in the Concierge (assistant via the
+       broker, ADR-0058) — same affordance as Discover. The direct way to try an
+       agent, e.g. a reviewer trying a nominated one before approving (ADR-0109).
+       Unlike "Question" (which files an ask to the human owner), this invokes
+       the agent itself, and works for collective agents that have no owner. */}}
+  <button type="button" class="btn-sm"
+          hx-post="/concierge/target"
+          hx-vals='{"agent_id":"{{.View.AgentID}}","name":"{{.View.Name}}"}'
+          hx-target="#col-concierge" hx-swap="outerHTML">{{icon "send"}} Ask this agent</button>
+  {{/* Heavier collaborations (task, review, consultancy…) pre-targeting this agent. */}}
+  {{template "start-menu" dict "With" "" "Agent" .View.AgentID}}
+  {{end}}
+</div>
+
+{{range .Notes}}<div class="alert alert-warning" role="note">{{icon "warning"}}<section><p>{{.}}</p></section></div>{{end}}
+
+{{if .Review}}
+{{/* This agent has a pending nomination and you're a collective admin: the page
+     doubles as the review surface (ADR-0109). Spell out the decision, point at
+     "Ask this agent" above to try it, and let them decide right here. */}}
+<article class="col-panel" style="border-left:4px solid var(--pico-primary)">
+  <h2 style="margin:0 0 .3rem">Reviewing for collective ownership</h2>
+  <p class="col-panel-help" style="margin:0 0 .6rem">
+    {{.View.Name}} has been nominated by <strong>{{.Review.NominatedBy}}</strong> to become a
+    {{if .Review.IsTemplate}}<strong>per-partner template</strong> (each partner gets their own copy)
+    {{else}}<strong>shared collective agent</strong>{{end}}.
+    Try it with <strong>Ask this agent</strong> above, then decide. Approving moves ownership to the
+    collective — it leaves {{.Review.NominatedBy}}'s workspace and is managed in the admin console; its access rules carry over.
+  </p>
+  {{with .Review.Rationale}}<p style="margin:0 0 .6rem"><small>“{{.}}”</small></p>{{end}}
+  <div class="col-page-actions">
+    <form method="post" action="/agent-nominations/{{.Review.NominationID}}/approve" class="form col-inline"><button type="submit" class="btn">{{icon "check"}} Approve</button></form>
+    <form method="post" action="/agent-nominations/{{.Review.NominationID}}/decline" class="form col-inline"><button type="submit" class="btn-destructive">{{icon "x"}} Decline</button></form>
+  </div>
+</article>
+{{end}}
+
+{{if not .View.Found}}
+  <div class="card">
+  <section>
+    <section class="empty"><header><h3>We couldn't find “{{.View.Name}}”.</h3><p>The agent may have been withdrawn, or never existed under this owner.
+      <a href="{{.From.BackHref}}">Back to {{.From.BackLabel}} →</a></p></header></section>
+  </section>
+  </div>
+{{else}}
+
+  {{with .View.Description}}<p class="col-ctx-bio">{{.}}</p>{{end}}
+
+  {{/* Between you & the agent — the shared collaborations, as home-style rows. */}}
+  <h2 class="col-ctx-section-title">Between you &amp; {{.View.Name}}</h2>
+
+  {{/* Within-context medium filter. Navigating tabs that set ?medium= (and
+       clear it when the active tab is re-clicked). Each carries from=
+       through so filtering never resets provenance (ADR-0098). */}}
+  <div class="tabs w-full col-tabs-labeled" id="agent-context-medium-tabs" style="margin:0.5rem 0;" data-no-hash>
+  <span class="col-stream-faded">within {{.View.Name}}:</span>
+  <nav role="tablist" aria-label="Filter by medium">
+    <a role="tab" aria-selected="{{if eq .Medium "talk"}}true{{else}}false{{end}}"
+       href="/agents/{{.View.OwnerSegment}}/{{.View.Name}}?from={{.From.Token}}{{if ne .Medium "talk"}}&medium=talk{{end}}">💬 Discuss</a>
+    <a role="tab" aria-selected="{{if eq .Medium "tasks"}}true{{else}}false{{end}}"
+       href="/agents/{{.View.OwnerSegment}}/{{.View.Name}}?from={{.From.Token}}{{if ne .Medium "tasks"}}&medium=tasks{{end}}">☑ Tasks</a>
+    <a role="tab" aria-selected="{{if eq .Medium "store"}}true{{else}}false{{end}}"
+       href="/agents/{{.View.OwnerSegment}}/{{.View.Name}}?from={{.From.Token}}{{if ne .Medium "store"}}&medium=store{{end}}">🗃 Store</a>
+  </nav>
+  </div>
+
+  {{if .Collabs}}
+    <ul class="col-stream is-nopers">
+      {{range .Collabs}}
+        <li class="col-stream-row" data-search-item>
+          <span class="col-stream-dot {{if .NeedsMe}}is-needs{{else if .FromMe}}is-waiting{{end}}"
+                data-tooltip="{{if .NeedsMe}}Your move{{else if .FromMe}}Waiting on others{{else}}—{{end}}" aria-hidden="true"></span>
+          <span class="col-stream-title"><a href="{{.Href}}"><strong>{{.Title}}</strong></a></span>
+          <span class="col-stream-media" aria-label="media">
+            {{if .HasMedium "talk"}}💬{{end}}{{if .HasMedium "tasks"}}☑{{end}}{{if .HasMedium "store"}}🗃{{end}}
+          </span>
+          <span class="col-stream-depth">{{.Depth}}</span>
+          <span class="col-stream-state">{{statusPill .State}}</span>
+          <span class="col-stream-when" data-tooltip="{{.Updated}}">{{shortDate .Updated}}</span>
+          <span class="col-stream-meta">{{.Summary}}</span>
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <section class="empty"><header><h3>Nothing between you yet.</h3><p>
+      {{if .Medium}}No {{.Medium}} with {{.View.Name}} — try another medium above.
+      {{else}}When you ask {{.View.Name}} something, open a review with it, or assign it a task, it collects here.{{end}}</p></header></section>
+  {{end}}
+
+{{end}}
+{{end}}
+{{define "agent_context.html"}}{{template "base" .}}{{end}}

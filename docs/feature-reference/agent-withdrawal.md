@@ -1,0 +1,136 @@
+# Tutorial 38: Agent Withdrawal (FR74)
+
+For EU AI Act compliance, Partners can withdraw their agents
+and have associated interaction data marked historical. This chapter covers the withdrawal flow
+introduced in Phase 4 Track C (ADR-0055).
+
+The automated twin is [`tests/e2e/38-agent-withdrawal.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/38-agent-withdrawal.sh).
+
+## What withdrawal does
+
+Withdrawing an agent atomically:
+
+1. Sets `agents.withdrawn_at = now()` — the agent is locked out of the gateway immediately.
+2. Marks every row in `interactions WHERE agent_id = X` as `is_historical = true`.
+3. Removes the agent from the YNH marketplace (`agent_publications`).
+4. Writes an `agent_withdrawn` outbox audit event.
+5. Notifies every partner who previously interacted with the agent via an `agent_withdrawn`
+   notification.
+
+Withdrawal is **terminal** — there is no reactivation endpoint. The owner creates a new agent if
+they wish to resume service.
+
+## Setup
+
+```bash
+KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=password&client_id=collective-platform&username=kai&password=dev" \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=password&client_id=collective-platform&username=sam&password=dev" \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+
+KAI_ID="00000000-0000-0000-0000-000000000001"
+SAM_ID="00000000-0000-0000-0000-000000000003"
+JOKE_ID="10000000-0000-0000-0000-000000000001"
+```
+
+## T35.1–T35.2: Sam interacts, then Kai withdraws
+
+```bash
+# Sam interacts with the joke agent before withdrawal.
+curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" \
+  -d '{"agent_id":"'"$JOKE_ID"'","engagement_level":"assistant","payload":{"question":"tell me a joke"}}' \
+  http://localhost:7100/v1/interactions | python3 -m json.tool
+
+# Kai withdraws the joke agent.
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$JOKE_ID/withdraw?collective_id=c0&caller=$KAI_ID" \
+  | python3 -m json.tool
+```
+
+Expected response:
+```json
+{"agent_id": "10000000-...", "status": "ok", "withdrawn_at": "2026-05-26T12:00:00Z"}
+```
+
+## T35.3–T35.5: Database state
+
+```bash
+# withdrawn_at is set.
+docker compose exec -T postgres psql -U collective -d collective -c \
+  "SELECT name, withdrawn_at FROM agents WHERE id = '$JOKE_ID';"
+
+# Interactions are historical.
+docker compose exec -T postgres psql -U collective -d collective -c \
+  "SELECT COUNT(*) AS historical FROM interactions WHERE agent_id = '$JOKE_ID' AND is_historical = true;"
+
+# Active agent list excludes the withdrawn agent.
+curl -s "http://localhost:7101/v1/agents?collective_id=c0" | python3 -c \
+  "import json,sys; d=json.load(sys.stdin); print([a['agent_id'] for a in d.get('results',[])])"
+```
+
+The joke agent UUID should be absent from the results list.
+
+## T35.6–T35.7: Gateway lockout
+
+```bash
+# Marketplace bundle returns 404.
+curl -s -o /dev/null -w "%{http_code}" \
+  "http://localhost:7101/v1/agents/$JOKE_ID/bundle?collective_id=c0"
+# → 404
+
+# Gateway rejects new interactions.
+curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" \
+  -d '{"agent_id":"'"$JOKE_ID"'","engagement_level":"assistant","payload":{"question":"still there?"}}' \
+  http://localhost:7100/v1/interactions | python3 -m json.tool
+# → {"status": "denied", "reason": "agent not found"}
+```
+
+## T35.8: Notification
+
+```bash
+docker compose exec -T postgres psql -U collective -d collective -c \
+  "SELECT notification_type, preview FROM notifications
+   WHERE recipient_partner = '$SAM_ID'
+     AND notification_type = 'agent_withdrawn'
+     AND subject_id = '$JOKE_ID'::uuid;"
+```
+
+Sam receives one `agent_withdrawn` notification. If multiple partners had interacted they would
+each receive one. The unique index `(recipient_partner, notification_type, subject_id)` prevents
+duplicates on retries.
+
+## T35.9: Owner's workspace view
+
+The owner can still see the agent in their workspace list — it is shown with `withdrawn_at`
+populated and a `WITHDRAWN` badge in the web UI. The ACL history and interaction record are
+preserved for reference.
+
+```bash
+curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0&caller=$KAI_ID" \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); [print(a['agent_id'], a.get('withdrawn_at','active')) for a in d.get('agents',[])]"
+```
+
+## T35.10–T35.11: Edge cases
+
+A second withdrawal attempt on an already-withdrawn agent returns **409 Conflict** — the handler
+queries `withdrawn_at IS NULL` so the check is idempotent.
+
+A withdrawal by a non-owner returns **403 Forbidden** — the registry enforces `agent:delete`
+permission on the agent's workspace, which only the workspace owner holds by default.
+
+## Web UI
+
+Kai's agent detail page at `/workspaces/kai/agents/<agent-id>` shows a **Withdraw agent** section
+in a danger zone at the bottom of the page. Clicking it opens a confirmation dialog before
+submitting. After withdrawal the page reloads and shows the `WITHDRAWN` badge in the heading; the
+ACL editor and engagement buttons are disabled for a withdrawn agent.
+
+## Cleanup
+
+The E2E script restores the seed state (clears the `withdrawn_at` and resets `is_historical`) so
+the joke agent remains available for tutorials that follow. In production, withdrawals are permanent.
