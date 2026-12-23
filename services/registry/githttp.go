@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -60,7 +61,8 @@ func (e *bundleConformanceError) Error() string { return e.msg }
 
 // assembleBundle builds all files for the plugin's synthetic git tree.
 // It decrypts skill bodies, generates frontmatter YAML, and produces
-// plugin.json, AGENTS.md, per-agent agent.md, and per-skill SKILL.md.
+// plugin.json, .agents/harness/plugin.json (the manifest ynh reads), AGENTS.md,
+// per-agent agent.md, and per-skill SKILL.md.
 // Per-skill packaging stores (ADR-0085) are materialised flat under
 // skills/<name>/references/. Checksums and signature are appended last.
 func (s *server) assembleBundle(ctx context.Context, collectiveID string, workspaceID uuid.UUID, plugin pluginRow, agents []agentRow, agentSkills map[string][]skillRow, pluginSkills []skillRow) ([]bundleFile, error) {
@@ -104,6 +106,16 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 		"skills":      skillPaths,
 	}, "", "  ")
 	files = append(files, bundleFile{"plugin.json", pluginJSON})
+
+	// .agents/harness/plugin.json: ynh takes the bundle's name and version from
+	// here and refuses any field it does not know, so only its own go in.
+	harnessJSON, _ := json.MarshalIndent(map[string]any{
+		"$schema":     ynhPluginSchema,
+		"name":        harnessName(plugin),
+		"version":     plugin.Version,
+		"description": plugin.Description,
+	}, "", "  ")
+	files = append(files, bundleFile{".agents/harness/plugin.json", harnessJSON})
 
 	// AGENTS.md
 	var agentsMD strings.Builder
@@ -189,6 +201,28 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	}
 
 	return files, nil
+}
+
+// ynh's rule for a harness name, and the runs of characters outside letters and
+// digits that become one hyphen, as in an agent slug.
+var (
+	harnessNameValid = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+	harnessNameGap   = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+)
+
+// harnessName is the plugin's name as ynh accepts it. A plugin may be called
+// anything, so a name ynh refuses is slugged the way an agent's is. When nothing
+// is left, the plugin's id goes into the name, so two such plugins do not get the
+// same ynh command. Two plugins that convert to the same name do share one.
+func harnessName(p pluginRow) string {
+	if harnessNameValid.MatchString(p.Name) {
+		return p.Name
+	}
+	if slug := strings.Trim(strings.ToLower(harnessNameGap.ReplaceAllString(p.Name, "-")), "-"); slug != "" {
+		return slug
+	}
+	id, _, _ := strings.Cut(p.ID, "-")
+	return "plugin-" + id
 }
 
 // evalsJSONPretty indents the stored evals_json for the bundle file, falling

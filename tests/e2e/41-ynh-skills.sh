@@ -8,7 +8,13 @@
 #     warnings are surfaced, non-conformant export is blocked with 422
 #   collective workspace token create / list / revoke
 #   git clone via HTTP Basic + PAT
-#   bundle content: plugin.json, AGENTS.md, SKILL.md, CHECKSUMS.sha256, .sig
+#   bundle content: plugin.json, .agents/harness/plugin.json, AGENTS.md, SKILL.md,
+#     CHECKSUMS.sha256, .sig
+#   `ynh install` itself, over TLS, with the two ynh versions that
+#     tools/dev/install-ynh.sh puts under $E2E_YNH_DIR
+#
+# Outside CI the ynh and signing steps skip when ynh or the signing key is not
+# set up. In CI (CI=true) both are required.
 #   runtime stores (ADR-0082 binding, narrowed by ADR-0085): a store bound to the agent
 #     is the RUNTIME grain — it does NOT travel in the bundle (no agents/<slug>/references/);
 #     packaging moved to the skill grain (asserted in ch47); the binding still unbinds
@@ -33,7 +39,13 @@ echo "=== Tutorial 41 — Skills + YNH Integration ========================="
 #   2. Multiple `trap ... EXIT` statements clobber each other (only the last
 #      survives), so earlier temp paths leaked and accumulated across runs.
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-41-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+TLS_PID=""
+trap '[ -n "$TLS_PID" ] && kill "$TLS_PID" 2>/dev/null; rm -rf "$WORK_DIR"' EXIT
+
+# For what a developer's machine may lack and CI must not.
+required_in_ci() {
+  if [ -n "${CI:-}" ]; then fail "$1"; else skip "$1"; fi
+}
 
 # Build the CLI once.
 BIN_DIR="$WORK_DIR/bin"
@@ -360,6 +372,9 @@ else
   fail "plugin.json missing from bundle"
 fi
 
+step "T41.14b" ".agents/harness/plugin.json names the plugin for ynh"
+assert_eq "property-advisor" "$(jpath "$(cat "$CLONE_DIR/bundle/.agents/harness/plugin.json" 2>/dev/null)" "['name']" 2>/dev/null)"
+
 step "T41.15" "AGENTS.md names an agent"
 if [ -f "$CLONE_DIR/bundle/AGENTS.md" ]; then
   if grep -q "agent" "$CLONE_DIR/bundle/AGENTS.md" 2>/dev/null; then
@@ -443,10 +458,11 @@ else
 fi
 
 step "T41.20" "CHECKSUMS.sha256.sig is present (bundle signing, NFR12)"
-# Signing key is optional — skip when COLLECTIVE_SIGNING_PRIVATE_KEY is not set.
+# Signing is optional for the registry; CI starts it with a throwaway key pair.
 PUB_B64=$(curl -sf "$REGISTRY_URL/git/.well-known/signing-key" 2>/dev/null || echo "")
+NO_KEY="signing key not configured"
 if [ -z "$PUB_B64" ]; then
-  skip "signing key not configured — bundle signing skipped"
+  required_in_ci "$NO_KEY"
 elif [ -f "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" ]; then
   pass
 else
@@ -455,45 +471,144 @@ fi
 
 step "T41.21" "Signature verifies against /git/.well-known/signing-key"
 if [ -z "$PUB_B64" ]; then
-  skip "signing key not configured"
+  required_in_ci "$NO_KEY"
 else
-  python3 - "$CLONE_DIR/bundle/CHECKSUMS.sha256" "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" "$PUB_B64" <<'PYEOF'
-import sys, base64
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-checksum_path, sig_path, pub_b64 = sys.argv[1], sys.argv[2], sys.argv[3]
-pub_bytes = base64.b64decode(pub_b64)
-pub = Ed25519PublicKey.from_public_bytes(pub_bytes)
-sig = base64.b64decode(open(sig_path).read().strip())
-data = open(checksum_path, 'rb').read()
-try:
-    pub.verify(sig, data)
-    print("signature ok")
-except Exception as e:
-    print(f"FAIL: {e}", file=sys.stderr)
-    sys.exit(1)
-PYEOF
-  if [ $? -eq 0 ]; then pass; else fail "signature verification failed"; fi
+  cat > "$WORK_DIR/verify.go" <<'GOEOF'
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"os"
+	"strings"
+)
+
+func main() {
+	data, err1 := os.ReadFile(os.Args[1])
+	sigB64, err2 := os.ReadFile(os.Args[2])
+	sig, err3 := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sigB64)))
+	pub, err4 := base64.StdEncoding.DecodeString(os.Args[3])
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || !ed25519.Verify(pub, data, sig) {
+		os.Exit(1)
+	}
+}
+GOEOF
+  if GOWORK=off go run "$WORK_DIR/verify.go" "$CLONE_DIR/bundle/CHECKSUMS.sha256" \
+    "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" "$PUB_B64"; then
+    pass
+  else
+    fail "signature verification failed"
+  fi
 fi
 
 # ---- API bundle signature (NFR12 — X-Collective-Signature header) -----------
+# Only a published agent has an API bundle.
+[ -n "$PUB_B64" ] && cli_as kai publish "$JOKE_ID" >/dev/null
 
 step "T41.22" "GET /v1/agents/{id}/bundle returns X-Collective-Signature when key configured"
-SIG_HEADER=$(curl -s -D - "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
-  | grep -i "^x-collective-signature:" | tr -d '\r\n' | cut -d: -f2- | xargs)
-if [ -n "$PUB_B64" ] && [ -n "$SIG_HEADER" ]; then
-  pass
-elif [ -z "$PUB_B64" ]; then
-  skip "signing key not configured — API bundle signing skipped"
+if [ -z "$PUB_B64" ]; then
+  required_in_ci "$NO_KEY"
 else
-  fail "X-Collective-Signature header missing from bundle API response"
+  SIG_HEADER=$(curl -s -D - -o /dev/null "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
+    | grep -i "^x-collective-signature:" | tr -d '\r\n' | cut -d: -f2- | xargs)
+  if [ -n "$SIG_HEADER" ]; then
+    pass
+  else
+    fail "X-Collective-Signature header missing from bundle API response"
+  fi
 fi
 
 step "T41.23" "collective bundle verify CLI reports OK for signed bundle"
 if [ -z "$PUB_B64" ]; then
-  skip "signing key not configured"
+  required_in_ci "$NO_KEY"
+elif VERIFY=$(cli_as kai bundle verify "$JOKE_ID" 2>&1) && [[ "$VERIFY" == "OK "* ]]; then
+  pass
 else
-  VERIFY=$(cli_as kai bundle verify "$JOKE_ID" 2>&1 || true)
-  echo "$VERIFY" | grep -qi "OK\|verified\|UNSIGNED" && pass || fail "bundle verify: $VERIFY"
+  fail "bundle verify: $VERIFY"
+fi
+
+# ---- ynh install ------------------------------------------------------------
+# What the web UI tells a user to run, with the real binaries. ynh refuses
+# http://, so a TLS proxy stands in front of the registry. Each install gets its
+# own home and ynh home: nothing of the runner's is read or written.
+
+# run_ynh <binary> <home> <args...>
+run_ynh() {
+  local bin="$1" home="$2"; shift 2
+  (
+    # A ynh session this suite may itself run inside must not leak in.
+    for v in ${!YNH_@}; do unset "$v"; done
+    HOME="$home" YNH_HOME="$home/ynh" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+      GIT_TERMINAL_PROMPT=0 GIT_SSL_CAINFO="$WORK_DIR/tls.crt" "$bin" "$@"
+  )
+}
+
+# The one installed harness as "name version skills", or "none".
+installed() {
+  jpython "$(run_ynh "$1" "$2" ls --format json)" \
+    "' '.join(f\"{h['name']} {h['version_installed']} {h['artifacts']['skills']}\" for h in d['harnesses']) or 'none'"
+}
+
+# ynh_install_steps <T-id> <label> <binary>
+ynh_install_steps() {
+  local id="$1" label="$2" bin="$3" home out sha path
+
+  step "$id" "ynh ($label) installs the bundle by its git URL"
+  home="$WORK_DIR/$label"
+  mkdir -p "$home"
+  if ! out=$(run_ynh "$bin" "$home" install "$INSTALL_URL" 2>&1); then
+    fail "$out"
+    return
+  fi
+  pass
+
+  step "${id}a" "  …as the plugin's name and version, with its skill"
+  assert_eq "property-advisor 0.1.0 1" "$(installed "$bin" "$home")"
+  path=$(jpython "$(run_ynh "$bin" "$home" ls --format json)" "d['harnesses'][0]['path']")
+
+  step "${id}b" "  …and the skill is property-law"
+  if [ -f "$path/skills/property-law/SKILL.md" ]; then
+    pass
+  else
+    fail "skills/property-law/SKILL.md not in the installed harness at $path"
+  fi
+
+  step "${id}c" "ynh ($label) install --ref <full commit SHA> installs that commit"
+  home="$WORK_DIR/$label-ref"
+  mkdir -p "$home"
+  sha=$(git -C "$CLONE_DIR/bundle" rev-parse HEAD)
+  if out=$(run_ynh "$bin" "$home" install "$INSTALL_URL" --ref "$sha" 2>&1); then
+    assert_eq "$sha" "$(jpython "$(run_ynh "$bin" "$home" ls --format json)" "d['harnesses'][0]['ref_installed']")"
+  else
+    fail "$out"
+  fi
+
+  step "${id}d" "ynh ($label) refuses a SHA the bundle does not have"
+  home="$WORK_DIR/$label-wrong-ref"
+  mkdir -p "$home"
+  if out=$(run_ynh "$bin" "$home" install "$INSTALL_URL" --ref "$(printf '1%.0s' {1..40})" 2>&1); then
+    fail "install succeeded: $out"
+  else
+    assert_eq "none" "$(installed "$bin" "$home")"
+  fi
+}
+
+YNH_DIR="${E2E_YNH_DIR:-}"
+step "T41.26" "Both ynh versions are installed (tools/dev/install-ynh.sh)"
+if [ -x "$YNH_DIR/0.18.2/ynh" ] && [ -x "$YNH_DIR/0.19.0/ynh" ]; then
+  pass
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+    -addext "subjectAltName=IP:127.0.0.1" \
+    -keyout "$WORK_DIR/tls.key" -out "$WORK_DIR/tls.crt" 2>/dev/null
+  python3 "$HERE/tls-proxy.py" "$WORK_DIR/tls.crt" "$WORK_DIR/tls.key" \
+    "${REGISTRY_URL#http://}" "$WORK_DIR/tls.port" >/dev/null 2>&1 &
+  TLS_PID=$!
+  for _ in $(seq 1 50); do [ -s "$WORK_DIR/tls.port" ] && break; sleep 0.1; done
+  INSTALL_URL="https://kai:$PAT_VALUE@127.0.0.1:$(cat "$WORK_DIR/tls.port")/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG"
+  ynh_install_steps "T41.27" "0.18.2" "$YNH_DIR/0.18.2/ynh"
+  ynh_install_steps "T41.28" "0.19.0" "$YNH_DIR/0.19.0/ynh"
+else
+  required_in_ci "ynh not found: set E2E_YNH_DIR to the folder install-ynh.sh filled"
 fi
 
 # ---- The runtime binding is listable + unbindable (ADR-0082, narrowed) -------
