@@ -27,6 +27,9 @@ type agentRow struct {
 	Slug         string          `json:"slug"`
 	SystemPrompt string          `json:"system_prompt"`
 	Frontmatter  json.RawMessage `json:"frontmatter"`
+	// Description is what the owner typed about the agent. Empty on rows from
+	// queries that don't select it.
+	Description string `json:"description,omitempty"`
 }
 
 type skillRow struct {
@@ -302,7 +305,8 @@ func (s pgxPluginStore) ListPluginAgents(ctx context.Context, pluginID string) (
 		SELECT a.id::text, a.name,
 		       lower(regexp_replace(a.name, '[^a-zA-Z0-9]+', '-', 'g')) AS slug,
 		       coalesce(a.system_prompt, '') AS system_prompt,
-		       coalesce(a.frontmatter, '{}') AS frontmatter
+		       coalesce(a.frontmatter, '{}') AS frontmatter,
+		       coalesce(a.description, '') AS description
 		FROM agents a
 		JOIN plugins pl ON pl.id = a.plugin_id
 		WHERE a.plugin_id = $1
@@ -317,7 +321,7 @@ func (s pgxPluginStore) ListPluginAgents(ctx context.Context, pluginID string) (
 	var out []agentRow
 	for rows.Next() {
 		var a agentRow
-		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter, &a.Description); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

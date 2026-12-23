@@ -228,8 +228,8 @@ files that the new bundle no longer has.
 ```
 .agents/harness/plugin.json          — YNH manifest: name, version, description
 plugin.json                          — name, version and file lists, for ZIP users
-AGENTS.md                            — primary agent identified
-agents/<slug>.md                     — one per agent: YAML frontmatter + system_prompt
+AGENTS.md                            — primary agent identified, each agent's description
+agents/<slug>.md                     — one per agent: YAML frontmatter (name, description) + system_prompt
 skills/property-law/SKILL.md         — frontmatter + decrypted body
 skills/property-law/scripts/.gitkeep
 skills/property-law/references/.gitkeep

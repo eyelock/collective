@@ -604,11 +604,12 @@ KAI_TOKEN=$(acquire_token kai)
 WD_PLUGIN_ID=$(jpath "$(cli_as kai plugin create -name "e2e41-wd" -description "Bundle members")" "['id']")
 WD_PATH="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$WD_PLUGIN_ID"
 
-# wd_agent <name> — create an agent in kai's workspace, in the plugin; print its id.
+# wd_agent <name> [<description, escaped for JSON>] — create an agent in kai's
+# workspace, in the plugin; print its id.
 wd_agent() {
   local id
   id=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
-    -d "{\"name\":\"$1\",\"system_prompt\":\"You are $1.\"}" \
+    -d "{\"name\":\"$1\",\"system_prompt\":\"You are $1.\",\"description\":\"${2:-}\"}" \
     "$REGISTRY_URL/v1/workspaces/$KAI_WS_SLUG/agents?collective_id=$COLLECTIVE_SLUG")" "['agent_id']")
   cli_as kai plugin set-agent -plugin "$WD_PLUGIN_ID" -agent "$id" >/dev/null
   echo "$id"
@@ -652,7 +653,7 @@ wd_post() {
 
 WD_GONE=$(wd_agent e2e41-wd-gone)
 WD_HIDDEN=$(wd_agent e2e41-wd-hidden)
-WD_KEPT=$(wd_agent e2e41-wd-kept)
+WD_KEPT=$(wd_agent e2e41-wd-kept 'Says \"no\": then\n---\nstops')
 psql_exec -c "UPDATE plugins SET primary_agent_id='$WD_GONE' WHERE id='$WD_PLUGIN_ID';" >/dev/null
 wd_skill e2e41-wd-only-gone "$WD_GONE"
 wd_skill e2e41-wd-only-hidden "$WD_HIDDEN"
@@ -674,6 +675,14 @@ if [[ "$AGENTS_MD" == *"Primary agent: e2e41-wd-kept"* && "$AGENTS_MD" != *e2e41
   pass
 else
   fail "AGENTS.md: $AGENTS_MD"
+fi
+
+step "T41.19h" "The agent's description is in its file's frontmatter and in AGENTS.md"
+AGENT_FILE=$(cat "$WORK_DIR/wd-T41.19d-clone/agents/e2e41-wd-kept.md")
+if [[ "$AGENT_FILE" == *'description: "Says \"no\": then\n-\x2D-\nstops"'* && "$AGENTS_MD" == *'Says "no": then --- stops'* ]]; then
+  pass
+else
+  fail "agent file: $AGENT_FILE / AGENTS.md: $AGENTS_MD"
 fi
 
 step "T41.19f" "The plugin page's list of agent skills matches the bundle"
