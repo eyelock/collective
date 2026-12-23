@@ -51,6 +51,7 @@ import { registerInviteOrAssignRoleRoutes } from "./routes_invite_or_assign_role
 import { registerGrantAgentAclRoutes } from "./routes_grant_agent_acl.js";
 import { registerToolConfirmRoutes } from "./routes_tool_confirm.js";
 import { classifyLLMError } from "./errors.js";
+import { agentIdSegment } from "./upstream_path.js";
 
 const REGISTRY_URL = process.env.REGISTRY_URL ?? "http://localhost:7101";
 const GATEWAY_URL = process.env.GATEWAY_URL ?? "http://localhost:7100";
@@ -328,8 +329,10 @@ async function resolvePrimarySkillHint(
   token: string,
   log: FastifyBaseLogger,
 ): Promise<string | undefined> {
+  const segment = agentIdSegment(agentId);
+  if (!segment) return undefined;
   try {
-    const res = await fetch(`${GATEWAY_URL}/v1/agents/${agentId}/skills`, {
+    const res = await fetch(`${GATEWAY_URL}/v1/agents/${segment}/skills`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return undefined;
@@ -455,7 +458,9 @@ fastify.post<{ Body: ProbeRequest }>(
     if (agent_ids && agent_ids.length > 0) {
       const fetched = await Promise.all(
         agent_ids.map(async (id) => {
-          const r = await fetch(`${REGISTRY_URL}/v1/agents/${id}`, {
+          const segment = agentIdSegment(id);
+          if (!segment) return null;
+          const r = await fetch(`${REGISTRY_URL}/v1/agents/${segment}`, {
             headers: authHeaders,
           });
           return r.ok ? ((await r.json()) as DiscoveredAgent) : null;
@@ -537,10 +542,14 @@ fastify.get("/v1/members", async (req, reply) => {
 fastify.get<{ Params: { id: string } }>(
   "/v1/agents/:id",
   async (req, reply) => {
-    const upstream = await fetch(
-      `${REGISTRY_URL}/v1/agents/${encodeURIComponent(req.params.id)}`,
-      { headers: { Authorization: `Bearer ${req.rawToken}` } },
-    );
+    const segment = agentIdSegment(req.params.id);
+    if (!segment) {
+      reply.code(400);
+      return { status: "error", reason: "invalid agent_id" };
+    }
+    const upstream = await fetch(`${REGISTRY_URL}/v1/agents/${segment}`, {
+      headers: { Authorization: `Bearer ${req.rawToken}` },
+    });
     reply.code(upstream.status);
     return await upstream.json();
   },
