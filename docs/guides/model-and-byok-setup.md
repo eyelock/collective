@@ -9,7 +9,7 @@ Every LLM call in Collective runs under a vendor + model, and against a key — 
 
 Open **Workspace settings → Models**. Pick a vendor and model from the enabled catalogue — this becomes the default for agents you own that don't have their own pin. The same page shows the rate card for both vendors, so you can see what a given model costs before you commit to it.
 
-> 📷 **[Screenshot: the Workspace settings Models tab showing the vendor/model picker, the rate card table, and the BYOK key fields below it]**
+![Workspace settings, Models tab: the model rate card, the default model picker and the bring your own key fields](images/model-and-byok-setup-settings-models.png)
 
 ## Adding your own key (BYOK)
 
@@ -23,9 +23,15 @@ If you set a default model on a vendor you don't hold a key for, the page warns 
 
 Collective admins set the fallback every member gets if they haven't configured their own, from **Admin console → Models**, the same picker over the same enabled catalogue.
 
+![The Collective default card with the default model picker](images/model-and-byok-setup-admin-default.png)
+
+![The admin Models tab with the catalogue and rates and the Retire actions](images/model-and-byok-setup-admin-models.png)
+
 ## Pinning a model to one agent
 
 An agent can override both defaults with its own pin, set in **Agent builder, step 3** or from **agent detail → Setup → Model**.
+
+![The Model card on an agent Setup tab with the Preferred model picker](images/model-and-byok-setup-agent-model.png)
 
 ---
 

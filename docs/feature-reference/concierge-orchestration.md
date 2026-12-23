@@ -136,6 +136,10 @@ Step T40.8 ✓ — second-turn reply is non-empty
 
 ## How the web drawer uses /v1/concierge/chat
 
+Concierge drawer with a question and its reply.
+
+![Concierge drawer with a question and its reply](images/concierge-orchestration-drawer-chat.png)
+
 When the drawer has no specific target (front door mode), `handleConciergeAsk` serialises the session thread into the messages array and calls `POST /v1/concierge/chat`. When Discover points the drawer at a specific agent, the handler keeps using `POST /v1/concierge/broker` directly — the targeted-agent flow is unchanged (ADR-0058 §1).
 
 The response shape (`{ "result": { "reply": "..." } }`) is identical to the broker response, so `parseConciergeReply` in the web handler works without modification.

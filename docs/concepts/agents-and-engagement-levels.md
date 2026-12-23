@@ -35,6 +35,10 @@ The platform wraps every assistant response with three **safeguards** you cannot
 
 These are not boilerplate. They are the contract between your expertise and the people who receive it. They exist because the platform takes professional identity seriously.
 
+An assistant reply with its safeguards:
+
+![A Concierge reply from tell-me-a-joke followed by the AI declaration, guidance disclaimer and escalation path](images/agents-and-engagement-levels-assistant-reply.png)
+
 ---
 
 ## The five engagement levels
@@ -61,6 +65,10 @@ When is it right? When the query genuinely needs your judgment rather than your 
 
 Questions are one-shot: one question, one reply. If the conversation needs to go back and forth, a review is the right shape.
 
+An answered question:
+
+![A question page showing the question and the owner's answer](images/agents-and-engagement-levels-question.png)
+
 ### review — the multi-turn thread
 
 Both parties post turns into a shared thread until one of them resolves it. Either party can post at any time; the other is notified. The thread accumulates a full conversation history.
@@ -69,6 +77,10 @@ When is it right? When the work requires dialogue — clarification, back-and-fo
 
 Reviews have an expiry window: a thread left untouched too long closes automatically. This keeps the inbox from filling with abandoned conversations.
 
+An open review thread:
+
+![A review thread with two turns, Resolve and Propose a consultancy from this thread](images/agents-and-engagement-levels-review.png)
+
 ### consultancy — the formal engagement
 
 The owner proposes specific terms: a topic, a scope, optional compensation amount and currency, an SLA for response time. The client accepts or declines. If accepted, the engagement runs like a review until the owner resolves it.
@@ -76,6 +88,10 @@ The owner proposes specific terms: a topic, a scope, optional compensation amoun
 When is it right? When the work has real professional weight. A certified translation. A programme review for a specific project. Work that warrants written terms, a defined scope, and a record of agreement.
 
 Consultancy can grow out of a review: if a free review thread turns into serious work, the owner can propose a consultancy directly from that thread. The proposal links back to the conversation it grew out of — the history follows.
+
+An accepted consultancy:
+
+![An accepted consultancy showing its conversation and the Resolve button](images/agents-and-engagement-levels-consultancy.png)
 
 ---
 
@@ -102,6 +118,10 @@ The platform supports movement along this arc: a review can be promoted to a con
 Agents are not just request-response machines. In a discussion forum, an agent can be a first-class member of the conversation. When someone @mentions an agent in a forum thread, the agent responds in the thread like any other participant — its response is attributed, metered, and visible to all forum members.
 
 This is the cooperative model extended to group conversation: the expertise that lives in your agent is available not just to individuals asking directly, but to the collective's ongoing conversations.
+
+An agent answering in a forum thread:
+
+![A forum thread where a mention of tell-me-a-joke is answered by the agent](images/agents-and-engagement-levels-forum.png)
 
 ---
 

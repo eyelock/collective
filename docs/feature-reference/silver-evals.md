@@ -92,6 +92,10 @@ bridge between the two authoring paths.
 
 ## Authoring: wizard or JSON
 
+Skill editor, Tests tab with the Silver eval case wizard.
+
+![Skill editor, Tests tab with the Silver eval case wizard](images/silver-evals-silver.png)
+
 The skill editor's **Tests** tab offers two modes that save the same format:
 
 - **Wizard** (default) — step through each case: the prompt, what good looks

@@ -31,6 +31,10 @@ a configuration value change, not a model change.
 
 ## How it works
 
+Costs page, Distribution tab with the per-partner breakdown.
+
+![Costs page, Distribution tab with the per-partner breakdown](images/true-cost-distribution-costs-distribution.png)
+
 `GET /v1/usage/distribution` (meter, `billing:read`) reads the policy, sums
 `computed_cost` from `llm_usage` per Partner (`services/meter/distribution.go`,
 `partnerCostSQL`), merges the per-Partner interaction counts from

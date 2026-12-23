@@ -15,7 +15,7 @@ In the sidebar, click **Your expertise → Agents**. You'll see a list of agents
 
 Click **+ New agent** at the top of the list.
 
-> 📷 **[Screenshot: the Agents list page with the "+ New agent" button at the top]**
+![The Agents list with the New agent button above the table of your agents](images/publish-agent-agents-list.png)
 
 ---
 
@@ -25,6 +25,8 @@ Give your agent a name and a one-sentence description.
 
 - **Name** — lowercase letters, digits, hyphens only. Something like `my-first-agent` or `content-reviewer`. Must be unique among your agents.
 - **Description** — one sentence that tells a potential user what this agent does. This is what they'll see on the Discover page.
+
+![Step 1 of the agent builder with a name and description filled in](images/publish-agent-step1-identify.png)
 
 Click **Next →**.
 
@@ -45,6 +47,8 @@ Engagement levels control what kinds of interactions your agent accepts:
 
 Most agents accept `assistant` and `probe` — tick those for a first agent. Pick `question` or `review` only if a human (you) will be answering through this agent. You can change these later.
 
+![Step 2 of the agent builder with the engagement level checkboxes](images/publish-agent-step2-engagement.png)
+
 Click **Next →**.
 
 ---
@@ -58,13 +62,15 @@ The fields here are all optional except the response field:
 - **Risk level** — optionally classify the agent (low / medium / high / critical). Leave it unset for a first agent.
 - **Preferred model** — optionally pin a specific model. Leave it blank and the platform decides.
 
+![Step 3 of the agent builder with system prompt, response field, risk level and preferred model](images/publish-agent-step3-behaviour.png)
+
 Click **Next →**.
 
 ---
 
 ## 5. Decide who can call it (Step 4 of 5)
 
-> 📷 **[Screenshot: Step 4 — the ACL rule builder showing the "who" dropdown and "what" level selector with a sample "open / full" rule added]**
+![Step 4 of the agent builder with a rule giving open (anyone authenticated) the full level](images/publish-agent-step4-access.png)
 
 Access starts fail-closed: no rule means no access, so add at least one row. Each rule pairs **who** with **what they get**:
 
@@ -83,13 +89,15 @@ Click **Next →**.
 
 You'll see a summary of everything you've set. Check the name and description — these are what the collective will see.
 
+![Step 5 of the agent builder summarising the agent before Create agent](images/publish-agent-step5-confirm.png)
+
 Click **Create agent** (or **Discard draft** to abandon it). The agent, its access rules, and an audit record are saved in one step, and you land on the agent's detail page.
 
 ---
 
 ## 7. Your agent is live — test it now
 
-> 📷 **[Screenshot: the agent detail page showing the tab row (Setup / Engage / Skills / Permissions / Compliance / Activity) and the Setup tab contents with the system prompt field]**
+![An agent detail page with its tab row and the Setup tab showing the description and system prompt](images/publish-agent-detail-setup.png)
 
 The detail page is your agent's home: tabs for **Setup**, **Engage**, **Skills**, **Permissions**, **Compliance**, and **Activity**. The agent is already active.
 

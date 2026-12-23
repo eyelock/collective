@@ -7,7 +7,7 @@ notifications route through it and (optionally) replies route back in.
 
 ## Step 1 — Add the integration
 
-Go to **Admin → Integrations → Add** and choose **Email**.
+Go to **Collective admin → Spines** (the **Credentials** tab). Under **Add a credential**, choose the type **Email (SMTP)**.
 
 Fill in the SMTP details:
 
@@ -23,16 +23,20 @@ Fill in the SMTP details:
 | **From name** | Display name — e.g. `Collective` (optional) |
 | **Reply-to** | Set this to the IMAP address if you want replies to route back in (see below) |
 
-Save. The credentials are encrypted at rest and never shown again.
+![The collective Add a credential form filled in for Email (SMTP) with the Inbound IMAP section open](images/email-setup-add-credential.png)
+
+Click **Add credential**. The credentials are encrypted at rest and never shown again.
+
+![The collective credential list with a saved email credential and its Validate and Set as sender buttons](images/integrations-admin-collective.png)
 
 ## Step 2 — Test the credentials
 
-Click **Test** on the row. The platform dials your SMTP server and checks auth. You'll see
+Click **Validate** on the row. The platform dials your SMTP server and checks auth. You'll see
 `Connected` or an error message from the server — fix any credential issues before proceeding.
 
 ## Step 3 — Designate as notification sender
 
-Click **Set as notification sender** on the row. The row badge changes to
+Click **Set as sender** on the row. The row badge changes to
 **📧 Notification sender**. Only one integration can hold this designation — setting a new one
 clears the previous.
 
@@ -101,7 +105,7 @@ Fill in the integration's SMTP fields (Step 1 above) with:
 | **Password** | The 16-character App Password |
 | **From address** | The same Gmail address |
 
-Then **Test** and **Set as notification sender** as described in Steps 2 and 3.
+Then **Validate** and **Set as sender** as described in Steps 2 and 3.
 
 ### Step C — Receiving replies (IMAP, optional)
 

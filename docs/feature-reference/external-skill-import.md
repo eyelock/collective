@@ -6,7 +6,15 @@
 
 ---
 
+Skills list with marketplace, install requests, import and new skill buttons.
+
+![Skills list with marketplace, install requests, import and new skill buttons](images/external-skill-import-skills.png)
+
 ## What this covers
+
+Import a skill from git form with the not-monitored notice.
+
+![Import a skill from git form with the not-monitored notice](images/external-skill-import-import.png)
 
 The source is an `http` or `https` git URL. Other forms (`file://`, `ssh://`,
 `git://`, `user@host:path`, a local path) and addresses on an internal network

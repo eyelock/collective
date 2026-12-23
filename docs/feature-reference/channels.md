@@ -2,6 +2,14 @@
 
 Notifications live in the web UI bell, but Partners want to be reached where they already are — email, Slack, later Teams. Delivery is **one model** (ADR-0122): a **route** = `(adapter, carrier integration, address)` attached to a recipient. Email/Slack/Teams differences live only inside each adapter's `Deliver`, never in the model.
 
+Notifications list with unseen entries and links to each item.
+
+![Notifications list with unseen entries and links to each item](images/channels-notif-top.png)
+
+Collective admin oversight of notification delivery routes.
+
+![Collective admin oversight of notification delivery routes](images/channels-admin-channels.png)
+
 ## The shape
 
 **The in-app bell is not a route.** The `notifications` table *is* the bell — the recipient's bucket, always written regardless of any route. Routes are opt-in external *mirrors* that drain that bucket outward.
@@ -41,6 +49,10 @@ When you add a route you pick a **carrier** by name from `{your own integrations
 > **Reach is validated at send time, not selection** (ADR-0122). Every carrier of the adapter is offered; an unreachable one (e.g. a collective Slack carrier for your own-workspace address) **fails at send** — recorded as a failed delivery — rather than being hidden from the list.
 
 ## Using it
+
+Workspace settings, Delivery tab.
+
+![Workspace settings, Delivery tab](images/channels-settings-delivery.png)
 
 **Web:** Workspace settings → **Delivery** tab → choose a carrier, enter the address, **Add route**. **Send test** confirms it end to end.
 

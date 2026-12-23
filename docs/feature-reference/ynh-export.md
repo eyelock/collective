@@ -15,6 +15,14 @@ The ACL contract in the bundle is a **snapshot at fetch time**. A YNH user who i
 
 ## Walkthrough
 
+Agent Skills tab listing enabled skills and the ynh install command.
+
+![Agent Skills tab listing enabled skills and the ynh install command](images/ynh-export-agent-skills.png)
+
+Personal access tokens page with the Create a token form.
+
+![Personal access tokens page with the Create a token form](images/ynh-export-tokens.png)
+
 Use Kai's seeded `tell-me-a-joke` agent as the example. Confirm the dev stack is running (`make dev`).
 
 ### 1. Publish

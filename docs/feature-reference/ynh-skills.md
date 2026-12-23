@@ -34,6 +34,14 @@ The model introduced here:
 
 ## Step 1 — Create a plugin
 
+Bundles page with the Create a bundle form.
+
+![Bundles page with the Create a bundle form](images/ynh-skills-plugins.png)
+
+Bundle detail with the install command and plugin details.
+
+![Bundle detail with the install command and plugin details](images/ynh-skills-plugin.png)
+
 ```bash
 collective plugin create -name "property-advisor" -description "NZ property expertise"
 # → {"id": "<plugin-id>", "name": "property-advisor", ...}
@@ -56,6 +64,18 @@ collective plugin list
 ---
 
 ## Step 2 — Write and upload a skill
+
+New skill wizard, step 1.
+
+![New skill wizard, step 1](images/ynh-skills-newskill.png)
+
+Skill editor, Frontmatter tab, with grade and scan badges.
+
+![Skill editor, Frontmatter tab, with grade and scan badges](images/ynh-skills-skill-editor.png)
+
+Skill editor, Contents tab.
+
+![Skill editor, Contents tab](images/ynh-skills-skill-body.png)
 
 Create a markdown file `property-law.md`:
 
@@ -110,6 +130,10 @@ with **422** and names the offending skill and field, rather than shipping a bro
 
 ## Step 3 — Attach the skill to an agent
 
+Skill editor, Permissions tab listing agents that may use the skill.
+
+![Skill editor, Permissions tab listing agents that may use the skill](images/ynh-skills-skill-perm.png)
+
 ```bash
 # Get your agent's ID
 collective workspace agent list
@@ -127,6 +151,10 @@ collective plugin skill detach -agent "<agent-id>" -skill "<skill-id>"
 ---
 
 ## Step 4 — Issue a Personal Access Token
+
+Personal access tokens page with the Create a token form.
+
+![Personal access tokens page with the Create a token form](images/ynh-skills-tokens.png)
 
 The git endpoint uses HTTP Basic auth — username is your Collective username,
 password is a PAT.
@@ -154,6 +182,10 @@ collective workspace token revoke -id "<token-id>"
 ---
 
 ## Step 5 — Clone the bundle with ynh
+
+Agent Skills tab listing enabled skills and the ynh install command.
+
+![Agent Skills tab listing enabled skills and the ynh install command](images/ynh-skills-agent-skills.png)
 
 ```bash
 ynh install "https://<username>:<pat>@<registry-host>/git/<username>/<workspace-slug>"

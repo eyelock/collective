@@ -34,6 +34,10 @@ Who mints? **Only the gateway** ([ADR-0032](../architecture/adr/0032-collective-
 
 ## Walkthrough
 
+Agent Setup tab: description, system prompt, model, visibility, scheduling front desk and runtime settings.
+
+![Agent Setup tab: description, system prompt, model, visibility, scheduling front desk and runtime settings](images/partner-runtime-runtime.png)
+
 ### 1. Register an agent with a runtime_url
 
 `runtime_url` is owner metadata on the agent, alongside `system_prompt` and `response_field`. Set it and the gateway dispatches there; leave it empty and nothing changes — the local/concierge path still runs.

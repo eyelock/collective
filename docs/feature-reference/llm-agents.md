@@ -6,6 +6,10 @@ The automated twin is [`tests/e2e/10-llm-agents.sh`](https://github.com/eyelock/
 
 ## How it works
 
+Agent Setup tab: description, system prompt, model, visibility, scheduling front desk and runtime settings.
+
+![Agent Setup tab: description, system prompt, model, visibility, scheduling front desk and runtime settings](images/llm-agents-runtime.png)
+
 When the gateway receives an assistant interaction:
 
 ```

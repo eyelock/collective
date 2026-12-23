@@ -16,6 +16,10 @@ SAM_TOKEN=$(acq sam); KAI_TOKEN=$(acq kai); NOOR_TOKEN=$(acq noor)
 
 ## Architecture
 
+Notifications list with unseen entries and links to each item.
+
+![Notifications list with unseen entries and links to each item](images/notifications-notif-top.png)
+
 A new service, [`services/notifier`](https://github.com/eyelock/collective/tree/main/services/notifier/), polls `interactions` (the same projection source the meter uses) and writes notifications. It is the second projection consumer of the interaction log — meter remains the first; logger writes to interactions from the outbox.
 
 ```

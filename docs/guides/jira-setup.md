@@ -10,11 +10,12 @@ Cloud site** (`https://yourteam.atlassian.net`).
 The simplest way to connect a site you have access to:
 
 1. Go to **id.atlassian.com → Security → API tokens → Create API token**.
-2. Register the integration (Workspace settings → Integrations → *JIRA
-   (Tasks)*):
+2. Register it under **Spines → Credentials → Add a credential**, with the type **Jira**:
    - **Display name** — e.g. *"Acme JIRA"*.
    - **Atlassian site URL** — `https://yourteam.atlassian.net`.
    - **API token** — the token you just created.
+
+![The Add a credential form with type Jira: Atlassian site URL, API token and webhook secret](images/jira-setup-add-credential.png)
 
 The token acts as you: it can do whatever your JIRA user can. The platform
 needs to read projects and issues, create and update issues, manage their

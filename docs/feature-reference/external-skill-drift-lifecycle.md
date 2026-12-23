@@ -6,6 +6,14 @@
 
 ---
 
+Import a skill from git form with the not-monitored notice.
+
+![Import a skill from git form with the not-monitored notice](images/external-skill-drift-lifecycle-import.png)
+
+Security shield panel with Run security scan.
+
+![Security shield panel with Run security scan](images/external-skill-drift-lifecycle-security.png)
+
 ## What this covers
 
 ADR-0152 (tutorial 66) shipped the frozen-snapshot import: fetch once,

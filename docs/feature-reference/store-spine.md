@@ -41,6 +41,14 @@ No UUID ever shows: stores, items, and GitHub integrations are all picked by **n
 
 ## Walk it (web)
 
+Stores page with a store list and Create a store form.
+
+![Stores page with a store list and Create a store form](images/store-spine-stores.png)
+
+Store detail with items, file upload and link forms.
+
+![Store detail with items, file upload and link forms](images/store-spine-store.png)
+
 1. **Make a store.** Sidebar → **Stores** → *Create a store* → name it `Renovation plans`, backend
    *native*. It appears in the list with a `native` badge and an item count of 0.
 2. **Fill it.** Open the store. *Upload a file* (up to **25 MB** — the cap is stated on the form and
@@ -86,13 +94,13 @@ collective store create -name "Design repo" -backend github-repo -repo octocat/h
 The **s3** backend is *partner-brings-their-bucket*: you point Collective at an S3-compatible bucket you
 already run, and it brokers reads and writes — your bytes never leave your storage.
 
-1. **Add an S3 integration.** *Settings → Integrations → Add an integration* → **S3 bucket**. Fill in the
+1. **Add an S3 credential.** *Spines → Credentials → Add a credential* → **S3**. Fill in the
    **endpoint URL** (your provider's S3 API endpoint — e.g. `https://s3.eu-central-1.amazonaws.com`, or
    `http://minio:9000` for a self-hosted MinIO, whose host the installation must list in
    [`OUTBOUND_ALLOWED_HOSTS`](../runbooks/lifecycle/secrets-setup.md)), **access key**, **secret key**, and optionally a default
    **bucket** and **region** (region defaults to `us-east-1`, which is fine for MinIO and most providers).
    The secret key is stored **encrypted** and is **never shown again** after you save it.
-2. **Make a bucket store.** *Stores → Create a store* → backend **S3 bucket** → pick the integration
+2. **Make a bucket store.** *Spines → Store → Create a store* → backend **S3 bucket** → pick the integration
    (by name), name the **bucket**, and optionally a **prefix** (a folder inside the bucket — one set of
    keys can back several stores at different buckets/prefixes).
 3. **Fill it.** Upload a file just like a native store (still capped at 25 MB) — except the bytes travel
@@ -113,6 +121,10 @@ collective store items  -store <store_id>                  # listed live FROM yo
 ```
 
 ## Package a store with a skill (ADR-0085)
+
+Skill editor, Resources tab with packaged stores, references and scripts.
+
+![Skill editor, Resources tab with packaged stores, references and scripts](images/store-spine-skill-res.png)
 
 Binding a store to a **conversation** or **project** shares it with that context's parties. Binding a store
 to one of **your own skills** does something different: it **packages** with the skill. The store's items

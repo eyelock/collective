@@ -43,6 +43,10 @@ RBAC cap ship now; the Native toggle in the editor is shown **disabled**
 
 ## Choosing a mode
 
+Collective admin cost policy form and skill runtime mode.
+
+![Collective admin cost policy form and skill runtime mode](images/runtime-skill-injection-admin-cost-policy.png)
+
 - **Per skill** — a runtime-mode control in the skill editor (Sovereign default).
 - **Per Partner** — a default for new skills, under *Workspace settings → Details → Skills*.
 - **Per collective** — a collective admin can set the collective **Sovereign-only**

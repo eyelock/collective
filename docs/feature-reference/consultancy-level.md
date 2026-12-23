@@ -139,6 +139,18 @@ Expected: `new_status: "declined"`, then `409` on the late accept.
 
 ## The same flow via the CLI
 
+Propose a consultancy form with provider agent, client, topic, scope and compensation.
+
+![Propose a consultancy form with provider agent, client, topic, scope and compensation](images/consultancy-level-start-cons.png)
+
+Accepted consultancy with its conversation.
+
+![Accepted consultancy with its conversation](images/consultancy-level-collabc.png)
+
+Consultancy proposal prefilled from a review thread.
+
+![Consultancy proposal prefilled from a review thread](images/consultancy-level-consprop.png)
+
 ```bash
 collective login -user kai -password dev
 collective consultancy propose -agent 10000000-0000-0000-0000-000000000001 \

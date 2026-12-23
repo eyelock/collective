@@ -4,6 +4,22 @@ The web's guided wizard for standing up a new agent end-to-end. No JSON editing,
 
 This is the partner-facing surface for the same `INSERT INTO agents` you've been doing via Tutorial 11's `collective workspace agent create`. Use whichever fits the moment.
 
+New agent wizard, step 2, choosing engagement levels.
+
+![New agent wizard, step 2, choosing engagement levels](images/agent-builder-wizard2.png)
+
+New agent wizard, step 3 Behaviour, with system prompt and response field.
+
+![New agent wizard, step 3 Behaviour, with system prompt and response field](images/agent-builder-wiz3.png)
+
+New agent wizard, step 4, choosing who can call the agent.
+
+![New agent wizard, step 4, choosing who can call the agent](images/agent-builder-wiz4.png)
+
+New agent wizard, step 5 Confirm and create.
+
+![New agent wizard, step 5 Confirm and create](images/agent-builder-wiz5.png)
+
 ## Prerequisites
 
 You should already have:
@@ -13,6 +29,10 @@ You should already have:
 - `http://localhost:7500` reachable (see [Tutorial 14](./web-ui.md) if not)
 
 ## The flow
+
+New agent wizard, step 1 Identify.
+
+![New agent wizard, step 1 Identify](images/agent-builder-wizard.png)
 
 Open `http://localhost:7500`, log in as Sam, and navigate sidebar → **Workspace → Agents**. You'll see the existing agents in `sam`. Click the **+ New agent** button (top of the list).
 

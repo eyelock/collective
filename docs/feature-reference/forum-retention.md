@@ -6,6 +6,10 @@ The automated twin is [`tests/e2e/48-forum-retention.sh`](https://github.com/eye
 
 ## Why
 
+Forum Archive tab.
+
+![Forum Archive tab](images/forum-retention-forum-archive.png)
+
 An archived forum still holds member-authored message bodies. Once the collective has said "we're done with this room", keeping that content indefinitely is a storage-limitation problem — regular clean sweeps are the regulatory-friendly posture. Active forums are never touched; archiving is the explicit opt-in, and the window is the grace period.
 
 ## How it works

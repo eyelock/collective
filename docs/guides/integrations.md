@@ -23,7 +23,7 @@ encrypted at rest and never shown again after you save them.
 
 | | **Your integrations** | **Collective integrations** |
 |---|---|---|
-| Where | Workspace settings → Integrations | Admin console → Integrations |
+| Where | Spines → Credentials | Collective admin → Spines |
 | Owned by | you — only you see and manage them | the collective itself — admins manage them |
 | Used for | connecting **your own** forums, tasks, and stores | anything, anywhere — they outlive any one member |
 | Who can register | every Partner | collective admins |
@@ -31,7 +31,9 @@ encrypted at rest and never shown again after you save them.
 Both pages use the same form: pick a type, give it a name, paste the
 credentials it asks for.
 
-> 📷 **[Screenshot: the Admin console Integrations table listing a collective instance per row, with its type, name, and a Test button]**
+![The Add a credential form on the Spines, Credentials tab, filled in for Slack](images/slack-app-setup-add-credential.png)
+
+![Admin console, Spines, Credentials: a collective email credential with its Validate, Set as sender, Manage and Remove buttons](images/integrations-admin-collective.png)
 
 ## Which integration may back a binding?
 
@@ -51,12 +53,13 @@ connects it on their behalf.
 
 ## Verifying an integration works
 
-- **Collective instances** have a **Test** button right in the admin table — it
+- **Collective instances** have a **Validate** button right in the admin table — it
   makes one live call with the stored credentials and tells you the verdict in
   plain words ("Connected — found 6 containers." / "Token rejected: …").
-- **Your own instances** have the same **Test** button on Workspace settings →
-  Integrations — and prove themselves at first use anyway: the channel/repo
+- **Your own instances** have the same **Validate** button on Spines → Credentials — and prove themselves at first use anyway: the channel/repo
   picker in a binding form lists live data fetched with your credentials.
+
+![Your own credential list with the Validate, Manage and Remove buttons](images/channels-credential.png)
 
 ## Removing an integration
 

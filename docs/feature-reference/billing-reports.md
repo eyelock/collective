@@ -2,6 +2,14 @@
 
 A read-only view of your collective's interaction usage — filter, group, export to CSV. No new schema; this is a UI + a couple of meter endpoint extensions on top of the existing `usage_aggregates` table that the meter has been projecting since Tutorial 3.
 
+Costs page, Your costs tab.
+
+![Costs page, Your costs tab](images/billing-reports-costs-yours.png)
+
+Costs page, Collective tab with billed and true cost totals.
+
+![Costs page, Collective tab with billed and true cost totals](images/billing-reports-costs-collective.png)
+
 ## The shape
 
 - **Web page** at `/billing` — filter form + totals strip + breakdown table + CSV download.
@@ -18,6 +26,10 @@ roll-ups are FR47.
 When `group_by` is unset, the response stays granular per-(caller, agent, day, status), unchanged from Tutorial 3.
 
 ## Walkthrough
+
+Costs page, Usage tab with filters, group-by and Download CSV.
+
+![Costs page, Usage tab with filters, group-by and Download CSV](images/billing-reports-costs-usage.png)
 
 Boot the stack (`make dev`) and drive a few interactions so there's data to look at:
 
@@ -96,6 +108,10 @@ curl -s "http://localhost:7300/v1/usage?collective_id=c0&group_by=agent&format=c
 ```
 
 ## Configuring cost distribution (Admin) — true cost (FR46, ADR-0118)
+
+Collective admin cost policy form and skill runtime mode.
+
+![Collective admin cost policy form and skill runtime mode](images/billing-reports-admin-cost-policy.png)
 
 The Admin configures a **cost-distribution policy** on top of the read-only reports above. Distribution sums **real money** — `Σ computed_cost` over the `llm_usage` ledger (ADR-0117) — superseding the old `interaction_count × unit_cost` proxy ([ADR-0118](../architecture/adr/0118-true-cost-distribution-supersedes-interaction-proxy.md) retires `unit_cost`; ADR-0033 §2 RBAC stands). The Admin picks *how* the collective's true cost is split, not per-Partner numbers.
 

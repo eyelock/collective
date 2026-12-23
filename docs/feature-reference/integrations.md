@@ -2,6 +2,18 @@
 
 External integrations give the Collective an **integration spine** (ADR-0066/ADR-0070): forums and tickets are the canonical record, and *bindings* mirror them out to — and accept events in from — external systems.
 
+Spines page, Discuss tab.
+
+![Spines page, Discuss tab](images/integrations-spines-discuss.png)
+
+Spines page, Tasks tab.
+
+![Spines page, Tasks tab](images/integrations-spines-tasks.png)
+
+Integration identities tab.
+
+![Integration identities tab](images/integrations-profile-integrations.png)
+
 ## One resource, two owner scopes
 
 Since ADR-0086 every credentialed connection is one row in the `integrations` table — a named **instance** with an `owner_scope`. Since ADR-0097 the API matches: **one resource family (`/v1/integrations`), authorization derived from the loaded row's scope, never from the URL.**
@@ -41,6 +53,14 @@ Bindings always reference an instance id — there is no adapter-type fallback.
 ---
 
 ## Walkthrough
+
+Spines page, Credentials tab.
+
+![Spines page, Credentials tab](images/integrations-spines-credentials.png)
+
+Forum Spines tab with no binding yet.
+
+![Forum Spines tab with no binding yet](images/integrations-forum-integrations.png)
 
 Boot the stack (`make dev`) and grab tokens:
 

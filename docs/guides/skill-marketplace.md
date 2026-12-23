@@ -9,6 +9,8 @@ Your collective's internal marketplace lets any member share a skill they've aut
 
 From your skill's page, click **List in marketplace**. That's it — the skill now shows up in every other member's browse view. Click **Unlist** any time to pull it back; unlisting doesn't cancel install requests already pending, which you still get to decide on individually.
 
+![The Skills list with the Marketplace column showing List in marketplace and Listed — unlist buttons](images/skill-marketplace-skills-list.png)
+
 ## Browsing
 
 Open the collective's **Marketplace** page to see every skill your fellow members have listed (not your own — you already have those). Each entry shows:
@@ -18,7 +20,7 @@ Open the collective's **Marketplace** page to see every skill your fellow member
 - its security shield status
 - a plain-English **permission card** — what the skill is allowed to do (e.g. "uses the Bash tool"), so you know what you're adopting before you ask for it
 
-> 📷 **[Screenshot: the marketplace browse list showing a skill card with owner, grade badge, shield status, and permission-card bullets]**
+![The Marketplace table listing each skill with its owner, grade, shield status, what it can do and a Request install button](images/skill-marketplace-browse.png)
 
 > **Note:** the permission card currently reflects the skill's declared tool access, not everything bundled inside it (scripts, reference files) — treat an unscanned or flagged skill's stated capabilities as a floor, not a ceiling, until its shield says clean.
 
@@ -29,6 +31,8 @@ Pick a skill, choose which of your own plugins to install it into, and click **R
 ## What approval actually does
 
 When the owner approves, the platform **copies** the skill body into your workspace as an independently-owned skill — it is never a live link back to theirs. If they later improve their version, your copy doesn't change; if you improve yours, theirs doesn't either. Declining an install request leaves nothing installed on your side.
+
+![The Install requests page with one pending request and Approve and Decline buttons](images/skill-marketplace-approve.png)
 
 ---
 

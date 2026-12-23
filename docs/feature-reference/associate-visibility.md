@@ -8,7 +8,15 @@ relationship durable and introducer-owned; this chapter shows the visibility
 rule that follows from it — who can see, reach, and pull in an Associate, and
 what happens when the work ends.
 
+Network page, Associates tab.
+
+![Network page, Associates tab](images/associate-visibility-network-associates.png)
+
 ## The rule
+
+Directory of partners, associates and agents with filter tabs.
+
+![Directory of partners, associates and agents with filter tabs](images/associate-visibility-directory.png)
 
 One rule, applied symmetrically:
 

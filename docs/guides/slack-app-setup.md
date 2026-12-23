@@ -17,10 +17,7 @@ setting.
 
 1. Go to **[api.slack.com/apps](https://api.slack.com/apps)** → **Create New App** → **From a manifest**.
 2. Choose the workspace to install into.
-3. Switch the manifest box to **JSON** and paste the manifest below. **Better: use the copy in your
-   Collective's Integrations form** (the **Copy** button there) — it fills in `request_url` with this
-   deployment's real gateway URL and the integration's display name automatically. If you're working
-   from this doc, replace `<your-gateway-public-url>` with your gateway's public base URL.
+3. Switch the manifest box to **JSON** and paste the manifest below. Replace `<your-gateway-public-url>` with your gateway's public base URL.
 4. **Create** the app → **Install to Workspace** → **Allow**.
 
 ```json
@@ -73,6 +70,8 @@ isn't reachable yet; outbound posting is unaffected.
 |---|---|
 | **OAuth & Permissions** → **Bot User OAuth Token** (`xoxb-…`) | **Bot token** |
 | **Basic Information** → **App Credentials** → **Signing Secret** → *Show* | **Signing secret** |
+
+![The Add a credential form with type Slack, showing the Bot token and Signing secret fields](images/slack-app-setup-add-credential.png)
 
 ## Required scopes — and why
 
@@ -134,17 +133,13 @@ soon as the URL is reachable.
   ```
 
   The `ngrok` pane prints the public URL — use `<url>/v1/inbound/slack/events?collective_id=c0` as the Request URL.
-  The web pane detects the tunnel automatically, so the Integrations tab's **Inbound setup** rows
-  and the Slack app manifest show copy-ready URLs; no env editing needed. (An ngrok you started
-  yourself is detected and reused the same way.)
+  (An ngrok you started yourself is detected and reused.)
 
 > Outbound posting works with your **bot token**. Inbound events are verified against the signing
 > secret of **every registered Slack instance — yours or the collective's** (ADR-0093): the platform
 > tries each one, so several Slack workspaces can coexist. A collective-owned instance reaches any
 > Slack binding. A personal one reaches only the bindings recorded against it, and shows only your
 > own Slack id as you; other senders appear as external authors.
-> Each instance's **Inbound setup** row on the Integrations tab shows its webhook URL and whether
-> the signing secret is in place.
 
 ## Gotchas
 
@@ -178,11 +173,13 @@ the Slack thread flow back into the same discussion (inbound is live — see abo
 
 - On a forum **you own**, you bind one of **your own** registered Slack integrations.
 - On **another member's** forum, personal integrations are refused — a collective admin binds one
-  of the **collective-owned** integrations instead (Admin → Integrations). That way a member's
+  of the **collective-owned** integrations instead (**Collective admin → Spines**). That way a member's
   forum never depends on credentials some other individual could remove.
+
+![A forum Spines tab, where a binding to a channel is added once a credential exists](images/github-setup-forum-spines.png)
 
 ## Related
 
 - [Connecting your external systems](/guides/integrations.md) — the integration model: instances, ownership, and which one a binding may use
 - [Channels & notifications](/guides/channels.md) — how channels and bindings fit together
-- Workspace settings → **Integrations** — where you paste the token and secret
+- **Spines → Credentials** — where you paste the token and secret

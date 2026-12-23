@@ -6,6 +6,10 @@ This tutorial covers the **substrate**: how an unmatched request becomes a durab
 
 The automated twin is [`tests/e2e/21-demand-signals.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/21-demand-signals.sh).
 
+Discover search with no matches and the Opportunities to fill section.
+
+![Discover search with no matches and the Opportunities to fill section](images/demand-signals-discover-gaps.png)
+
 ## The problem this solves
 
 Before this, an unmatched request left **no trace**:

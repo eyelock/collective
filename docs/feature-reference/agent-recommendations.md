@@ -54,6 +54,10 @@ Expected — the suggestion recommends the existing agent:
 
 ## In the web UI
 
+Looking for tab of your own page.
+
+![Looking for tab of your own page](images/agent-recommendations-me-looking-for.png)
+
 `/suggestions` renders matching agents as a list with a **Browse agents** button (instead of "Build an agent") when an existing agent fits.
 
 ## What you learned

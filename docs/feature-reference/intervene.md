@@ -6,6 +6,10 @@ This is a **pre-invocation gate**, not a mid-execution pause: the request return
 
 The automated twin is [`tests/e2e/39-fr31-intervene.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/39-fr31-intervene.sh).
 
+Agent detail page on the Setup tab, with the description editor and the row of tabs.
+
+![Agent detail page on the Setup tab, with the description editor and the row of tabs](images/intervene-agent-setup.png)
+
 ## Roles
 
 | Role | Who | Can |

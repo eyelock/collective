@@ -37,7 +37,7 @@ The owner always gets through — no rule needed.
 
 From the **agent detail page** in the web UI, open the **Permissions** tab.
 
-> 📷 **[Screenshot: the Permissions tab showing the "Edit ACLs" panel with one existing rule row, the "+ Add row" button, and the Preview section below it]**
+![The Edit ACLs panel with an open/full rule and a marcus/denied row, and the Preview table showing marcus moving from full to denied](images/access-control-edit-acls.png)
 
 The **Edit ACLs** panel works on the full set of rules at once — what you save is exactly what the agent has:
 
@@ -72,7 +72,7 @@ Steps 2 and 4 happen without any delay between the change and its effect.
 
 ## Checking and auditing
 
-> 📷 **[Screenshot: the Permissions tab showing the "Effective access" section with a table of members and their resolved access levels]**
+![The Effective access table listing each member with their level and the rule that gives it](images/access-control-effective-access.png)
 
 The Permissions tab also gives you:
 
@@ -80,6 +80,12 @@ The Permissions tab also gives you:
 - **Effective access** — the resolved answer for every member: what access they currently have, and which rule gives it.
 - **Change history** — every saved change with timestamps and reasons, so you have an audit trail.
 - **See what a member can access** — pick any member by name and see exactly what this agent would let them do, and why.
+
+![The Current ACLs card listing one rule, open at full](images/access-control-current-acls.png)
+
+![The Change history table with when, who, reason and the before and after rules](images/access-control-change-history.png)
+
+![See what a member can access with Marcus picked, showing ALLOWED, level full, reason open full](images/access-control-member-check.png)
 
 ---
 
