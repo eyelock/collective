@@ -12,30 +12,14 @@ import (
 	"time"
 )
 
-// --- Slice 5: bundle htmx fragment ------------------------------------------
+// --- Slice 5: install address ------------------------------------------------
 
-// handleBundleFragment renders the "Get this agent locally" htmx fragment.
-// It needs no registry call: the workspace slug is the owner's username,
-// so the git URL can be constructed purely from path parameters + config.
-func (s *server) handleBundleFragment(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	slug := r.PathValue("slug")
-	pluginID := r.PathValue("plugin_id")
-
-	base := strings.TrimRight(s.gitBaseURL, "/")
-	gitURL := base + "/git/" + url.PathEscape(sess.CollectiveID) + "/" + url.PathEscape(slug)
-	zipURL := gitURL + "?format=zip"
-	patURL := "/workspaces/" + url.PathEscape(slug) + "/tokens"
-
-	data := map[string]any{
-		"Me":       sess,
-		"Slug":     slug,
-		"PluginID": pluginID,
-		"GitURL":   gitURL,
-		"ZipURL":   zipURL,
-		"PatURL":   patURL,
-	}
-	s.renderFragment(w, "fragment_bundle", data)
+// bundleURL is the address that installs one plugin: the only place it is built.
+// The collective and workspace parts must be the slugs the plugin lives under;
+// the registry answers 404 otherwise.
+func (s *server) bundleURL(sess *session, slug, pluginID string) string {
+	return strings.TrimRight(s.gitBaseURL, "/") + "/git/" + url.PathEscape(sess.CollectiveID) +
+		"/" + url.PathEscape(slug) + "/" + url.PathEscape(pluginID)
 }
 
 // credentialURL shows where a username and token would go in a git URL. It
@@ -175,8 +159,7 @@ func (s *server) handlePluginDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	base := strings.TrimRight(s.gitBaseURL, "/")
-	page.GitURL = base + "/git/" + url.PathEscape(sess.CollectiveID) + "/" + url.PathEscape(slug)
+	page.GitURL = s.bundleURL(sess, slug, pluginID)
 	page.ZipURL = page.GitURL + "?format=zip"
 	page.PatURL = "/workspaces/" + url.PathEscape(slug) + "/tokens"
 
@@ -978,9 +961,14 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 
 	// Idempotently ensure the agent has a plugin so the bundle is installable.
 	// Best-effort: a failure (e.g. non-owner) just omits the install block.
-	_, ensureStatus, ensureErr := s.registryCall(r.Context(), sess, http.MethodPost,
+	ensureBody, ensureStatus, ensureErr := s.registryCall(r.Context(), sess, http.MethodPost,
 		"/v1/agents/"+url.PathEscape(agentID)+"/plugin/ensure", nil)
-	canInstall := ensureErr == nil && ensureStatus < 400
+	var ensured struct {
+		PluginID string `json:"plugin_id"`
+	}
+	_ = json.Unmarshal(ensureBody, &ensured)
+	// The address names the plugin, so without its id there is nothing to show.
+	canInstall := ensureErr == nil && ensureStatus < 400 && ensured.PluginID != ""
 
 	var bundleAgents []map[string]any
 	resp, err := s.registryGetJSON(r.Context(), sess, "/v1/agents/"+url.PathEscape(agentID)+"/bundle/members")
@@ -1009,11 +997,14 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	// "Get this agent locally" install block. The workspace slug is the owner's
-	// username, so the git URL is built purely from config + path params, exactly
-	// as handleBundleFragment does.
-	base := strings.TrimRight(s.gitBaseURL, "/")
-	gitURL := base + "/git/" + url.PathEscape(sess.CollectiveID) + "/" + url.PathEscape(slug)
+	// "Get this agent locally" installs the plugin the agent is in, so name it.
+	var gitURL, pluginName string
+	if canInstall {
+		gitURL = s.bundleURL(sess, slug, ensured.PluginID)
+		if plugin, err := s.registryGetJSON(r.Context(), sess, "/v1/plugins/"+url.PathEscape(ensured.PluginID)); err == nil {
+			pluginName, _ = plugin["name"].(string)
+		}
+	}
 
 	s.renderFragment(w, "fragment_agent_bundle", map[string]any{
 		"Me":              sess,
@@ -1022,6 +1013,8 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 		"BundleAgents":    bundleAgents,
 		"WorkspaceAgents": workspaceAgents,
 		"CanInstall":      canInstall,
+		"PluginID":        ensured.PluginID,
+		"PluginName":      pluginName,
 		"GitURL":          gitURL,
 		"ZipURL":          gitURL + "?format=zip",
 		"PatURL":          "/workspaces/" + url.PathEscape(slug) + "/tokens",

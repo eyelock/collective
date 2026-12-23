@@ -484,9 +484,10 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `GET /v1/workspaces/{slug}/tokens` | `token:write` | `{ tokens: [{ id, name, scope, created_at, expires_at }] }` |
 | `DELETE /v1/workspaces/{slug}/tokens/{id}` | `token:write` | Revoke |
 | `GET /git/.well-known/signing-key` | none | Base64 Ed25519 bundle-signing public key; 404 if unconfigured |
-| `GET /git/{collective}/{slug}/info/refs?service=git-upload-pack` | HTTP Basic + PAT | Git smart-HTTP advertisement. The synthetic repo is assembled on the fly from live DB state (skills decrypted, frontmatter → YAML, signed CHECKSUMS). The `{collective}` URL segment is cosmetic — tenancy resolves from the PAT |
-| `POST /git/{collective}/{slug}/git-upload-pack` | HTTP Basic + PAT | The packfile. **422** if a skill fails spec conformance (actionable message) |
-| `GET /git/{collective}/{slug}?format=zip` | HTTP Basic + PAT | The same bundle as a ZIP download |
+| `GET /git/{collective}/{slug}/{plugin_id}/info/refs?service=git-upload-pack` | HTTP Basic + PAT | Git smart-HTTP advertisement. The synthetic repo is assembled on the fly from live DB state (skills decrypted, frontmatter → YAML, signed CHECKSUMS). One repository per plugin. `{collective}` must be the slug of the PAT's collective (tenancy still resolves from the PAT) and `{plugin_id}` a plugin of workspace `{slug}`: otherwise **404** |
+| `POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack` | HTTP Basic + PAT | The packfile. **422** if a skill fails spec conformance (actionable message) |
+| `GET /git/{collective}/{slug}/{plugin_id}?format=zip` | HTTP Basic + PAT | The same bundle as a ZIP download, named after the bundle's manifest |
+| `/git/{collective}/{slug}` and its `info/refs`, `git-upload-pack` | none | The former address, which named no plugin: **404** with one line saying to copy the address from the plugin's page |
 
 ### Stores (ADR-0079/0082/0085)
 

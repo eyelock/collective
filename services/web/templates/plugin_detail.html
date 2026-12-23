@@ -31,6 +31,10 @@
             onclick="navigator.clipboard.writeText('ynh install &quot;{{.GitURL}}&quot;').then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
             aria-label="Copy install command">{{icon "copy"}} Copy</button>
   </div>
+  <p class="col-panel-help">
+    The endpoint uses HTTP Basic auth — your Collective username and a Personal Access Token as the password.
+  </p>
+  {{template "cred_hint" .GitURL}}
   <p>
     <a href="{{.PatURL}}">Create or manage Personal Access Tokens →</a>
   </p>
@@ -210,6 +214,11 @@
   <p class="col-panel-help">
     Use <code>ynh</code> to install this agent's bundle on your machine.
     The bundle contains the agent definition and all its enabled skills, ready to use with Claude Code.
+  </p>
+  <p class="col-panel-help">
+    This installs the plugin
+    <a href="/workspaces/{{.Slug}}/plugins/{{.PluginID}}">{{or .PluginName "this agent is in"}}</a>,
+    with any other agents in it.
   </p>
 
   <label class="label">Install command</label>

@@ -1264,7 +1264,6 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	// ADR-0095 — the reversible soft-hide on a partner's own copy (hide ≠ delete).
 	mux.HandleFunc("POST /workspaces/{slug}/agents/{id}/hide", srv.requireAuth(srv.handleHideAgent))
 	mux.HandleFunc("POST /workspaces/{slug}/agents/{id}/unhide", srv.requireAuth(srv.handleUnhideAgent))
-	mux.HandleFunc("GET /workspaces/{slug}/plugins/{plugin_id}/bundle", srv.requireAuth(srv.handleBundleFragment))
 	// Phase 4 Track D — plugin + skill + token web UI (ADR-0062, Slice 6).
 	mux.HandleFunc("GET /workspaces/{slug}/plugins", srv.requireAuth(srv.handlePluginList))
 	mux.HandleFunc("POST /workspaces/{slug}/plugins", srv.requireAuth(srv.handlePluginCreate))
@@ -1422,7 +1421,6 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /workspace/identity-links/{identity_id}/delete", withSlug(srv.handleDeleteIdentity))
 	mux.HandleFunc("POST /workspace/llm-default", withSlug(srv.handlePartnerLLMDefaultSave))
 	mux.HandleFunc("POST /workspace/llm-keys", withSlug(srv.handlePartnerLLMKeyCreate))
-	mux.HandleFunc("GET /workspace/plugins/{plugin_id}/bundle", withSlug(srv.handleBundleFragment))
 	mux.HandleFunc("GET /workspace/plugins", withSlug(srv.handlePluginList))
 	mux.HandleFunc("POST /workspace/plugins", withSlug(srv.handlePluginCreate))
 	mux.HandleFunc("GET /workspace/plugins/{plugin_id}", withSlug(srv.handlePluginDetail))

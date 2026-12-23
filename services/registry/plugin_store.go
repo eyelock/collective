@@ -105,8 +105,9 @@ type pluginAgentSkillRow struct {
 }
 
 type pluginStore interface {
-	// ResolvePluginForWorkspace returns the plugin for a workspace (by workspace slug + partner username).
-	ResolvePluginForWorkspace(ctx context.Context, collectiveID, username, workspaceSlug string) (pluginRow, error)
+	// GetWorkspacePlugin returns the plugin with this id in this workspace, and
+	// pgx.ErrNoRows when the workspace has none.
+	GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error)
 
 	// ListPluginAgents returns all agents linked to the plugin, primary agent first.
 	ListPluginAgents(ctx context.Context, pluginID string) ([]agentRow, error)
@@ -284,26 +285,12 @@ type pluginStore interface {
 
 type pgxPluginStore struct{ pool *pgxpool.Pool }
 
-func (s pgxPluginStore) ResolvePluginForWorkspace(ctx context.Context, collectiveID, username, workspaceSlug string) (pluginRow, error) {
+func (s pgxPluginStore) GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error) {
 	var p pluginRow
 	err := s.pool.QueryRow(ctx, `
-		SELECT pl.id::text, pl.name, pl.description, pl.version,
-		       pl.primary_agent_id::text
-		FROM plugins pl
-		JOIN workspaces w ON w.id = pl.workspace_id
-		JOIN partners   p ON p.id = (
-			SELECT ra.partner_id FROM role_assignments ra
-			JOIN roles r ON r.id = ra.role_id
-			WHERE ra.scope_type = 'workspace' AND ra.scope_id = w.id
-			  AND r.slug = 'workspace.owner'
-			LIMIT 1
-		)
-		WHERE w.collective_id = $1
-		  AND p.username      = $2
-		  AND w.slug          = $3
-		ORDER BY pl.created_at DESC
-		LIMIT 1`,
-		collectiveID, username, workspaceSlug,
+		SELECT id::text, name, description, version, primary_agent_id::text
+		FROM plugins WHERE id = $1 AND workspace_id = $2`,
+		pluginID, workspaceID,
 	).Scan(&p.ID, &p.Name, &p.Description, &p.Version, &p.PrimaryAgentID)
 	return p, err
 }

@@ -92,7 +92,10 @@ if [ -n "$KAI_WS_ID" ]; then
   # Conformance-test skills (ADR-0081) are workspace-scoped too; clear any that a
   # failed prior run left behind so name-unique inserts below stay deterministic.
   psql_exec -c "DELETE FROM skills WHERE workspace_id='$KAI_WS_ID' AND name IN ('property-law','property-notes','warns-skill','legacy-broken');" >/dev/null
-  psql_exec -c "DELETE FROM plugins WHERE name='property-advisor' AND workspace_id='$KAI_WS_ID';" >/dev/null
+  psql_exec -c "DELETE FROM plugins WHERE name IN ('property-advisor','e2e41-renamed','e2e41-newer') AND workspace_id='$KAI_WS_ID';" >/dev/null
+fi
+psql_exec -c "DELETE FROM plugins WHERE name='e2e41-elsewhere';" >/dev/null
+if [ -n "$KAI_WS_ID" ]; then
   # ADR-0082 grounding store (+ its items/bindings cascade): clear so a re-run binds fresh.
   psql_exec -c "DELETE FROM stores WHERE name='Grounding Store' AND workspace_id='$KAI_WS_ID';" >/dev/null
 fi
@@ -119,6 +122,12 @@ assert_nonempty "$PLUGIN_ID"
 step "T41.2" "Plugin list shows the new plugin"
 LIST=$(cli_as kai plugin list)
 assert_eq "property-advisor" "$(jpython "$LIST" "next(p['name'] for p in d['plugins'] if p['id']=='$PLUGIN_ID')")"
+
+# A second, newer plugin in the same workspace. Every address below names the
+# first, older one, and has to give that one.
+NEWER=$(cli_as kai plugin create -name "e2e41-newer" -description "The newer plugin")
+NEWER_ID=$(jpath "$NEWER" "['id']")
+assert_nonempty "$NEWER_ID"
 
 # ---- Create skill -----------------------------------------------------------
 
@@ -292,6 +301,8 @@ assert_nonempty "$(jpython "$TLIST" "next(t['id'] for t in d['tokens'] if t['id'
 # Collective slug is fixed in seed data; workspace slug matches Kai's username.
 COLLECTIVE_SLUG="c0"
 KAI_WS_SLUG="kai"
+# The path under the registry of kai's older plugin.
+BUNDLE_PATH="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$PLUGIN_ID"
 
 step "T41.12" "Expired PAT is rejected with 401"
 PAST="2020-01-01T00:00:00Z"
@@ -299,7 +310,7 @@ EXP_RESP=$(cli_as kai workspace token create -name "expired-token" -expires "$PA
 EXP_VALUE=$(jpath "$EXP_RESP" "['token']")
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$EXP_VALUE" \
-  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/info/refs?service=git-upload-pack")
+  "$REGISTRY_URL/$BUNDLE_PATH/info/refs?service=git-upload-pack")
 assert_eq "401" "$HTTP_CODE"
 
 # ---- Export conformance gate (ADR-0081) -------------------------------------
@@ -318,11 +329,11 @@ BAD_SKILL_ID=$(psql_exec -c "SELECT id FROM skills WHERE name='legacy-broken' AN
 psql_exec -c "INSERT INTO agent_skills (agent_id, skill_id, enabled) VALUES ('$AGENT_ID', '$BAD_SKILL_ID', true);" >/dev/null
 EXPORT_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$PAT_VALUE" \
-  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG?format=zip")
+  "$REGISTRY_URL/$BUNDLE_PATH?format=zip")
 assert_eq "422" "$EXPORT_CODE"
 
 step "T41.12b" "The block names the offending skill and field"
-EXPORT_BODY=$(curl -s -u "kai:$PAT_VALUE" "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG?format=zip")
+EXPORT_BODY=$(curl -s -u "kai:$PAT_VALUE" "$REGISTRY_URL/$BUNDLE_PATH?format=zip")
 if echo "$EXPORT_BODY" | grep -qi "legacy-broken" && echo "$EXPORT_BODY" | grep -qi "description"; then
   pass
 else
@@ -343,7 +354,7 @@ GIT_B64=$(printf 'kai:%s' "$PAT_VALUE" | base64 | tr -d '\n')
 GIT_OUT=$(GIT_TERMINAL_PROMPT=0 git \
   -c credential.helper="" \
   -c "http.extraHeader=Authorization: Basic $GIT_B64" \
-  clone "http://${REGISTRY_URL#http://}/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG" "$CLONE_DIR/bundle" 2>&1)
+  clone "http://${REGISTRY_URL#http://}/$BUNDLE_PATH" "$CLONE_DIR/bundle" 2>&1)
 if [ -d "$CLONE_DIR/bundle" ] && [ -n "$(ls -A "$CLONE_DIR/bundle" 2>/dev/null)" ]; then
   pass
 else
@@ -355,11 +366,68 @@ step "T41.13b" "A shallow clone works too (ynh installs with --depth 1)"
 if GIT_OUT=$(GIT_TERMINAL_PROMPT=0 git \
   -c credential.helper="" \
   -c "http.extraHeader=Authorization: Basic $GIT_B64" \
-  clone --depth 1 "http://${REGISTRY_URL#http://}/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG" "$CLONE_DIR/shallow" 2>&1) \
+  clone --depth 1 "http://${REGISTRY_URL#http://}/$BUNDLE_PATH" "$CLONE_DIR/shallow" 2>&1) \
   && [ -f "$CLONE_DIR/shallow/plugin.json" ]; then
   pass
 else
   fail "git clone --depth 1 failed: $GIT_OUT"
+fi
+
+# ---- The address names the plugin -------------------------------------------
+
+# zip_name <path> — the plugin name in the manifest of the ZIP at that address.
+zip_name() {
+  curl -s -u "kai:$PAT_VALUE" -o "$WORK_DIR/named.zip" "$REGISTRY_URL/$1?format=zip"
+  unzip -p "$WORK_DIR/named.zip" .agents/harness/plugin.json 2>/dev/null |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])' 2>/dev/null
+}
+
+# clone_name <path> <dir> [git clone args] — the same, from a clone.
+clone_name() {
+  local path="$1" dir="$2"; shift 2
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper="" -c "http.extraHeader=Authorization: Basic $GIT_B64" \
+    clone -q "$@" "http://${REGISTRY_URL#http://}/$path" "$dir" >/dev/null 2>&1 &&
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$dir/.agents/harness/plugin.json"
+}
+
+for pair in "older $PLUGIN_ID property-advisor" "newer $NEWER_ID e2e41-newer"; do
+  read -r which id name <<<"$pair"
+  path="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$id"
+  step "T41.13c-$which" "Clone, shallow clone and ZIP at the $which plugin's address give it"
+  assert_eq "$name $name $name" \
+    "$(clone_name "$path" "$CLONE_DIR/$which") $(clone_name "$path" "$CLONE_DIR/$which-shallow" --depth 1) $(zip_name "$path")"
+done
+
+step "T41.13d" "The same address serves the plugin after a rename"
+psql_exec -c "UPDATE plugins SET name='e2e41-renamed' WHERE id='$PLUGIN_ID';" >/dev/null
+assert_eq "e2e41-renamed" "$(zip_name "$BUNDLE_PATH")"
+psql_exec -c "UPDATE plugins SET name='property-advisor' WHERE id='$PLUGIN_ID';" >/dev/null
+
+step "T41.13e" "Another workspace's plugin is not found under a workspace the caller can read"
+OTHER_ID=$(psql_exec -c "INSERT INTO plugins (collective_id, workspace_id, name, description, version) SELECT collective_id, id, 'e2e41-elsewhere', '', '0.1.0' FROM workspaces WHERE id <> '$KAI_WS_ID' AND collective_id = (SELECT collective_id FROM workspaces WHERE id = '$KAI_WS_ID') LIMIT 1 RETURNING id;" | head -1 | tr -d '[:space:]')
+if [ -z "$OTHER_ID" ]; then
+  fail "no second workspace to plant a plugin in"
+else
+  assert_eq "404 404" "$(for s in "?format=zip" "/info/refs?service=git-upload-pack"; do
+    curl -s -o /dev/null -w '%{http_code} ' -u "kai:$PAT_VALUE" "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$OTHER_ID$s"
+  done | sed 's/ $//')"
+fi
+psql_exec -c "DELETE FROM plugins WHERE name='e2e41-elsewhere';" >/dev/null
+
+step "T41.13f" "A wrong collective in the address is not found"
+assert_eq "404" "$(curl -s -o /dev/null -w '%{http_code}' -u "kai:$PAT_VALUE" \
+  "$REGISTRY_URL/git/not-$COLLECTIVE_SLUG/$KAI_WS_SLUG/$PLUGIN_ID?format=zip")"
+
+step "T41.13g" "The former address, which names no plugin, says where to get the new one"
+OLD="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG"
+OLD_ZIP=$(curl -s -w ' %{http_code}' -u "kai:$PAT_VALUE" "$REGISTRY_URL/$OLD?format=zip" | tr -d '\n')
+OLD_CLONE=$(clone_name "$OLD" "$CLONE_DIR/old" 2>&1; GIT_TERMINAL_PROMPT=0 git -c credential.helper="" \
+  -c "http.extraHeader=Authorization: Basic $GIT_B64" clone "http://${REGISTRY_URL#http://}/$OLD" "$CLONE_DIR/old" 2>&1)
+MESSAGE="copy the install address from the plugin's page"
+if [[ "$OLD_ZIP" == *"$MESSAGE"*404 && "$OLD_CLONE" == *"$MESSAGE"* ]]; then
+  pass
+else
+  fail "ZIP: $OLD_ZIP / clone: $OLD_CLONE"
 fi
 
 # ---- Bundle content ---------------------------------------------------------
@@ -627,7 +695,7 @@ if [ -x "$YNH_DIR/0.18.2/ynh" ] && [ -x "$YNH_DIR/0.19.0/ynh" ]; then
     "${REGISTRY_URL#http://}" "$WORK_DIR/tls.port" >/dev/null 2>&1 &
   TLS_PID=$!
   for _ in $(seq 1 50); do [ -s "$WORK_DIR/tls.port" ] && break; sleep 0.1; done
-  INSTALL_URL="https://kai:$PAT_VALUE@127.0.0.1:$(cat "$WORK_DIR/tls.port")/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG"
+  INSTALL_URL="https://kai:$PAT_VALUE@127.0.0.1:$(cat "$WORK_DIR/tls.port")/$BUNDLE_PATH"
   ynh_install_steps "T41.27" "0.18.2" "$YNH_DIR/0.18.2/ynh"
   ynh_install_steps "T41.28" "0.19.0" "$YNH_DIR/0.19.0/ynh"
 else
@@ -650,7 +718,7 @@ assert_eq "ok" "$(jpath "$REV" "['status']")"
 step "T41.25" "Revoked PAT returns 401 on git clone"
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$PAT_VALUE" \
-  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/info/refs?service=git-upload-pack")
+  "$REGISTRY_URL/$BUNDLE_PATH/info/refs?service=git-upload-pack")
 assert_eq "401" "$HTTP_CODE"
 
 print_summary
