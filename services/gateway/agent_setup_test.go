@@ -173,6 +173,17 @@ func TestConfirmHandoff_AgentNotSetUp(t *testing.T) {
 	assertNotSetUp(t, rec.Body.Bytes())
 }
 
+func TestExplainSetupGap_PartnerRuntimeAgentIsLeftAlone(t *testing.T) {
+	agent := setupAgent("", "").Agent
+	agent.RuntimeURL = "https://runtime.example"
+	in := json.RawMessage(`{"error":"down"}`)
+	s := interactServer(fakeAccessResolver{}, &fakeQuestionStore{}, &fakeOutboxStore{})
+	result, reason := s.explainSetupGap(context.Background(), agent, "c-uuid", vSlug, setupOwner, &resolvedLLM{}, in, "error")
+	if reason != "" || string(result) != string(in) {
+		t.Errorf("reason = %q, result = %s, want the result untouched", reason, result)
+	}
+}
+
 // An approved interaction's result goes to the caller, not the approving owner.
 func TestInvokeForApproval_AgentNotSetUp(t *testing.T) {
 	s := approvalServer(&fakePendingStore{})

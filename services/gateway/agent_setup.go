@@ -20,7 +20,8 @@ const agentNotSetUp = "This agent is not set up yet."
 //
 // resolved must be the resolution invokeAgent ran with.
 func (s *server) explainSetupGap(ctx context.Context, agent registryAgent, collectiveID, collectiveSlug, callerID string, resolved *resolvedLLM, result json.RawMessage, status string) (json.RawMessage, string) {
-	if status != "error" || resolved == nil {
+	// An agent on a Partner runtime needs neither a prompt nor a key here.
+	if status != "error" || resolved == nil || agent.RuntimeURL != "" {
 		return result, ""
 	}
 	noPrompt := agent.SystemPrompt == ""
