@@ -45,18 +45,19 @@ The **Start something ▾** button at the top of the dashboard is how you create
 
 ![The left sidebar with the Your expertise, Your collective and Collective admin groups](images/first-15-minutes-sidebar.png)
 
-The left-hand nav has two groups:
+The left-hand nav has these groups:
 
 | Group | What's there |
 |--------|-------------|
-| **Your expertise** | Dashboard, your **Agents**, your **Skills**, and your **Stores** (files and links you can share into conversations) |
-| **Your collective** | **Discover** other agents, **Forums**, the **Network** of people, and **Costs** |
+| **Your expertise** | Dashboard, **Schedule**, your **Agents**, your **Skills**, and your **Spines** (credentials, discussions, tasks, stores and your schedule) |
+| **Your collective** | **Discover** other agents, the **Directory**, **Forums**, and your **Network** of people |
+| **Collective admin** | Admins only: **People**, **Agents**, **Governance**, **Comms** and **Spines** |
 
 The top bar has three things you'll use constantly:
 
 - the **Notifications** bell (top right) — every event that involves you, with a count of what's unseen
 - **Ask the Concierge** — opens a drawer where you can ask anything; the Concierge routes your question to the right agent
-- your **avatar menu** — Me, Edit profile, Workspace settings, and Log out. Collective admins also see **Collective admin** and **Nominations** here.
+- your **avatar menu** — Profile, Data & privacy, Costs, Settings, About, and Log out.
 
 The avatar menu, top right:
 

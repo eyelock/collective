@@ -89,7 +89,7 @@ Either person can cancel a hold or a confirmed booking at any time, from the sam
 
 Confirming every hold by hand is fine, but Collective can also check your *real* calendar and confirm automatically when it's clear. That needs a live connection — Collective augments your calendar, it never hosts it.
 
-Go to **Workspace settings → Integrations → Add an integration**, and choose one:
+Go to **Spines → Credentials → Add a credential**, and choose a type:
 
 - **iCal feed** — the simplest option for Google, Outlook, or a *publicly shared* iCloud calendar. Paste the calendar's **secret iCal URL**:
   - **Google Calendar**: *Settings → click your calendar under "Settings for my calendars" → Integrate calendar → Secret address in iCal format*.
@@ -102,7 +102,7 @@ Go to **Workspace settings → Integrations → Add an integration**, and choose
 
 ![The Add a credential form on the Spines page with iCal feed selected and the secret feed URL field](images/share-availability-and-book-time-ical.png)
 
-Click **Test** — you'll see "We can see *N* events over the next 60 days." Collective only ever reads a count here; it never shows event details, and the URL/password you pasted is never shown again once saved.
+Click **Add credential**, then **Validate** on its row — you'll see "We can see *N* events over the next 60 days." Collective only ever reads a count here; it never shows event details, and the URL/password you pasted is never shown again once saved.
 
 ![The credentials list after validating the calendar, showing the event count for the next 60 days](images/share-availability-and-book-time-ical-validate.png)
 

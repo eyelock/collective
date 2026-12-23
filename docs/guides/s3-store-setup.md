@@ -20,8 +20,7 @@ never shown again after you save it.
 
 ## 2. Register the integration
 
-Workspace settings → Integrations → **Add an integration** → *S3 bucket
-(Store)*:
+**Spines → Credentials → Add a credential**, with the type **S3**:
 
 - **Display name** — e.g. *"My Hetzner bucket"*.
 - **Endpoint URL**, **Access key**, **Secret key**.
@@ -32,7 +31,7 @@ Workspace settings → Integrations → **Add an integration** → *S3 bucket
 
 ## 3. Create the store and verify
 
-Stores → **New store** → *S3 bucket* backend → pick your integration (and a
+**Spines → Store** tab → **Create a store** → *S3 bucket* backend → pick your integration (and a
 bucket/prefix if you didn't set defaults).
 
 ![The Create a store form with the S3 bucket backend, a credential picker, bucket and prefix](images/s3-store-setup-new-store.png)

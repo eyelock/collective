@@ -7,12 +7,12 @@ Collective always notifies you inside the web UI — the bell at the top right. 
 
 If you'd rather also be reached **outside** the browser — by email or in Slack — you add a **delivery route**. And if you take part in connected external systems (a GitHub issue, a Slack channel the collective has wired up), you can add an **identity** so those posts are recognised as yours.
 
-These are two separate things, on two tabs of **Workspace settings**:
+These are two separate things, set up on two different pages:
 
-| | Tab | Direction | Question it answers |
+| | Where | Direction | Question it answers |
 |---|---|---|---|
-| **Delivery routes** | Delivery | Outbound | "Where else should the platform reach me?" |
-| **Identities** | External identities | Inbound | "When I post over there, who am I here?" |
+| **Delivery routes** | Workspace settings → Delivery | Outbound | "Where else should the platform reach me?" |
+| **Identities** | My profile → Integration identities | Inbound | "When I post over there, who am I here?" |
 
 ---
 
@@ -56,11 +56,11 @@ This works for question replies and review turns. One condition: **reply from an
 
 When you post in a connected external system — a comment on a bound GitHub issue, a reply in a bound Slack channel, an email back into a thread — the platform needs to know that "alice over there" is *you* here. An **identity** is that mapping.
 
-Open **Workspace settings** → the **External identities** tab, choose the type (email, Slack user id, or GitHub login), enter the value, and click **Link identity**. With no identity, your inbound posts are attributed to an unknown outside participant instead of to you.
+Open **My profile** → the **Integration identities** tab, pick the integration, enter your id in that system, and click **Link identity**. With no identity, your inbound posts are attributed to an unknown outside participant instead of to you.
 
 ![My profile, Integration identities tab, with the Link an identity form](images/channels-identities.png)
 
-> An identity is *not* a delivery route. The Slack **channel** a route posts to is a place; your Slack **user id** is who you are. They're different values, which is exactly why they live on different tabs.
+> An identity is *not* a delivery route. The Slack **channel** a route posts to is a place; your Slack **user id** is who you are. They're different values, which is exactly why they live on different pages.
 
 ---
 

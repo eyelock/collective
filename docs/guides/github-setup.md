@@ -11,8 +11,7 @@ its own integration type:
 | **GitHub repo (Store)** | a Store serves reference files straight from a repository you own | Store |
 
 All three authenticate with a **personal access token (PAT)**. Register each
-type you need as its own integration (Workspace settings → Integrations →
-Type, or the admin console for a collective-owned one — see
+type you need as its own integration (**Spines → Credentials**, or **Collective admin → Spines** for a collective-owned one — see
 [Connecting your external systems](/guides/integrations.md)).
 
 ## 1. Create the token
@@ -37,7 +36,7 @@ Issues and read-only Stores.
 
 ## 2. Register it in the Collective
 
-Workspace settings → Integrations → **Add an integration**:
+**Spines → Credentials → Add a credential**:
 
 - **Type**: the one you're setting up (register separately per type — they can
   share the same PAT value).
@@ -50,7 +49,7 @@ Workspace settings → Integrations → **Add an integration**:
 
 ## 3. Connect and verify
 
-- **Discussions**: open one of your forums → Settings → pick the integration →
+- **Discussions**: open one of your forums → **Spines** tab → pick the credential →
   the container is `owner/repo#<category>` — type `owner/repo` and the picker
   enumerates that repository's discussion categories live (your first proof
   the token works). Bind, post a message in the forum, and watch it appear as
@@ -59,7 +58,7 @@ Workspace settings → Integrations → **Add an integration**:
   repo picker lists repositories visible to your token. Bind to
   `owner/repo/<issue-number>`, comment on the task, and the comment lands on
   the issue.
-- **Store**: Stores → New store → *GitHub repo* backend → pick the integration
+- **Store**: **Spines → Store** tab → **Create a store** → *GitHub repo* backend → pick the credential
   and type the `owner/repo` to serve from. Opening the store lists the
   repository's files — fetched live with your token, nothing copied.
 
@@ -95,8 +94,7 @@ Repo → Settings → Webhooks → **Add webhook**:
   <gateway public URL>/v1/inbound/github-discussions/events?collective_id=<your collective slug>
   ```
 
-  Each instance's **Inbound setup** row on the Integrations tab shows the exact
-  copy-ready URL — use that rather than hand-typing.
+  Build it from your gateway's public address and your collective slug, as shown.
 - **Content type** — must be `application/json`. GitHub's default
   (`application/x-www-form-urlencoded`) is **not** parsed and deliveries will
   fail.
@@ -109,7 +107,7 @@ Repo → Settings → Webhooks → **Add webhook**:
     PAT every time an item is opened or downloaded (the platform never keeps
     a copy, ADR-0079), so there is no cached content to keep fresh and
     nothing consumes change events yet. The token + owner is the complete
-    setup, which is why its row shows no *Inbound setup* line. When
+    setup, so it needs no webhook. When
     store-change awareness lands (notify owners / refresh agent grounding
     when repo content changes), a push webhook will plug in here.
 - For the Discussions type, the repository must have **Discussions enabled**

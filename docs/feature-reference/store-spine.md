@@ -94,13 +94,13 @@ collective store create -name "Design repo" -backend github-repo -repo octocat/h
 The **s3** backend is *partner-brings-their-bucket*: you point Collective at an S3-compatible bucket you
 already run, and it brokers reads and writes — your bytes never leave your storage.
 
-1. **Add an S3 integration.** *Settings → Integrations → Add an integration* → **S3 bucket**. Fill in the
+1. **Add an S3 credential.** *Spines → Credentials → Add a credential* → **S3**. Fill in the
    **endpoint URL** (your provider's S3 API endpoint — e.g. `https://s3.eu-central-1.amazonaws.com`, or
    `http://minio:9000` for a self-hosted MinIO, whose host the installation must list in
    [`OUTBOUND_ALLOWED_HOSTS`](../runbooks/lifecycle/secrets-setup.md)), **access key**, **secret key**, and optionally a default
    **bucket** and **region** (region defaults to `us-east-1`, which is fine for MinIO and most providers).
    The secret key is stored **encrypted** and is **never shown again** after you save it.
-2. **Make a bucket store.** *Stores → Create a store* → backend **S3 bucket** → pick the integration
+2. **Make a bucket store.** *Spines → Store → Create a store* → backend **S3 bucket** → pick the integration
    (by name), name the **bucket**, and optionally a **prefix** (a folder inside the bucket — one set of
    keys can back several stores at different buckets/prefixes).
 3. **Fill it.** Upload a file just like a native store (still capped at 25 MB) — except the bytes travel

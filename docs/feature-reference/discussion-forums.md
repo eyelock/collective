@@ -150,7 +150,7 @@ FORUM_ID=$(echo "$RESP" | jq -r '.forum_id')
 
 Creating a forum mints its creator `channel.owner` at the forum's own scope —
 ownership expressed as RBAC, never as a `created_by` comparison. The forum page
-shows the owner (and admins) an **Integrations** tab for external bindings and
+shows the owner (and admins) a **Spines** tab for external bindings and
 an **Archive** tab; everyone gets a **Settings** tab — that one is per-Partner,
 not owner-gated, and currently holds a single toggle: whether this forum
 notifies you about new activity (`forum.{id}.notifications`, on by default —

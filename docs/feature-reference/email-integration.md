@@ -55,7 +55,7 @@ Workspace settings, Delivery tab.
 
 ### 1 — Create the integration
 
-In the admin console (→ Integrations → Add an integration → Email), fill in
+In **Collective admin → Spines → Credentials → Add a credential** (type **Email (SMTP)**), fill in
 the SMTP credentials for your mail server. For dev, the GreenMail server in
 `docker-compose.yml` listens on SMTP port 1025 with authentication disabled.
 
