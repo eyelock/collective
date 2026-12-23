@@ -413,6 +413,9 @@ else
   fail "unknown frontmatter key not round-tripped in SKILL.md"
 fi
 
+step "T41.15b" "The agent is one file directly in agents/, where ynh reads it"
+assert_eq "1 0" "$(find "$CLONE_DIR/bundle/agents" -mindepth 1 -maxdepth 1 -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ') $(find "$CLONE_DIR/bundle/agents" -mindepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
+
 # ---- The agent bundle no longer carries agents/<slug>/references/ (ADR-0085) -
 # The store→agent binding is the RUNTIME grain now: nothing travels in the agent's bundle.
 # Packaging moved to the skill grain (asserted in ch47). The whole agents/*/references/
@@ -455,6 +458,19 @@ if [ -f "$CLONE_DIR/bundle/CHECKSUMS.sha256" ]; then
   pass
 else
   fail "CHECKSUMS.sha256 missing from bundle"
+fi
+
+step "T41.19b" "Every file matches its checksum"
+if OUT=$(cd "$CLONE_DIR/bundle" && python3 - <<'PYEOF' 2>&1
+import hashlib, pathlib, sys
+lines = pathlib.Path("CHECKSUMS.sha256").read_text().splitlines()
+bad = [p for d, p in (l.split("  ", 1) for l in lines) if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() != d]
+sys.exit(f"mismatch: {bad}" if bad or not lines else 0)
+PYEOF
+); then
+  pass
+else
+  fail "$OUT"
 fi
 
 step "T41.20" "CHECKSUMS.sha256.sig is present (bundle signing, NFR12)"
@@ -543,10 +559,10 @@ run_ynh() {
   )
 }
 
-# The one installed harness as "name version skills", or "none".
+# The one installed harness as "name version skills agents", or "none".
 installed() {
   jpython "$(run_ynh "$1" "$2" ls --format json)" \
-    "' '.join(f\"{h['name']} {h['version_installed']} {h['artifacts']['skills']}\" for h in d['harnesses']) or 'none'"
+    "' '.join(f\"{h['name']} {h['version_installed']} {h['artifacts']['skills']} {h['artifacts']['agents']}\" for h in d['harnesses']) or 'none'"
 }
 
 # ynh_install_steps <T-id> <label> <binary>
@@ -562,8 +578,8 @@ ynh_install_steps() {
   fi
   pass
 
-  step "${id}a" "  …as the plugin's name and version, with its skill"
-  assert_eq "property-advisor 0.1.0 1" "$(installed "$bin" "$home")"
+  step "${id}a" "  …as the plugin's name and version, with its skill and its agent"
+  assert_eq "property-advisor 0.1.0 1 1" "$(installed "$bin" "$home")"
   path=$(jpython "$(run_ynh "$bin" "$home" ls --format json)" "d['harnesses'][0]['path']")
 
   step "${id}b" "  …and the skill is property-law"
@@ -571,6 +587,13 @@ ynh_install_steps() {
     pass
   else
     fail "skills/property-law/SKILL.md not in the installed harness at $path"
+  fi
+
+  step "${id}e" "  …and the skill's stored reference travels with it"
+  if [ -f "$path/skills/property-law/references/grounding-ref.md" ]; then
+    pass
+  else
+    fail "skills/property-law/references/grounding-ref.md not in the installed harness at $path"
   fi
 
   step "${id}c" "ynh ($label) install --ref <full commit SHA> installs that commit"

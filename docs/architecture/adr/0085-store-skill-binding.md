@@ -9,6 +9,12 @@ under `skills/<name>/references/`. The agent-level bundle materialisation of ADR
 the binding/export machinery this rung re-homes), ADR-0062 (the plugin/skills model + the
 synthetic git bundle — `githttp.go`), ADR-0081 (skill spec conformance — the export gate)
 **Supersedes:** ADR-0082 **in part** — the bundle-placement portion only (the `agents/<slug>/references/<store-name>/...` materialisation in its §4). The store→agent binding itself, its double-ownership guard, and its owner-private read all stand (narrowed in meaning, below). 
+
+**Note (2026-12-23):** where this ADR says an agent is `agents/<slug>/agent.md`, the bundle now
+writes `agents/<slug>.md`: ynh reads agents only as files directly in `agents/`
+([#13](https://github.com/eyelock/collective/issues/13)). Agents whose names convert to the same
+slug also take the end of their id. The decision here is unchanged.
+
 ## Context
 
 ADR-0082 shipped a store→agent binding whose items materialised into the YNH bundle under

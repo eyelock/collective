@@ -205,6 +205,9 @@ curl -u "<username>:<pat>" \
   -o bundle.zip
 ```
 
+Unpack the ZIP into an empty folder. Unpacking over an earlier download leaves behind
+files that the new bundle no longer has.
+
 ---
 
 ## What's in the bundle
@@ -213,9 +216,7 @@ curl -u "<username>:<pat>" \
 .agents/harness/plugin.json          — YNH manifest: name, version, description
 plugin.json                          — name, version and file lists, for ZIP users
 AGENTS.md                            — primary agent identified
-agents/<slug>/agent.md               — YAML frontmatter + system_prompt
-agents/<slug>/references/<store>/…   — grounding store items (ADR-0082), if any
-agents/<slug>/references/<store>/links.md  — bound links as a manifest
+agents/<slug>.md                     — one per agent: YAML frontmatter + system_prompt
 skills/property-law/SKILL.md         — frontmatter + decrypted body
 skills/property-law/scripts/.gitkeep
 skills/property-law/references/.gitkeep
@@ -223,6 +224,10 @@ skills/property-law/assets/.gitkeep
 CHECKSUMS.sha256                     — sha256 of every file
 CHECKSUMS.sha256.sig                 — Ed25519 signature (NFR12)
 ```
+
+ynh reads agents only as files directly in `agents/`. Agents whose names convert to the
+same slug (`My Agent` and `my-agent`), or to an empty one, also take the end of their id,
+so that each has its own file.
 
 ynh only accepts a harness name made of letters, digits, `.`, `_` and `-` that starts
 with a letter or digit. A plugin called anything else is installed under a converted
@@ -234,14 +239,12 @@ installed, but the `my-plugin` command runs the one installed last.
 appears verbatim in the SKILL.md YAML header. The spec can gain new keys without any
 schema migration or assembly code changes.
 
-**Grounding material travels too (ADR-0082):** if you bind a store to the agent (its
-*Grounding stores* section, or `collective store bind -store <id> -agent <name>`), the
-store's files are streamed into `agents/<slug>/references/<store>/` at export time and its
-links collapse into a `links.md` manifest — so a Collective skill's bundle reaches parity
-with a hand-authored agentskills.io skill (a body **and** real `references/`). The grounding
-total is size-capped, and a store whose backend can't be reached **fails the whole download**
-rather than shipping a partial harness. See the [Store spine tutorial](./store-spine.md) for
-how to bind and unbind.
+**Packaged material travels with its skill (ADR-0085):** if you package a store with a
+skill (`collective store bind -store <id> -skill <name>`), the store's files are written to
+`skills/<name>/references/` at export time and its links collapse into a `links.md` there.
+The total is size-capped, and a store whose backend can't be reached **fails the whole
+download** rather than shipping a partial harness. A store bound to an agent does not travel
+in the bundle. See the [Store spine tutorial](./store-spine.md) for how to bind and unbind.
 
 ---
 

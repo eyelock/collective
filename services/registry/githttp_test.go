@@ -181,7 +181,7 @@ func TestRenderSkillMD_NameFallsBackToRowName(t *testing.T) {
 func TestBuildChecksums_Format(t *testing.T) {
 	files := []bundleFile{
 		{"plugin.json", []byte(`{"name":"test"}`)},
-		{"agents/my-agent/agent.md", []byte("---\nname: my-agent\n---\n\nprompt\n")},
+		{"agents/my-agent.md", []byte("---\nname: my-agent\n---\n\nprompt\n")},
 	}
 	cs := buildChecksums(files)
 	lines := strings.Split(strings.TrimRight(string(cs), "\n"), "\n")
@@ -225,7 +225,7 @@ func TestBuildGitTree_SingleFile(t *testing.T) {
 func TestBuildGitTree_NestedDirs(t *testing.T) {
 	files := []bundleFile{
 		{"plugin.json", []byte("{}")},
-		{"agents/my-agent/agent.md", []byte("---\n---\n")},
+		{"agents/my-agent.md", []byte("---\n---\n")},
 		{"skills/my-skill/SKILL.md", []byte("---\n---\n")},
 	}
 	entries, rootID := buildGitTree(files)
@@ -415,8 +415,8 @@ func TestAssembleBundle_WithAgentAndSkill(t *testing.T) {
 		paths[f.path] = f.content
 	}
 
-	if _, ok := paths["agents/primary-agent/agent.md"]; !ok {
-		t.Fatal("expected agents/primary-agent/agent.md in bundle")
+	if _, ok := paths["agents/primary-agent.md"]; !ok {
+		t.Fatal("expected agents/primary-agent.md in bundle")
 	}
 	if _, ok := paths["skills/my-skill/SKILL.md"]; !ok {
 		t.Fatal("expected skills/my-skill/SKILL.md in bundle")
@@ -427,6 +427,83 @@ func TestAssembleBundle_WithAgentAndSkill(t *testing.T) {
 	}
 	if _, ok := paths["CHECKSUMS.sha256"]; !ok {
 		t.Fatal("expected CHECKSUMS.sha256 in bundle")
+	}
+}
+
+func TestAssembleBundle_AgentFiles(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{signingKey: priv}
+	agent := func(id, name, slug string) agentRow {
+		return agentRow{ID: id, Name: name, Slug: slug, SystemPrompt: "I am " + id + ".", Frontmatter: json.RawMessage(`{}`)}
+	}
+	// Two names that convert to one slug, on ids that share their beginning as
+	// seeded ones do; one that converts to nothing; one with a trailing hyphen.
+	agents := []agentRow{
+		agent("10000000-0000-0000-0000-000000000001", "My Agent", "my-agent"),
+		agent("10000000-0000-0000-0000-000000000002", "my-agent", "my-agent"),
+		agent("10000000-0000-0000-0000-000000000003", "助手", "-"),
+		agent("10000000-0000-0000-0000-000000000004", "Tax (NZ)", "tax-nz-"),
+	}
+
+	files, err := s.assembleBundle(context.Background(), "", uuid.New(), pluginRow{ID: "p1", Name: "p", Version: "0.1.0"}, agents, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]byte{}
+	for _, f := range files {
+		if _, dup := paths[f.path]; dup {
+			t.Fatalf("%s written twice", f.path)
+		}
+		paths[f.path] = f.content
+	}
+
+	want := []string{
+		"agents/my-agent-000000000001.md",
+		"agents/my-agent-000000000002.md",
+		"agents/agent-000000000003.md",
+		"agents/tax-nz.md",
+	}
+	for i, p := range want {
+		md := string(paths[p])
+		name := strings.TrimSuffix(strings.TrimPrefix(p, "agents/"), ".md")
+		if !strings.Contains(md, "name: "+name+"\n") || !strings.Contains(md, "I am "+agents[i].ID+".") {
+			t.Errorf("%s: want agent %s named %s, got %q", p, agents[i].ID, name, md)
+		}
+	}
+	var manifest struct {
+		Agents []string `json:"agents"`
+	}
+	if err := json.Unmarshal(paths["plugin.json"], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(manifest.Agents, want) {
+		t.Errorf("plugin.json agents = %v, want %v", manifest.Agents, want)
+	}
+
+	checksums := paths["CHECKSUMS.sha256"]
+	for _, p := range want {
+		if line := fmt.Sprintf("%x  %s\n", sha256.Sum256(paths[p]), p); !strings.Contains(string(checksums), line) {
+			t.Errorf("CHECKSUMS.sha256 lacks %q", line)
+		}
+	}
+	sig, err := base64.StdEncoding.DecodeString(string(paths["CHECKSUMS.sha256.sig"]))
+	if err != nil || !ed25519.Verify(pub, checksums, sig) {
+		t.Errorf("signature does not verify (decode error %v)", err)
+	}
+}
+
+func TestAgentFileNames_RefusesAClash(t *testing.T) {
+	// A third agent whose name is what the first two's disambiguation produces.
+	_, err := agentFileNames([]agentRow{
+		{ID: "a-1", Name: "Bot", Slug: "bot"},
+		{ID: "a-2", Name: "bot", Slug: "bot"},
+		{ID: "a-3", Name: "bot 1", Slug: "bot-1"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "bot 1") {
+		t.Fatalf("want an error naming the agent, got %v", err)
 	}
 }
 

@@ -62,7 +62,7 @@ func (e *bundleConformanceError) Error() string { return e.msg }
 // assembleBundle builds all files for the plugin's synthetic git tree.
 // It decrypts skill bodies, generates frontmatter YAML, and produces
 // plugin.json, .agents/harness/plugin.json (the manifest ynh reads), AGENTS.md,
-// per-agent agent.md, and per-skill SKILL.md.
+// one file per agent under agents/, and per-skill SKILL.md.
 // Per-skill packaging stores (ADR-0085) are materialised flat under
 // skills/<name>/references/. Checksums and signature are appended last.
 func (s *server) assembleBundle(ctx context.Context, collectiveID string, workspaceID uuid.UUID, plugin pluginRow, agents []agentRow, agentSkills map[string][]skillRow, pluginSkills []skillRow) ([]bundleFile, error) {
@@ -90,9 +90,13 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	}
 
 	// plugin.json
+	agentNames, err := agentFileNames(agents)
+	if err != nil {
+		return nil, err
+	}
 	agentPaths := make([]string, 0, len(agents))
-	for _, a := range agents {
-		agentPaths = append(agentPaths, fmt.Sprintf("agents/%s/agent.md", a.Slug))
+	for _, name := range agentNames {
+		agentPaths = append(agentPaths, agentPath(name))
 	}
 	skillPaths := make([]string, 0, len(distinctSkills))
 	for _, sk := range distinctSkills {
@@ -142,13 +146,14 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	}
 	files = append(files, bundleFile{"AGENTS.md", []byte(agentsMD.String())})
 
-	// Per-agent agent.md
-	for _, a := range agents {
+	// One file per agent, directly in agents/: ynh reads them nowhere else.
+	for i, a := range agents {
+		a.Slug = agentNames[i] // an unnamed agent is called by its file's name
 		md, err := renderAgentMD(a)
 		if err != nil {
 			return nil, fmt.Errorf("agent %s: %w", a.Name, err)
 		}
-		files = append(files, bundleFile{fmt.Sprintf("agents/%s/agent.md", a.Slug), md})
+		files = append(files, bundleFile{agentPaths[i], md})
 	}
 
 	// Per-skill SKILL.md, over the unified ship set computed above.
@@ -225,6 +230,36 @@ func harnessName(p pluginRow) string {
 	return "plugin-" + id
 }
 
+func agentPath(name string) string { return "agents/" + name + ".md" }
+
+// agentFileNames gives each agent, in order, the name of its file under agents/.
+// Agent names that convert to the same slug ("My Agent" and "my-agent") would
+// be written to one path, where only one survives, so each of those also takes
+// the end of its id. So does a name with no letters or digits to keep. The end,
+// because seeded ids share their beginning.
+func agentFileNames(agents []agentRow) ([]string, error) {
+	names := make([]string, len(agents))
+	count := map[string]int{}
+	for i, a := range agents {
+		names[i] = strings.Trim(a.Slug, "-")
+		count[names[i]]++
+	}
+	taken := map[string]bool{}
+	for i, a := range agents {
+		if slug := names[i]; slug == "" || count[slug] > 1 {
+			if slug == "" {
+				slug = "agent"
+			}
+			names[i] = slug + "-" + a.ID[strings.LastIndex(a.ID, "-")+1:]
+		}
+		if taken[names[i]] {
+			return nil, fmt.Errorf("two agents would be written to %s: rename agent %q", agentPath(names[i]), a.Name)
+		}
+		taken[names[i]] = true
+	}
+	return names, nil
+}
+
 // evalsJSONPretty indents the stored evals_json for the bundle file, falling
 // back to the raw bytes if it isn't re-indentable.
 func evalsJSONPretty(raw json.RawMessage) []byte {
@@ -236,7 +271,7 @@ func evalsJSONPretty(raw json.RawMessage) []byte {
 	return buf.Bytes()
 }
 
-// renderAgentMD produces agent.md with YAML frontmatter + system_prompt body.
+// renderAgentMD produces an agent's file: YAML frontmatter + system_prompt body.
 func renderAgentMD(a agentRow) ([]byte, error) {
 	var fm map[string]any
 	if err := json.Unmarshal(a.Frontmatter, &fm); err != nil {
