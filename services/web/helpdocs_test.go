@@ -114,9 +114,9 @@ func TestHelpAudienceTagsCoverage(t *testing.T) {
 
 	var bad []string
 	check := func(path string) {
-		a := parseAudience(path)
+		rel, _ := filepath.Rel(docsDir, path)
+		a := parseAudience(docsDir, rel)
 		if !validAudiences[a] {
-			rel, _ := filepath.Rel(docsDir, path)
 			bad = append(bad, rel+" (got: \""+a+"\")")
 		}
 	}
