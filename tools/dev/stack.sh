@@ -72,6 +72,11 @@ cmd_up() {
   cd "$ROOT"
   say "clearing any stale concierge/collective-mcp watchers from a prior session"
   kill_stale_watchers
+  # The same make targets 'make dev' runs: node deps, the @collective/mcp-tools
+  # build that collective-mcp imports, and the dev signing key. All three are
+  # gitignored, so a fresh checkout has none of them.
+  say "node deps, MCP tools and dev signing key"
+  make --no-print-directory collective-mcp-deps dev-keys || { echo "SETUP FAILED"; exit 1; }
   say "infra: postgres + greenmail + security-scanner"
   # security-scanner (ADR-0145, S6) — the gateway's SECURITY_SCANNER_URL points
   # at it, but nothing previously started the container in the detached dev
@@ -162,7 +167,6 @@ cmd_up() {
   # turn silently falls back to MCP_UNAVAILABLE_REPLY, which reads like a
   # config problem rather than "this service was never started" (a real gap
   # this script had until now — mprocs.yaml always launched it, stack.sh didn't).
-  [ -d "$ROOT/adapters/collective-mcp/node_modules" ] || { cd "$ROOT" && pnpm install; }
   ( cd "$ROOT/adapters/collective-mcp" || exit 1
     DATABASE_URL='postgres://collective:dev@localhost:5432/collective?sslmode=disable' \
       nohup ./node_modules/.bin/tsx watch src/index.ts > "$RUN/logs/collective-mcp.log" 2>&1 &
