@@ -195,7 +195,11 @@ document.addEventListener("htmx:afterSwap", function (e) {
     else open();
   };
 
-  function toast(description) {
+  function toast(text) {
+    // Basecoat's toaster builds HTML from the description; a message is text.
+    var el = document.createElement("div");
+    el.textContent = text;
+    var description = el.innerHTML;
     document.dispatchEvent(
       new CustomEvent("basecoat:toast", {
         detail: { config: { category: "success", description: description } },

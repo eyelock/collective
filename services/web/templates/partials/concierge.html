@@ -46,10 +46,10 @@
           hx-target="#col-concierge-thread" hx-swap="innerHTML"
           hx-encoding="multipart/form-data"
           hx-indicator="#col-concierge-thinking"
-          hx-on:submit="conciergeOnSubmit(this)">
+          onsubmit="conciergeOnSubmit(this)">
       <textarea class="textarea" name="question" rows="2" placeholder="Ask what the collective can do… @agent to talk to one directly" required
                 data-mention
-                hx-on:keydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();var mn=document.querySelector('.col-mention-menu');if(!mn||mn.style.display==='none'){this.closest('form').requestSubmit();}}"></textarea>
+                onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();var mn=document.querySelector('.col-mention-menu');if(!mn||mn.style.display==='none'){this.closest('form').requestSubmit();}}"></textarea>
       <div class="col-concierge-actions">
         <div class="col-concierge-attach-group">
           <input type="file" name="image" accept="image/*" id="col-concierge-file" class="col-concierge-file">

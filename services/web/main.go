@@ -767,7 +767,7 @@ func main() {
 
 	httpSrv := &http.Server{
 		Addr:    ":" + port,
-		Handler: withLogging(logger, srv.resolveCollective(mux)),
+		Handler: withLogging(logger, srv.handler(mux)),
 		// Sane global defaults; the slow concierge ask handler extends its own
 		// write deadline per-request via http.NewResponseController (which now
 		// reaches the conn because statusWriter implements Unwrap).

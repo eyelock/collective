@@ -247,8 +247,8 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	page := SettingsPage{
 		basePage: basePage{Title: slug + " — settings", Me: sess, Section: "settings"},
 		Slug:     slug,
-		Flash:    r.URL.Query().Get("flash"),
-		Error:    r.URL.Query().Get("err"),
+		Flash:    s.pageMessage(w, r, "flash"),
+		Error:    s.pageMessage(w, r, "err"),
 		Tab:      r.URL.Query().Get("tab"),
 	}
 	// Slack manifest event Request URL: prefer the public gateway URL (host-swapped
@@ -335,7 +335,7 @@ func (s *server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("update failed (status %d): %v", status, err), http.StatusBadGateway)
 		return
 	}
-	http.Redirect(w, r, "/workspace/settings?flash=Details+saved.&tab=details", http.StatusSeeOther)
+	http.Redirect(w, r, "/workspace/settings?flash=details_saved&tab=details", http.StatusSeeOther)
 }
 
 func (s *server) handleSettingsTransfer(w http.ResponseWriter, r *http.Request) {
@@ -379,7 +379,7 @@ func (s *server) handleSettingsDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status == http.StatusConflict {
-		http.Redirect(w, r, "/workspaces/"+url.PathEscape(slug)+"/settings?flash=Refused%3A+"+url.QueryEscape(string(body)), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspaces/"+url.PathEscape(slug)+"/settings", "flash", "Refused: "+string(body)), http.StatusSeeOther)
 		return
 	}
 	if status >= 400 {

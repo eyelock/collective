@@ -106,5 +106,5 @@ func (s *server) handleSkillsDefaultModePref(w http.ResponseWriter, r *http.Requ
 	if mode == "sovereign" || mode == "native" {
 		s.writePref(r.Context(), sess, prefSkillsDefaultMode, mode)
 	}
-	http.Redirect(w, r, "/workspace/settings?flash=Default+skill+mode+saved.&tab=details", http.StatusSeeOther)
+	http.Redirect(w, r, "/workspace/settings?flash=skill_mode_saved&tab=details", http.StatusSeeOther)
 }

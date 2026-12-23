@@ -115,8 +115,13 @@ async function visit({ send, listeners }, page) {
         p.args.map((a) => a.description ?? String(a.value)).join(" "),
       );
     }
+    // The browser reports what a content security policy blocks here only.
+    if (method === "Log.entryAdded" && p.entry.source === "security") {
+      errors.push(p.entry.text);
+    }
   });
   await tab("Runtime.enable");
+  await tab("Log.enable");
   await tab("Page.enable");
   await tab("Network.enable");
   await tab("Network.setCookie", { ...spec.cookie, url: spec.base });

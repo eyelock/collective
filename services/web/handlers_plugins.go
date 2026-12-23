@@ -109,7 +109,7 @@ func (s *server) handlePluginDetail(w http.ResponseWriter, r *http.Request) {
 		basePage: basePage{Title: slug + " — plugin", Me: sess, Section: "agents"},
 		Slug:     slug,
 		PluginID: pluginID,
-		Notice:   r.URL.Query().Get("notice"),
+		Notice:   s.pageMessage(w, r, "notice"),
 	}
 
 	plugin, err := s.registryGetJSON(r.Context(), sess, "/v1/plugins/"+url.PathEscape(pluginID))
@@ -286,7 +286,7 @@ func (s *server) handleSkillCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	dest := "/workspaces/" + url.PathEscape(slug) + "/plugins/" + url.PathEscape(pluginID)
 	if notice := skillWarningsNotice(respBody); notice != "" {
-		dest += "?notice=" + url.QueryEscape(notice)
+		dest = s.messageURL(w, r, dest, "notice", notice)
 	}
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }

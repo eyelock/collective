@@ -47,13 +47,9 @@ func (s *server) handlePrivacyDataExport(w http.ResponseWriter, r *http.Request)
 	notice := "Data export requested. You'll be notified when it's ready to download."
 	back := strings.TrimSpace(r.FormValue("back"))
 	if !isLocalURL(back) {
-		back = "/profile?tab=data&notice=" + url.QueryEscape(notice)
-	} else if strings.Contains(back, "?") {
-		back += "&notice=" + url.QueryEscape(notice)
-	} else {
-		back += "?notice=" + url.QueryEscape(notice)
+		back = "/profile?tab=data"
 	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
+	http.Redirect(w, r, s.messageURL(w, r, back, "notice", notice), http.StatusSeeOther)
 }
 
 // handlePrivacyDataExportDownload streams a completed export archive. Passes
@@ -96,13 +92,7 @@ func (s *server) handlePrivacyDeletionRequest(w http.ResponseWriter, r *http.Req
 	notice := "Deletion request submitted. Your interaction history will be erased within minutes."
 	back := strings.TrimSpace(r.FormValue("back"))
 	if !isLocalURL(back) {
-		back = "/profile?tab=data&notice=" + url.QueryEscape(notice)
-	} else {
-		if strings.Contains(back, "?") {
-			back += "&notice=" + url.QueryEscape(notice)
-		} else {
-			back += "?notice=" + url.QueryEscape(notice)
-		}
+		back = "/profile?tab=data"
 	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
+	http.Redirect(w, r, s.messageURL(w, r, back, "notice", notice), http.StatusSeeOther)
 }

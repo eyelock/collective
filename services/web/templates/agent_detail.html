@@ -582,7 +582,7 @@
           onclick="if (event.target === this) this.close()">
     <form class="form" hx-post="/workspace/agents/{{.AgentID}}/consultancy_intent"
           hx-target="#consultancy-result"
-          hx-on::after-request="if (event.detail.successful) { document.getElementById('consultancy-form-fields').style.display='none'; setTimeout(() => document.getElementById('consultancy-dialog').close(), 2500); }">
+          id="consultancy-form">
       <header>
         <h2 id="consultancy-dialog-title">Consultancy — coming in Phase 3</h2>
       </header>
@@ -601,7 +601,7 @@
             <textarea class="textarea" id="consultancy-expected-value" data-rich="minimal" name="expected_value" rows="2" placeholder="Actionable refactor plan, etc."></textarea>
           </div>
           {{/* Footer sits inside this div (not a direct child of the form) so
-               it hides along with the fields once hx-on::after-request fires —
+               it hides along with the fields once the request succeeds —
                only the #consultancy-result message should remain visible. */}}
           <footer>
             <button type="button" class="btn-ghost" onclick="document.getElementById('consultancy-dialog').close()">{{icon "x"}} Cancel</button>
@@ -613,6 +613,13 @@
       <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
     </form>
   </dialog>
+  <script>
+    document.getElementById('consultancy-form').addEventListener('htmx:afterRequest', function (event) {
+      if (!event.detail.successful) return;
+      document.getElementById('consultancy-form-fields').style.display = 'none';
+      setTimeout(function () { document.getElementById('consultancy-dialog').close(); }, 2500);
+    });
+  </script>
 
   {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username"))}}
   <dialog id="withdraw-dialog" class="dialog" aria-labelledby="withdraw-dialog-title"
