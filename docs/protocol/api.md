@@ -244,7 +244,7 @@ Bindings mirror a Collective resource to an external container. **The lender rul
 | Route | Behaviour |
 |---|---|
 | `GET /v1/forums/{id}/bindings` | `{ bindings: [{ id, scope_type, scope_id, adapter_type, external_ref, is_primary, created_at, deep_link, partner_integration_id?, container_id?, container_provisioned }] }` — any member may read |
-| `POST /v1/forums/{id}/bindings` | Body `{ adapter_type, external_ref, is_primary?, partner_integration_id?, container_id?, container_provisioned? }`. Needs `channel:manage` at the forum or collective scope + lender rule. `is_primary` clears the flag on siblings |
+| `POST /v1/forums/{id}/bindings` | Body `{ adapter_type, external_ref, is_primary?, partner_integration_id, container_id?, container_provisioned? }`. The integration's kind matches `adapter_type` (400 otherwise); an `external_ref` is bound once per adapter and scope type in a collective (409). Needs `channel:manage` at the forum or collective scope + lender rule. `is_primary` clears the flag on siblings |
 | `GET /v1/discussions/{id}/bindings` | Discussion-level + inherited forum-level bindings |
 | `POST /v1/discussions/{id}/bindings` | As forum bindings (permission resolves via the parent forum) |
 | `DELETE /v1/bindings/discussion/{id}` | `channel:manage` over the binding's scope |

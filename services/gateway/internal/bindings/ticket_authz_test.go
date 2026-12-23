@@ -26,7 +26,7 @@ func bindingAuthzServer(fb *fakeBindingStore, ticket tickets.TicketSummary) *Dep
 func TestTicketAuthz_BindStrangerTicket_404(t *testing.T) {
 	fb := &fakeBindingStore{taskCreateID: "tb-new"}
 	d := bindingAuthzServer(fb, tickets.TicketSummary{ID: vUUID, CreatedBy: authzStranger})
-	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7"}`
+	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/tickets/"+vUUID+"/bindings", body, vCaller, vSlug, map[string]string{"id": vUUID})
 	d.HandleCreateTaskBinding(rec, r)
@@ -55,7 +55,7 @@ func TestTicketAuthz_LenderRule_OthersIntegrationDenied(t *testing.T) {
 func TestTicketAuthz_LenderRule_OwnIntegrationAllowed(t *testing.T) {
 	fb := &fakeBindingStore{taskCreateID: "tb-new"}
 	d := bindingAuthzServer(fb, tickets.TicketSummary{ID: vUUID, CreatedBy: vCaller})
-	d.Integrations = &fakeIntegrationStore{
+	d.Integrations = &fakeIntegrationStore{ownerKind: "github",
 		ownerScope: integrations.OwnerScopePartner, ownerPartner: vCaller, ownerFound: true,
 	}
 	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","partner_integration_id":"` + authzAgent + `"}`

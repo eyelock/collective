@@ -288,6 +288,7 @@ func (f *fakeTicketStore) AgentOwner(_ context.Context, _, agentID string) (stri
 // main).
 type fakeIntegrationStore struct {
 	ownerScope   string
+	ownerKind    string // defaults to slack
 	ownerPartner string
 	ownerFound   bool
 	ownerErr     error
@@ -322,7 +323,11 @@ func (f *fakeIntegrationStore) IntegrationHead(context.Context, string, string) 
 	if scope == "" {
 		scope = integrations.OwnerScopePartner
 	}
-	return integrations.IntegrationHead{OwnerScope: scope, PartnerID: f.ownerPartner}, f.ownerFound, f.ownerErr
+	kind := f.ownerKind
+	if kind == "" {
+		kind = "slack"
+	}
+	return integrations.IntegrationHead{OwnerScope: scope, Kind: kind, PartnerID: f.ownerPartner}, f.ownerFound, f.ownerErr
 }
 func (f *fakeIntegrationStore) GetNotificationSenderCreds(context.Context, string) (map[string]string, bool, error) {
 	return nil, false, nil
@@ -374,7 +379,7 @@ func bindingServer(fb *fakeBindingStore) *Deps {
 		Logger: discardLogger(),
 	}
 	integrationsDeps := &integrations.Deps{
-		Store:  &fakeIntegrationStore{},
+		Store:  &fakeIntegrationStore{ownerPartner: vCaller, ownerFound: true},
 		Perms:  perms,
 		Logger: discardLogger(),
 	}

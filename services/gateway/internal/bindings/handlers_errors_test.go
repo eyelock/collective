@@ -113,7 +113,7 @@ func TestHandleCreateForumBinding_OwnAuthzCheckError(t *testing.T) {
 
 func TestHandleCreateForumBinding_StoreCreateError(t *testing.T) {
 	fb := &fakeBindingStore{discCreateErr: errors.New("unique violation")}
-	body := `{"adapter_type":"slack","external_ref":"C12345"}`
+	body := `{"adapter_type":"slack","external_ref":"C12345","partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/forums/"+vUUID+"/bindings", body, vCaller, vSlug,
 		map[string]string{"id": vUUID})
@@ -164,7 +164,7 @@ func TestHandleCreateTaskBinding_CollectiveInstance_Admin_OK(t *testing.T) {
 	fb := &fakeBindingStore{taskCreateID: "tb-new"}
 	d := bindingAuthzServer(fb, tickets.TicketSummary{ID: vUUID, CreatedBy: vCaller})
 	d.setPerms(&fakePerms{allow: true})
-	d.Integrations = &fakeIntegrationStore{ownerScope: integrations.OwnerScopeCollective, ownerFound: true}
+	d.Integrations = &fakeIntegrationStore{ownerKind: "github", ownerScope: integrations.OwnerScopeCollective, ownerFound: true}
 	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","partner_integration_id":"` + authzAgent + `"}`
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/tickets/"+vUUID+"/bindings", body, vCaller, vSlug, map[string]string{"id": vUUID})
@@ -192,7 +192,8 @@ func TestHandleCreateTaskBinding_AutoPromoteFails(t *testing.T) {
 	fb := &fakeBindingStore{taskCreateID: "tb-new"}
 	d := bindingAuthzServer(fb, tickets.TicketSummary{ID: vUUID, CreatedBy: vCaller})
 	d.Tickets = &fakeTicketStore{ticket: tickets.TicketSummary{ID: vUUID, CreatedBy: vCaller}, lifecycle: "draft", promoteErr: errors.New("db down")}
-	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7"}`
+	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
+	d.Integrations = &fakeIntegrationStore{ownerKind: "github", ownerPartner: vCaller, ownerFound: true}
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/tickets/"+vUUID+"/bindings", body, vCaller, vSlug, map[string]string{"id": vUUID})
 	d.HandleCreateTaskBinding(rec, r)
@@ -204,7 +205,8 @@ func TestHandleCreateTaskBinding_AutoPromoteFails(t *testing.T) {
 func TestHandleCreateTaskBinding_StoreCreateError(t *testing.T) {
 	fb := &fakeBindingStore{taskCreateErr: errors.New("unique violation")}
 	d := bindingAuthzServer(fb, tickets.TicketSummary{ID: vUUID, CreatedBy: vCaller})
-	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7"}`
+	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
+	d.Integrations = &fakeIntegrationStore{ownerKind: "github", ownerPartner: vCaller, ownerFound: true}
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/tickets/"+vUUID+"/bindings", body, vCaller, vSlug, map[string]string{"id": vUUID})
 	d.HandleCreateTaskBinding(rec, r)
