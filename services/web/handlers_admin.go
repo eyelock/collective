@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -114,9 +115,17 @@ type AdminPage struct {
 	SkillsNativeAllow bool
 }
 
+var adminFlashName = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
+
 // adminFlash maps the ?ok / ?err codes set by the grant/revoke PRG redirects to
 // a human banner. Kept tiny — the registry is the authority, web just narrates.
 func adminFlash(q url.Values) (flash, errMsg string) {
+	// adapter and u are identifiers; anything else is not shown.
+	for _, key := range []string{"adapter", "u"} {
+		if v := q.Get(key); v != "" && !adminFlashName.MatchString(v) {
+			return "", ""
+		}
+	}
 	switch {
 	case q.Get("ok") == "granted":
 		return "Collective Admin granted.", ""

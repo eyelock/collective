@@ -28,7 +28,7 @@ func (s *server) handleAssociateHome(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	page := AssociateHomePage{
 		basePage: basePage{Title: "Welcome", Me: sess, Section: "associate"},
-		Notice:   r.URL.Query().Get("notice"),
+		Notice:   s.pageMessage(w, r, "notice"),
 	}
 	// The projects they're on — /v1/projects only returns projects the caller
 	// holds a project-scoped role on, so this is exactly "their" projects.

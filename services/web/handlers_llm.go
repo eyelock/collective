@@ -308,11 +308,11 @@ func (s *server) handlePartnerLLMDefaultSave(w http.ResponseWriter, r *http.Requ
 	_, status, err := s.gatewayCall(r.Context(), sess, http.MethodPut, "/v1/llm/partner-default", body)
 	switch {
 	case err != nil:
-		http.Redirect(w, r, "/workspace/settings?err=Couldn't+reach+the+gateway.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "err", "Couldn't reach the gateway."), http.StatusSeeOther)
 	case status >= 400:
-		http.Redirect(w, r, "/workspace/settings?err=That+model+isn't+selectable.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "err", "That model isn't selectable."), http.StatusSeeOther)
 	default:
-		http.Redirect(w, r, "/workspace/settings?flash=Your+default+model+was+saved.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "flash", "Your default model was saved."), http.StatusSeeOther)
 	}
 }
 
@@ -327,7 +327,7 @@ func (s *server) handlePartnerLLMKeyCreate(w http.ResponseWriter, r *http.Reques
 	vendor := strings.TrimSpace(r.FormValue("adapter_type"))
 	apiKey := strings.TrimSpace(r.FormValue("api_key"))
 	if !isLLMAdapter(vendor) || apiKey == "" {
-		http.Redirect(w, r, "/workspace/settings?err=Pick+a+vendor+and+enter+a+key.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "err", "Pick a vendor and enter a key."), http.StatusSeeOther)
 		return
 	}
 	displayName := strings.TrimSpace(r.FormValue("display_name"))
@@ -344,10 +344,10 @@ func (s *server) handlePartnerLLMKeyCreate(w http.ResponseWriter, r *http.Reques
 	respBody, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/integrations", body)
 	switch {
 	case err != nil:
-		http.Redirect(w, r, "/workspace/settings?err=Couldn't+reach+the+gateway.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "err", "Couldn't reach the gateway."), http.StatusSeeOther)
 		return
 	case status >= 400:
-		http.Redirect(w, r, "/workspace/settings?err=Couldn't+save+the+key.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "err", "Couldn't save the key."), http.StatusSeeOther)
 		return
 	}
 	// Saved — validate it now (gateway-side, where the key is decrypted; it never
@@ -357,14 +357,13 @@ func (s *server) handlePartnerLLMKeyCreate(w http.ResponseWriter, r *http.Reques
 		ID string `json:"id"`
 	}
 	_ = json.Unmarshal(respBody, &created)
-	v := url.QueryEscape(vendor)
 	switch s.validateSavedLLMKey(r.Context(), sess, created.ID) {
 	case "ok":
-		http.Redirect(w, r, "/workspace/settings?flash=Your+"+v+"+key+was+saved+and+verified.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "flash", "Your "+vendor+" key was saved and verified."), http.StatusSeeOther)
 	case "rejected":
-		http.Redirect(w, r, "/workspace/settings?err=Saved%2C+but+"+v+"+rejected+this+key+%E2%80%94+runs+will+fail+until+you+replace+it.&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "err", "Saved, but "+vendor+" rejected this key — runs will fail until you replace it."), http.StatusSeeOther)
 	default:
-		http.Redirect(w, r, "/workspace/settings?flash=Your+"+v+"+key+was+saved+(couldn't+verify+it+just+now+%E2%80%94+use+Test+key+to+check).&tab=models", http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/settings?tab=models", "flash", "Your "+vendor+" key was saved (couldn't verify it just now — use Test key to check)."), http.StatusSeeOther)
 	}
 }
 

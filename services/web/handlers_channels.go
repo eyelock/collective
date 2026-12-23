@@ -47,7 +47,7 @@ func (s *server) handleTestRoute(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	_, _, _ = s.registryCall(r.Context(), sess, "POST",
 		"/v1/delivery-routes/"+url.PathEscape(r.PathValue("route_id"))+"/test", nil)
-	http.Redirect(w, r, "/workspace/settings?tab=delivery&flash=Test+notification+queued", http.StatusSeeOther)
+	http.Redirect(w, r, "/workspace/settings?tab=delivery&flash=test_queued", http.StatusSeeOther)
 }
 
 func (s *server) handleAddIdentity(w http.ResponseWriter, r *http.Request) {
