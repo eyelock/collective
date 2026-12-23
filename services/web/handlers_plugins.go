@@ -486,7 +486,7 @@ func (s *server) handleTokenCreate(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(respBody, &created)
 	tok, _ := created["token"].(string)
 	back := strings.TrimSpace(r.FormValue("back"))
-	if !localPath(back) {
+	if !isLocalURL(back) {
 		back = "/workspaces/" + url.PathEscape(slug) + "/tokens"
 	}
 	if tok != "" {
@@ -504,7 +504,7 @@ func (s *server) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	_, _, _ = s.registryCall(r.Context(), sess, http.MethodDelete,
 		"/v1/workspaces/"+url.PathEscape(slug)+"/tokens/"+url.PathEscape(tokenID), nil)
 	back := strings.TrimSpace(r.FormValue("back"))
-	if !localPath(back) {
+	if !isLocalURL(back) {
 		back = "/workspaces/" + url.PathEscape(slug) + "/tokens"
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)

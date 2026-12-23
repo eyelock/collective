@@ -30,6 +30,14 @@ func TestHandlePrivacy(t *testing.T) {
 			t.Errorf("Location = %q, want /profile?tab=data&notice=hi#data", loc)
 		}
 	})
+
+	t.Run("drops a query string that is not a local URL", func(t *testing.T) {
+		s := newTestServer(t, newFake(), nil, nil)
+		rec := run(t, s.handlePrivacy, ctxReq(http.MethodGet, `/privacy?notice=a\b`, "", nil))
+		if loc := rec.Header().Get("Location"); loc != "/profile?tab=data#data" {
+			t.Errorf("Location = %q, want /profile?tab=data#data", loc)
+		}
+	})
 }
 
 func TestHandlePrivacyDeletionRequest(t *testing.T) {
