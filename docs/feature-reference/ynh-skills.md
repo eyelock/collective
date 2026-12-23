@@ -28,7 +28,10 @@ The model introduced here:
 - A running dev stack (`make dev`).
 - `COLLECTIVE_ROOT_KEY` set in `.env` (see `docs/runbooks/dev/dev-setup.md`).
 - `COLLECTIVE_SIGNING_PRIVATE_KEY` + `COLLECTIVE_SIGNING_PUBLIC_KEY` set for bundle signing.
-- `git` and `ynh` installed locally.
+- `git` and `ynh` installed locally. The commands in step 6 were checked with ynh 0.19.0.
+- For `ynh install`, a registry served over `https`: ynh refuses `http://` addresses, so it
+  cannot install from a plain `make dev` stack.
+- For the by-hand checks in step 6, OpenSSL 3.
 
 ---
 
@@ -197,6 +200,10 @@ ynh install "https://<username>:<pat>@<registry-host>/git/<collective>/<workspac
 The address keeps working when the plugin is renamed. The older form, which ended at the
 workspace, is refused with a message to copy the address from the plugin's page.
 
+A token put in the address is stored in clear text: ynh keeps it in its install record and
+cache. To avoid that, leave `<username>:<pat>@` out and let git's credential helper supply
+them.
+
 Or clone directly with git (useful for inspection):
 
 ```bash
@@ -254,39 +261,113 @@ in the bundle. See the [Store spine tutorial](./store-spine.md) for how to bind 
 
 ---
 
-## Verifying the signature
+## Step 6 — Check what you install
 
-### Git bundle (via `ynh install`)
+ynh does not check the bundle's signature or checksums. What fixes the content of an install
+is the commit SHA you give it.
 
-The registry's Ed25519 public key is available unauthenticated:
+### Pin the commit
 
 ```bash
-curl https://<registry-host>/git/.well-known/signing-key
-# → base64-encoded Ed25519 public key
+ynh install "https://<registry-host>/git/<collective>/<workspace-slug>/<plugin-id>" \
+  --ref <full-commit-sha>
 ```
 
-`ynh install` fetches and caches this key on first use, then verifies
-`CHECKSUMS.sha256.sig` against `CHECKSUMS.sha256` before unpacking. Tampered
-bundles are rejected before any files land.
+With the full 40-character SHA, ynh installs that commit or fails. A branch name such as
+`main` installs whatever the bundle holds at that moment, and a short SHA is refused.
 
-### API bundle (NFR12 — `X-Collective-Signature` header)
-
-Every response from `GET /v1/agents/{id}/bundle` includes an
-`X-Collective-Signature` header when `COLLECTIVE_SIGNING_PRIVATE_KEY` is
-configured. The header is a base64-encoded Ed25519 signature over the raw JSON
-response body. Recipients can verify it independently:
+The web UI and the `collective` CLI do not show the SHA. Whoever reviews the bundle reads it
+from git:
 
 ```bash
+git ls-remote "https://<registry-host>/git/<collective>/<workspace-slug>/<plugin-id>" HEAD
+# → <full-commit-sha>	HEAD
+```
+
+Get the SHA from that person by a route other than the registry. A SHA says which commit you
+have, not who published it.
+
+Limits of a pin:
+
+- The registry serves only the current bundle. After any change to it, including a change
+  of signing key, `--ref` with the old SHA fails. A pin detects change; it does not keep an
+  old version available. A copy already installed stays as it is.
+- `ynh update` leaves a pinned install on its commit. Once the bundle has changed, it warns
+  that the commit was not found and updates nothing. To take the new bundle, install again
+  with its SHA. An install made without `--ref` does move on `ynh update`.
+
+### See what the bundle would run
+
+```bash
+ynh ls --format json        # shows each harness's id
+ynh trust show <harness-id>
+# → state: no-commands
+```
+
+`ynh trust show` lists every command a harness will run. A Collective bundle declares none,
+so there is nothing to accept with `ynh trust accept`. A harness that does declare commands
+does not run them until you accept them.
+
+### Check the signature by hand
+
+This shows that the files match what the registry signed. Run it on a clone:
+
+```bash
+git clone "https://<registry-host>/git/<collective>/<workspace-slug>/<plugin-id>" bundle
+cd bundle
+
+# The public key needs no login. The printf wraps it in the form openssl reads.
+{ printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
+  curl -s https://<registry-host>/git/.well-known/signing-key | base64 -d; } > ../signing-key.der
+base64 -d < CHECKSUMS.sha256.sig > ../checksums.sig
+
+# 1. The list of checksums is signed by that key.
+openssl pkeyutl -verify -pubin -keyform DER -inkey ../signing-key.der \
+  -rawin -in CHECKSUMS.sha256 -sigfile ../checksums.sig
+# → Signature Verified Successfully
+
+# 2. Every listed file matches its checksum (on Linux: sha256sum -c).
+shasum -a 256 -c CHECKSUMS.sha256
+
+# 3. No file has been added. Only the two checksum files should be printed.
+comm -23 <(find . -type f -not -path './.git/*' | sed 's|^\./||' | sort) \
+         <(sed 's/^[0-9a-f]*  //' CHECKSUMS.sha256 | sort)
+# → CHECKSUMS.sha256
+# → CHECKSUMS.sha256.sig
+```
+
+All three steps are needed. The key comes from the same server as the bundle, so this does
+not show who published it.
+
+---
+
+## Verifying the API bundle's signature
+
+Every response from `GET /v1/agents/{id}/bundle` includes an
+`X-Collective-Signature` header (NFR12) when `COLLECTIVE_SIGNING_PRIVATE_KEY` is
+configured. The header is a base64-encoded Ed25519 signature over the raw JSON
+response body. Only a published agent has an API bundle:
+
+```bash
+collective publish <agent-id>
+
 # CLI (recommended)
 collective bundle verify <agent-id>
-# → OK — bundle for agent <id> verified against collective signing key
+# → OK — bundle for agent <agent-id> verified against collective signing key
+```
 
-# Or manually
-curl -si https://<registry>/v1/agents/<id>/bundle?collective_id=c0 \
-  | tee /tmp/bundle.json \
-  | grep -i x-collective-signature
-# Fetch the public key and verify:
-curl -s https://<registry>/git/.well-known/signing-key   # → base64 pubkey
+Or by hand:
+
+```bash
+curl -s -D bundle.headers -o bundle.json \
+  "https://<registry-host>/v1/agents/<agent-id>/bundle?collective_id=<collective>"
+grep -i '^x-collective-signature' bundle.headers | cut -d' ' -f2 | tr -d '\r' \
+  | base64 -d > bundle.sig
+{ printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
+  curl -s https://<registry-host>/git/.well-known/signing-key | base64 -d; } > signing-key.der
+openssl pkeyutl -verify -pubin -keyform DER -inkey signing-key.der \
+  -rawin -in bundle.json -sigfile bundle.sig
+# → Signature Verified Successfully
 ```
 
 The `collective bundle verify` command wraps all three steps (fetch bundle,
@@ -302,7 +383,7 @@ fetch public key, verify signature) and exits non-zero if verification fails.
 | Per-workspace isolation | Each workspace has its own 32-byte AES key; one workspace cannot read another's skills |
 | Git auth | HTTP Basic — username + PAT; PAT stored as sha256 hash only |
 | PAT expiry | `expires_at IS NULL OR expires_at > now()` enforced on every lookup |
-| Bundle integrity | Ed25519 signature over CHECKSUMS.sha256 verified by `ynh` before unpack |
+| Bundle integrity | `ynh install --ref <full commit SHA>` installs that commit or fails. The Ed25519 signature over CHECKSUMS.sha256 is for checking by hand; ynh does not check it |
 
 ---
 
@@ -318,4 +399,6 @@ collective plugin skill detach -agent <id> -skill <id>
 collective workspace token create -name <n> [-scope workspace:read] [-expires <RFC3339>]
 collective workspace token list   [-workspace <slug>]
 collective workspace token revoke -id <id>
+collective publish <agent-id>
+collective bundle verify <agent-id>
 ```
