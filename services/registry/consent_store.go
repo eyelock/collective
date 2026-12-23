@@ -52,7 +52,7 @@ var staticBases = []struct {
 	description string
 }{
 	{"analytics", "Aggregate platform usage statistics used to improve performance"},
-	{"training", "Use of interaction data to improve AI model responses (EU AI Act Art. 10)"},
+	{"training", "Your preference is recorded. The platform has no training pipeline, and the setting does not change what an outside service does with content sent to it"},
 }
 
 func (s pgxConsentStore) GetConsent(ctx context.Context, collectiveID, partnerID string) (consentStatus, error) {

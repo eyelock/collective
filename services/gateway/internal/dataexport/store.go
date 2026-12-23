@@ -410,7 +410,7 @@ func (s PgxStore) GatherConsents(ctx context.Context, cid, partnerID string) (js
 	bases := []exportConsent{
 		{Basis: "service_delivery", Description: "Processing necessary to deliver platform services (cannot be withdrawn while account is active)", Mandatory: true, Granted: true},
 		{Basis: "analytics", Description: "Aggregate platform usage statistics used to improve performance", Mandatory: false, Granted: valueOrDefault(prefs, "analytics", true)},
-		{Basis: "training", Description: "Use of interaction data to improve AI model responses (EU AI Act Art. 10)", Mandatory: false, Granted: valueOrDefault(prefs, "training", true)},
+		{Basis: "training", Description: "Your preference is recorded. The platform has no training pipeline, and the setting does not change what an outside service does with content sent to it", Mandatory: false, Granted: valueOrDefault(prefs, "training", true)},
 	}
 	out := map[string]any{"processing_bases": bases}
 	if lastUpdated != nil {

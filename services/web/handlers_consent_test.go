@@ -142,3 +142,29 @@ func TestHandleConsentUpdate(t *testing.T) {
 		}
 	})
 }
+
+// Both pages that show what the platform holds name the outside services content
+// can go to, in the words of docs/guides/compliance.md.
+func TestConsentPagesNameOutsideServices(t *testing.T) {
+	const want = "Integrations and model calls send content to outside services: the model vendor that answers a call, " +
+		"and any connected integration, such as Slack, GitHub or Jira."
+	reg := newFake().
+		on(http.MethodGet, "/v1/me/consent", http.StatusOK, consentJSON).
+		on(http.MethodGet, "/v1/partners/alice/profile", http.StatusOK, `{"partner_id":"p","username":"alice"}`)
+	s := newTestServer(t, reg, nil, nil)
+
+	for path, handler := range map[string]http.HandlerFunc{
+		"/consent":          s.handleConsent,
+		"/profile?tab=data": s.handleProfile,
+	} {
+		t.Run(path, func(t *testing.T) {
+			body := run(t, handler, ctxReq(http.MethodGet, path, "", nil)).Body.String()
+			if !strings.Contains(body, want) {
+				t.Errorf("page does not name the outside services: want %q", want)
+			}
+			if strings.Contains(body, "not shared with third parties") {
+				t.Error("page still says data is not shared with third parties")
+			}
+		})
+	}
+}
