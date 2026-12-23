@@ -93,6 +93,8 @@ make demo-seed                             # run the narrative builder
 
 `make demo-seed` drives the real gateway and registry APIs to mint associates, create projects, open reviews and consultancies, post tasks and forum threads — then does a thin backdating pass to spread timestamps across ~60 days. It takes about a minute.
 
+Each associate the seed mints gets a random password, which is not printed. To log in as one, set its password before the first seed, for example `DEMO_TOM_PASSWORD` for `ds_tom` (the refs are under `mint_associates` in `tools/demo-seed/scenario.yaml`).
+
 Once done, log in as any partner (kai, sam, marcus, etc.) and browse a collective that has real history.
 
 > **Note:** `make demo-seed` requires the full service stack to be running (`make dev`), not just the infra (`make dev-infra`). It talks to the gateway on `:7100` and the registry on `:7101`.

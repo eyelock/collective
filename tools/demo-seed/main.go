@@ -97,13 +97,18 @@ func main() {
 	fmt.Println("demo-seed: done — c0 is now lived-in")
 }
 
+// passwordEnv names the environment variable that carries ref's password.
+func passwordEnv(ref string) string {
+	return "DEMO_" + strings.ToUpper(ref) + "_PASSWORD"
+}
+
 // applyPasswordEnv overrides each partner's password from DEMO_<REF>_PASSWORD
 // when that env var is set, leaving the scenario value otherwise. This lets the
 // prod image ship the canonical scenario with placeholder passwords while the
 // real per-persona secrets are injected at runtime from SSM (ADR-0112 P4).
 func applyPasswordEnv(sc *Scenario, getenv func(string) string) {
 	for i := range sc.Partners {
-		if v := getenv("DEMO_" + strings.ToUpper(sc.Partners[i].Ref) + "_PASSWORD"); v != "" {
+		if v := getenv(passwordEnv(sc.Partners[i].Ref)); v != "" {
 			sc.Partners[i].Password = v
 		}
 	}
