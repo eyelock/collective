@@ -338,13 +338,13 @@ func (s *server) resolveSessionCookie(w http.ResponseWriter, r *http.Request) (s
 	}
 	sess = s.getSession(c.Value)
 	if sess == nil {
-		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+		s.clearCookie(w, r, sessionCookieName)
 		redirectToLogin(w, r)
 		return nil, "", false
 	}
 	if cfg := collectiveCfgFrom(r.Context()); cfg != nil && sess.CollectiveID != cfg.Slug {
 		s.dropSession(c.Value)
-		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+		s.clearCookie(w, r, sessionCookieName)
 		redirectToLogin(w, r)
 		return nil, "", false
 	}
@@ -465,7 +465,7 @@ func (s *server) on401FromUpstream(w http.ResponseWriter, r *http.Request) {
 	if id := sessionIDFrom(r.Context()); id != "" {
 		s.dropSession(id)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+	s.clearCookie(w, r, sessionCookieName)
 	redirectToLogin(w, r)
 }
 

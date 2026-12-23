@@ -165,22 +165,15 @@ const onboardDismissCookie = "col_onboard_done"
 
 // clearOnboardCookie removes the retired per-browser dismiss cookie (remove,
 // don't retire — the store is now the source of truth).
-func clearOnboardCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     onboardDismissCookie,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+func (s *server) clearOnboardCookie(w http.ResponseWriter, r *http.Request) {
+	s.clearCookie(w, r, onboardDismissCookie)
 }
 
 // handleOnboardingDismiss — POST /onboarding/dismiss (the card's checkbox).
 // Writes the cross-device preference and clears the legacy cookie.
 func (s *server) handleOnboardingDismiss(w http.ResponseWriter, r *http.Request) {
 	s.writePref(r.Context(), sessionFrom(r.Context()), prefOnboardingDismissed, true)
-	clearOnboardCookie(w)
+	s.clearOnboardCookie(w, r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -188,7 +181,7 @@ func (s *server) handleOnboardingDismiss(w http.ResponseWriter, r *http.Request)
 // it again"). Writes false to the preference and lands back on the dashboard.
 func (s *server) handleOnboardingRestore(w http.ResponseWriter, r *http.Request) {
 	s.writePref(r.Context(), sessionFrom(r.Context()), prefOnboardingDismissed, false)
-	clearOnboardCookie(w)
+	s.clearOnboardCookie(w, r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
