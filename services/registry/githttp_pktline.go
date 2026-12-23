@@ -18,20 +18,24 @@ func pktFlush(w io.Writer) error {
 	return err
 }
 
+// maxSideBandData is the most data one side-band-64k frame can carry: git caps
+// a pkt-line at 65520 bytes, less the 4-byte length prefix and the channel byte.
+const maxSideBandData = 65520 - 4 - 1
+
 // pktSideBand1 wraps data in sideband channel 1 (pack data).
-// Each call produces one pkt-line frame on channel 1.
+// Each call produces one pkt-line frame on channel 1, so data longer than
+// maxSideBandData is refused and nothing is written.
 func pktSideBand1(w io.Writer, data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
-	frame := make([]byte, 1+len(data))
-	frame[0] = 0x01
-	copy(frame[1:], data)
-	_, err := fmt.Fprintf(w, "%04x", len(frame)+4)
-	if err != nil {
+	if len(data) > maxSideBandData {
+		return fmt.Errorf("pktline: %d bytes of side-band data, limit %d", len(data), maxSideBandData)
+	}
+	if _, err := fmt.Fprintf(w, "%04x\x01", len(data)+5); err != nil {
 		return err
 	}
-	_, err = w.Write(frame)
+	_, err := w.Write(data)
 	return err
 }
 
