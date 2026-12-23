@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"testing"
 )
 
@@ -387,4 +389,40 @@ func TestClient_ListChannels_AppError(t *testing.T) {
 	if err == nil {
 		t.Error("expected error on ok:false")
 	}
+}
+
+func TestClient_EncodesQueryValues(t *testing.T) {
+	const value = "dGVhbTpD+MDYx/NQ==&limit=1%41#end"
+
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "xoxb-test", srv.Client())
+
+	t.Run("users.info", func(t *testing.T) {
+		if _, err := c.UserInfo(context.Background(), value); err != nil {
+			t.Fatalf("UserInfo() err = %v", err)
+		}
+		want := url.Values{"user": {value}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("query = %v, want %v", got, want)
+		}
+	})
+	t.Run("conversations.list", func(t *testing.T) {
+		if _, _, err := c.ListChannels(context.Background(), "", value, 0); err != nil {
+			t.Fatalf("ListChannels() err = %v", err)
+		}
+		want := url.Values{
+			"limit":            {"200"},
+			"types":            {"public_channel,private_channel"},
+			"exclude_archived": {"true"},
+			"cursor":           {value},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("query = %v, want %v", got, want)
+		}
+	})
 }

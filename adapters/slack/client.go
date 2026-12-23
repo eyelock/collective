@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -189,10 +191,10 @@ type SlackUser struct {
 // UserInfo calls users.info for a workspace user id, returning the member's
 // display name (display_name → real_name → name) and avatar. Requires the
 // users:read scope. A *RetryError signals a transient failure so callers can
-// distinguish a missing scope/user from a blip. Slack user ids are [A-Z0-9]+,
-// so they need no query escaping.
+// distinguish a missing scope/user from a blip.
 func (c *Client) UserInfo(ctx context.Context, userID string) (SlackUser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBase+"/users.info?user="+userID, nil)
+	query := url.Values{"user": {userID}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBase+"/users.info?"+query.Encode(), nil)
 	if err != nil {
 		return SlackUser{}, err
 	}
@@ -293,12 +295,16 @@ func (c *Client) ListChannels(ctx context.Context, nameFilter, cursor string, li
 
 // listChannelsPage fetches ONE raw page of conversations.list (no filtering).
 func (c *Client) listChannelsPage(ctx context.Context, cursor string) ([]Channel, string, error) {
-	url := fmt.Sprintf("%s/conversations.list?limit=%d&types=public_channel,private_channel&exclude_archived=true", c.apiBase, channelScanPageSize)
+	query := url.Values{
+		"limit":            {strconv.Itoa(channelScanPageSize)},
+		"types":            {"public_channel,private_channel"},
+		"exclude_archived": {"true"},
+	}
 	if cursor != "" {
-		url += "&cursor=" + cursor
+		query.Set("cursor", cursor)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBase+"/conversations.list?"+query.Encode(), nil)
 	if err != nil {
 		return nil, "", err
 	}
