@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -302,6 +304,51 @@ func TestHandleGitSigningKey_WithKey_ReturnsBase64(t *testing.T) {
 }
 
 // --- assembleBundle (handler-level smoke test) --------------------------------
+
+// ynh reads the bundle's name and version from .agents/harness/plugin.json and
+// refuses a field it does not know or a name outside its pattern.
+func TestAssembleBundle_HarnessManifest(t *testing.T) {
+	const path = ".agents/harness/plugin.json"
+	for _, tc := range []struct{ name, want string }{
+		{"property-advisor", "property-advisor"},
+		{"My_Plugin.v2", "My_Plugin.v2"},
+		{"My Plugin", "my-plugin"},
+		{"  Kai's plugin: NZ & AU! ", "kai-s-plugin-nz-au"},
+		{".hidden", "hidden"},
+		{"Émile", "mile"},
+		{"???", "plugin-8f14e45f"},
+		{"", "plugin-8f14e45f"},
+	} {
+		s := &server{keyStore: newTestKeyStore(t)}
+		plugin := pluginRow{ID: "8f14e45f-ceea-467a-9575-5a1b2c3d4e5f", Name: tc.name, Version: "1.2.3", Description: "Desc"}
+		files, err := s.assembleBundle(context.Background(), "", uuid.New(), plugin, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := map[string][]byte{}
+		for _, f := range files {
+			content[f.path] = f.content
+		}
+
+		var got map[string]any
+		if err := json.Unmarshal(content[path], &got); err != nil {
+			t.Fatalf("%q: %s: %v", tc.name, path, err)
+		}
+		want := map[string]any{"$schema": ynhPluginSchema, "name": tc.want, "version": "1.2.3", "description": "Desc"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: manifest = %v, want %v", tc.name, got, want)
+		}
+		line := fmt.Sprintf("%x  %s\n", sha256.Sum256(content[path]), path)
+		if !strings.Contains(string(content["CHECKSUMS.sha256"]), line) {
+			t.Errorf("%q: CHECKSUMS.sha256 has no entry for %s", tc.name, path)
+		}
+		// The root manifest, for ZIP users, keeps the plugin's own name.
+		var root map[string]any
+		if err := json.Unmarshal(content["plugin.json"], &root); err != nil || root["name"] != tc.name {
+			t.Errorf("%q: plugin.json name = %v (%v)", tc.name, root["name"], err)
+		}
+	}
+}
 
 func TestAssembleBundle_NoAgents(t *testing.T) {
 	ks := newTestKeyStore(t)
@@ -694,7 +741,7 @@ func TestGitClone_ProducesValidWorkingTree(t *testing.T) {
 			url, git := gitRemote(t)
 			dir := filepath.Join(t.TempDir(), "bundle")
 			mustGit(t, git, "", append(args, url, dir)...)
-			for _, want := range []string{"plugin.json", "AGENTS.md", "CHECKSUMS.sha256"} {
+			for _, want := range []string{"plugin.json", ".agents/harness/plugin.json", "AGENTS.md", "CHECKSUMS.sha256"} {
 				if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
 					t.Fatalf("%s missing from cloned working tree: %v", want, err)
 				}

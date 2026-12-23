@@ -378,6 +378,12 @@ jobs:
             sleep 1
           done
 
+      # Chapter 41 runs `ynh install` with both, and fails in CI without them.
+      - name: Install the pinned ynh versions
+        run: |
+          tools/dev/install-ynh.sh "$RUNNER_TEMP/ynh"
+          echo "E2E_YNH_DIR=$RUNNER_TEMP/ynh" >> "$GITHUB_ENV"
+
       - name: Build service binaries
         run: |
           (cd services/gateway  && go build -o /tmp/gateway  .)
@@ -412,7 +418,13 @@ jobs:
           # DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 tightens the on-demand
           # check-update floor (default 15min, ADR-0181 §Slice 2) so chapter 70
           # can call check-update more than once per run.
-          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/registry > /tmp/registry.log 2>&1 &
+          # A throwaway bundle signing pair (the recipe in .env.example), so
+          # chapter 41's signing steps run. Made here, never committed.
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/bundle-signing.pem"
+          SEED=$(openssl pkey -in "$RUNNER_TEMP/bundle-signing.pem" -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+          PUB=$(openssl pkey -in "$RUNNER_TEMP/bundle-signing.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+          rm -f "$RUNNER_TEMP/bundle-signing.pem"
+          COLLECTIVE_SIGNING_PRIVATE_KEY="$SEED$PUB" COLLECTIVE_SIGNING_PUBLIC_KEY="$PUB" COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/registry > /tmp/registry.log 2>&1 &
           # Short retention sweep so tutorial 25 (demand-retention) can exercise it within the suite.
           DEMAND_RETENTION_SWEEP_SECONDS=5 FORUM_RETENTION_SWEEP_SECONDS=5 /tmp/logger > /tmp/logger.log 2>&1 &
           /tmp/meter    > /tmp/meter.log    2>&1 &

@@ -210,7 +210,8 @@ curl -u "<username>:<pat>" \
 ## What's in the bundle
 
 ```
-plugin.json                          — YNH manifest
+.agents/harness/plugin.json          — YNH manifest: name, version, description
+plugin.json                          — name, version and file lists, for ZIP users
 AGENTS.md                            — primary agent identified
 agents/<slug>/agent.md               — YAML frontmatter + system_prompt
 agents/<slug>/references/<store>/…   — grounding store items (ADR-0082), if any
@@ -222,6 +223,12 @@ skills/property-law/assets/.gitkeep
 CHECKSUMS.sha256                     — sha256 of every file
 CHECKSUMS.sha256.sig                 — Ed25519 signature (NFR12)
 ```
+
+ynh only accepts a harness name made of letters, digits, `.`, `_` and `-` that starts
+with a letter or digit. A plugin called anything else is installed under a converted
+name (`My Plugin` becomes `my-plugin`). Two plugins with the same converted name, such
+as `My Plugin` and `my-plugin` in two workspaces, share one ynh command: ynh keeps both
+installed, but the `my-plugin` command runs the one installed last.
 
 **Frontmatter round-trips:** every key in the JSONB blob (including custom/unknown keys)
 appears verbatim in the SKILL.md YAML header. The spec can gain new keys without any
