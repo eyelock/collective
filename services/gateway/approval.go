@@ -283,6 +283,8 @@ func (s *server) invokeForApproval(ctx context.Context, collectiveID, collective
 		resolved := s.resolveLLM(ctx, agent, collectiveID, rec.CallerPartner, "")
 		skillsContext := s.composeSkillsContext(ctx, agent.ID, collectiveSlug)
 		result, status, llmResp = invokeAgent(ctx, s.llm, s.logger, agent, rec.RequestPayload, resolved, skillsContext)
+		// The result goes to the caller, so it is worded for them.
+		result, _ = s.explainSetupGap(ctx, agent, collectiveID, collectiveSlug, rec.CallerPartner, resolved, result, status)
 	}
 
 	var safeguards *apitypes.Safeguards

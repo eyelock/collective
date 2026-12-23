@@ -319,6 +319,7 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 	skillsContext := s.composeSkillsContext(ctx, agent.ID, collectiveSlug)
 	resolved := s.resolveLLM(ctx, agent, collectiveID, rec.RequesterPartner, "")
 	result, invocationStatus, llmResp := invokeAgent(ctx, s.llm, s.logger, agent, rec.RequestPayload, resolved, skillsContext)
+	result, reason := s.explainSetupGap(ctx, agent, collectiveID, collectiveSlug, rec.RequesterPartner, resolved, result, invocationStatus)
 
 	var safeguards *apitypes.Safeguards
 	if invocationStatus == "ok" {
@@ -337,6 +338,7 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 	s.logger.Info("discovery hand-off confirmed", "confirmation_id", rec.ID, "requester", rec.RequesterPartner, "agent", agent.Name, "status", invocationStatus)
 	httpx.RespondJSON(w, http.StatusOK, ConfirmationDecisionResponse{
 		Status:        invocationStatus,
+		Reason:        reason,
 		AgentName:     agent.Name,
 		OwnerUsername: agent.OwnerUsername,
 		Result:        result,

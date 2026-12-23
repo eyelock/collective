@@ -267,7 +267,9 @@ func parseConciergeResponse(respBody []byte, status int, err error) (reply, errM
 		var raw map[string]any
 		if json.Unmarshal(respBody, &raw) == nil {
 			if s, _ := raw["status"].(string); s != "" && s != "ok" {
-				errMsg = "That agent's runtime is currently unavailable — try again shortly."
+				// The gateway gives a reason when the agent is not set up,
+				// already worded for this caller.
+				errMsg = conciergeReason(respBody, "That agent's runtime is currently unavailable — try again shortly.")
 				return
 			}
 		}
@@ -500,6 +502,7 @@ func (s *server) decideConciergeConfirmation(w http.ResponseWriter, r *http.Requ
 	// the agent has actually run.
 	s.markConfirmationDecided(sess, id, "confirmed")
 	agentName, agentOwner := parseConciergeAgent(respBody)
+	var errMsg string
 	if reply := parseConciergeReply(respBody); reply != "" {
 		sg := parseConciergeSafeguards(respBody)
 		if sg == nil {
@@ -512,8 +515,10 @@ func (s *server) decideConciergeConfirmation(w http.ResponseWriter, r *http.Requ
 			AgentName:          agentName,
 			AgentOwnerUsername: agentOwner,
 		})
+	} else {
+		errMsg = conciergeReason(respBody, "")
 	}
-	s.renderFragment(w, "concierge_thread", s.conciergePage(sess, ""))
+	s.renderFragment(w, "concierge_thread", s.conciergePage(sess, errMsg))
 }
 
 // markConfirmationDecided finds the pending card by confirmation id and

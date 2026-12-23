@@ -1066,6 +1066,7 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		var result json.RawMessage
 		var invocationStatus string
 		var llmResp *LLMResponse
+		var reason string
 		// One enabled-skills fetch serves injection, hint verification and the
 		// routing tier below (#529).
 		ctx = withEnabledSkillsMemo(ctx)
@@ -1092,6 +1093,7 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		} else {
 			resolved := s.resolveLLM(ctx, ar.Agent, collectiveID, callerID, primarySkillID)
 			result, invocationStatus, llmResp = invokeAgent(ctx, s.llm, s.logger, ar.Agent, req.Payload, resolved, skillsContext)
+			result, reason = s.explainSetupGap(ctx, ar.Agent, collectiveID, collectiveSlug, callerID, resolved, result, invocationStatus)
 		}
 
 		var safeguards *apitypes.Safeguards
@@ -1108,6 +1110,7 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.RespondJSON(w, http.StatusOK, apitypes.InteractResponse{
 			Status:          invocationStatus,
+			Reason:          reason,
 			InteractionID:   interactionID,
 			EngagementLevel: req.EngagementLevel,
 			AgentName:       ar.Agent.Name,
