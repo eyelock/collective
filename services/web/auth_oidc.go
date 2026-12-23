@@ -25,7 +25,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	if next := r.URL.Query().Get("next"); signInPath(next) {
-		http.SetCookie(w, &http.Cookie{Name: "col_next", Value: next, Path: "/", MaxAge: 600, HttpOnly: true})
+		s.setCookie(w, r, "col_next", next, 600)
 	}
 
 	challenge := pkceChallenge(verifier)
@@ -127,14 +127,7 @@ func (s *server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		// not a member-session flag — drives the Associate face + /associate home.
 		sess.IsMember = s.isAssociate(r.Context(), sess)
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    id,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   cookieMaxAge,
-	})
+	s.setCookie(w, r, sessionCookieName, id, cookieMaxAge)
 
 	next := "/"
 	if c, err := r.Cookie("col_next"); err == nil && c.Value != "" {
@@ -142,7 +135,7 @@ func (s *server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		if signInPath(c.Value) {
 			next = c.Value
 		}
-		http.SetCookie(w, &http.Cookie{Name: "col_next", MaxAge: -1, Path: "/"})
+		s.clearCookie(w, r, "col_next")
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
@@ -157,7 +150,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		s.dropSession(c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+	s.clearCookie(w, r, sessionCookieName)
 	q := url.Values{}
 	q.Set("post_logout_redirect_uri", publicBaseURL+"/login")
 	q.Set("client_id", clientID)
@@ -234,14 +227,7 @@ func (s *server) tryRefreshToken(w http.ResponseWriter, r *http.Request, sessID 
 	s.mu.Unlock()
 
 	if newMaxAge > 0 {
-		http.SetCookie(w, &http.Cookie{
-			Name:     sessionCookieName,
-			Value:    sessID,
-			Path:     "/",
-			HttpOnly: true,
-			SameSite: http.SameSiteLaxMode,
-			MaxAge:   newMaxAge,
-		})
+		s.setCookie(w, r, sessionCookieName, sessID, newMaxAge)
 	}
 	return true
 }
@@ -250,7 +236,7 @@ func (s *server) tryRefreshToken(w http.ResponseWriter, r *http.Request, sessID 
 // Used by tryRefreshToken on any failure so the user re-authenticates cleanly.
 func (s *server) failToLogin(w http.ResponseWriter, r *http.Request, sessID string) {
 	s.dropSession(sessID)
-	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+	s.clearCookie(w, r, sessionCookieName)
 	redirectToLogin(w, r)
 }
 
