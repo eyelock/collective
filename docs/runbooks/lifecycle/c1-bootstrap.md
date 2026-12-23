@@ -89,17 +89,26 @@ For a realm that has already run, also do
 ### 3. Create the first owner
 
 ```sh
+OUT=$(mktemp -d)   # only you can open it
 sudo docker run --rm --network collective-prod_default --env-file /etc/collective/env \
   -v /tmp/provision-partner:/pp:ro \
+  --user "$(id -u):$(id -g)" -v "$OUT:/out" \
   -e KEYCLOAK_BASE=http://keycloak:8080/auth \
   -e KEYCLOAK_REALM=c1 \
   -e OIDC_ISSUER_URL=http://keycloak:8080/auth/realms/c1 \
   ubuntu:24.04 \
   /pp direct --username <owner> --display-name "Owner Name" --email owner@example.com \
-  --collective-id <UUID-from-step-1> --collective-slug c1 --collective-admin
+  --collective-id <UUID-from-step-1> --collective-slug c1 --collective-admin \
+  --password-file /out/password
 ```
 
-The generated password prints **once** — store it immediately (or pass `--password`).
+The generated password is written to the file, not printed. Store it immediately, then remove the
+file (or pass `--password` instead of `--password-file`):
+
+```sh
+cat "$OUT/password"
+rm -r "$OUT"
+```
 
 `--collective-admin` grants `collective.admin` in the same transaction as the partner rows.
 The verify-after step confirms it. Every fresh collective's first owner needs this grant —

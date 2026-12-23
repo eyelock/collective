@@ -220,7 +220,8 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 
 # (c) Attributes mint correctly — provision a throwaway, check its JWT, delete it.
 provision-partner direct --username verify-throwaway \
-  --display-name "Verify Throwaway" --email verify@example.com
+  --display-name "Verify Throwaway" --email verify@example.com \
+  --password-file ./verify-throwaway-password   # delete the file with the throwaway
 #   → "verify: token carries partner_id=… partner_role=partner collective_id=…"
 ```
 
