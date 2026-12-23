@@ -148,6 +148,10 @@ func TestPgxPluginStoreStaysInWorkspace(t *testing.T) {
 	if got := ids(store.ListPluginAgents(ctx, pluginID)); slices.Contains(got, outsider) {
 		t.Errorf("assembly holds another workspace's agent: %v", got)
 	}
+	listed, err := store.ListAgentSkillsForPlugin(ctx, pluginID)
+	if err != nil || len(listed) != 1 || listed[0].SkillID != own {
+		t.Errorf("plugin page skills = %+v, %v; want only the own skill", listed, err)
+	}
 	members, err := store.GetAgentBundleAgents(ctx, lead)
 	if got := ids(members, err); !slices.Equal(got, []string{member}) {
 		t.Errorf("members = %v, want %v", got, []string{member})
