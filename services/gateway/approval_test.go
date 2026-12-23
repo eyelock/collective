@@ -365,6 +365,8 @@ func TestApprovePending_RuntimeAgent(t *testing.T) {
 	}
 	s := approvalServer(fp)
 	s.runtime = &fakeRuntime{resp: invokeResponse{Result: map[string]any{"answer": "remote ok"}}, status: "ok"}
+	ob := &fakeOutboxStore{}
+	s.outbox = ob
 	rec := approveReq(s, vCaller, id, "approve")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -373,6 +375,10 @@ func TestApprovePending_RuntimeAgent(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp.Status != "ok" || !strings.Contains(string(resp.Result), "remote ok") {
 		t.Errorf("resp = %+v", resp)
+	}
+	// An approved run is metered like a direct one.
+	if len(ob.events) != 1 || ob.events[0].eventType != "llm.usage" {
+		t.Errorf("outbox events = %v, want one llm.usage", ob.events)
 	}
 }
 
