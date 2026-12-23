@@ -349,6 +349,10 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.requireSkillInWorkspace(w, r, skillID, wsID) {
+		return
+	}
+
 	existing, ok, err := s.plugins.GetExternalImport(r.Context(), skillID)
 	if err != nil {
 		s.logger.Error("reimport: load provenance failed", "err", err)
@@ -469,4 +473,15 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 		"warnings":        res.Warnings(),
 		"eval_import":     evalImportResponse(evalsOutcome),
 	})
+}
+
+// requireSkillInWorkspace answers 404 unless the skill belongs to workspace
+// wsID, which the caller has already been authorised against.
+func (s *server) requireSkillInWorkspace(w http.ResponseWriter, r *http.Request, skillID, wsID string) bool {
+	skillWS, err := s.plugins.GetPluginWorkspaceIDForSkill(r.Context(), skillID)
+	if err != nil || skillWS != wsID {
+		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "skill not found"})
+		return false
+	}
+	return true
 }

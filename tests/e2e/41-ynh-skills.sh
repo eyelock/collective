@@ -336,7 +336,7 @@ step "T41.12a" "Export is blocked (422) when a skill is non-conformant"
 # -tA capture), then read the id back by its unique name.
 psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, 'legacy-broken', '{}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
 BAD_SKILL_ID=$(psql_exec -c "SELECT id FROM skills WHERE name='legacy-broken' AND workspace_id='$KAI_WS_ID';" | tr -d '[:space:]')
-psql_exec -c "INSERT INTO agent_skills (agent_id, skill_id, enabled) VALUES ('$AGENT_ID', '$BAD_SKILL_ID', true);" >/dev/null
+psql_exec -c "INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) SELECT collective_id, '$AGENT_ID', id, true FROM skills WHERE id='$BAD_SKILL_ID';" >/dev/null
 EXPORT_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$PAT_VALUE" \
   "$REGISTRY_URL/$BUNDLE_PATH?format=zip")
@@ -620,7 +620,7 @@ wd_skill() {
   local name="$1" agent; shift
   psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, '$name', '{\"description\":\"Bundle member test\"}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
   for agent in "$@"; do
-    psql_exec -c "INSERT INTO agent_skills (agent_id, skill_id, enabled) SELECT '$agent', id, true FROM skills WHERE name='$name' AND workspace_id='$KAI_WS_ID';" >/dev/null
+    psql_exec -c "INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) SELECT collective_id, '$agent', id, true FROM skills WHERE name='$name' AND workspace_id='$KAI_WS_ID';" >/dev/null
   done
 }
 
@@ -659,7 +659,7 @@ wd_skill e2e41-wd-only-gone "$WD_GONE"
 wd_skill e2e41-wd-only-hidden "$WD_HIDDEN"
 wd_skill e2e41-wd-shared "$WD_GONE" "$WD_HIDDEN" "$WD_KEPT"
 wd_skill e2e41-wd-packaged "$WD_GONE"
-psql_exec -c "INSERT INTO plugin_skills (plugin_id, skill_id) SELECT '$WD_PLUGIN_ID', id FROM skills WHERE name='e2e41-wd-packaged' AND workspace_id='$KAI_WS_ID';" >/dev/null
+psql_exec -c "INSERT INTO plugin_skills (collective_id, plugin_id, skill_id) SELECT collective_id, '$WD_PLUGIN_ID', id FROM skills WHERE name='e2e41-wd-packaged' AND workspace_id='$KAI_WS_ID';" >/dev/null
 
 wd_check T41.19c "holds all three agents and their skills" \
   "agents: gone hidden kept; skills: only-gone only-hidden packaged shared"

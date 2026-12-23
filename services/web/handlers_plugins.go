@@ -1052,7 +1052,7 @@ func (s *server) handleAgentBundleRemove(w http.ResponseWriter, r *http.Request)
 	otherID := r.PathValue("other_id")
 
 	_, _, _ = s.registryCall(r.Context(), sess, http.MethodDelete,
-		"/v1/agents/"+url.PathEscape(agentID)+"/bundle/"+url.PathEscape(otherID), nil)
+		"/v1/agents/"+url.PathEscape(agentID)+"/bundle/members/"+url.PathEscape(otherID), nil)
 
 	s.handleAgentBundleFragment(w, r)
 }

@@ -353,9 +353,14 @@ func (s *server) handleAttachSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.plugins.AttachSkillToAgent(r.Context(), agentID, req.SkillID); err != nil {
+	attached, err := s.plugins.AttachSkillToAgent(r.Context(), agentID, req.SkillID)
+	if err != nil {
 		s.logger.Error("attach skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
+		return
+	}
+	if !attached {
+		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "skill not found"})
 		return
 	}
 	respondJSON(w, http.StatusCreated, map[string]string{"status": "ok"})
@@ -533,13 +538,17 @@ func (s *server) handleSetPrimaryAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.requireAgentInWorkspace(w, r, cid, req.AgentID, wsID) {
+		return
+	}
+
 	if err := s.plugins.SetPrimaryAgent(r.Context(), pluginID, req.AgentID); err != nil {
 		s.logger.Error("set primary agent failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
 	}
 	// Also set agents.plugin_id so the agent is included in bundle assembly.
-	if err := s.plugins.SetAgentPlugin(r.Context(), req.AgentID, pluginID); err != nil {
+	if _, err := s.plugins.SetAgentPlugin(r.Context(), req.AgentID, pluginID); err != nil {
 		s.logger.Error("set agent plugin_id failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
@@ -1088,6 +1097,10 @@ func (s *server) handleAgentBundleAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.requireAgentInWorkspace(w, r, cid, req.AgentID, wsID) {
+		return
+	}
+
 	// Ensure the primary agent has a plugin, then assign it to the other agent.
 	pluginID, err := s.plugins.EnsureAgentPlugin(r.Context(), cid, wsID, agentID)
 	if err != nil {
@@ -1095,7 +1108,7 @@ func (s *server) handleAgentBundleAdd(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
 	}
-	if err := s.plugins.SetAgentPlugin(r.Context(), req.AgentID, pluginID); err != nil {
+	if _, err := s.plugins.SetAgentPlugin(r.Context(), req.AgentID, pluginID); err != nil {
 		s.logger.Error("set agent plugin failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
@@ -1103,8 +1116,9 @@ func (s *server) handleAgentBundleAdd(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// DELETE /v1/agents/{id}/bundle/{other_id}
-// Removes another agent from this agent's plugin bundle (gives it its own plugin).
+// DELETE /v1/agents/{id}/bundle/members/{other_id}
+// Removes another agent from this agent's plugin bundle. It gets a plugin of
+// its own the next time one is ensured.
 func (s *server) handleAgentBundleRemove(w http.ResponseWriter, r *http.Request) {
 	cid := s.requireCollective(w, r)
 	if cid == "" {
@@ -1126,20 +1140,28 @@ func (s *server) handleAgentBundleRemove(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Resolve workspace for the agent being removed so we can name its new plugin.
-	otherWsID, err := s.workspaces.WorkspaceOfAgent(r.Context(), cid, otherID)
+	detached, err := s.plugins.DetachAgentFromBundle(r.Context(), agentID, otherID)
 	if err != nil {
-		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "target agent not found"})
-		return
-	}
-	// Create a fresh standalone plugin for the removed agent.
-	_, err = s.plugins.EnsureAgentPlugin(r.Context(), cid, otherWsID, otherID)
-	if err != nil {
-		s.logger.Error("ensure agent plugin for removed agent failed", "err", err)
+		s.logger.Error("detach agent from bundle failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
 	}
+	if !detached {
+		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "agent not found in this bundle"})
+		return
+	}
 	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// requireAgentInWorkspace answers 404 unless the agent belongs to workspace
+// wsID of collective cid.
+func (s *server) requireAgentInWorkspace(w http.ResponseWriter, r *http.Request, cid, agentID, wsID string) bool {
+	agentWS, err := s.workspaces.WorkspaceOfAgent(r.Context(), cid, agentID)
+	if err != nil || agentWS != wsID {
+		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "agent not found"})
+		return false
+	}
+	return true
 }
 
 // POST /v1/agents/{id}/plugin/ensure

@@ -16,7 +16,10 @@ func (s pgxSkillRuntimeStore) EnabledSkillsForAgent(ctx context.Context, agentID
 		       sk.workspace_id::text, sk.runtime_mode
 		FROM skills sk
 		JOIN agent_skills ags ON ags.skill_id = sk.id
+		JOIN agents a ON a.id = ags.agent_id
+		  AND a.collective_id = sk.collective_id AND a.workspace_id = sk.workspace_id
 		WHERE ags.agent_id = $1 AND ags.enabled = true
+		  AND sk.import_status IN ('native', 'active')
 		ORDER BY sk.name`,
 		agentID,
 	)
@@ -40,7 +43,10 @@ func (s pgxSkillRuntimeStore) EnabledSkillSummariesForAgent(ctx context.Context,
 		SELECT sk.id::text, sk.name, COALESCE(sk.frontmatter->>'description', '')
 		FROM skills sk
 		JOIN agent_skills ags ON ags.skill_id = sk.id
+		JOIN agents a ON a.id = ags.agent_id
+		  AND a.collective_id = sk.collective_id AND a.workspace_id = sk.workspace_id
 		WHERE ags.agent_id = $1 AND ags.enabled = true
+		  AND sk.import_status IN ('native', 'active')
 		ORDER BY sk.name`,
 		agentID,
 	)
