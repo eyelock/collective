@@ -344,6 +344,7 @@ func TestRunSilver_GoldKindCallsFinishGoldRun(t *testing.T) {
 		evalsOK: true,
 	}
 	s := silverServer(st, &fakeEvalJobs{})
+	s.llm = evalModel(t, func(evalModelCall) bool { return false })
 	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign",
 		Frontmatter: json.RawMessage(`{"description":"greeter"}`),
@@ -354,7 +355,7 @@ func TestRunSilver_GoldKindCallsFinishGoldRun(t *testing.T) {
 	err := s.runSilver(context.Background(), SilverEvalArgs{
 		RunID: "run-gold-1", SkillID: vUUID, CollectiveID: "c-uuid",
 		CollectiveSlug: "c0", CallerID: vCaller, AppliedThreshold: 0.6,
-		RunKind: "gold", TargetVendor: "anthropic", TargetModel: "claude-sonnet-4-6",
+		RunKind: "gold", TargetVendor: failTestVendor, TargetModel: failTestModel,
 		GoldTargetID: "t1", GoldContentHash: "h1",
 	})
 	if err != nil {

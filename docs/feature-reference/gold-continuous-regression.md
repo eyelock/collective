@@ -75,6 +75,13 @@ regression is a distinct alert (`skill.gold.regressed`, landing in the
 Partner's inbox via the existing ADR-0122 notification rail), not a new status
 value.
 
+### A run with no answer
+
+If any model call in a Gold run gets no answer, the run is recorded as `error`,
+not as a result. It sends no regression alert, leaves the grade as it was, and
+is left out of later comparisons. The target's content hash is not updated, and
+the sweep checks it again a day later.
+
 ---
 
 ## API surface
