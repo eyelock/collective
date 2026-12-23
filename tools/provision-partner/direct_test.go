@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -218,7 +220,7 @@ func TestRunDirect_RefusesExistingKeycloakUser(t *testing.T) {
 	fs := &fakeStore{}
 	withFakeStore(t, fs)
 
-	err := runDirect(context.Background(), directArgs(fk))
+	err := runDirect(context.Background(), directArgs(fk, "-password", "s3cret"))
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("expected already-exists refusal, got %v", err)
 	}
@@ -233,7 +235,7 @@ func TestRunDirect_RefusesExistingPartner(t *testing.T) {
 	fs := &fakeStore{existing: &partnerRow{PartnerID: "p-1"}}
 	withFakeStore(t, fs)
 
-	err := runDirect(context.Background(), directArgs(fk))
+	err := runDirect(context.Background(), directArgs(fk, "-password", "s3cret"))
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("expected already-exists refusal, got %v", err)
 	}
@@ -248,7 +250,8 @@ func TestRunDirect_RollsBackKeycloakUserWhenDBFails(t *testing.T) {
 	fs := &fakeStore{provisionErr: errors.New("insert partner: boom")}
 	withFakeStore(t, fs)
 
-	err := runDirect(context.Background(), directArgs(fk))
+	path := filepath.Join(t.TempDir(), "password")
+	err := runDirect(context.Background(), directArgs(fk, "-password-file", path))
 	if err == nil || !strings.Contains(err.Error(), "rolled back the Keycloak user") {
 		t.Fatalf("expected rollback message, got %v", err)
 	}
@@ -256,6 +259,10 @@ func TestRunDirect_RollsBackKeycloakUserWhenDBFails(t *testing.T) {
 	// exact failure mode this tool exists to prevent.
 	if len(fk.deleted) != 1 || fk.deleted[0] != "kc-1" {
 		t.Fatalf("deleted = %v, want the created user rolled back", fk.deleted)
+	}
+	// The password belonged to an account that no longer exists.
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("password file must be removed after a rollback, stat: %v", err)
 	}
 }
 
@@ -266,7 +273,7 @@ func TestRunDirect_DoubleFailureDemandsManualCleanup(t *testing.T) {
 	fs := &fakeStore{provisionErr: errors.New("insert partner: boom")}
 	withFakeStore(t, fs)
 
-	err := runDirect(context.Background(), directArgs(fk))
+	err := runDirect(context.Background(), directArgs(fk, "-password", "s3cret"))
 	if err == nil || !strings.Contains(err.Error(), "manual cleanup needed") {
 		t.Fatalf("expected manual-cleanup message, got %v", err)
 	}
@@ -279,7 +286,7 @@ func TestRunDirect_VerifyAfterFailsWhenMappersDidNotFire(t *testing.T) {
 	fs := &fakeStore{}
 	withFakeStore(t, fs)
 
-	err := runDirect(context.Background(), directArgs(fk))
+	err := runDirect(context.Background(), directArgs(fk, "-password", "s3cret"))
 	if err == nil || !strings.Contains(err.Error(), "verify-after failed") ||
 		!strings.Contains(err.Error(), "missing/incorrect attributes") {
 		t.Fatalf("expected attribute verify failure, got %v", err)
@@ -303,7 +310,7 @@ func TestRunDirect_StoreConnectFailureIsFatal(t *testing.T) {
 	}
 	t.Cleanup(func() { openStore = prev })
 
-	err := runDirect(context.Background(), directArgs(fk))
+	err := runDirect(context.Background(), directArgs(fk, "-password", "s3cret"))
 	if err == nil || !strings.Contains(err.Error(), "connect to database") {
 		t.Fatalf("expected store connect error, got %v", err)
 	}
@@ -318,7 +325,7 @@ func TestRunDirect_ValidationErrors(t *testing.T) {
 	}{
 		{"bad username", []string{"-username", "Priya!", "-email", "p@x"}, "pw", "lowercase"},
 		{"missing email", []string{"-username", "priya"}, "pw", "--email is required"},
-		{"missing admin password", []string{"-username", "priya", "-email", "p@x"}, "", "KEYCLOAK_ADMIN_PASSWORD"},
+		{"missing admin password", []string{"-username", "priya", "-email", "p@x", "-password", "s3cret"}, "", "KEYCLOAK_ADMIN_PASSWORD"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -362,6 +369,93 @@ func TestRunDirect_NoCollectiveAdminByDefault(t *testing.T) {
 	}
 	if fs.verifiedAdmin {
 		t.Fatalf("collective.admin must NOT be forwarded to VerifyPartner without the flag")
+	}
+}
+
+// captureStdout returns everything fn prints.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := os.Stdout
+	os.Stdout = f
+	defer func() { os.Stdout = prev }()
+	fn()
+	out, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func TestRunDirect_GeneratedPasswordGoesToFileNotOutput(t *testing.T) {
+	for name, extra := range map[string][]string{"permanent": nil, "one-time": {"-force-password-reset"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("KEYCLOAK_ADMIN_PASSWORD", "pw")
+			fk := newFakeKeycloak(t)
+			withFakeStore(t, &fakeStore{})
+			path := filepath.Join(t.TempDir(), "password")
+
+			var err error
+			out := captureStdout(t, func() {
+				err = runDirect(context.Background(), directArgs(fk, append(extra, "-password-file", path)...))
+			})
+			if err != nil {
+				t.Fatalf("runDirect: %v", err)
+			}
+			want := fk.created.Credentials[0].Value
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != want+"\n" {
+				t.Fatalf("password file does not hold the account's password (err %v)", err)
+			}
+			info, err := os.Stat(path)
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatalf("mode = %v (err %v), want 0600", info.Mode().Perm(), err)
+			}
+			if strings.Contains(out, want) {
+				t.Fatalf("the generated password was printed")
+			}
+			if !strings.Contains(out, path) {
+				t.Fatalf("output must say where the password is:\n%s", out)
+			}
+		})
+	}
+}
+
+// Nothing may be created when there is nowhere safe to put the password.
+func TestRunDirect_PasswordFileRefusals(t *testing.T) {
+	existing := filepath.Join(t.TempDir(), "taken")
+	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"generated without a file", nil, "--password-file is required"},
+		{"file with a supplied password", []string{"-password", "s3cret", "-password-file", existing}, "only for a generated password"},
+		{"file already exists", []string{"-password-file", existing}, "create password file"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("KEYCLOAK_ADMIN_PASSWORD", "pw")
+			fk := newFakeKeycloak(t)
+			withFakeStore(t, &fakeStore{})
+
+			err := runDirect(context.Background(), directArgs(fk, c.args...))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+			if fk.created != nil {
+				t.Fatalf("no user may be created")
+			}
+			if got, _ := os.ReadFile(existing); string(got) != "keep" {
+				t.Fatalf("an existing file must be left alone")
+			}
+		})
 	}
 }
 

@@ -641,9 +641,15 @@ See [realm-hardening.md — Verify it is safe](realm-hardening.md) for the full 
 export KEYCLOAK_ADMIN_PASSWORD=$(sudo grep ^KEYCLOAK_ADMIN_PASSWORD= /etc/collective/env | cut -d= -f2-)
 DB_URL=$(sudo grep ^DATABASE_URL= /etc/collective/env | cut -d= -f2-)
 
+# A directory only you can open, for the generated password. The container runs as
+# you, so the file it writes there is yours.
+OUT=$(mktemp -d)
+
 docker run --rm --network collective-prod_default -e KEYCLOAK_ADMIN_PASSWORD \
+  --user "$(id -u):$(id -g)" -v "$OUT:/out" \
   ghcr.io/eyelock/collective-provision-partner:<release-tag> \
   direct \
+  --password-file /out/password \
   --username <owner-username> \
   --display-name "<Owner Name>" \
   --email <owner-email> \
@@ -658,10 +664,18 @@ Expected output ends with:
   partner_id : <uuid>
   workspace  : <uuid>
 
-  password (shown once — store it now): <generated>
+  password written to /out/password — store it, then delete the file
 ```
 
-> **Save the password now.** It is generated once and not stored anywhere.
+> **Save the password now**, then remove the file. It is generated once and not stored anywhere else.
+
+```bash
+cat "$OUT/password"
+rm -r "$OUT"
+```
+
+`--password-file` needs `v0.9.1` or later. On `v0.9.0`, leave it out, along with the `--user` and
+`-v` options: that release prints the password.
 
 ### 6.2 Provision the demo-seed cast partners
 

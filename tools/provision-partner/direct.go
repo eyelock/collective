@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -59,7 +60,8 @@ func runDirect(ctx context.Context, args []string) error {
 		username        = fs.String("username", "", "the new Partner's username (lowercase, [a-z0-9_-])")
 		displayName     = fs.String("display-name", "", "the new Partner's display name (split into first/last for Keycloak)")
 		email           = fs.String("email", "", "the new Partner's email")
-		password        = fs.String("password", "", "set this password instead of generating one (printed once)")
+		password        = fs.String("password", "", "set this password instead of generating one")
+		outPath         = fs.String("password-file", "", "new file, readable only by its owner, to write the generated password to (required without --password)")
 		collectiveAdmin = fs.Bool("collective-admin", false, "grant collective.admin to the new Partner (use for the first owner of a fresh collective)")
 		forceReset      = fs.Bool("force-password-reset", false, "force the user to set their own password at first login (UPDATE_PASSWORD); the supplied/generated password then works exactly once")
 	)
@@ -81,6 +83,14 @@ func runDirect(ctx context.Context, args []string) error {
 	}
 	if strings.TrimSpace(*email) == "" {
 		return fmt.Errorf("--email is required")
+	}
+	pass := strings.TrimSpace(*password)
+	generated := pass == ""
+	switch {
+	case generated && *outPath == "":
+		return fmt.Errorf("--password-file is required when the tool generates the password (or supply --password)")
+	case !generated && *outPath != "":
+		return fmt.Errorf("--password-file is only for a generated password: drop it or --password")
 	}
 	if err := cfg.requireAdminPass(); err != nil {
 		return err
@@ -121,14 +131,23 @@ func runDirect(ctx context.Context, args []string) error {
 	// partner_id is generated here so it can be the SAME value in the Keycloak
 	// attribute and the partners row PK — the link the whole identity rests on.
 	partnerID := uuid.NewString()
-	pass := strings.TrimSpace(*password)
-	generated := false
-	if pass == "" {
+	// Write the generated password before creating the user, so there is never
+	// an account whose password nobody can read. The file goes again unless the
+	// Partner is provisioned.
+	keepPasswordFile := false
+	if generated {
 		pass, err = generatePassword()
 		if err != nil {
 			return err
 		}
-		generated = true
+		if err := writePasswordFile(*outPath, pass); err != nil {
+			return err
+		}
+		defer func() {
+			if !keepPasswordFile {
+				_ = os.Remove(*outPath)
+			}
+		}()
 	}
 	first, last := splitDisplayName(*displayName, uname)
 
@@ -157,6 +176,7 @@ func runDirect(ctx context.Context, args []string) error {
 		}
 		return fmt.Errorf("provision partner rows failed, rolled back the Keycloak user: %w", err)
 	}
+	keepPasswordFile = true
 	grants := "workspace.owner/collective.member"
 	if *collectiveAdmin {
 		grants = "workspace.owner/collective.member/collective.admin"
@@ -185,11 +205,11 @@ func runDirect(ctx context.Context, args []string) error {
 	fmt.Printf("  workspace  : %s\n", row.WorkspaceID)
 	switch {
 	case *forceReset && generated:
-		fmt.Printf("\n  one-time password (%q sets their own at first login): %s\n\n", uname, pass)
+		fmt.Printf("\n  one-time password written to %s (%q sets their own at first login)\n\n", *outPath, uname)
 	case *forceReset:
 		fmt.Printf("\n  password: (the one you supplied) — one-time; %q sets their own at first login\n\n", uname)
 	case generated:
-		fmt.Printf("\n  password (shown once — store it now): %s\n\n", pass)
+		fmt.Printf("\n  password written to %s — store it, then delete the file\n\n", *outPath)
 	default:
 		fmt.Print("\n  password: (the one you supplied)\n\n")
 	}
@@ -224,14 +244,29 @@ func verifyDirect(ctx context.Context, kc *keycloakClient, st partnerStore, cfg 
 	return nil
 }
 
-// generatePassword returns a 24-byte URL-safe random password. Printed once;
-// never stored by the tool.
+// generatePassword returns a 24-byte URL-safe random password. The tool never
+// prints it; see writePasswordFile.
 func generatePassword() (string, error) {
 	buf := make([]byte, 24)
 	if _, err := rand.Read(buf); err != nil {
 		return "", fmt.Errorf("generate password: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// writePasswordFile writes password to a new file that only its owner can read.
+// An existing path is refused: overwriting would keep that file's permissions.
+func writePasswordFile(path, password string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("create password file: %w", err)
+	}
+	_, writeErr := f.WriteString(password + "\n")
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("write password file: %w", err)
+	}
+	return nil
 }
 
 // displayNameOrUser returns a trimmed display name, falling back to the username.
