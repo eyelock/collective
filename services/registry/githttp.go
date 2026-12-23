@@ -5,12 +5,14 @@
 // frontmatter is serialised to YAML, and a checksum file is signed with the
 // collective Ed25519 key.
 //
-// Routes:
+// Routes (registerGitRoutes):
 //
 //	GET  /git/.well-known/signing-key                       (public)
-//	GET  /git/{username}/{slug}/info/refs?service=git-upload-pack
-//	POST /git/{username}/{slug}/git-upload-pack
-//	GET  /git/{username}/{slug}?format=zip                  (ZIP download)
+//	GET  /git/{collective}/{slug}/{plugin_id}/info/refs?service=git-upload-pack
+//	POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack
+//	GET  /git/{collective}/{slug}/{plugin_id}?format=zip    (ZIP download)
+//
+// The address without a plugin id, used before, answers 404 with what to do.
 package main
 
 import (
@@ -32,6 +34,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"gopkg.in/yaml.v3"
 
 	"github.com/eyelock/collective/libs/skills"
@@ -422,6 +425,28 @@ func buildGitTree(files []bundleFile) ([]packEntry, gitObjectID) {
 
 // --- HTTP handlers -----------------------------------------------------------
 
+// registerGitRoutes mounts the /git/ routes.
+func (s *server) registerGitRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /git/.well-known/signing-key", s.handleGitSigningKey)
+	mux.HandleFunc("GET /git/{collective}/{slug}/{plugin_id}/info/refs", s.handleGitInfoRefs)
+	mux.HandleFunc("POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack", s.handleGitUploadPack)
+	mux.HandleFunc("GET /git/{collective}/{slug}/{plugin_id}", s.handleGitZip)
+	mux.HandleFunc("GET /git/{collective}/{slug}/info/refs", handleGitNoPlugin)
+	mux.HandleFunc("POST /git/{collective}/{slug}/git-upload-pack", handleGitNoPlugin)
+	mux.HandleFunc("GET /git/{collective}/{slug}", handleGitNoPlugin)
+}
+
+// gitNoPluginMessage answers an address that names no plugin. git prints a
+// plain-text error body to the person running it.
+const gitNoPluginMessage = "This address names no plugin: copy the install address from the plugin's page."
+
+func handleGitNoPlugin(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, gitNoPluginMessage, http.StatusNotFound)
+}
+
+// errNoBundle: the address names no plugin of this workspace and collective.
+var errNoBundle = errors.New("no such bundle")
+
 // GET /git/.well-known/signing-key
 // Returns the Ed25519 public key as raw bytes (base64-encoded body).
 func (s *server) handleGitSigningKey(w http.ResponseWriter, r *http.Request) {
@@ -437,6 +462,10 @@ func (s *server) handleGitSigningKey(w http.ResponseWriter, r *http.Request) {
 // the client's to fix, so it is returned as 422 with the actionable message; any
 // other failure is an opaque 500.
 func (s *server) writeBundleError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoBundle) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
 	var ce *bundleConformanceError
 	if errors.As(err, &ce) {
 		s.logger.Warn("githttp: bundle blocked by non-conformant skill", "err", err)
@@ -447,14 +476,14 @@ func (s *server) writeBundleError(w http.ResponseWriter, err error) {
 	http.Error(w, "bundle assembly failed", http.StatusInternalServerError)
 }
 
-// GET /git/{username}/{slug}/info/refs?service=git-upload-pack
+// GET /git/{collective}/{slug}/{plugin_id}/info/refs?service=git-upload-pack
 func (s *server) handleGitInfoRefs(w http.ResponseWriter, r *http.Request) {
-	files, commitHash, _, err := s.loadBundle(r)
+	b, err := s.loadBundle(r)
 	if err != nil {
 		s.writeBundleError(w, err)
 		return
 	}
-	if files == nil {
+	if b == nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="collective"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -467,19 +496,19 @@ func (s *server) handleGitInfoRefs(w http.ResponseWriter, r *http.Request) {
 	_ = pktFlush(w)
 
 	caps := "multi_ack_detailed thin-pack side-band side-band-64k ofs-delta shallow no-progress include-tag agent=collective/1.0"
-	_ = pktLine(w, fmt.Sprintf("%s HEAD\x00%s symref=HEAD:refs/heads/main\n", commitHash, caps))
-	_ = pktLine(w, fmt.Sprintf("%s refs/heads/main\n", commitHash))
+	_ = pktLine(w, fmt.Sprintf("%s HEAD\x00%s symref=HEAD:refs/heads/main\n", b.commit, caps))
+	_ = pktLine(w, fmt.Sprintf("%s refs/heads/main\n", b.commit))
 	_ = pktFlush(w)
 }
 
-// POST /git/{username}/{slug}/git-upload-pack
+// POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack
 func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
-	files, _, commitMsg, err := s.loadBundle(r)
+	b, err := s.loadBundle(r)
 	if err != nil {
 		s.writeBundleError(w, err)
 		return
 	}
-	if files == nil {
+	if b == nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="collective"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -493,7 +522,7 @@ func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
 
 	var packData []byte
 	if req.done {
-		packData, err = buildPackData(files, commitMsg)
+		packData, err = buildPackData(b.files, b.commitMsg)
 		if err != nil {
 			s.logger.Error("githttp: build packdata", "err", err)
 			http.Error(w, "packfile assembly failed", http.StatusInternalServerError)
@@ -579,24 +608,23 @@ func readUploadRequest(r *http.Request) (uploadRequest, error) {
 	return req, err
 }
 
-// GET /git/{username}/{slug}?format=zip
+// GET /git/{collective}/{slug}/{plugin_id}?format=zip
 func (s *server) handleGitZip(w http.ResponseWriter, r *http.Request) {
-	files, _, _, err := s.loadBundle(r)
+	b, err := s.loadBundle(r)
 	if err != nil {
 		s.writeBundleError(w, err)
 		return
 	}
-	if files == nil {
+	if b == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	slug := r.PathValue("slug")
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, slug))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, b.name))
 
 	zw := zip.NewWriter(w)
-	for _, f := range files {
+	for _, f := range b.files {
 		zf, err := zw.Create(f.path)
 		if err != nil {
 			return
@@ -610,57 +638,77 @@ func (s *server) handleGitZip(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loadBundle authenticates the request, resolves the plugin, and assembles
-// the bundle. Returns (nil, "", "", nil) when auth fails (caller handles 401).
-// Returns files, commit hex SHA1, and the commit message on success.
-func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, error) {
+// gitBundle is one plugin's repository: its files, the name its manifest gives
+// it, and its one commit.
+type gitBundle struct {
+	files     []bundleFile
+	name      string
+	commit    string // hex SHA-1
+	commitMsg string
+}
+
+// loadBundle authenticates the request, looks up the plugin the address names,
+// and assembles its bundle. Returns (nil, nil) when auth fails (caller handles
+// 401) and errNoBundle when the address names nothing the caller can have.
+func (s *server) loadBundle(r *http.Request) (*gitBundle, error) {
 	// HTTP Basic auth — username ignored, password is the PAT.
 	_, pat, ok := r.BasicAuth()
 	if !ok || pat == "" {
-		return nil, "", "", nil
+		return nil, nil
 	}
 	sum := sha256.Sum256([]byte(pat))
 	tokenHash := hex.EncodeToString(sum[:])
 	callerID, err := s.tokens.LookupToken(r.Context(), tokenHash)
 	if err != nil || callerID == "" {
-		return nil, "", "", err
+		return nil, err
 	}
 
 	slug := r.PathValue("slug")
 
-	// Resolve collective from the PAT owner's membership — the {collective}
-	// URL segment is cosmetic; trust follows the token, not the URL.
-	collectiveID, err := s.partnerCollective(r.Context(), callerID)
+	// The collective is the PAT owner's, never the address's; the address has to
+	// agree with it.
+	collectiveID, collectiveSlug, err := s.partnerCollective(r.Context(), callerID)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("resolve collective: %w", err)
+		return nil, fmt.Errorf("resolve collective: %w", err)
+	}
+	if r.PathValue("collective") != collectiveSlug {
+		return nil, errNoBundle
 	}
 
 	// Authorise: caller must have plugin:read on the workspace.
 	wsID, err := s.plugins.GetWorkspaceID(r.Context(), collectiveID, slug)
 	if err != nil {
-		return nil, "", "", nil // workspace not found → auth failure
+		return nil, nil // workspace not found → auth failure
 	}
 	allowed, err := s.rbac.HasPermission(r.Context(), collectiveID, callerID, "plugin:read", "workspace", wsID)
 	if err != nil || !allowed {
-		return nil, "", "", err
+		return nil, err
 	}
 
-	// Workspace slug == owner username in this system.
-	plugin, err := s.plugins.ResolvePluginForWorkspace(r.Context(), collectiveID, slug, slug)
+	// By id and workspace together: the permission above is on this workspace,
+	// so it must not reach another one's plugin.
+	pluginID, err := uuid.Parse(r.PathValue("plugin_id"))
 	if err != nil {
-		return nil, "", "", fmt.Errorf("resolve plugin: %w", err)
+		return nil, errNoBundle
+	}
+	plugin, err := s.plugins.GetWorkspacePlugin(r.Context(), wsID, pluginID.String())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoBundle
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get plugin: %w", err)
 	}
 
 	agents, err := s.plugins.ListPluginAgents(r.Context(), plugin.ID)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("list agents: %w", err)
+		return nil, fmt.Errorf("list agents: %w", err)
 	}
 
 	agentSkills := map[string][]skillRow{}
 	for _, a := range agents {
 		sks, err := s.plugins.ListEnabledSkillsForAgent(r.Context(), a.ID)
 		if err != nil {
-			return nil, "", "", fmt.Errorf("list skills for agent %s: %w", a.ID, err)
+			return nil, fmt.Errorf("list skills for agent %s: %w", a.ID, err)
 		}
 		agentSkills[a.ID] = sks
 	}
@@ -669,17 +717,17 @@ func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, erro
 	// the agent-derived ones, deduplicated by skill ID at assembly.
 	pluginSkills, err := s.plugins.ListSkillsForPluginWithBody(r.Context(), plugin.ID)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("list plugin skills: %w", err)
+		return nil, fmt.Errorf("list plugin skills: %w", err)
 	}
 
 	wsUUID, err := uuid.Parse(wsID)
 	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 
 	files, err := s.assembleBundle(r.Context(), collectiveID, wsUUID, plugin, agents, agentSkills, pluginSkills)
 	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 
 	// Build the git tree and commit to get the commit SHA.
@@ -689,7 +737,7 @@ func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, erro
 	cd := commitData(rootTreeID, commitMsg)
 	commitID := hashObject("commit", cd)
 
-	return files, commitID.hex(), commitMsg, nil
+	return &gitBundle{files: files, name: harnessName(plugin), commit: commitID.hex(), commitMsg: commitMsg}, nil
 }
 
 // buildPackData assembles the full packfile for the given file list and commit message.
@@ -703,12 +751,12 @@ func buildPackData(files []bundleFile, commitMsg string) ([]byte, error) {
 	return buildPackfile(packEntries)
 }
 
-// resolveCollectiveForPartner returns the collective_id for the given partner.
-func (s *server) resolveCollectiveForPartner(ctx context.Context, partnerID string) (string, error) {
-	var cid string
+// resolveCollectiveForPartner returns the id and slug of the partner's collective.
+func (s *server) resolveCollectiveForPartner(ctx context.Context, partnerID string) (string, string, error) {
+	var id, slug string
 	err := s.db.QueryRow(ctx,
-		`SELECT collective_id::text FROM partners WHERE id = $1`,
+		`SELECT c.id::text, c.slug FROM partners p JOIN collectives c ON c.id = p.collective_id WHERE p.id = $1`,
 		partnerID,
-	).Scan(&cid)
-	return cid, err
+	).Scan(&id, &slug)
+	return id, slug, err
 }

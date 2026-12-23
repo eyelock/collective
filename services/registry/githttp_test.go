@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/eyelock/collective/libs/skills"
 )
@@ -744,16 +747,42 @@ func TestHandleGitInfoRefs_InvalidToken_Returns401(t *testing.T) {
 
 // --- git against the real handlers -------------------------------------------
 
-// gitPluginStore answers the four lookups loadBundle makes beyond what
-// fakePluginStore implements.
-type gitPluginStore struct{ *fakePluginStore }
+// The plugins the git tests serve: two in workspace "ws", the second the newer
+// one, and one in workspace "other".
+const (
+	gitPluginOld   = "11111111-1111-4111-8111-111111111111"
+	gitPluginNew   = "22222222-2222-4222-8222-222222222222"
+	gitPluginOther = "33333333-3333-4333-8333-333333333333"
+)
 
-func (gitPluginStore) GetWorkspaceID(context.Context, string, string) (string, error) {
-	return uuid.NewString(), nil
+// gitPluginStore answers the lookups loadBundle makes beyond what
+// fakePluginStore implements.
+type gitPluginStore struct {
+	*fakePluginStore
+	names map[string]string // plugin id → name, so a test can rename one
 }
 
-func (gitPluginStore) ResolvePluginForWorkspace(context.Context, string, string, string) (pluginRow, error) {
-	return pluginRow{ID: "p1", Name: "TestPlugin", Version: "0.1.0", Description: "Test"}, nil
+func newGitPluginStore() gitPluginStore {
+	return gitPluginStore{&fakePluginStore{}, map[string]string{
+		gitPluginOld: "older", gitPluginNew: "newer", gitPluginOther: "elsewhere",
+	}}
+}
+
+func (gitPluginStore) GetWorkspaceID(_ context.Context, _, slug string) (string, error) {
+	return uuid.NewSHA1(uuid.Nil, []byte(slug)).String(), nil
+}
+
+func (g gitPluginStore) GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error) {
+	slug := "ws"
+	if pluginID == gitPluginOther {
+		slug = "other"
+	}
+	wsID, _ := g.GetWorkspaceID(ctx, "", slug)
+	name, ok := g.names[pluginID]
+	if !ok || wsID != workspaceID {
+		return pluginRow{}, pgx.ErrNoRows
+	}
+	return pluginRow{ID: pluginID, Name: name, Version: "0.1.0", Description: "Test"}, nil
 }
 
 func (gitPluginStore) ListPluginAgents(context.Context, string) ([]agentRow, error) { return nil, nil }
@@ -764,25 +793,31 @@ func gitServerWithBundle(t *testing.T) *server {
 		logger:   discardLogger(),
 		keyStore: newTestKeyStore(t),
 		rbac:     &fakeRBAC{hasAllowed: true},
-		plugins:  gitPluginStore{&fakePluginStore{}},
+		plugins:  newGitPluginStore(),
 		tokens:   &fakeTokenStore{lookupFn: func(context.Context, string) (string, error) { return "partner", nil }},
-		partnerCollective: func(context.Context, string) (string, error) {
-			return "c-uuid", nil
+		partnerCollective: func(context.Context, string) (string, string, error) {
+			return "c-uuid", "c0", nil
 		},
 	}
 }
 
-// gitRemote serves the two smart-HTTP routes from the real handlers and returns
-// the repository URL and a runner for git with the user's own config ignored.
+// gitRemote serves the /git/ routes and returns the older plugin's repository URL
+// and a runner for git with the user's own config ignored.
 func gitRemote(t *testing.T) (string, func(dir string, args ...string) (string, error)) {
+	t.Helper()
+	url, git := gitRoutes(t, gitServerWithBundle(t))
+	return url + "/git/c0/ws/" + gitPluginOld, git
+}
+
+// gitRoutes serves the real /git/ routes and returns the server's URL and the
+// git runner.
+func gitRoutes(t *testing.T, s *server) (string, func(dir string, args ...string) (string, error)) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not found in PATH")
 	}
-	s := gitServerWithBundle(t)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /git/{username}/{slug}/info/refs", s.handleGitInfoRefs)
-	mux.HandleFunc("POST /git/{username}/{slug}/git-upload-pack", s.handleGitUploadPack)
+	s.registerGitRoutes(mux)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 
@@ -797,7 +832,7 @@ func gitRemote(t *testing.T) (string, func(dir string, args ...string) (string, 
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	return ts.URL + "/git/c0/ws", git
+	return ts.URL, git
 }
 
 func mustGit(t *testing.T, git func(string, ...string) (string, error), dir string, args ...string) string {
@@ -862,12 +897,139 @@ func TestGitFetch_ShallowIntoRepositoryWithHistory(t *testing.T) {
 
 func TestReadUploadRequest_Malformed(t *testing.T) {
 	s := gitServerWithBundle(t)
-	r := httptest.NewRequest(http.MethodPost, "/git/c0/ws/git-upload-pack", strings.NewReader("zzzz"))
+	r := httptest.NewRequest(http.MethodPost, "/git/c0/ws/"+gitPluginOld+"/git-upload-pack", strings.NewReader("zzzz"))
 	r.SetBasicAuth("user", "pat")
+	r.SetPathValue("collective", "c0")
 	r.SetPathValue("slug", "ws")
+	r.SetPathValue("plugin_id", gitPluginOld)
 	w := httptest.NewRecorder()
 	s.handleGitUploadPack(w, r)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for a malformed request, got %d", w.Code)
+	}
+}
+
+// gitGet reads an address as curl would, with a token unless anonymous.
+func gitGet(t *testing.T, url string, anonymous bool) (int, http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !anonymous {
+		req.SetBasicAuth("user", "pat")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, resp.Header, body
+}
+
+// manifestName is the name the bundle's ynh manifest gives it.
+func manifestName(t *testing.T, raw []byte) string {
+	t.Helper()
+	var m struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("manifest: %v\n%s", err, raw)
+	}
+	return m.Name
+}
+
+// Each address gives its own plugin, however it is fetched, and goes on doing so
+// after a rename.
+func TestGitAddress_GivesThePluginItNames(t *testing.T) {
+	s := gitServerWithBundle(t)
+	store := newGitPluginStore()
+	s.plugins = store
+	url, git := gitRoutes(t, s)
+
+	check := func(id, want string) {
+		t.Helper()
+		address := url + "/git/c0/ws/" + id
+		for _, args := range [][]string{{"clone"}, {"clone", "--depth", "1"}} {
+			dir := filepath.Join(t.TempDir(), "bundle")
+			mustGit(t, git, "", append(args, address, dir)...)
+			raw, err := os.ReadFile(filepath.Join(dir, ".agents", "harness", "plugin.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := manifestName(t, raw); got != want {
+				t.Errorf("git %v gave plugin %q, want %q", args, got, want)
+			}
+		}
+
+		status, header, body := gitGet(t, address+"?format=zip", false)
+		if status != http.StatusOK {
+			t.Fatalf("ZIP of %s: status %d: %s", want, status, body)
+		}
+		if got := header.Get("Content-Disposition"); got != `attachment; filename="`+want+`.zip"` {
+			t.Errorf("Content-Disposition = %q", got)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := zr.Open(".agents/harness/plugin.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := manifestName(t, raw); got != want {
+			t.Errorf("ZIP gave plugin %q, want %q", got, want)
+		}
+	}
+
+	check(gitPluginOld, "older")
+	check(gitPluginNew, "newer")
+	store.names[gitPluginOld] = "renamed"
+	check(gitPluginOld, "renamed")
+}
+
+// A reader of one workspace gets nothing of another's, and every address that
+// names no plugin of theirs looks the same.
+func TestGitAddress_NotFound(t *testing.T) {
+	url, _ := gitRoutes(t, gitServerWithBundle(t))
+	for name, path := range map[string]string{
+		"another workspace's plugin": "/git/c0/ws/" + gitPluginOther,
+		"wrong collective":           "/git/c1/ws/" + gitPluginOld,
+		"unknown plugin":             "/git/c0/ws/44444444-4444-4444-8444-444444444444",
+		"malformed plugin id":        "/git/c0/ws/older",
+	} {
+		for _, suffix := range []string{"?format=zip", "/info/refs?service=git-upload-pack"} {
+			status, _, body := gitGet(t, url+path+suffix, false)
+			if status != http.StatusNotFound || string(body) != "not found\n" {
+				t.Errorf("%s (%s): status %d %q, want 404 not found", name, suffix, status, body)
+			}
+		}
+	}
+}
+
+// The address used before named no plugin. It says where to get the new one, and
+// git shows that to the person.
+func TestGitAddress_OldFormIsRefused(t *testing.T) {
+	url, git := gitRoutes(t, gitServerWithBundle(t))
+	for _, path := range []string{"/git/c0/ws", "/git/c0/ws?format=zip", "/git/c0/ws/info/refs?service=git-upload-pack"} {
+		for _, anonymous := range []bool{false, true} {
+			status, _, body := gitGet(t, url+path, anonymous)
+			if status != http.StatusNotFound || strings.TrimSpace(string(body)) != gitNoPluginMessage {
+				t.Errorf("%s (anonymous %v): status %d %q", path, anonymous, status, body)
+			}
+		}
+	}
+
+	out, err := git("", "clone", url+"/git/c0/ws", filepath.Join(t.TempDir(), "bundle"))
+	if err == nil || !strings.Contains(out, gitNoPluginMessage) {
+		t.Errorf("git clone of the old address: err %v, output:\n%s", err, out)
 	}
 }

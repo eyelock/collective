@@ -187,21 +187,27 @@ Agent Skills tab listing enabled skills and the ynh install command.
 
 ![Agent Skills tab listing enabled skills and the ynh install command](images/ynh-skills-agent-skills.png)
 
+Each plugin has its own address. Copy the install command from the plugin's page, or from the
+page of an agent in it:
+
 ```bash
-ynh install "https://<username>:<pat>@<registry-host>/git/<username>/<workspace-slug>"
+ynh install "https://<username>:<pat>@<registry-host>/git/<collective>/<workspace-slug>/<plugin-id>"
 ```
+
+The address keeps working when the plugin is renamed. The older form, which ended at the
+workspace, is refused with a message to copy the address from the plugin's page.
 
 Or clone directly with git (useful for inspection):
 
 ```bash
-git clone "https://<username>:<pat>@<registry-host>/git/<username>/<workspace-slug>" bundle
+git clone "https://<username>:<pat>@<registry-host>/git/<collective>/<workspace-slug>/<plugin-id>" bundle
 ```
 
 Or download as a ZIP (no git required):
 
 ```bash
 curl -u "<username>:<pat>" \
-  "https://<registry-host>/git/<username>/<workspace-slug>?format=zip" \
+  "https://<registry-host>/git/<collective>/<workspace-slug>/<plugin-id>?format=zip" \
   -o bundle.zip
 ```
 

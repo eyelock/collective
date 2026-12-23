@@ -5,6 +5,10 @@
 **Date:** 2026-05-27
 **Supersedes:** —
 **Superseded by:** —
+**Note (2026-12-22):** the address in §4 and §5 has changed. It names one plugin,
+`/git/<collective>/<workspace>/<plugin id>`, so a workspace with several plugins can install each
+of them. The collective part must be the slug of the token's collective. The address without a
+plugin id answers 404 and says to copy the address from the plugin's page.
 
 ## Context
 

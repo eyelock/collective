@@ -60,7 +60,7 @@ type fakePluginStore struct {
 	setSkillEvalsJSONIfEmptyFn func(ctx context.Context, skillID string, evalsJSON json.RawMessage) error
 }
 
-func (f *fakePluginStore) ResolvePluginForWorkspace(_ context.Context, _, _, _ string) (pluginRow, error) {
+func (f *fakePluginStore) GetWorkspacePlugin(_ context.Context, _, _ string) (pluginRow, error) {
 	panic("not implemented in fakePluginStore")
 }
 func (f *fakePluginStore) ListPluginAgents(_ context.Context, _ string) ([]agentRow, error) {

@@ -425,7 +425,7 @@ assert_eq_setup "$PAT" "could not create sam's access token"
 FEED=$(jpath "$(post "$SAM_TOKEN" "$GATEWAY_URL/v1/schedule/feed-token/rotate" "")" "['token']")
 assert_eq_setup "$FEED" "could not create sam's feed token"
 
-GIT_BASE="$REGISTRY_URL/git/$COLLECTIVE/sam"
+GIT_BASE="$REGISTRY_URL/git/$COLLECTIVE/sam/$PLUGIN_ID"
 refs_st() { st --max-time 10 -u "sam:$PAT" "$GIT_BASE/info/refs?service=git-upload-pack"; }
 zip_st()  { st --max-time 10 -u "sam:$PAT" "$GIT_BASE?format=zip"; }
 # A flush packet is enough: the token is checked before the body is read.
