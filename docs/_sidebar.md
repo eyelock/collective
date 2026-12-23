@@ -33,7 +33,7 @@
   - [All features →](/feature-reference/README.md)
 
 - **API & Contracts**
-  - [API Explorer](api-explorer.html ':ignore')
+  - <a href="api-explorer.html" data-nosearch>API Explorer</a>
   - [HTTP API reference](/protocol/api.md)
   - [OpenAPI specs](/protocol/openapi/README.md)
   - [Event stream](/protocol/events.md)
