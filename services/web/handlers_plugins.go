@@ -984,6 +984,7 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 
 	// Also fetch workspace agents for the "add" dropdown (exclude the primary agent).
 	var workspaceAgents []map[string]any
+	var hidden bool // this agent, which the bundle then leaves out
 	wresp, werr := s.registryGetJSON(r.Context(), sess, "/v1/workspaces/"+url.PathEscape(slug)+"/agents")
 	if werr == nil {
 		if rows, ok := wresp["agents"].([]any); ok {
@@ -991,6 +992,9 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 				if m, ok := row.(map[string]any); ok {
 					if m["id"] != agentID {
 						workspaceAgents = append(workspaceAgents, m)
+					}
+					if at, _ := m["hidden_at"].(string); at != "" && m["agent_id"] == agentID {
+						hidden = true
 					}
 				}
 			}
@@ -1011,6 +1015,7 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 		"Slug":            slug,
 		"AgentID":         agentID,
 		"BundleAgents":    bundleAgents,
+		"Hidden":          hidden,
 		"WorkspaceAgents": workspaceAgents,
 		"CanInstall":      canInstall,
 		"PluginID":        ensured.PluginID,

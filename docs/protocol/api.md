@@ -460,7 +460,7 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `GET/POST /v1/agents/{id}/skills` | `skill:read` / `skill:write` | List / attach (`{ skill_id }`) |
 | `PATCH /v1/agents/{id}/skills/{skill_id}` | `skill:write` | `{ enabled }` toggle |
 | `DELETE /v1/agents/{id}/skills/{skill_id}` | `skill:write` | Detach |
-| `GET /v1/agents/{id}/bundle/members` | `plugin:read` | Agents sharing the agent's plugin |
+| `GET /v1/agents/{id}/bundle/members` | `plugin:read` | Other agents sharing the agent's plugin, without withdrawn ones. A hidden one carries `hidden_at` and is not in the plugin's bundle |
 | `POST /v1/agents/{id}/bundle/members` | `plugin:write` | `{ agent_id }` — co-bundle another agent |
 | `DELETE /v1/agents/{id}/bundle/members/{other_id}` | `plugin:write` | Remove from bundle |
 | `POST /v1/agents/{id}/plugin/ensure` | `plugin:write` | Idempotent create-or-reuse → `{ plugin_id }` |

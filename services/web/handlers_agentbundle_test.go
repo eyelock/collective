@@ -119,3 +119,69 @@ func TestAgentBundleFragment_OmitsInstallWhenEnsureFails(t *testing.T) {
 		t.Errorf("bundle management section should still render")
 	}
 }
+
+// The agent page says which of the listed agents the bundle does not hold, and
+// says so for the page's own agent when it is the hidden one.
+func TestAgentBundleFragment_SaysWhatTheBundleDoesNotHold(t *testing.T) {
+	const (
+		mark = "hidden, not in the bundle"
+		self = "This agent is hidden, so the bundle does not hold it"
+		held = "The bundle contains the agent definition"
+	)
+	for _, tc := range []struct {
+		name, members, agents string
+		want, not             []string
+	}{
+		{
+			name:    "a hidden member",
+			members: `{"agents":[{"id":"ag-2","name":"shy","hidden_at":"2026-01-01T00:00:00Z"}]}`,
+			agents:  `{"agents":[{"agent_id":"ag-1","name":"poet"}]}`,
+			want:    []string{mark, held}, not: []string{self},
+		},
+		{
+			name:    "this agent hidden",
+			members: `{"agents":[{"id":"ag-2","name":"bold"}]}`,
+			agents:  `{"agents":[{"agent_id":"ag-1","name":"poet","hidden_at":"2026-01-01T00:00:00Z"}]}`,
+			want:    []string{self}, not: []string{mark, held},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg := newFake().
+				on(http.MethodPost, "/v1/agents/ag-1/plugin/ensure", http.StatusOK, `{"status":"ok","plugin_id":"pl-1"}`).
+				on(http.MethodGet, "/v1/agents/ag-1/bundle/members", http.StatusOK, tc.members).
+				on(http.MethodGet, "/v1/workspaces/alice/agents", http.StatusOK, tc.agents)
+			s := newTestServer(t, reg, nil, nil)
+
+			rec := httptest.NewRecorder()
+			s.handleAgentBundleFragment(rec, ctxReq(http.MethodGet, "/workspace/agents/ag-1/bundle", "",
+				map[string]string{"slug": "alice", "id": "ag-1"}))
+			body := rec.Body.String()
+			for _, w := range tc.want {
+				if !strings.Contains(body, w) {
+					t.Errorf("missing %q; body:\n%s", w, body)
+				}
+			}
+			for _, n := range tc.not {
+				if strings.Contains(body, n) {
+					t.Errorf("unexpected %q; body:\n%s", n, body)
+				}
+			}
+		})
+	}
+}
+
+func TestPluginDetail_SaysWithdrawnAndHiddenAgentsAreLeftOut(t *testing.T) {
+	reg := newFake().on(http.MethodGet, "/v1/plugins/pl-1", http.StatusOK, `{"id":"pl-1","name":"poetry","version":"0.1.0"}`)
+	s := newTestServer(t, reg, nil, nil)
+
+	rec := httptest.NewRecorder()
+	s.handlePluginDetail(rec, ctxReq(http.MethodGet, "/workspaces/alice/plugins/pl-1", "",
+		map[string]string{"slug": "alice", "id": "pl-1"}))
+	body := rec.Body.String()
+	if !strings.Contains(body, "Withdrawn and hidden agents are left out") {
+		t.Errorf("page does not say what is left out; body:\n%s", body)
+	}
+	if strings.Contains(body, "All agents and skills are included") {
+		t.Errorf("page still says everything is included")
+	}
+}
