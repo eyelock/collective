@@ -1,0 +1,9 @@
+{{/* The disclosures shown with an agent's answer (FR35–37). Takes a
+     *conciergeSafeguards; shared by every page that shows an agent's answer. */}}
+{{define "ai_safeguards"}}
+<aside class="col-concierge-safeguards" aria-label="AI safeguards">
+  {{if .AIDeclaration}}<p class="col-concierge-ai-decl">⚠️ {{.AIDeclaration}}</p>{{end}}
+  {{if .GuidanceDisclaimer}}<p>{{.GuidanceDisclaimer}}</p>{{end}}
+  {{if .Escalation}}<p>{{.Escalation}}</p>{{end}}
+</aside>
+{{end}}

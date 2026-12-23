@@ -23,6 +23,8 @@ type ConvLine struct {
 	Author string
 	Body   string
 	When   string
+	// Safeguards is set on an agent's reply in a discussion (FR35–37).
+	Safeguards *conciergeSafeguards
 }
 
 // TaskLine is one task in the ☑ Tasks payload.
@@ -419,8 +421,10 @@ func (s *server) discussionDetail(ctx context.Context, sess *session, res *nameR
 	// external handle for an unmapped inbound starter (ADR-0135).
 	d.Parties = handleParty(firstNonEmpty(str(resp["started_by_username"]), str(resp["started_by_external"])))
 	d.CanReply = true
-	for _, m := range listFromMap(resp, "messages") {
+	for _, m := range discussionMessages(resp) {
+		sg, _ := m["safeguards"].(*conciergeSafeguards)
 		d.Conversation = append(d.Conversation, ConvLine{
+			Safeguards: sg,
 			// Unmapped external authors fall back to their handle (ADR-0066).
 			Author: firstNonEmpty(str(m["author_username"]), str(m["author_agent_name"]), str(m["author_external"])),
 			Body:   str(m["body"]),

@@ -27,7 +27,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/inbound"
+	"github.com/eyelock/collective/services/gateway/internal/safeguards"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -107,6 +109,10 @@ type MessageView struct {
 	Body         string `json:"body"`
 	ChainDepth   int    `json:"chain_depth"`
 	PostedAt     string `json:"posted_at"`
+	// Safeguards is set on an agent's reply only: the same block the agent's
+	// other answers carry (FR35/36/37), built from the agent record at read
+	// time, so it covers every agent reply in the thread whenever it was posted.
+	Safeguards *apitypes.Safeguards `json:"safeguards,omitempty"`
 	// postedAt is the un-truncated timestamp, kept for the live-update cursor.
 	// PostedAt above is second-precision for display; this carries full precision
 	// so two messages in the same second don't collide on the `since` cursor.
@@ -367,7 +373,7 @@ func (d *Deps) postForumMessage(
 
 	if metering != nil {
 		if _, err := d.Outbox.EmitOutbox(ctx, collectiveID, "interaction.executed", metering.Agent, aclSubject, "discussion",
-			json.RawMessage(`{}`), metering.Result, "ok", nil, metering.Usage); err != nil {
+			json.RawMessage(`{}`), metering.Result, "ok", metering.Safeguards, metering.Usage); err != nil {
 			d.Logger.Error("discussion metering emit failed", "err", err, "agent", metering.Agent.Name)
 		}
 	}
@@ -539,7 +545,11 @@ func (d *Deps) reactToMessage(
 			continue
 		}
 		if _, err := d.postForumMessage(ctx, collectiveID, collectiveSlug, forumID, discussionID, aclSubject, "", t.AgentID, text, newDepth,
-			&meteringResult{Agent: agentToOutboxAgent(agent), Result: result, Usage: usage}); err != nil {
+			&meteringResult{Agent: agentToOutboxAgent(agent), Result: result, Usage: usage,
+				Safeguards: safeguards.ApplySafeguards(safeguards.Agent{
+					ID: agent.ID, Name: agent.Name,
+					OwnerPartner: agent.OwnerPartner, OwnerUsername: agent.OwnerUsername,
+				})}); err != nil {
 			d.Logger.Error("forum agent message post failed", "err", err, "agent", t.AgentName)
 		}
 	}
