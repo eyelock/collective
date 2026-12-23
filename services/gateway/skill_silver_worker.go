@@ -88,7 +88,7 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	// (ADR-0178 Part 2 Slice B).
 	//
 	// A model call that fails is not an answer (ADR-0159 §2): the run counts
-	// them and finishes 'failed' if there was any.
+	// them and finishes 'failed' if there was any ('error' for Gold).
 	var failedCalls int
 	var judgeFailed bool
 	runner := evals.CaseRunner{
@@ -161,6 +161,12 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	grade := silverGrade(bench, args.AppliedThreshold, trig)
 	if failedCalls > 0 {
 		grade = evals.StatusFailed
+		// A scheduled Gold check with a missing answer proved nothing, so it
+		// is not a result: 'error' keeps it out of the grade and out of later
+		// comparisons.
+		if args.RunKind == "gold" {
+			grade = evals.StatusError
+		}
 	}
 	benchJSON, _ := json.Marshal(benchmarkDoc{RunSummary: bench, Trigger: trig})
 	// Gold always pins (ADR-0146 §3); a plain Silver run only does when the

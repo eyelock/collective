@@ -262,6 +262,14 @@ func (s pgxGoldStore) MarkTargetRun(ctx context.Context, targetID, newHash strin
 	return err
 }
 
+func (s pgxGoldStore) RetryTargetLater(ctx context.Context, targetID string, after time.Duration) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE skill_gold_targets SET next_check_at = now() + make_interval(secs => $2) WHERE id = $1`,
+		targetID, after.Seconds(),
+	)
+	return err
+}
+
 func (s pgxGoldStore) GoldSpendCents(ctx context.Context, skillID string, since time.Time) (int, error) {
 	var cents float64
 	err := s.pool.QueryRow(ctx, `
@@ -272,15 +280,15 @@ func (s pgxGoldStore) GoldSpendCents(ctx context.Context, skillID string, since 
 	return int(cents), err
 }
 
-func (s pgxGoldStore) PreviousGoldPassRate(ctx context.Context, skillID, vendor, model string) (float64, string, bool, error) {
+func (s pgxGoldStore) PreviousGoldPassRate(ctx context.Context, skillID, vendor, model, currentRunID string) (float64, string, bool, error) {
 	var rate float64
 	var status string
 	err := s.pool.QueryRow(ctx, `
 		SELECT status, COALESCE((benchmark->'run_summary'->'with_skill'->>'pass_rate')::float8, 0)
 		FROM skill_evals
-		WHERE skill_id = $1 AND kind = 'gold' AND vendor = $2 AND model = $3 AND status IN ('passed', 'failed')
+		WHERE skill_id = $1 AND kind = 'gold' AND vendor = $2 AND model = $3 AND status IN ('passed', 'failed') AND id <> $4
 		ORDER BY created_at DESC LIMIT 1`,
-		skillID, vendor, model,
+		skillID, vendor, model, currentRunID,
 	).Scan(&status, &rate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// First real run for this target — fall back to the skill's last

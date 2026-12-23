@@ -54,6 +54,10 @@ type fakeGoldStore struct {
 	marked  []string
 	markErr error
 
+	retried    []time.Duration
+	retryErr   error
+	comparedTo string
+
 	spendCents map[string]int
 	spendErr   error
 
@@ -125,10 +129,15 @@ func (f *fakeGoldStore) MarkTargetRun(_ context.Context, targetID, _ string, _ i
 	f.marked = append(f.marked, targetID)
 	return f.markErr
 }
+func (f *fakeGoldStore) RetryTargetLater(_ context.Context, _ string, after time.Duration) error {
+	f.retried = append(f.retried, after)
+	return f.retryErr
+}
 func (f *fakeGoldStore) GoldSpendCents(_ context.Context, skillID string, _ time.Time) (int, error) {
 	return f.spendCents[skillID], f.spendErr
 }
-func (f *fakeGoldStore) PreviousGoldPassRate(context.Context, string, string, string) (float64, string, bool, error) {
+func (f *fakeGoldStore) PreviousGoldPassRate(_ context.Context, _, _, _, currentRunID string) (float64, string, bool, error) {
+	f.comparedTo = currentRunID
 	return f.prevRate, f.prevStatus, f.prevFound, f.prevErr
 }
 func (f *fakeGoldStore) NotifyPartner(_ context.Context, _, _, notificationType, _ string) error {

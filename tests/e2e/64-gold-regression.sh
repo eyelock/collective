@@ -19,7 +19,8 @@
 # tested in the gateway; grade rollup + cap-reached alerting are proven here
 # end to end against live Postgres, since neither existed before this slice.
 # Part A exercises one real Silver+Gold run (mechanics); without a live LLM key
-# those runs finish 'failed', so the Silver pass Gold builds on is seeded by SQL.
+# the Silver run finishes 'failed' and Gold runs 'error', so the Silver pass Gold
+# builds on is seeded by SQL.
 # The grade-rollup path (Part B) is proven by direct SQL seeding, exactly like
 # other chapters stage notifications/pending rows directly.
 #
@@ -186,6 +187,20 @@ done
 assert_nonempty "$AFTER_ROW"
 echo "$AFTER_ROW" | grep -q "anthropic" && pass || fail "expected the run to record vendor=anthropic, got: $AFTER_ROW"
 echo "$AFTER_ROW" | grep -qv "skipped" && pass || fail "first-ever run must not be 'skipped'"
+
+# Without a live LLM key no model call is answered, so the run is an 'error', not
+# a result: no notice, no hash stamped, and the target is checked again later.
+if [[ "$AFTER_ROW" == *error* ]]; then
+  step "T64.6b" "A run with no answer sends no notice and does not count as a run"
+  sleep 2
+  OWED=$(psql_exec -c "SELECT last_content_hash = '' AND next_check_at > now() FROM skill_gold_targets WHERE id='$TARGET_ID';" | tr -d ' ')
+  assert_eq "t" "$OWED"
+  NOTICES=$(psql_count "notifications WHERE recipient_id='$KAI_ID' AND notification_type='skill.gold.regressed' AND created_at > now() - interval '2 minutes'")
+  assert_eq "0" "$NOTICES"
+  # Stamp the run's hash by hand, so the next step has a counted run to skip on.
+  psql_exec -c "UPDATE skill_gold_targets SET last_content_hash = (SELECT content_hash FROM skill_evals
+    WHERE skill_id='$SKILL_ID' AND kind='gold' ORDER BY created_at DESC LIMIT 1) WHERE id='$TARGET_ID';" >/dev/null
+fi
 
 step "T64.7" "Cadence-due but UNCHANGED content: the next tick costs nothing"
 psql_exec -c "UPDATE skill_gold_targets SET next_check_at = now() - interval '1 minute' WHERE id='$TARGET_ID';" >/dev/null
