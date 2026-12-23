@@ -1,68 +1,50 @@
 <!-- audience: user -->
 # Tutorial: Invite someone to your collective
 
-By the end of this tutorial you will have sent an invitation, walked through the activation steps, and confirmed your colleague is a member of your collective.
+By the end of this tutorial you will have created a Partner invitation, seen how your colleague activates it, and confirmed they are a member of your collective.
 
 **Time:** about 10 minutes.  
 **Prerequisite:** you are a collective admin (in development, `kai` is the admin).
 
 ---
 
-## 1. Open nominations (admin only)
+## 1. Open the invitation form (admin only)
 
-Click your **avatar → Nominations** in the top-right menu.
-
-> 📷 **[Screenshot: the avatar dropdown open showing the Nominations option]**
-
-The Nominations page shows pending invitations and a form to invite someone new.
-
-Invitations are created under **Collective admin → People**:
+In the sidebar, under **Collective admin**, click **People**, then the **Invitations** tab, then **Invite a Partner**.
 
 ![The Collective admin People page, with the Members, Invitations and Platform tabs](images/invite-someone-admin-people.png)
 
 ---
 
-## 2. Enter the invitation details
+## 2. Create the invitation
 
-Fill in:
-
-- **Email address** — the address to send the invitation to
-- **Display name** *(optional)* — a suggested name your invitee can accept or change during activation
-- **A personal note** *(optional)* — a message to include in the invitation email
+Enter your colleague's email address in **Invitee email**. It is the only thing you fill in: they choose their own username, display name and password.
 
 ![The Invite a Partner form with the invitee email filled in](images/invite-someone-form.png)
 
-Click **Send invitation**.
-
-The invitation is sent. It appears in your Nominations list as **Pending**.
+Click **Create Partner invitation**. The page shows a single-use link. Copy it and send it to your colleague.
 
 ![The Invite a Partner page after creating an invitation, showing the single-use link and its Copy button](images/invite-someone-link.png)
 
 ---
 
-## 3. Your invitee activates their account
+## 3. Your colleague activates their account
 
-Your invitee receives an email with a personalised link. When they open it:
+When they open the link, they enter a username, an optional display name and a password of at least 8 characters.
 
-![The public activation page: You've been invited, with Username, Display name and password fields above the Create account & activate button](images/invite-someone-activation.png)
+![The activation page: You've been invited, with Username, Display name and password fields above the Create account & activate button](images/invite-someone-activation.png)
 
-1. They see a welcome message with your note (if you included one).
-2. They can confirm or change the display name you suggested.
-3. They click **Join the collective**.
-
-Their account is created. They land on their Dashboard and can immediately start exploring.
+They click **Create account & activate**, then sign in with the username and password they chose.
 
 ---
 
 ## 4. Confirm they are in
 
-Back on your Nominations page, the invitation now shows as **Accepted**.
+On the **Invitations** tab, the invitation now shows as **Accepted**.
 
 ![The Invitations tab filtered to Accepted, listing the accepted invitation](images/invite-someone-accepted.png)
 
-Your new colleague also appears in **Your collective → Network** — the list of every Partner and associate in your collective.
-
-They also show in the **Directory**:
+Your new colleague also appears in **Your collective → Directory**.
 
 ![The Directory listing the new Partner](images/invite-someone-directory.png)
 
