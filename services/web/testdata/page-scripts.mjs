@@ -55,12 +55,16 @@ async function connect() {
   socket.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
     if (msg.id) {
-      const { resolve, reject } = waiting.get(msg.id);
+      const pending = waiting.get(msg.id);
+      if (!pending) return;
+      const { resolve, reject } = pending;
       waiting.delete(msg.id);
       if (msg.error) reject(new Error(msg.error.message));
       else resolve(msg.result);
     } else {
-      listeners.get(msg.sessionId)?.(msg.method, msg.params);
+      // Events for a session nobody listens to are dropped.
+      const listener = listeners.get(msg.sessionId);
+      if (typeof listener === "function") listener(msg.method, msg.params);
     }
   };
   const send = (method, params = {}, sessionId) =>
