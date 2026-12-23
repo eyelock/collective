@@ -18,11 +18,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"gopkg.in/yaml.v3"
 
 	"github.com/eyelock/collective/libs/skills"
 )
@@ -124,6 +126,97 @@ func TestRenderAgentMD_SystemPromptGetsTrailingNewline(t *testing.T) {
 	if !strings.HasSuffix(string(md), "\n") {
 		t.Fatal("output should always end with newline")
 	}
+}
+
+// frontmatterOf parses the YAML between a rendered file's first two "---" lines.
+func frontmatterOf(t *testing.T, md []byte) map[string]any {
+	t.Helper()
+	parts := regexp.MustCompile(`(?m)^---$\n?`).Split(string(md), 3)
+	if len(parts) != 3 {
+		t.Fatalf("no frontmatter block in:\n%s", md)
+	}
+	var fm map[string]any
+	if err := yaml.Unmarshal([]byte(parts[1]), &fm); err != nil {
+		t.Fatalf("frontmatter is not YAML: %v\n%s", err, md)
+	}
+	return fm
+}
+
+func TestRenderAgentMD_Description(t *testing.T) {
+	for _, desc := range []string{
+		"Advises on property law.",
+		`Says "no" when it's 'unsure'`,
+		"Tax: income, GST # and more",
+		"First line.\nSecond line.",
+		"Before.\n---\nAfter.",
+		"---",
+		"a --- b ----- c ------- d",
+		`a \--- b`,
+		"\n\tIndented after a break",
+		"  leading and trailing spaces  ",
+		"Windows\r\nbreaks",
+		"true",
+		"{not: a map}",
+		"Māori land 🏡\u2028next",
+	} {
+		md, err := renderAgentMD(agentRow{Slug: "s", Description: desc, Frontmatter: json.RawMessage(`{}`), SystemPrompt: "prompt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := frontmatterOf(t, md)["description"]; got != desc {
+			t.Errorf("description = %q, want %q\n%s", got, desc, md)
+		}
+		// The two delimiters are the only "---" a reader can stop at.
+		if n := strings.Count(string(md), "---"); n != 2 {
+			t.Errorf("%q: %d runs of three dashes, want 2\n%s", desc, n, md)
+		}
+	}
+}
+
+func TestRenderAgentMD_WhichDescription(t *testing.T) {
+	for _, c := range []struct {
+		frontmatter, typed string
+		want               any
+	}{
+		{`{"description":"From frontmatter"}`, "Typed", "From frontmatter"},
+		{`{"description":""}`, "Typed", "Typed"},
+		{`{"description":null}`, "Typed", "Typed"},
+		{`null`, "Typed", "Typed"},
+		{`not-json`, "Typed", "Typed"},
+		{`{}`, "", nil},
+		{`{}`, " \n ", nil},
+	} {
+		md, err := renderAgentMD(agentRow{Slug: "s", Description: c.typed, Frontmatter: json.RawMessage(c.frontmatter)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := frontmatterOf(t, md)["description"]; got != c.want {
+			t.Errorf("frontmatter %s, typed %q: description = %v, want %v", c.frontmatter, c.typed, got, c.want)
+		}
+	}
+}
+
+func TestAssembleBundle_AgentsMDDescribesEachAgent(t *testing.T) {
+	s := &server{}
+	agents := []agentRow{
+		{ID: "a1", Name: "Lead", Slug: "lead", Description: "Answers first:\n  \"quickly\"."},
+		{ID: "a2", Name: "Helper", Slug: "helper", Description: "Typed", Frontmatter: json.RawMessage(`{"description":"Helps."}`)},
+		{ID: "a3", Name: "Quiet", Slug: "quiet"},
+	}
+	files, err := s.assembleBundle(context.Background(), "", uuid.New(), pluginRow{ID: "p1", Name: "p", Version: "0.1.0"}, agents, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# Agents in this plugin\n\nPrimary agent: Lead\nAnswers first: \"quickly\".\n\nAdditional agents:\n- Helper: Helps.\n- Quiet\n"
+	for _, f := range files {
+		if f.path == "AGENTS.md" {
+			if string(f.content) != want {
+				t.Fatalf("AGENTS.md = %q, want %q", f.content, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no AGENTS.md in bundle")
 }
 
 // --- renderSkillMD ----------------------------------------------------------

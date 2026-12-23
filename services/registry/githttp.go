@@ -129,21 +129,18 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	agentsMD.WriteString("# Agents in this plugin\n\n")
 	if len(agents) > 0 {
 		primary := agents[0]
-		var desc string
-		var fm map[string]any
-		if json.Unmarshal(primary.Frontmatter, &fm) == nil {
-			if d, ok := fm["description"].(string); ok {
-				desc = d
-			}
-		}
 		fmt.Fprintf(&agentsMD, "Primary agent: %s\n", primary.Name)
-		if desc != "" {
+		if desc := agentSummary(primary); desc != "" {
 			agentsMD.WriteString(desc + "\n")
 		}
 		if len(agents) > 1 {
 			agentsMD.WriteString("\nAdditional agents:\n")
 			for _, a := range agents[1:] {
-				fmt.Fprintf(&agentsMD, "- %s\n", a.Name)
+				if desc := agentSummary(a); desc != "" {
+					fmt.Fprintf(&agentsMD, "- %s: %s\n", a.Name, desc)
+				} else {
+					fmt.Fprintf(&agentsMD, "- %s\n", a.Name)
+				}
 			}
 		}
 	}
@@ -274,20 +271,61 @@ func evalsJSONPretty(raw json.RawMessage) []byte {
 	return buf.Bytes()
 }
 
-// renderAgentMD produces an agent's file: YAML frontmatter + system_prompt body.
-func renderAgentMD(a agentRow) ([]byte, error) {
+// agentFrontmatter is the frontmatter of the agent's file: what is stored for
+// it, with the agent's own description where that gives none.
+func agentFrontmatter(a agentRow) map[string]any {
 	var fm map[string]any
-	if err := json.Unmarshal(a.Frontmatter, &fm); err != nil {
+	if err := json.Unmarshal(a.Frontmatter, &fm); err != nil || fm == nil {
 		fm = map[string]any{}
 	}
+	if d := fm["description"]; (d == nil || d == "") && strings.TrimSpace(a.Description) != "" {
+		fm["description"] = a.Description
+	}
+	return fm
+}
+
+// agentSummary is the agent's description on one line, for AGENTS.md.
+func agentSummary(a agentRow) string {
+	d, _ := agentFrontmatter(a)["description"].(string)
+	return strings.Join(strings.Fields(d), " ")
+}
+
+// yamlDescription is the description's frontmatter entry. It is double-quoted:
+// the encoder's block style loses a leading line break. No "---" is left in it,
+// because some readers (Claude Code is one) end the frontmatter at the first one
+// wherever it is.
+func yamlDescription(d string) ([]byte, error) {
+	out, err := yaml.Marshal(map[string]*yaml.Node{
+		"description": {Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: d},
+	})
+	// \x2D is YAML's escape for a hyphen. A run of five or more needs two passes.
+	for bytes.Contains(out, []byte("---")) {
+		out = bytes.ReplaceAll(out, []byte("---"), []byte(`-\x2D-`))
+	}
+	return out, err
+}
+
+// renderAgentMD produces an agent's file: YAML frontmatter + system_prompt body.
+func renderAgentMD(a agentRow) ([]byte, error) {
+	fm := agentFrontmatter(a)
 	// Ensure name is present.
 	if _, ok := fm["name"]; !ok {
 		fm["name"] = a.Slug
 	}
-	fmYAML, err := yaml.Marshal(fm)
+	var fmYAML []byte
+	if d, ok := fm["description"].(string); ok {
+		delete(fm, "description")
+		line, err := yamlDescription(d)
+		if err != nil {
+			return nil, err
+		}
+		fmYAML = line
+	}
+	rest, err := yaml.Marshal(fm)
 	if err != nil {
 		return nil, err
 	}
+	fmYAML = append(fmYAML, rest...)
 	var buf bytes.Buffer
 	buf.WriteString("---\n")
 	buf.Write(fmYAML)
