@@ -21,6 +21,7 @@ independently. GATEWAY_URL (single) remains as the one-stack/dev spelling.
 
 POST /scan  {"skill_id": str, "files": {"<relative path>": "<content>", ...}}
             -> the parsed `skillspector scan --no-llm --format json` verdict.
+            (skill_id identifies the caller's skill; the scan does not use it.)
 GET  /health -> 200 once the skillspector CLI is importable.
 """
 
@@ -87,18 +88,19 @@ def verify_call_token(auth_header):
     return False, last_err
 
 
-def run_scan(skill_id, files):
+def run_scan(files):
     if not files:
         return {"error": "no files provided"}, 400
 
-    tmpdir = tempfile.mkdtemp(prefix=f"scan-{skill_id or 'unknown'}-")
+    tmpdir = tempfile.mkdtemp(prefix="scan-")
     try:
+        root = os.path.realpath(tmpdir)
         for rel_path, content in files.items():
-            # Reject path escapes — the bundle is untrusted input by definition.
-            norm = os.path.normpath(rel_path)
-            if norm.startswith("..") or os.path.isabs(norm):
+            # The bundle is untrusted input: every file must resolve to a
+            # location below the scan directory.
+            dest = os.path.realpath(os.path.join(root, rel_path))
+            if not dest.startswith(root + os.sep):
                 return {"error": f"invalid path in bundle: {rel_path}"}, 400
-            dest = os.path.join(tmpdir, norm)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest, "w", encoding="utf-8") as f:
                 f.write(content)
@@ -160,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._write_json(400, {"error": "invalid JSON body"})
             return
-        result, status = run_scan(body.get("skill_id"), body.get("files") or {})
+        result, status = run_scan(body.get("files") or {})
         self._write_json(status, result)
 
     def log_message(self, fmt, *args):
