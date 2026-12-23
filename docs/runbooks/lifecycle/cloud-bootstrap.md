@@ -80,9 +80,8 @@ sufficient.
 
 ### 0.7 Optional — inbound email
 
-Outbound-only (SES) is enough for this runbook. Inbound reply-by-email requires a real IMAP
-mailbox (e.g. Google Workspace app password). Not on the critical path — it is a
-[known gap](#known-gaps--follow-ups).
+Outbound-only (SES) is enough for this runbook. Replying to a notification from a mail app is not
+supported yet: members answer in the web UI. It is a [known gap](#known-gaps--follow-ups).
 
 ---
 
@@ -807,7 +806,7 @@ c1 is provisioned into the same installation as c0, with its own realm, hostname
 |---|---|---|
 | GitHub repo→integration wiring | Manual UI today | No API endpoint; automation is follow-up work |
 | SES sandbox vs production | Sandbox by default | Request production access in the SES console (~24h) |
-| Inbound email (reply-by-email) | Optional | Requires a real IMAP mailbox |
+| Inbound email (reply-by-email) | Not supported yet | Members answer in the web UI |
 | B6 pgBackRest restore drill | **Gate before real partner data** | Run the drill (see [deploy-and-rollback.md](../change/deploy-and-rollback.md)) — restore must succeed under 1 hour. Timed. |
 | SSM `DESIRED_VERSION` | Set in Phase 5.5 | `autoupdate.sh` converges each channel to `/collective/<channel>/DESIRED_VERSION`; the release workflow only builds+publishes images |
 | postgres port exposure | Closed in SG | Keep it closed; the demo seed runs on the box (Step 6.3) |

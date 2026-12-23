@@ -46,15 +46,13 @@ From then on, every notification you'd see in the bell is also delivered there.
 
 ## Replying by email
 
-If a notification reaches you by email, you can just reply — and your reply routes back into the platform as a turn, attributed to you, exactly as if you'd typed it in the web UI. Each email carries a hidden thread marker so the platform knows which thread your reply belongs to.
-
-This works for question replies and review turns. One condition: **reply from an address the platform recognises as you** — that's what identities (below) are for.
+Replying to a notification from your mail app is **not supported yet**: it does not reach its thread. Answer in the web UI instead. The **View in Collective** link in a notification email takes you there.
 
 ---
 
 ## Identities — being recognised on inbound
 
-When you post in a connected external system — a comment on a bound GitHub issue, a reply in a bound Slack channel, an email back into a thread — the platform needs to know that "alice over there" is *you* here. An **identity** is that mapping.
+When you post in a connected external system — a comment on a bound GitHub issue, a reply in a bound Slack channel — the platform needs to know that "alice over there" is *you* here. An **identity** is that mapping.
 
 Open **My profile** → the **Integration identities** tab, pick the integration, enter your id in that system, and click **Link identity**. With no identity, your inbound posts are attributed to an unknown outside participant instead of to you.
 
@@ -85,5 +83,5 @@ collective channels unlink <identity_id>
 ## Going deeper
 
 - [Channel Adapters](/feature-reference/channels.md) — delivery, retries, and the adapter contract
-- [Inbound Channels](/feature-reference/inbound-channels.md) — how email/Slack replies route back into the platform
+- [Inbound Channels](/feature-reference/inbound-channels.md) — what inbound email accepts today
 - [Notifications](/feature-reference/notifications.md) — what triggers a notification and the notifier lifecycle
