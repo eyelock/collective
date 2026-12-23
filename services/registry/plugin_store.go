@@ -109,7 +109,8 @@ type pluginStore interface {
 	// pgx.ErrNoRows when the workspace has none.
 	GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error)
 
-	// ListPluginAgents returns all agents linked to the plugin, primary agent first.
+	// ListPluginAgents returns the agents in the plugin's bundle, primary agent
+	// first: those linked to the plugin and neither withdrawn nor hidden.
 	ListPluginAgents(ctx context.Context, pluginID string) ([]agentRow, error)
 
 	// ListEnabledSkillsForAgent returns all enabled skills for an agent, in order.
@@ -144,7 +145,7 @@ type pluginStore interface {
 	// the extra plugin_skills that ship in the bundle alongside agent skills.
 	ListSkillsForPluginWithBody(ctx context.Context, pluginID string) ([]skillRow, error)
 
-	// ListAgentSkillsForPlugin returns every enabled skill of the plugin's agents
+	// ListAgentSkillsForPlugin returns every enabled skill of the bundle's agents
 	// (primary first), one row per agent/skill. Read-only context for the UI.
 	ListAgentSkillsForPlugin(ctx context.Context, pluginID string) ([]pluginAgentSkillRow, error)
 
@@ -305,6 +306,7 @@ func (s pgxPluginStore) ListPluginAgents(ctx context.Context, pluginID string) (
 		FROM agents a
 		JOIN plugins pl ON pl.id = a.plugin_id
 		WHERE a.plugin_id = $1
+		  AND a.withdrawn_at IS NULL AND a.hidden_at IS NULL
 		ORDER BY CASE WHEN a.id = pl.primary_agent_id THEN 0 ELSE 1 END, a.created_at`,
 		pluginID,
 	)
@@ -475,7 +477,7 @@ func (s pgxPluginStore) ListSkillsForPluginWithBody(ctx context.Context, pluginI
 }
 
 // ListAgentSkillsForPlugin returns the enabled skills of every agent in the
-// plugin, primary agent first then by name. One row per (agent, skill) so the
+// plugin's bundle (see ListPluginAgents), primary agent first then by name. One row per (agent, skill) so the
 // UI can attribute each skill to its agent.
 func (s pgxPluginStore) ListAgentSkillsForPlugin(ctx context.Context, pluginID string) ([]pluginAgentSkillRow, error) {
 	rows, err := s.pool.Query(ctx, `
@@ -486,6 +488,7 @@ func (s pgxPluginStore) ListAgentSkillsForPlugin(ctx context.Context, pluginID s
 		JOIN agent_skills ags ON ags.agent_id = a.id AND ags.enabled = true
 		JOIN skills sk ON sk.id = ags.skill_id
 		WHERE a.plugin_id = $1
+		  AND a.withdrawn_at IS NULL AND a.hidden_at IS NULL
 		  AND sk.import_status IN ('native', 'active')
 		ORDER BY CASE WHEN a.id = pl.primary_agent_id THEN 0 ELSE 1 END,
 		         a.name, sk.name`,

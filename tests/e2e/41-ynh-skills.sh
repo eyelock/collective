@@ -95,6 +95,16 @@ if [ -n "$KAI_WS_ID" ]; then
   psql_exec -c "DELETE FROM plugins WHERE name IN ('property-advisor','e2e41-renamed','e2e41-newer') AND workspace_id='$KAI_WS_ID';" >/dev/null
 fi
 psql_exec -c "DELETE FROM plugins WHERE name='e2e41-elsewhere';" >/dev/null
+
+# The agents, skills and plugin of the T41.19c steps.
+wd_cleanup() {
+  psql_exec -c "UPDATE agents SET plugin_id=NULL WHERE name LIKE 'e2e41-wd-%';" >/dev/null
+  psql_exec -c "DELETE FROM notifications WHERE notification_type='agent_withdrawn' AND subject_id IN (SELECT id FROM agents WHERE name LIKE 'e2e41-wd-%');" >/dev/null
+  psql_exec -c "DELETE FROM agents WHERE name LIKE 'e2e41-wd-%';" >/dev/null
+  psql_exec -c "DELETE FROM skills WHERE name LIKE 'e2e41-wd-%';" >/dev/null
+  psql_exec -c "DELETE FROM plugins WHERE name='e2e41-wd';" >/dev/null
+}
+wd_cleanup
 if [ -n "$KAI_WS_ID" ]; then
   # ADR-0082 grounding store (+ its items/bindings cascade): clear so a re-run binds fresh.
   psql_exec -c "DELETE FROM stores WHERE name='Grounding Store' AND workspace_id='$KAI_WS_ID';" >/dev/null
@@ -584,6 +594,97 @@ GOEOF
     fail "signature verification failed"
   fi
 fi
+
+# ---- Withdrawn and hidden agents are not in the bundle ----------------------
+# Three agents in a plugin of their own. The one withdrawn is the primary. Each
+# has a skill only it uses; one skill is shared with the kept agent, and one is
+# attached to the plugin itself.
+
+KAI_TOKEN=$(acquire_token kai)
+WD_PLUGIN_ID=$(jpath "$(cli_as kai plugin create -name "e2e41-wd" -description "Bundle members")" "['id']")
+WD_PATH="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$WD_PLUGIN_ID"
+
+# wd_agent <name> — create an agent in kai's workspace, in the plugin; print its id.
+wd_agent() {
+  local id
+  id=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
+    -d "{\"name\":\"$1\",\"system_prompt\":\"You are $1.\"}" \
+    "$REGISTRY_URL/v1/workspaces/$KAI_WS_SLUG/agents?collective_id=$COLLECTIVE_SLUG")" "['agent_id']")
+  cli_as kai plugin set-agent -plugin "$WD_PLUGIN_ID" -agent "$id" >/dev/null
+  echo "$id"
+}
+
+# wd_skill <name> <agent-id>... — a copy of property-law under a new name, attached to those agents.
+wd_skill() {
+  local name="$1" agent; shift
+  psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, '$name', '{\"description\":\"Bundle member test\"}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
+  for agent in "$@"; do
+    psql_exec -c "INSERT INTO agent_skills (agent_id, skill_id, enabled) SELECT '$agent', id, true FROM skills WHERE name='$name' AND workspace_id='$KAI_WS_ID';" >/dev/null
+  done
+}
+
+# wd_list <dir> — "agents: ...; skills: ..." of an unpacked bundle.
+wd_list() {
+  (cd "$1" 2>/dev/null && python3 -c 'import pathlib
+names = lambda paths: " ".join(sorted(n.removeprefix("e2e41-wd-") for n in paths))
+print("agents:", names(p.stem for p in pathlib.Path("agents").glob("*.md")) + ";",
+      "skills:", names(p.parent.name for p in pathlib.Path("skills").glob("*/SKILL.md")))')
+}
+
+# wd_check <T-id> <label> <expected> — a new ZIP and a new clone both hold exactly that.
+wd_check() {
+  local dir="$WORK_DIR/wd-$1"
+  step "$1-zip" "A new ZIP $2"
+  curl -s -u "kai:$PAT_VALUE" -o "$dir.zip" "$REGISTRY_URL/$WD_PATH?format=zip"
+  unzip -q "$dir.zip" -d "$dir-zip"
+  assert_eq "$3" "$(wd_list "$dir-zip")"
+  step "$1-clone" "A new clone $2"
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper="" -c "http.extraHeader=Authorization: Basic $GIT_B64" \
+    clone -q "http://${REGISTRY_URL#http://}/$WD_PATH" "$dir-clone" >/dev/null 2>&1
+  assert_eq "$3" "$(wd_list "$dir-clone")"
+}
+
+# wd_post <agent-id> <withdraw|hide|unhide>
+wd_post() {
+  curl -s -o /dev/null -X POST -H "Authorization: Bearer $KAI_TOKEN" \
+    "$REGISTRY_URL/v1/agents/$1/$2?collective_id=$COLLECTIVE_SLUG"
+}
+
+WD_GONE=$(wd_agent e2e41-wd-gone)
+WD_HIDDEN=$(wd_agent e2e41-wd-hidden)
+WD_KEPT=$(wd_agent e2e41-wd-kept)
+psql_exec -c "UPDATE plugins SET primary_agent_id='$WD_GONE' WHERE id='$WD_PLUGIN_ID';" >/dev/null
+wd_skill e2e41-wd-only-gone "$WD_GONE"
+wd_skill e2e41-wd-only-hidden "$WD_HIDDEN"
+wd_skill e2e41-wd-shared "$WD_GONE" "$WD_HIDDEN" "$WD_KEPT"
+wd_skill e2e41-wd-packaged "$WD_GONE"
+psql_exec -c "INSERT INTO plugin_skills (plugin_id, skill_id) SELECT '$WD_PLUGIN_ID', id FROM skills WHERE name='e2e41-wd-packaged' AND workspace_id='$KAI_WS_ID';" >/dev/null
+
+wd_check T41.19c "holds all three agents and their skills" \
+  "agents: gone hidden kept; skills: only-gone only-hidden packaged shared"
+
+wd_post "$WD_GONE" withdraw
+wd_post "$WD_HIDDEN" hide
+wd_check T41.19d "leaves out the withdrawn and hidden agents, and the skills only they used" \
+  "agents: kept; skills: packaged shared"
+
+step "T41.19e" "AGENTS.md names the remaining agent and neither of the others"
+AGENTS_MD=$(cat "$WORK_DIR/wd-T41.19d-clone/AGENTS.md")
+if [[ "$AGENTS_MD" == *"Primary agent: e2e41-wd-kept"* && "$AGENTS_MD" != *e2e41-wd-gone* && "$AGENTS_MD" != *e2e41-wd-hidden* ]]; then
+  pass
+else
+  fail "AGENTS.md: $AGENTS_MD"
+fi
+
+step "T41.19f" "The plugin page's list of agent skills matches the bundle"
+AGENT_SKILLS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "$REGISTRY_URL/v1/plugins/$WD_PLUGIN_ID/agent-skills?collective_id=$COLLECTIVE_SLUG")
+assert_eq "e2e41-wd-shared" "$(jpython "$AGENT_SKILLS" "' '.join(s['skill_name'] for s in d['skills'])")"
+
+wd_post "$WD_HIDDEN" unhide
+wd_check T41.19g "holds the unhidden agent and its skill again" \
+  "agents: hidden kept; skills: only-hidden packaged shared"
+wd_cleanup
 
 # ---- API bundle signature (NFR12 — X-Collective-Signature header) -----------
 # Only a published agent has an API bundle.

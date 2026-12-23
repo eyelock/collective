@@ -60,7 +60,8 @@ splits the mould from the cast:
 - **Hide ≠ delete.** A partner who doesn't want the demo can **hide** their
   copy — `hidden_at`, a reversible soft mark set/cleared via
   `POST /v1/agents/{id}/hide` / `/unhide`. A hidden copy drops from `/me`,
-  Discover, the Directory, and the marketplace listing, but stays fully
+  Discover, the Directory, the marketplace listing, and its plugin's bundle
+  (a new clone or ZIP; copies already installed do not change), but stays fully
   editable (and restorable) from the partner's own agents view. Delete stays
   available beside it — hide is the gentler default. The standing rule holds:
   a partner never loses CRUD on their own agent.
