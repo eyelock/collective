@@ -235,7 +235,7 @@ func probeAgent(agent registryAgent, payload json.RawMessage) (json.RawMessage, 
 			body, _ := json.Marshal(resp)
 			return body, "ok"
 		}
-		resp = probeResponse{CanHandle: false, Confidence: 0.0, Reason: "agent has no instructions or runtime configured"}
+		resp = probeResponse{CanHandle: false, Confidence: 0.0, Reason: agentNotSetUp}
 		body, _ := json.Marshal(resp)
 		return body, "error"
 	}
