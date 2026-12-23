@@ -527,6 +527,8 @@ Backends: `native` (bytes inline, AES-256-GCM at rest), `github-repo` (read/refe
 
 Discovery + brokerage. JWT-validating proxy in front of the gateway and registry (the token is forwarded upstream on every call), plus the Claude-driven chat orchestration. Holds **no Postgres connection** (ADR-0034).
 
+Every route but `/health` needs a token; a refused request is answered **401** `{ status: "denied", reason }`. Refused requests are limited per address (by default 60 in 60 seconds, `CONCIERGE_REFUSED_LIMIT` and `CONCIERGE_REFUSED_WINDOW_SECONDS`): past the limit they are answered **429** with a `Retry-After` header and the same body shape. A request with a valid token is never limited, and an expired token is always answered 401.
+
 ### `GET /health`
 
 `{ "service": "concierge", "status": "ok" }`, or **503** `status: "registry_unreachable"`.

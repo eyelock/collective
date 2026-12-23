@@ -286,6 +286,8 @@ In production `*_URL` (internal mesh) and `*_PUBLIC_URL` (public ingress) legiti
 | `WEB_PORT` | `7500` | web | Listen port. |
 | `WEB_PUBLIC_URL` | `http://localhost:7500` | notifier, web | Used in notification deep-links. |
 | `CONCIERGE_PORT` | `7200` | concierge | Listen port. |
+| `CONCIERGE_REFUSED_LIMIT` | `60` | concierge | Refused requests one address may make in a window before it is answered `429`. A value that is not a positive whole number is ignored. |
+| `CONCIERGE_REFUSED_WINDOW_SECONDS` | `60` | concierge | Length of that window, in seconds. |
 | `CONCIERGE_URL` | `http://localhost:7200` | web | Concierge base URL (internal peer calls). |
 | `CONCIERGE_PUBLIC_URL` | `http://localhost:7200` | mcp-stdio, collective-mcp | Externally-reachable concierge base (MCP adapter tool calls). Defaults to `CONCIERGE_URL` when unset. |
 | `COLLECTIVE_MCP_URL` / `COLLECTIVE_MCP_PORT` | localhost defaults | concierge | MCP adapter location. |
@@ -377,7 +379,8 @@ Server-rendered UI proxy. Holds no secrets beyond the optional probe token.
 
 ### concierge (:7200, TypeScript)
 **Reads:** `DATABASE_URL`, `GATEWAY_URL`, `REGISTRY_URL`, `OIDC_ISSUER_URL`,
-`OIDC_AUDIENCE`, `ANTHROPIC_API_KEY`, `CONCIERGE_PORT`, `COLLECTIVE_MCP_URL`, `COLLECTIVE_MCP_PORT`.
+`OIDC_AUDIENCE`, `ANTHROPIC_API_KEY`, `CONCIERGE_PORT`, `COLLECTIVE_MCP_URL`, `COLLECTIVE_MCP_PORT`,
+`CONCIERGE_REFUSED_LIMIT` and `CONCIERGE_REFUSED_WINDOW_SECONDS` *(both optional)*.
 MCP discovery + brokerage; validates JWTs independently (defence in depth).
 
 ### collective-mcp (:7201, TypeScript)
