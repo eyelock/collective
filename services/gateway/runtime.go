@@ -217,6 +217,9 @@ func runtimeResponsePayload(ir invokeResponse, responseField string) json.RawMes
 			out[responseField] = v
 		}
 	}
+	// pending_id belongs to the approval gate, which adds it itself
+	// (mergePendingID); a runtime's result does not carry it.
+	delete(out, "pending_id")
 	out["model"] = ir.Usage.Model
 	out["tokens"] = map[string]int{
 		"input_tokens":  ir.Usage.InputTokens,

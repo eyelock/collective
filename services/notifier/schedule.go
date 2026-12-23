@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -104,19 +105,25 @@ func projectScheduleOnce(ctx context.Context, logger *slog.Logger, pool *pgxpool
 		if ntype == "" {
 			continue
 		}
-		ct, err := tx.Exec(ctx, `
+		n := derivedNotification{RecipientPartner: r.recipient, Type: ntype, SubjectID: r.bookingID, Preview: r.preview}
+		fresh := false
+		stored, err := storeRecord(ctx, logger, tx, n, func(tx pgx.Tx) error {
+			ct, err := tx.Exec(ctx, `
 			INSERT INTO notifications (collective_id, recipient_kind, recipient_id, notification_type, subject_id, preview)
 			VALUES ($1, 'partner', $2, $3, $4, $5)
 			ON CONFLICT (recipient_kind, recipient_id, notification_type, subject_id) DO NOTHING
 		`, r.collectiveID, r.recipient, ntype, r.bookingID, r.preview)
+			if err != nil || ct.RowsAffected() == 0 {
+				return err
+			}
+			fresh = true
+			return fanOutChannelDeliveries(ctx, tx, r.collectiveID, "partner", r.recipient, ntype, r.bookingID)
+		})
 		if err != nil {
 			return 0, err
 		}
-		if ct.RowsAffected() > 0 {
+		if stored && fresh {
 			emitted++
-			if err := fanOutChannelDeliveries(ctx, tx, r.collectiveID, "partner", r.recipient, ntype, r.bookingID); err != nil {
-				return 0, err
-			}
 		}
 	}
 

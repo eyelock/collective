@@ -99,7 +99,7 @@ func deriveNotifications(engagementLevel, status string, callerPartner, ownerPar
 		// link unambiguously (DeepLink + the web template branch on type, and can't
 		// otherwise tell a conversation-id subject from an ask-id subject). An
 		// unstamped ask keeps the original ask_answered → /collab/ask/{id} shape.
-		if conversationID := extractField(requestPayload, "conversation_id"); conversationID != "" {
+		if conversationID := extractID(requestPayload, "conversation_id"); conversationID != "" {
 			return []derivedNotification{{
 				RecipientPartner: ownerPartner,
 				Type:             "ask_conversation_answered",
@@ -153,10 +153,7 @@ func deriveNotifications(engagementLevel, status string, callerPartner, ownerPar
 				Preview:          rc.topic,
 			}}
 		case "turn":
-			body := extractField(requestPayload, "text")
-			if len(body) > 200 {
-				body = body[:200]
-			}
+			body := shorten(extractField(requestPayload, "text"))
 			return []derivedNotification{{
 				RecipientPartner: rc.otherParty,
 				Type:             "review_turn",
@@ -207,10 +204,7 @@ func deriveNotifications(engagementLevel, status string, callerPartner, ownerPar
 			if other == "" {
 				return nil
 			}
-			body := extractField(requestPayload, "text")
-			if len(body) > 200 {
-				body = body[:200]
-			}
+			body := shorten(extractField(requestPayload, "text"))
 			return []derivedNotification{{
 				RecipientPartner: other,
 				Type:             "consultancy_turn",
@@ -275,10 +269,7 @@ func extractAskTitle(raw json.RawMessage) string {
 	if i := strings.LastIndex(q, "The Partner now asks: "); i >= 0 {
 		q = q[i+len("The Partner now asks: "):]
 	}
-	if len(q) > 200 {
-		q = q[:200]
-	}
-	return strings.TrimSpace(q)
+	return strings.TrimSpace(shorten(q))
 }
 
 // firstStringField returns the first key in keys whose value in the JSON object
@@ -438,19 +429,24 @@ func projectOnce(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) (
 		}
 		notes := deriveNotifications(r.engagementLevel, r.status, r.callerPartner, r.ownerPartner, r.outboxID, r.agentName, r.requestPayload, r.responsePayload, rc)
 		for _, n := range notes {
-			inserted, err := insertNotification(ctx, tx, r.collectiveID, n)
-			if err != nil {
-				return 0, err
-			}
-			if inserted {
-				emitted++
+			fresh := false
+			stored, err := storeRecord(ctx, logger, tx, n, func(tx pgx.Tx) error {
+				inserted, err := insertNotification(ctx, tx, r.collectiveID, n)
+				if err != nil || !inserted {
+					return err
+				}
+				fresh = true
 				// Channel fan-out runs ONLY on a brand-new INSERT. A conversation bump
 				// (DO UPDATE on the existing unseen row, ADR-0078) reports inserted=false,
 				// so the owner gets at most one email/Slack per conversation even as the
 				// in-app notification keeps re-marking unseen.
-				if err := fanOutChannelDeliveries(ctx, tx, r.collectiveID, "partner", n.RecipientPartner, n.Type, n.SubjectID); err != nil {
-					return 0, err
-				}
+				return fanOutChannelDeliveries(ctx, tx, r.collectiveID, "partner", n.RecipientPartner, n.Type, n.SubjectID)
+			})
+			if err != nil {
+				return 0, err
+			}
+			if stored && fresh {
+				emitted++
 			}
 		}
 		if r.recordedAt.After(maxRecordedAt) {
