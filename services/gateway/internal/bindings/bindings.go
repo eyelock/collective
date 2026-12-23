@@ -7,7 +7,7 @@
 //
 // File layout:
 //
-//	bindings.go  package doc, Deps, Store seam, shared types, validAdapters
+//	bindings.go  package doc, Deps, Store seam, shared types, adapterKinds
 //	handlers.go  the eight /v1/{forums,discussions,tickets,bindings} HTTP handlers
 //	fanout.go    outbound mirroring driven by the binding tables (ADR-0066 Slice E)
 //	store.go     PgxStore, the Postgres-backed Store
@@ -47,20 +47,15 @@ import (
 // warning when a list hits the cap, so silent truncation is observable.
 const listTruncationLimit = 500
 
-// validAdapters is the set of external systems a BINDING may name
-// (createBindingRequest.AdapterType — discussion_bindings/task_bindings, a
-// separate concept from a credential's kind, ADR-0180). Credential creation
-// validates against internal/integrations' own spinesForKind instead. This
-// is a bindings-owned concept (bindings is its sole consumer), relocated here
-// from the old flat handlers_integrations.go when integrations moved
-// (ADR-0179 Tier 2 slice 4), and moved again with the rest of this file's
-// domain at bindings' own move (slice 9).
-var validAdapters = map[string]bool{
-	"slack":              true,
-	"github-issues":      true,
-	"email":              true,
-	"github-discussions": true,
-	"jira":               true,
+// adapterKinds maps each external system a BINDING may name
+// (createBindingRequest.AdapterType — discussion_bindings/task_bindings) to the
+// integration kind that serves it (ADR-0180).
+var adapterKinds = map[string]string{
+	"slack":              "slack",
+	"github-issues":      "github",
+	"email":              "email",
+	"github-discussions": "github",
+	"jira":               "jira",
 }
 
 // Store is the data-access seam for both binding tables.

@@ -15,11 +15,13 @@ package bindings
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
@@ -107,6 +109,22 @@ func (d *Deps) enrichTaskDeepLinks(ctx context.Context, collectiveID string, bin
 		}
 		bindings[i].DeepLink = bindingDeepLink(bindings[i].AdapterType, bindings[i].ExternalRef, ws)
 	}
+}
+
+// requireMatchingKind refuses an integration of another kind than the
+// binding's adapter.
+func requireMatchingKind(w http.ResponseWriter, kind, adapterType string) bool {
+	if kind == adapterKinds[adapterType] {
+		return true
+	}
+	httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "the integration's kind does not match adapter_type"})
+	return false
+}
+
+// isAlreadyBound reports a unique violation: the external_ref is bound elsewhere.
+func isAlreadyBound(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
 // ---- Discussion bindings ----------------------------------------------------
@@ -265,48 +283,57 @@ func (d *Deps) createDiscussionBinding(w http.ResponseWriter, r *http.Request, s
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "adapter_type and external_ref are required"})
 		return
 	}
-	if !validAdapters[req.AdapterType] {
+	if adapterKinds[req.AdapterType] == "" {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "unknown adapter_type"})
 		return
 	}
-	if req.PartnerIntegrationID != nil && *req.PartnerIntegrationID != "" {
-		// The lender rule (ADR-0086, tightened by ADR-0091): a binding must never
-		// depend on credentials its resource-owner can't control. A partner-owned
-		// instance binds only when the caller owns BOTH the instance and the
-		// forum; a collective-owned instance is wielded only by a collective
-		// admin (integration:manage) — members ask an admin to connect it.
-		head, found, err := d.Integrations.IntegrationHead(r.Context(), collectiveID, *req.PartnerIntegrationID)
+	if req.PartnerIntegrationID == nil || *req.PartnerIntegrationID == "" {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "partner_integration_id is required"})
+		return
+	}
+	// The lender rule (ADR-0086, tightened by ADR-0091): a binding must never
+	// depend on credentials its resource-owner can't control. A partner-owned
+	// instance binds only when the caller owns BOTH the instance and the
+	// forum; a collective-owned instance is wielded only by a collective
+	// admin (integration:manage) — members ask an admin to connect it.
+	head, found, err := d.Integrations.IntegrationHead(r.Context(), collectiveID, *req.PartnerIntegrationID)
+	if err != nil {
+		d.Logger.Error("integration owner lookup failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "lookup failed"})
+		return
+	}
+	if !found {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "unknown integration"})
+		return
+	}
+	if head.OwnerScope == integrations.OwnerScopeCollective {
+		if !d.IntegrationAuthz.RequireIntegrationManage(w, r, collectiveID, authctx.PartnerID(r.Context()), "only a collective admin can bind a collective-owned integration") {
+			return
+		}
+	} else {
+		if head.PartnerID != authctx.PartnerID(r.Context()) {
+			httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": "you can only bind integrations you registered"})
+			return
+		}
+		owns, _, err := d.ForumBindingAuthz(r.Context(), collectiveID, scopeType, scopeID, authctx.PartnerID(r.Context()))
 		if err != nil {
-			d.Logger.Error("integration owner lookup failed", "err", err)
-			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "lookup failed"})
+			d.Logger.Error("binding authz failed", "err", err)
+			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "permission check failed"})
 			return
 		}
-		if !found {
-			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "unknown integration"})
+		if !owns {
+			httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": "on another member's forum, ask a collective admin to connect a collective-level integration"})
 			return
-		}
-		if head.OwnerScope == integrations.OwnerScopeCollective {
-			if !d.IntegrationAuthz.RequireIntegrationManage(w, r, collectiveID, authctx.PartnerID(r.Context()), "only a collective admin can bind a collective-owned integration") {
-				return
-			}
-		} else {
-			if head.PartnerID != authctx.PartnerID(r.Context()) {
-				httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": "you can only bind integrations you registered"})
-				return
-			}
-			owns, _, err := d.ForumBindingAuthz(r.Context(), collectiveID, scopeType, scopeID, authctx.PartnerID(r.Context()))
-			if err != nil {
-				d.Logger.Error("binding authz failed", "err", err)
-				httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "permission check failed"})
-				return
-			}
-			if !owns {
-				httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": "on another member's forum, ask a collective admin to connect a collective-level integration"})
-				return
-			}
 		}
 	}
+	if !requireMatchingKind(w, head.Kind, req.AdapterType) {
+		return
+	}
 	id, err := d.Store.CreateDiscussionBinding(r.Context(), collectiveID, scopeType, scopeID, req.AdapterType, req.ExternalRef, req.IsPrimary, req.PartnerIntegrationID, req.ContainerID, req.ContainerProvisioned)
+	if isAlreadyBound(err) {
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"status": "denied", "reason": "this external_ref is already bound"})
+		return
+	}
 	if err != nil {
 		d.Logger.Error("create discussion binding failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "create failed"})
@@ -427,8 +454,12 @@ func (d *Deps) HandleCreateTaskBinding(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "adapter_type and external_ref are required"})
 		return
 	}
-	if !validAdapters[req.AdapterType] {
+	if adapterKinds[req.AdapterType] == "" {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "unknown adapter_type"})
+		return
+	}
+	if req.PartnerIntegrationID == nil || *req.PartnerIntegrationID == "" {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "partner_integration_id is required"})
 		return
 	}
 	// Binding changes how the ticket is mirrored — it IS a write to the ticket
@@ -441,25 +472,26 @@ func (d *Deps) HandleCreateTaskBinding(w http.ResponseWriter, r *http.Request) {
 	// depend on credentials its resource-writer can't control. A partner-owned
 	// instance binds only when the caller owns it; a collective-owned instance
 	// is wielded only by a collective admin (integration:manage).
-	if req.PartnerIntegrationID != nil && *req.PartnerIntegrationID != "" {
-		head, found, err := d.Integrations.IntegrationHead(r.Context(), collectiveID, *req.PartnerIntegrationID)
-		if err != nil {
-			d.Logger.Error("integration owner lookup failed", "err", err)
-			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "lookup failed"})
+	head, found, err := d.Integrations.IntegrationHead(r.Context(), collectiveID, *req.PartnerIntegrationID)
+	if err != nil {
+		d.Logger.Error("integration owner lookup failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "lookup failed"})
+		return
+	}
+	if !found {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "unknown integration"})
+		return
+	}
+	if head.OwnerScope == integrations.OwnerScopeCollective {
+		if !d.IntegrationAuthz.RequireIntegrationManage(w, r, collectiveID, authctx.PartnerID(r.Context()), "only a collective admin can bind a collective-owned integration") {
 			return
 		}
-		if !found {
-			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "unknown integration"})
-			return
-		}
-		if head.OwnerScope == integrations.OwnerScopeCollective {
-			if !d.IntegrationAuthz.RequireIntegrationManage(w, r, collectiveID, authctx.PartnerID(r.Context()), "only a collective admin can bind a collective-owned integration") {
-				return
-			}
-		} else if head.PartnerID != authctx.PartnerID(r.Context()) {
-			httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": "you can only bind integrations you registered"})
-			return
-		}
+	} else if head.PartnerID != authctx.PartnerID(r.Context()) {
+		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": "you can only bind integrations you registered"})
+		return
+	}
+	if !requireMatchingKind(w, head.Kind, req.AdapterType) {
+		return
 	}
 	// ADR-0072: binding requires lifecycle='ticket'. Auto-promote a draft before
 	// the bind (binding is the commitment that turns a draft into a real ticket).
@@ -469,6 +501,10 @@ func (d *Deps) HandleCreateTaskBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := d.Store.CreateTaskBinding(r.Context(), collectiveID, ticketID, req.AdapterType, req.ExternalRef, req.IsPrimary, req.PartnerIntegrationID, req.ContainerID, req.ContainerProvisioned)
+	if isAlreadyBound(err) {
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"status": "denied", "reason": "this external_ref is already bound"})
+		return
+	}
 	if err != nil {
 		d.Logger.Error("create task binding failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "create failed"})

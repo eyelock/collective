@@ -127,9 +127,9 @@ assert_eq "" "$(author_of "$T_OWN" named-other)"
 step "T75.9" "A binding with no integration recorded is not reached by a personal secret"
 gh_deliver "$SAM_SECRET" issue_comment "$(comment_event created 3 7505 "$OWNER_LOGIN" no-integration-personal)" >/dev/null
 assert_eq "0" "$(comment_count "$T_NONE")"
-step "T75.9b" "  …and is by a collective-owned one"
+step "T75.9b" "  …nor by a collective-owned one"
 gh_deliver "$COLL_SECRET" issue_comment "$(comment_event created 3 7506 "$OTHER_LOGIN" no-integration-coll)" >/dev/null
-assert_eq "1" "$(comment_count "$T_NONE")"
+assert_eq "0" "$(comment_count "$T_NONE")"
 
 # --- Slack: a personal integration opening a discussion ----------------------
 FORUM=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
@@ -164,6 +164,7 @@ RESP=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$GATEWAY_URL/v1/discussion
 assert_eq "|" "$(jpython "$RESP" "d.get('started_by_username','')+'|'+d['messages'][0].get('author_username','')")"
 
 step "T75.12" "Through a collective-owned integration, a handle linked afterwards still resolves"
+psql_exec -c "UPDATE task_bindings SET partner_integration_id='$COLL_PI' WHERE ticket_id='$T_NONE';" >/dev/null
 gh_deliver "$COLL_SECRET" issue_comment "$(comment_event created 3 7507 "$LATE_LOGIN" late-linked)" >/dev/null
 # The read derives a ticket's adapter from its binding (github-issues).
 link "$SAM_TOKEN" sam github-issues "$LATE_LOGIN"
