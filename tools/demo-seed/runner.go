@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -48,6 +50,7 @@ func (r *runner) run(ctx context.Context) error {
 	}
 
 	fmt.Println("── demo-seed: minting associates")
+	fmt.Println("   each gets a random password unless DEMO_<REF>_PASSWORD is set")
 	for _, a := range sc.MintAssocs {
 		if err := r.mintAssociate(ctx, a); err != nil {
 			return fmt.Errorf("mint associate %s: %w", a.Ref, err)
@@ -357,11 +360,15 @@ func (r *runner) resolveAgentIDs(ctx context.Context) error {
 	return nil
 }
 
-// demoMemberPassword is the password set for every minted Associate at activation
-// (ADR-0121 requires one, min 8 chars). A known demo credential — these are
-// fictional demo members; log in as e.g. ds_tom / this password to see the
-// Associate view.
-const demoMemberPassword = "devpassword"
+// memberPassword returns the password a minted Associate sets at activation
+// (ADR-0121 requires one, min 8 chars): the operator's DEMO_<REF>_PASSWORD when
+// set, otherwise a fresh random value that is neither stored nor printed.
+func memberPassword(ref string) string {
+	if v := os.Getenv(passwordEnv(ref)); v != "" {
+		return v
+	}
+	return rand.Text()
+}
 
 // mintAssociate runs the real invite → self-named activation flow.
 func (r *runner) mintAssociate(ctx context.Context, a MintAssoc) error {
@@ -420,7 +427,7 @@ func (r *runner) mintAssociate(ctx context.Context, a MintAssoc) error {
 		"token":        rawToken,
 		"username":     a.Username,
 		"display_name": a.DisplayName,
-		"password":     demoMemberPassword,
+		"password":     memberPassword(a.Ref),
 	})
 	if err != nil {
 		return fmt.Errorf("accept invitation: %w", err)

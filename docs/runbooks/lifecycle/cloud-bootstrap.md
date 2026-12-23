@@ -725,7 +725,8 @@ sudo docker run --rm --network collective-prod_default --env-file /etc/collectiv
 ```
 
 The seed is re-run-safe: it detects existing items via the live APIs and skips them. A clean run
-takes ~2 minutes. On a split-layout box (ADR-0163) the deploy runs the seed itself
+takes ~2 minutes. Each associate the seed mints gets a random password unless the env-file sets its
+`DEMO_<REF>_PASSWORD` (for example `DEMO_TOM_PASSWORD`) before the first run. On a split-layout box (ADR-0163) the deploy runs the seed itself
 (`infra/prod/seed.sh`), so this step is not needed there.
 
 ### 6.4 Provision GitHub repos
