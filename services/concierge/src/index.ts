@@ -18,7 +18,7 @@
 
 import Fastify, { type FastifyBaseLogger } from "fastify";
 import { createRemoteJWKSet } from "jose";
-import { registerAuth } from "./auth.js";
+import { refusedLimitFrom, registerAuth } from "./auth.js";
 import { CallerRefused, resolveLLMConfig } from "./llm_config.js";
 import {
   runChatLoop,
@@ -96,7 +96,12 @@ fastify.decorateRequest("collectiveSlug", "");
 fastify.decorateRequest("rawToken", "");
 fastify.decorateRequest("username", "");
 
-registerAuth(fastify, JWKS_BY_ISSUER, OIDC_AUDIENCE);
+await registerAuth(
+  fastify,
+  JWKS_BY_ISSUER,
+  OIDC_AUDIENCE,
+  refusedLimitFrom(process.env),
+);
 
 fastify.get("/health", async (_req, reply) => {
   try {

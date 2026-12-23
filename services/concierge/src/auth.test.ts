@@ -26,7 +26,7 @@ beforeAll(async () => {
     .sign(privateKey);
 
   app = Fastify();
-  registerAuth(
+  await registerAuth(
     app,
     new Map([[ISSUER, createLocalJWKSet({ keys: [jwk] })]]),
     AUDIENCE,
