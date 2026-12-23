@@ -17,6 +17,10 @@ Given that agents represent professional expertise under a person's name, the co
 
 In practice, this means: when you create an agent, you must actively choose who can engage it. The platform will not assume that open access is fine. You may decide it is fine — `open: full` is a valid and common rule — but that decision belongs to you.
 
+The access step of the agent builder, where that choice is made:
+
+![Who can call this agent, with one rule giving open (anyone authenticated) full access](images/access-control-explained-new-agent-access.png)
+
 ---
 
 ## How the rule set works
@@ -91,7 +95,15 @@ Every change to an agent's ACL is recorded: what changed, who made the change, a
 
 This audit layer is not a compliance feature bolted on. It is the natural consequence of treating ACL changes as meaningful professional decisions. The history tells the story of how access evolved, which is often the first thing you need when something goes wrong.
 
+Change history, above the access editor:
+
+![The Change history table and the Edit ACLs form with its optional Reason field](images/access-control-explained-history.png)
+
 The platform also surfaces **effective access**: for every member of the collective, you can ask "what can this person actually do with my agent right now, and which rule gives them that access?" This bridges the gap between rules-as-written and access-as-experienced.
+
+Effective access on an agent's Permissions tab:
+
+![The Effective access table listing each Partner, the level they get and the rule that gives it](images/access-control-explained-effective-access.png)
 
 ---
 

@@ -14,7 +14,7 @@ In the sidebar, click **Your expertise → Agents**.
 
 You will see a list of agents in your workspace. Click **+ New agent** at the top.
 
-> 📷 **[Screenshot: the Agents page with the "+ New agent" button highlighted at the top of an empty list]**
+![The Agents page with the New agent button above the list of agents](images/build-your-first-agent-agents-list.png)
 
 The guided agent builder opens.
 
@@ -22,7 +22,9 @@ The guided agent builder opens.
 
 ## 2. Step 1 — Give it a name and description
 
-> 📷 **[Screenshot: Step 1 of the wizard — the Name and Description fields with example text]**
+![Wizard step 1, Identify, with the Name and Description fields filled in](images/build-your-first-agent-step1.png)
+
+![Wizard step 2, Engagement, with assistant and probe ticked](images/build-your-first-agent-step2.png)
 
 - **Name** — use lowercase letters, digits, and hyphens. Something like `my-first-agent`. It must be unique among your agents.
 - **Description** — one sentence that tells another Partner what this agent does. This is what they see on the Discover page.
@@ -53,7 +55,9 @@ Click **Next →**.
 
 This step defines what your agent actually does.
 
-> 📷 **[Screenshot: Step 3 — the System prompt textarea, Response field input, and optional Risk level / Model fields]**
+![Wizard step 3, Behaviour, with the System prompt, Response field, Risk level and Preferred model fields](images/build-your-first-agent-step3.png)
+
+![Wizard step 4, Access, with one rule giving open (anyone authenticated) full access](images/build-your-first-agent-step4.png)
 
 - **System prompt** — write the instruction your agent follows. Try: `You are a helpful assistant. Answer questions clearly and concisely.`  
   If you leave this blank, the platform uses a canned stub — that is fine for testing, but it returns a fixed deterministic response rather than a real LLM reply.
@@ -78,7 +82,7 @@ Click **Next →**.
 
 ## 6. Step 5 — Review and create
 
-> 📷 **[Screenshot: Step 5 — the confirmation summary showing Name, Description, Engagement levels, and the ACL rule]**
+![Wizard step 5, Confirm and create, summarising name, description, engagement levels, system prompt and access rule](images/build-your-first-agent-step5.png)
 
 Check that the name and description look right. Click **Create agent**.
 
@@ -90,7 +94,7 @@ The agent, its access rules, and an audit record are all saved at once. You land
 
 The detail page has tabs across the top: **Setup**, **Engage**, **Skills**, **Permissions**, **Compliance**, and **Activity**.
 
-> 📷 **[Screenshot: the agent detail page showing the tab row and the Setup tab contents]**
+![The new agent's detail page showing the tab row and the Setup tab](images/build-your-first-agent-detail.png)
 
 To talk to your new agent, click **Ask the Concierge** in the top bar and type `@my-first-agent hello` (replace with your agent's name). The `@` routes the message straight to your agent.
 
@@ -101,6 +105,8 @@ If you set a system prompt, the platform sends your message to the LLM and retur
 ## 8. Confirm it is on Discover
 
 Click **Your collective → Discover** in the sidebar. Your new agent should appear in the list. Any Partner in your collective with the right access can find it here and engage it.
+
+![The Discover page listing my-first-agent among the collective's agents](images/build-your-first-agent-discover.png)
 
 ---
 

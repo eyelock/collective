@@ -31,7 +31,9 @@ encrypted at rest and never shown again after you save them.
 Both pages use the same form: pick a type, give it a name, paste the
 credentials it asks for.
 
-> 📷 **[Screenshot: the Admin console Integrations table listing a collective instance per row, with its type, name, and a Test button]**
+![The Add a credential form on the Spines, Credentials tab, filled in for Slack](images/slack-app-setup-add-credential.png)
+
+![Admin console, Spines, Credentials: a collective email credential with its Validate, Set as sender, Manage and Remove buttons](images/integrations-admin-collective.png)
 
 ## Which integration may back a binding?
 
@@ -57,6 +59,8 @@ connects it on their behalf.
 - **Your own instances** have the same **Test** button on Workspace settings →
   Integrations — and prove themselves at first use anyway: the channel/repo
   picker in a binding form lists live data fetched with your credentials.
+
+![Your own credential list with the Validate, Manage and Remove buttons](images/channels-credential.png)
 
 ## Removing an integration
 

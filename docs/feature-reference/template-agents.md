@@ -144,6 +144,14 @@ works (T51.20); unhide clears the mark (T51.21). Hiding a *template* is `400`
 
 ## Where you'll see it
 
+Collective admin list of collective-owned agents, with template badges.
+
+![Collective admin list of collective-owned agents, with template badges](images/template-agents-admin-agents-collective.png)
+
+Admin edit page for a collective-owned agent.
+
+![Admin edit page for a collective-owned agent](images/template-agents-adminagent.png)
+
 - **A new partner's workspace** starts with their own `tell-me-a-joke` and
   `tell-me-a-secret` — the onboarding moment, actually theirs.
 - **admin → Agents → Collective agents** shows the templates marked

@@ -8,6 +8,10 @@ The automated twin is [`tests/e2e/09-safety-wrapping.sh`](https://github.com/eye
 
 ## The four safeguards
 
+Agent Compliance tab showing the four consumer safeguard disclosures.
+
+![Agent Compliance tab showing the four consumer safeguard disclosures](images/safety-wrapping-agent-compliance.png)
+
 ```json
 "safeguards": {
   "ai_declaration":      "This response is from an AI agent operated by <owner>, not from <owner> directly.",

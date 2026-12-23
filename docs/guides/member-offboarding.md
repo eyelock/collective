@@ -13,7 +13,9 @@ Deactivating a member is **soft and reversible**. Use it whenever someone leaves
 
 From **Admin console → Members**, find the member's row, click **Deactivate**, choose a reason and click **Confirm deactivate**.
 
-> 📷 **[Screenshot: the admin Members table with the Status column, showing an active member row and a muted "Deactivated" badge row, each with their Deactivate/Reactivate action button]**
+![A member row expanded after clicking Deactivate, with the reason picker, optional note and Confirm deactivate button](images/member-offboarding-deactivate.png)
+
+![The admin Members table: active rows with a Deactivate button and one muted row marked deactivated with Reactivate and Remove buttons](images/member-offboarding-members.png)
 
 ### What stops
 
@@ -78,6 +80,8 @@ Use it only for:
 - an explicit data-erasure request you're obligated to honor.
 
 Click **Purge** on the member's row. If they have *any* recorded history — an interaction, a discussion post, a project role, anything — the platform blocks the purge and tells you why. Deactivate them first if you need them gone from view immediately; purge stays blocked until their history is otherwise resolved (or until you're purging a true orphan with no history at all).
+
+![The People page after a refused removal, with a message saying the member has activity history](images/member-offboarding-remove-blocked.png)
 
 ---
 

@@ -6,11 +6,23 @@ This tutorial covers the **context directory**: that footer promoted to a first-
 
 The automated twin is [`tests/e2e/49-context-directory.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/49-context-directory.sh).
 
+Person page for Jo with public agents, Book time and Start something.
+
+![Person page for Jo with public agents, Book time and Start something](images/context-directory-person.png)
+
+Agent context page with Ask this agent and the shared history.
+
+![Agent context page with Ask this agent and the shared history](images/context-directory-agentctx.png)
+
 ## Why
 
 A directory must list **what you can open, nothing else**. The old footer was built from history, so it listed what you *had* opened — including a deleted e2e agent whose name lingered in the interaction log. The cure isn't a filter bolted onto the old data source; it's a different source. The directory reads the **registry** — members and live agents — so a name that no longer resolves is simply absent. There is nothing to patch: the 404 class is gone by design ([ADR-0096](../architecture/adr/0096-context-directory.md) §3).
 
 ## How it works
+
+Directory of partners, associates and agents with filter tabs.
+
+![Directory of partners, associates and agents with filter tabs](images/context-directory-directory.png)
 
 The page at `/directory` assembles two registry reads into one list:
 

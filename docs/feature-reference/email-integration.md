@@ -45,6 +45,14 @@ moving parts:
 
 ## Walkthrough
 
+Collective admin credentials tab under Spines.
+
+![Collective admin credentials tab under Spines](images/email-integration-admin-credentials.png)
+
+Workspace settings, Delivery tab.
+
+![Workspace settings, Delivery tab](images/email-integration-settings-delivery.png)
+
 ### 1 — Create the integration
 
 In the admin console (→ Integrations → Add an integration → Email), fill in

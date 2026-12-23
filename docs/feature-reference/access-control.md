@@ -4,6 +4,14 @@ The "tell me a secret" example. Every access path Phase 1 supports — open acce
 
 The automated twin is [`tests/e2e/02-access-control.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/02-access-control.sh).
 
+Agent Permissions tab showing current ACLs and effective access for each member.
+
+![Agent Permissions tab showing current ACLs and effective access for each member](images/access-control-agent-permissions.png)
+
+Permissions tab: current ACLs, effective access, change history, ACL editor, preview and member access check.
+
+![Permissions tab: current ACLs, effective access, change history, ACL editor, preview and member access check](images/access-control-acl-preview.png)
+
 ## Setup
 
 Same stack as Tutorial 1. Two tokens this time:

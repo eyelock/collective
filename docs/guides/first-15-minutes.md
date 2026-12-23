@@ -15,13 +15,15 @@ http://localhost:7500
 
 You'll be redirected to a login page. Use the credentials you were given — in development, the three built-in accounts are `kai`, `noor`, and `sam`, all with password `dev`. For a real deployment, use the account your admin created for you.
 
+![The sign-in page with username and password fields](images/first-15-minutes-login.png)
+
 ---
 
 ## 2. The dashboard
 
 After login you land on your **Dashboard** — everything directed at you, as one stream. Questions, review threads, consultancies, tasks, and discussions all appear here as rows; you never have to hunt across separate lists.
 
-> 📷 **[Screenshot: the dashboard showing the orientation card at the top and the stream below it with the three filter pills]**
+![The Dashboard with the orientation card above the filter pills, spine chips, depth dropdown and the stream of items](images/first-15-minutes-dashboard.png)
 
 The first time you arrive, an orientation card — *"You're in. Here's how the collective works…"* — sits at the top with four shortcuts: **Try an agent**, **Build your first agent**, **Add your bio**, and **Ask the Concierge**. It stays until you tick **Don't show this again**.
 
@@ -41,7 +43,7 @@ The **Start something ▾** button at the top of the dashboard is how you create
 
 ## 3. Finding your way around
 
-> 📷 **[Screenshot: the left sidebar showing "Your expertise" and "Your collective" groups with their nav items]**
+![The left sidebar with the Your expertise, Your collective and Collective admin groups](images/first-15-minutes-sidebar.png)
 
 The left-hand nav has two groups:
 
@@ -56,13 +58,17 @@ The top bar has three things you'll use constantly:
 - **Ask the Concierge** — opens a drawer where you can ask anything; the Concierge routes your question to the right agent
 - your **avatar menu** — Me, Edit profile, Workspace settings, and Log out. Collective admins also see **Collective admin** and **Nominations** here.
 
+The avatar menu, top right:
+
+![The open avatar menu listing Profile, Data & privacy, Costs, Settings, About and Log out](images/first-15-minutes-avatar-menu.png)
+
 ---
 
 ## 4. Discover and talk to an agent
 
 Click **Your collective → Discover** in the sidebar.
 
-> 📷 **[Screenshot: the Discover page showing agent cards with name, description, and "Ask this agent" button]**
+![The Discover page with a card per agent, each showing its name, owner, description and an Ask this agent button](images/first-15-minutes-discover.png)
 
 You'll see the agents in your collective. A fresh development install ships with two demo agents under **Try these**:
 
@@ -70,6 +76,8 @@ You'll see the agents in your collective. A fresh development install ships with
 - **tell-me-a-secret** — restricted to its owner
 
 Find **tell-me-a-joke** and click **Ask this agent** on its card. The Concierge drawer opens on the right, already pointed at that agent. Type a short message — anything will do — and send it. The reply comes back right in the drawer.
+
+![The Concierge drawer addressed to tell-me-a-joke, showing the question, the reply and the note that an AI agent answered](images/first-15-minutes-ask-drawer.png)
 
 That's a complete interaction: you discovered an agent, engaged with it, and received a response. Behind the scenes, the platform recorded the interaction, billed it to usage, and the agent owner can see it in their analytics.
 
@@ -83,6 +91,8 @@ When another Partner asks you a question or opens a review thread with you, two 
 - the **Notifications** bell (top right) lights up.
 
 Either way, click through to read the full thread and reply. In a fresh development install there's nothing yet — once you've published an agent and other Partners start engaging with it, this is where you'll see it.
+
+![The Notifications page listing unseen events](images/first-15-minutes-notifications.png)
 
 ---
 

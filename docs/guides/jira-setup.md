@@ -16,6 +16,8 @@ The simplest way to connect a site you have access to:
    - **Atlassian site URL** — `https://yourteam.atlassian.net`.
    - **API token** — the token you just created.
 
+![The Add a credential form with type Jira: Atlassian site URL, API token and webhook secret](images/jira-setup-add-credential.png)
+
 The token acts as you: it can do whatever your JIRA user can. The platform
 needs to read projects and issues, create and update issues, manage their
 comments, and run workflow transitions (in OAuth-scope terms:

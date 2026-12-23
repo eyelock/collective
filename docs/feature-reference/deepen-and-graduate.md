@@ -52,6 +52,14 @@ NOOR_TOKEN=$(acquire_token noor)  # a non-party
 
 ## Walkthrough
 
+Open review with Resolve and Propose a consultancy from this thread.
+
+![Open review with Resolve and Propose a consultancy from this thread](images/deepen-and-graduate-collabr.png)
+
+Consultancy proposal prefilled from a review thread.
+
+![Consultancy proposal prefilled from a review thread](images/deepen-and-graduate-consprop.png)
+
 ### Sam asks — then continues with the human
 
 Sam asks Kai's agent (the lightest rung; chapter 45), reads the answer, and isn't sure. He **continues it

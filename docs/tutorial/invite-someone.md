@@ -16,6 +16,10 @@ Click your **avatar → Nominations** in the top-right menu.
 
 The Nominations page shows pending invitations and a form to invite someone new.
 
+Invitations are created under **Collective admin → People**:
+
+![The Collective admin People page, with the Members, Invitations and Platform tabs](images/invite-someone-admin-people.png)
+
 ---
 
 ## 2. Enter the invitation details
@@ -26,9 +30,13 @@ Fill in:
 - **Display name** *(optional)* — a suggested name your invitee can accept or change during activation
 - **A personal note** *(optional)* — a message to include in the invitation email
 
+![The Invite a Partner form with the invitee email filled in](images/invite-someone-form.png)
+
 Click **Send invitation**.
 
 The invitation is sent. It appears in your Nominations list as **Pending**.
+
+![The Invite a Partner page after creating an invitation, showing the single-use link and its Copy button](images/invite-someone-link.png)
 
 ---
 
@@ -36,7 +44,7 @@ The invitation is sent. It appears in your Nominations list as **Pending**.
 
 Your invitee receives an email with a personalised link. When they open it:
 
-> 📷 **[Screenshot: the public activation page — the welcome message, the Choose your name field, and the Join button]**
+![The public activation page: You've been invited, with Username, Display name and password fields above the Create account & activate button](images/invite-someone-activation.png)
 
 1. They see a welcome message with your note (if you included one).
 2. They can confirm or change the display name you suggested.
@@ -50,7 +58,13 @@ Their account is created. They land on their Dashboard and can immediately start
 
 Back on your Nominations page, the invitation now shows as **Accepted**.
 
+![The Invitations tab filtered to Accepted, listing the accepted invitation](images/invite-someone-accepted.png)
+
 Your new colleague also appears in **Your collective → Network** — the list of every Partner and associate in your collective.
+
+They also show in the **Directory**:
+
+![The Directory listing the new Partner](images/invite-someone-directory.png)
 
 ---
 

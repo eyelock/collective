@@ -4,6 +4,10 @@ If you're brand-new to Collective and just want to get your first agent publishe
 
 The onboarding flow is itself a Collective agent: `onboarding-guide`. You talk to it, it tells you what to do next, you go do it. It knows where you are because it derives your progress from the platform's existing tables — no extra state, no checklist forms.
 
+Dashboard listing everything that needs you, with spine and depth filters and the Start something button.
+
+![Dashboard listing everything that needs you, with spine and depth filters and the Start something button](images/onboarding-home.png)
+
 ## The three milestones
 
 ```
@@ -13,6 +17,10 @@ The onboarding flow is itself a Collective agent: `onboarding-guide`. You talk t
 Each can be done in one short session. The guide tells you which one you're on and what to do next.
 
 ## Walkthrough
+
+Welcome page with onboarding progress and the guide form.
+
+![Welcome page with onboarding progress and the guide form](images/onboarding-welcome.png)
 
 ### 0. Boot the stack
 

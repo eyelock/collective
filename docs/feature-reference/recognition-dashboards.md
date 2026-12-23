@@ -142,6 +142,14 @@ collective recognition                     # your recognition signals (FR52)
 
 ## In the web UI
 
+Collective admin analytics: per-agent interactions and escalation rate.
+
+![Collective admin analytics: per-agent interactions and escalation rate](images/recognition-dashboards-admin-analytics.png)
+
+Recognition tab with milestone, capability and community badges.
+
+![Recognition tab with milestone, capability and community badges](images/recognition-dashboards-me-recognition.png)
+
 Under **Insights**: **Analytics** (`/analytics`) renders the per-agent table with a totals strip and escalation rate; **Recognition** (`/recognition`) shows your milestone and badge cards, with untracked badges greyed as "not yet tracked."
 
 ## What you learned

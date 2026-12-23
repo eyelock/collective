@@ -41,6 +41,14 @@ Silver eval-suggest assist. Nothing the model drafts is saved automatically.
 
 ## Walkthrough
 
+Concierge drawer with a question and its reply.
+
+![Concierge drawer with a question and its reply](images/capture-from-use-drawer-chat.png)
+
+Turn this into a skill page showing the Concierge transcript and draft options.
+
+![Turn this into a skill page showing the Concierge transcript and draft options](images/capture-from-use-capture2.png)
+
 1. Open the **Concierge** drawer and have a real exchange (e.g. "how do I rotate
    a workspace key?" → the Concierge answers).
 2. Open the transcript **⋯** menu → **Turn this into a skill…**.

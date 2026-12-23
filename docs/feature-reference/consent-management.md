@@ -186,6 +186,14 @@ Restoring `analytics` (`granted: true`) re-includes the agent on the next read â
 
 ## Web UI
 
+Data and consent page with data held, processing basis and preferences.
+
+![Data and consent page with data held, processing basis and preferences](images/consent-management-consent.png)
+
+Data and Privacy tab: consent preferences, history deletion and data export.
+
+![Data and Privacy tab: consent preferences, history deletion and data export](images/consent-management-datatab.png)
+
 Log in at `http://localhost:7500` as `sam` / `dev`. Navigate to **Data & consent** (or visit `/consent` directly).
 
 The page shows:

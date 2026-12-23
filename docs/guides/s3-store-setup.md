@@ -28,10 +28,14 @@ Workspace settings → Integrations → **Add an integration** → *S3 bucket
 - **Default bucket** (optional — each store can override it).
 - **Region** (optional — the default works for MinIO and most providers).
 
+![The Add a credential form with type S3: endpoint URL, access key, secret key, default bucket and region](images/s3-store-setup-add-credential.png)
+
 ## 3. Create the store and verify
 
 Stores → **New store** → *S3 bucket* backend → pick your integration (and a
 bucket/prefix if you didn't set defaults).
+
+![The Create a store form with the S3 bucket backend, a credential picker, bucket and prefix](images/s3-store-setup-new-store.png)
 
 Opening the store lists the bucket's objects live — that listing is your
 proof the credentials and policy are right. Upload a small file through the

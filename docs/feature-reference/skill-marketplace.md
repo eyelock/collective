@@ -19,6 +19,10 @@ the copy is independently owned from the moment it lands.
 
 ## Listing a skill
 
+Skills list with marketplace, install requests, import and new skill buttons.
+
+![Skills list with marketplace, install requests, import and new skill buttons](images/skill-marketplace-skills.png)
+
 From the skills list page, a **List in marketplace** button flips
 `skills.listed_at`. Listing is reversible (**Unlist**) at any time — a
 withdrawn listing doesn't affect requests already pending, which the owner
@@ -30,6 +34,10 @@ DELETE /v1/skills/{id}/listing
 ```
 
 ## Browsing
+
+Marketplace listing shared skills with grade, shield and capability warnings.
+
+![Marketplace listing shared skills with grade, shield and capability warnings](images/skill-marketplace-market.png)
 
 `GET /v1/workspaces/{slug}/marketplace/skills` returns every listed skill in
 the collective **except** the caller's own workspace's skills, each with:
@@ -55,6 +63,10 @@ Only one **pending** request may exist per (source skill, destination plugin)
 pair — re-requesting while one is already pending returns `409`.
 
 ## Approval — the copy step
+
+Install requests page.
+
+![Install requests page](images/skill-marketplace-requests.png)
 
 Only the source skill's owner (`skill:write` on its workspace, the same gate
 that edits it) may approve or decline

@@ -4,6 +4,18 @@ The flagship demonstration of Wave 1 C2: **an ACL change takes effect on the nex
 
 The automated twin is [`tests/e2e/12-permission-changes-live.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/12-permission-changes-live.sh).
 
+Agent Permissions tab showing current ACLs and effective access for each member.
+
+![Agent Permissions tab showing current ACLs and effective access for each member](images/permission-changes-live-agent-permissions.png)
+
+Permissions tab: current ACLs, effective access, change history, ACL editor, preview and member access check.
+
+![Permissions tab: current ACLs, effective access, change history, ACL editor, preview and member access check](images/permission-changes-live-acl-preview.png)
+
+Collective admin audit of recent ACL changes.
+
+![Collective admin audit of recent ACL changes](images/permission-changes-live-admin-audit.png)
+
 ## Setup
 
 ```bash

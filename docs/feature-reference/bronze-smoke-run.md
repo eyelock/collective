@@ -38,6 +38,10 @@ a Bronze run is those composed, not a new execution path.
 
 ## Walkthrough
 
+Bronze smoke run panel with the Run Bronze button.
+
+![Bronze smoke run panel with the Run Bronze button](images/bronze-smoke-run-bronze.png)
+
 ```bash
 # Create a spec-valid skill
 collective plugin create -name bronze-advisor

@@ -4,6 +4,22 @@ Every Partner owns a workspace — it's where their agents live and where per-ag
 
 The automated twin is [`tests/e2e/11-workspace-management.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/11-workspace-management.sh).
 
+Workspace settings, Details tab.
+
+![Workspace settings, Details tab](images/workspace-management-settings-details.png)
+
+Workspace members page with the Add a member form.
+
+![Workspace members page with the Add a member form](images/workspace-management-members.png)
+
+Workspace settings, Danger zone with transfer and delete.
+
+![Workspace settings, Danger zone with transfer and delete](images/workspace-management-settings-danger.png)
+
+New agent wizard, step 1 Identify.
+
+![New agent wizard, step 1 Identify](images/workspace-management-wizard.png)
+
 ## Setup
 
 The full stack must be running. See the [Tutorials README](./README.md#prerequisites). All commands below assume:

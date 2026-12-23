@@ -173,6 +173,18 @@ collective task list -project riverside    # filter by project ("none" for stand
 
 ## In the web UI
 
+New task form with title, details, assignee and project fields.
+
+![New task form with title, details, assignee and project fields](images/tasks-start-task.png)
+
+Task view with status control and reply box.
+
+![Task view with status control and reply box](images/tasks-collabtask.png)
+
+Agent Engage tab with Ask a question, Start a review and Consider consultancy buttons.
+
+![Agent Engage tab with Ask a question, Start a review and Consider consultancy buttons](images/tasks-agent-engage.png)
+
 The standalone **Tasks** list (`/tickets`) shows every Task with a **draft badge** on the
 uncommitted ones, a **Promote** action, and an optional project filter. A **project's** page renders
 the Tasks filed under it with inline status changes. The **dashboard** carries a **"My tasks"** card

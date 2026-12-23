@@ -46,6 +46,8 @@ Workspace settings → Integrations → **Add an integration**:
 - **Organization or user** (Discussions/Issues): the account that owns the
   repositories, so repo pickers list the right ones.
 
+![The Add a credential form with type GitHub: token, organization, webhook secret and the spines it can be used for](images/github-setup-add-credential.png)
+
 ## 3. Connect and verify
 
 - **Discussions**: open one of your forums → Settings → pick the integration →
@@ -60,6 +62,10 @@ Workspace settings → Integrations → **Add an integration**:
 - **Store**: Stores → New store → *GitHub repo* backend → pick the integration
   and type the `owner/repo` to serve from. Opening the store lists the
   repository's files — fetched live with your token, nothing copied.
+
+![The Create a store form with the GitHub repo backend selected and no credential added yet](images/github-setup-new-store.png)
+
+![A forum Spines tab before any credential exists, linking to Spines, Credentials](images/github-setup-forum-spines.png)
 
 If a picker stays empty or errors, the token is missing a permission above —
 fix the PAT's repository access and try again; there's no need to re-register.

@@ -23,7 +23,11 @@ Fill in the SMTP details:
 | **From name** | Display name — e.g. `Collective` (optional) |
 | **Reply-to** | Set this to the IMAP address if you want replies to route back in (see below) |
 
+![The collective Add a credential form filled in for Email (SMTP) with the Inbound IMAP section open](images/email-setup-add-credential.png)
+
 Save. The credentials are encrypted at rest and never shown again.
+
+![The collective credential list with a saved email credential and its Validate and Set as sender buttons](images/integrations-admin-collective.png)
 
 ## Step 2 — Test the credentials
 

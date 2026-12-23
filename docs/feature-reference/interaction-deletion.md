@@ -68,6 +68,10 @@ Expected: `status = completed`, `deleted_count >= 1`, remaining interactions = 0
 
 ## Via the web UI
 
+Data and Privacy tab: consent preferences, history deletion and data export.
+
+![Data and Privacy tab: consent preferences, history deletion and data export](images/interaction-deletion-datatab.png)
+
 The **Data & Privacy** tab on your profile (`/profile#data`) provides:
 - A description of what the deletion covers
 - A confirmation-guarded submit button

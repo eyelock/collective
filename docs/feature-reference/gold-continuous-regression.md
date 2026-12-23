@@ -97,6 +97,10 @@ against different models apart.
 
 ## Walkthrough
 
+Gold continuous regression panel, locked until Silver is earned.
+
+![Gold continuous regression panel, locked until Silver is earned](images/gold-continuous-regression-gold.png)
+
 ```bash
 # Enroll a proven skill against two target models
 curl -sX POST "$GATEWAY/v1/skills/<id>/gold/enroll" -H "Authorization: Bearer $TOKEN" \

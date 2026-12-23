@@ -8,6 +8,10 @@ The automated twin is [`tests/e2e/42-public-profile.sh`](https://github.com/eyel
 
 ## Profile visibility (FR69)
 
+My profile tabs: Profile, API tokens, Data and Privacy, Integration identities, Concierge.
+
+![My profile tabs: Profile, API tokens, Data and Privacy, Integration identities, Concierge](images/public-profile-profile-profile.png)
+
 Every Partner has a `profile_visibility` setting, independent of their agent access policies:
 
 | Value | Who can see the profile |
@@ -33,6 +37,10 @@ returns every `public`/`collective` Partner, but hides `private` Partners from e
 themselves and admins.
 
 ## The public showcase (FR71)
+
+Public showcase page of the collective.
+
+![Public showcase page of the collective](images/public-profile-public.png)
 
 The collective's one deliberately-public surface is served, unauthenticated, at:
 

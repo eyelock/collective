@@ -125,6 +125,10 @@ permission on the agent's workspace, which only the workspace owner holds by def
 
 ## Web UI
 
+Withdraw this agent panel with its warning and Withdraw agent button.
+
+![Withdraw this agent panel with its warning and Withdraw agent button](images/agent-withdrawal-withdraw.png)
+
 Kai's agent detail page at `/workspaces/kai/agents/<agent-id>` shows a **Withdraw agent** section
 in a danger zone at the bottom of the page. Clicking it opens a confirmation dialog before
 submitting. After withdrawal the page reloads and shows the `WITHDRAWN` badge in the heading; the

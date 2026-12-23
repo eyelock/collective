@@ -41,6 +41,14 @@ No UUID ever shows: stores, items, and GitHub integrations are all picked by **n
 
 ## Walk it (web)
 
+Stores page with a store list and Create a store form.
+
+![Stores page with a store list and Create a store form](images/store-spine-stores.png)
+
+Store detail with items, file upload and link forms.
+
+![Store detail with items, file upload and link forms](images/store-spine-store.png)
+
 1. **Make a store.** Sidebar → **Stores** → *Create a store* → name it `Renovation plans`, backend
    *native*. It appears in the list with a `native` badge and an item count of 0.
 2. **Fill it.** Open the store. *Upload a file* (up to **25 MB** — the cap is stated on the form and
@@ -113,6 +121,10 @@ collective store items  -store <store_id>                  # listed live FROM yo
 ```
 
 ## Package a store with a skill (ADR-0085)
+
+Skill editor, Resources tab with packaged stores, references and scripts.
+
+![Skill editor, Resources tab with packaged stores, references and scripts](images/store-spine-skill-res.png)
 
 Binding a store to a **conversation** or **project** shares it with that context's parties. Binding a store
 to one of **your own skills** does something different: it **packages** with the skill. The store's items

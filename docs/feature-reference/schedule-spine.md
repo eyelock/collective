@@ -83,6 +83,26 @@ curl -s -X POST "$GATEWAY_URL/v1/bookings/$BOOKING_ID/cancel" -H "Authorization:
 
 ## In the web UI (S2)
 
+Schedule page, Weekly windows tab.
+
+![Schedule page, Weekly windows tab](images/schedule-spine-sched-windows.png)
+
+Schedule page, Booking settings tab with slot duration and who confirms a hold.
+
+![Schedule page, Booking settings tab with slot duration and who confirms a hold](images/schedule-spine-sched-settings.png)
+
+Book time page offering slots by day.
+
+![Book time page offering slots by day](images/schedule-spine-book.png)
+
+Booking detail on hold, with confirm, decline, cancel and questions.
+
+![Booking detail on hold, with confirm, decline, cancel and questions](images/schedule-spine-booking.png)
+
+Schedule page, Bookings tab with the calendar feed.
+
+![Schedule page, Bookings tab with the calendar feed](images/schedule-spine-sched-bookings.png)
+
 - **Availability editor** — Profile → **Availability** tab: weekly windows (day/start/end/timezone, IANA timezone picker with a browser-default and a searchable `<datalist>`), dated exceptions (block/open, date range, note), and the slot-duration setting.
 - **Booking flow** — from a person's context (`/people/{handle}`), a **Book time** button opens `/people/{handle}/book`: pick a day, pick a computed discrete slot (rendered in the viewer's own browser timezone), write the required markdown purpose, optionally attach an existing review/consultancy/discussion by name (never a UUID).
 - **Booking detail** (`/bookings/{id}`) — status, both timestamps, the bookee's configured timezone noted alongside, the purpose, a link to the anchored collaboration if any, and the lifecycle actions the viewer's role allows: confirm/decline for the bookee while a hold, cancel for either party once confirmed.
@@ -106,6 +126,10 @@ Availability itself has no CLI verb yet in S2 (a follow-on); manage it from the 
 
 ## Inbound calendar adapters + auto-confirm (S4)
 
+Spines page, Schedule tab.
+
+![Spines page, Schedule tab](images/schedule-spine-spines-schedule.png)
+
 Two read-only, inbound-only adapters make an external calendar authoritative for busy-ness (ADR-0162 §6), each proving a different protocol shape (`domain/schedule.ScheduleAdapter`, `adapters/ical`, `adapters/caldav`):
 
 - **iCal feed** (`adapters/ical`) — a partner pastes their secret iCal URL (Google/Outlook export). A box-wide poll loop (`services/gateway/internal/schedule/calendar_adapters.go`) fetches it on a ~15-minute cadence, expands any RRULE recurrence with `teambition/rrule-go` at the adapter boundary (`adapters/icalutil`), and replaces that partner's `external_busy_intervals` rows transactionally.
@@ -120,6 +144,10 @@ Both adapters are proven against the same contract-conformance suite (`adapters/
 Credentials ride the unified integrations surface (ADR-0097): `feed_url` and `app_password` are write-only, never echoed back or logged; `caldav_url`/`caldav_username` are the only non-secret fields. The generic `POST /v1/integrations/{id}/test` special-cases `ical`/`caldav` into a live fetch-and-count probe — "we can see *N* events over the next 60 days" — rather than the generic container-listing probe other adapters use (a calendar has no container concept).
 
 ## Agent-mediated confirm (S5)
+
+Schedule page, Agent policy tab.
+
+![Schedule page, Agent policy tab](images/schedule-spine-sched-agent-policy.png)
 
 The dial's middle notch (ADR-0162 §2/§4, OQ7): `confirmation_mode = 'agent'`, selectable only once the partner has designated one of their own agents their scheduling front desk (`agents.schedule_grant`, set via `PUT /v1/agents/{id}/schedule-grant`, owner-only, atomically enforced to ONE agent at a time). Like `auto`, this is fail-closed and capability-by-exposure — no grant, no notch, and losing the grant reverts to `human` the next time the sweep touches a pending hold (`revertModeToHuman`, `services/gateway/internal/schedule/calendar_adapters.go`).
 

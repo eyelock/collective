@@ -74,6 +74,8 @@ isn't reachable yet; outbound posting is unaffected.
 | **OAuth & Permissions** → **Bot User OAuth Token** (`xoxb-…`) | **Bot token** |
 | **Basic Information** → **App Credentials** → **Signing Secret** → *Show* | **Signing secret** |
 
+![The Add a credential form with type Slack, showing the Bot token and Signing secret fields](images/slack-app-setup-add-credential.png)
+
 ## Required scopes — and why
 
 | Scope | Why the platform needs it |
@@ -180,6 +182,8 @@ the Slack thread flow back into the same discussion (inbound is live — see abo
 - On **another member's** forum, personal integrations are refused — a collective admin binds one
   of the **collective-owned** integrations instead (Admin → Integrations). That way a member's
   forum never depends on credentials some other individual could remove.
+
+![A forum Spines tab, where a binding to a channel is added once a credential exists](images/github-setup-forum-spines.png)
 
 ## Related
 
