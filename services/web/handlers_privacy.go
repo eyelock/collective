@@ -26,7 +26,7 @@ func (s *server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery != "" {
 		target += "&" + r.URL.RawQuery
 	}
-	http.Redirect(w, r, target+"#data", http.StatusFound)
+	http.Redirect(w, r, localPathOr(target+"#data", "/profile?tab=data#data"), http.StatusFound)
 }
 
 // handlePrivacyDataExport queues a data-portability export job (#326). The
@@ -46,7 +46,7 @@ func (s *server) handlePrivacyDataExport(w http.ResponseWriter, r *http.Request)
 	}
 	notice := "Data export requested. You'll be notified when it's ready to download."
 	back := strings.TrimSpace(r.FormValue("back"))
-	if !localPath(back) {
+	if !isLocalURL(back) {
 		back = "/profile?tab=data&notice=" + url.QueryEscape(notice)
 	} else if strings.Contains(back, "?") {
 		back += "&notice=" + url.QueryEscape(notice)
@@ -95,7 +95,7 @@ func (s *server) handlePrivacyDeletionRequest(w http.ResponseWriter, r *http.Req
 	}
 	notice := "Deletion request submitted. Your interaction history will be erased within minutes."
 	back := strings.TrimSpace(r.FormValue("back"))
-	if !localPath(back) {
+	if !isLocalURL(back) {
 		back = "/profile?tab=data&notice=" + url.QueryEscape(notice)
 	} else {
 		if strings.Contains(back, "?") {

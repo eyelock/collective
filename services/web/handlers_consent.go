@@ -66,7 +66,7 @@ func (s *server) handleConsentUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := strings.TrimSpace(r.FormValue("back"))
-	if !localPath(back) {
+	if !isLocalURL(back) {
 		back = "/consent?flash=" + url.QueryEscape("Preferences saved.")
 	} else {
 		if strings.Contains(back, "?") {
