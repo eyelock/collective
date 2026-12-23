@@ -47,7 +47,8 @@ func TestProjections_SkipARecordThatCannotBeStored(t *testing.T) {
 		exec(`DELETE FROM interactions WHERE owner_partner=$1`, owner)
 		exec(`DELETE FROM partners WHERE id=$1`, owner)
 	})
-	exec(`UPDATE notifier_checkpoint SET last_recorded_at = now() WHERE consumer = $1`, consumerName)
+	exec(`INSERT INTO notifier_checkpoint (consumer, last_recorded_at) VALUES ($1, now())
+		ON CONFLICT (consumer) DO UPDATE SET last_recorded_at = now()`, consumerName)
 
 	record := func(questionID string) {
 		t.Helper()
