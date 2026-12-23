@@ -107,9 +107,10 @@
       input.getAttribute("data-list-search"),
     );
     if (!container) return;
-    var empty = document.querySelector(
-      input.getAttribute("data-search-empty") || "",
-    );
+    // Most search boxes have no empty-state element, and querySelector throws
+    // on an empty selector.
+    var emptySelector = input.getAttribute("data-search-empty");
+    var empty = emptySelector ? document.querySelector(emptySelector) : null;
     input.addEventListener("input", function () {
       var q = input.value.trim().toLowerCase();
       var shown = 0;

@@ -51,7 +51,7 @@ done < <(git -C "$docs" ls-files)
 
 # The Help navigation, at the names docsify loads. Its API Explorer link is written for the
 # app's /help/ mount; on Pages the explorer sits beside index.html.
-sed 's#(/help/api-explorer.html#(api-explorer.html#' "$docs/_sidebar.help.md" > "$out/_sidebar.md"
+sed 's#"/help/api-explorer.html"#"api-explorer.html"#' "$docs/_sidebar.help.md" > "$out/_sidebar.md"
 cp "$docs/_navbar.help.md" "$out/_navbar.md"
 
 # The repository is private: drop docsify's GitHub corner link, which would 404 for readers.
