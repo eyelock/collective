@@ -679,7 +679,7 @@ fi
 step "T41.19f" "The plugin page's list of agent skills matches the bundle"
 AGENT_SKILLS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
   "$REGISTRY_URL/v1/plugins/$WD_PLUGIN_ID/agent-skills?collective_id=$COLLECTIVE_SLUG")
-assert_eq "e2e41-wd-shared" "$(jpython "$AGENT_SKILLS" "' '.join(s['name'] for s in d['skills'])")"
+assert_eq "e2e41-wd-shared" "$(jpython "$AGENT_SKILLS" "' '.join(s['skill_name'] for s in d['skills'])")"
 
 wd_post "$WD_HIDDEN" unhide
 wd_check T41.19g "holds the unhidden agent and its skill again" \
