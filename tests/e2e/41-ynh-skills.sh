@@ -690,6 +690,11 @@ AGENT_SKILLS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
   "$REGISTRY_URL/v1/plugins/$WD_PLUGIN_ID/agent-skills?collective_id=$COLLECTIVE_SLUG")
 assert_eq "e2e41-wd-shared" "$(jpython "$AGENT_SKILLS" "' '.join(s['skill_name'] for s in d['skills'])")"
 
+step "T41.19h" "The agent page's list of bundled agents drops the withdrawn one and marks the hidden one"
+MEMBERS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "$REGISTRY_URL/v1/agents/$WD_KEPT/bundle/members?collective_id=$COLLECTIVE_SLUG")
+assert_eq "e2e41-wd-hidden:hidden" "$(jpython "$MEMBERS" "' '.join(a['name'] + (':hidden' if a.get('hidden_at') else '') for a in (d['agents'] or []))")"
+
 wd_post "$WD_HIDDEN" unhide
 wd_check T41.19g "holds the unhidden agent and its skill again" \
   "agents: hidden kept; skills: only-hidden packaged shared"

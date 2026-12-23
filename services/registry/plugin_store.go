@@ -22,6 +22,8 @@ type pluginRow struct {
 }
 
 type agentRow struct {
+	// HiddenAt is set only by GetAgentBundleAgents, for a hidden agent.
+	HiddenAt     string          `json:"hidden_at,omitempty"`
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
 	Slug         string          `json:"slug"`
@@ -274,7 +276,9 @@ type pluginStore interface {
 	// and plugins.primary_agent_id on creation.
 	EnsureAgentPlugin(ctx context.Context, collectiveID, workspaceID, agentID string) (string, error)
 
-	// GetAgentBundleAgents returns all OTHER agents in the same plugin as agentID.
+	// GetAgentBundleAgents returns all OTHER agents in the same plugin as agentID,
+	// without withdrawn ones. A hidden one is listed, with HiddenAt set, so that
+	// it can still be removed; the bundle does not hold it (see ListPluginAgents).
 	// Returns empty slice if the agent has no plugin.
 	GetAgentBundleAgents(ctx context.Context, agentID string) ([]agentRow, error)
 
@@ -1147,10 +1151,12 @@ func (s pgxPluginStore) GetAgentBundleAgents(ctx context.Context, agentID string
 		SELECT a.id::text, a.name,
 		       lower(regexp_replace(a.name, '[^a-zA-Z0-9]+', '-', 'g')) AS slug,
 		       coalesce(a.system_prompt, '') AS system_prompt,
-		       coalesce(a.frontmatter, '{}') AS frontmatter
+		       coalesce(a.frontmatter, '{}') AS frontmatter,
+		       COALESCE(to_char(a.hidden_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS hidden_at
 		FROM agents a
 		JOIN agents self ON self.plugin_id = a.plugin_id AND self.id = $1
 		WHERE a.id != $1 AND a.plugin_id IS NOT NULL
+		  AND a.withdrawn_at IS NULL
 		ORDER BY a.created_at`,
 		agentID,
 	)
@@ -1161,7 +1167,7 @@ func (s pgxPluginStore) GetAgentBundleAgents(ctx context.Context, agentID string
 	var out []agentRow
 	for rows.Next() {
 		var a agentRow
-		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter, &a.HiddenAt); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
