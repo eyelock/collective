@@ -36,7 +36,7 @@ unless noted as coming from `mprocs.yaml`.
 | Variable | Secret | Dev default | Used by | What it is |
 |---|---|---|---|---|
 | `COLLECTIVE_ROOT_KEY` | **✓** | `0000…0000` *(mprocs.yaml)* | registry, gateway | AES-256 root key wrapping per-workspace keys — encrypts skill bodies (ADR-0062) **and** partner integration credentials (ADR-0070). 64 hex chars. **Required on registry (panics if unset). 🔴 Lose or change this and every encrypted value at rest is permanently unreadable — see [Blast radius](#blast-radius--what-loss-actually-costs).** |
-| `COLLECTIVE_SIGNING_KEY_PEM` | **✓** | unset → ephemeral key | gateway, notifier | Collective signing key; mints/verifies the call-tokens that authenticate the notifier→gateway dispatch hop + partner-runtime (ADR-0028/0031/0038). PEM. |
+| `COLLECTIVE_SIGNING_KEY_PEM` | **✓** | made by `make dev-keys` *(mprocs.yaml)* | gateway, notifier | Collective signing key; mints/verifies the call-tokens that authenticate the notifier→gateway dispatch hop + partner-runtime (ADR-0028/0031/0038). RSA private key, PEM: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`. **Required: gateway and notifier do not start if it is unset.** |
 | `COLLECTIVE_SIGNING_PRIVATE_KEY` | **✓** | unset | registry | Ed25519 bundle-signing private key (NFR12): 64 bytes (seed + public key), hex. Bundles served unsigned if absent. See [the bundle-signing keypair](#the-bundle-signing-keypair). |
 | `COLLECTIVE_SIGNING_PUBLIC_KEY` | — | unset | registry | Ed25519 bundle-signing public key (NFR12): 32 bytes, hex, derived from the private key. Public — safe to expose. |
 
