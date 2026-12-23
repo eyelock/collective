@@ -79,6 +79,13 @@ func (s *server) handleSkillEvalsSave(w http.ResponseWriter, r *http.Request) {
 		s.renderFragment(w, "fragment_evals_saved", map[string]any{"Error": "Nothing to save — add at least one case."})
 		return
 	}
+	if missing := evalChecksWithoutValue(raw); len(missing) > 0 {
+		s.renderFragment(w, "fragment_evals_saved", map[string]any{
+			"Error":      "Nothing was saved. Give each of these checks a value, or remove it:",
+			"CaseErrors": missing,
+		})
+		return
+	}
 	// Forward the raw text verbatim so the gateway's validator owns syntax errors.
 	reqBody := []byte(`{"evals":` + raw + `}`)
 	body, status, err := s.gatewayCall(r.Context(), sess, http.MethodPut,
@@ -99,6 +106,33 @@ func (s *server) handleSkillEvalsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(body, &ok)
 	s.renderFragment(w, "fragment_evals_saved", map[string]any{"Saved": true, "CaseCount": ok.CaseCount})
+}
+
+// evalChecksWithoutValue names each contains or exact_match check that has
+// nothing to look for, by the case and check position the wizard shows. Text
+// that isn't a suite returns nothing: the gateway reports what is wrong with it.
+func evalChecksWithoutValue(raw string) []string {
+	var doc struct {
+		Evals []struct {
+			ID     int `json:"id"`
+			Checks []struct {
+				Type  string `json:"type"`
+				Claim string `json:"claim"`
+			} `json:"checks"`
+		} `json:"evals"`
+	}
+	if json.Unmarshal([]byte(raw), &doc) != nil {
+		return nil
+	}
+	var out []string
+	for i, c := range doc.Evals {
+		for j, ch := range c.Checks {
+			if (ch.Type == "contains" || ch.Type == "exact_match") && strings.TrimSpace(ch.Claim) == "" {
+				out = append(out, fmt.Sprintf("Case %d (id %d), check %d: %s needs a value", i+1, c.ID, j+1, ch.Type))
+			}
+		}
+	}
+	return out
 }
 
 // handleSkillEvalsSuggest asks the gateway to draft cases and returns a JSON
