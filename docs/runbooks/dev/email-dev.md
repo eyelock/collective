@@ -17,4 +17,4 @@ integration automatically. For manual dev use, add an integration pointing at:
 
 - [Setting up email](/guides/email-setup.md) — the operator guide for configuring SMTP/IMAP on a real deployment
 - [Email Integration](/feature-reference/email-integration.md) — lifecycle walkthrough (create, test, designate)
-- [Inbound Channels](/feature-reference/inbound-channels.md) — how replies route back into the platform
+- [Inbound Channels](/feature-reference/inbound-channels.md) — what the inbound email pipeline accepts

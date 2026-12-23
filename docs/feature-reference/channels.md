@@ -99,7 +99,7 @@ The in-product notification (the bell) is ALWAYS written regardless of route sta
 
 ## Where to go next
 
-- [Inbound channels](./inbound-channels.md) — how email/Slack replies route back in via identity links
+- [Inbound channels](./inbound-channels.md) — how inbound email is attributed via identity links and reaches a thread
 - [Notifications](./notifications.md) — the underlying notification projection
 - [ADR-0122](../architecture/adr/0122-notification-routing-one-model.md) — the one-model decision
 - [ADR-0022](../architecture/adr/0022-subject-id-replaces-question-id-on-notifications.md) — the `subject_id` cross-channel key
