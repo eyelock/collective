@@ -167,3 +167,47 @@ describe("POST /v1/concierge/proposals/profile/confirm", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("usernames in upstream paths", () => {
+  function appFor(username: string) {
+    const app = Fastify();
+    app.addHook("preHandler", async (req) => {
+      (req as any).rawToken = TOKEN;
+      (req as any).username = username;
+    });
+    registerUpdateProfileRoutes(app, REGISTRY);
+    return app;
+  }
+
+  it.each([
+    ["GET", "/v1/me/profile", null, 502],
+    ["POST", "/v1/concierge/proposals/profile", { bio: "b" }, 502],
+    ["POST", "/v1/concierge/proposals/profile/confirm", { bio: "b" }, 400],
+  ])(
+    "%s %s sends nothing upstream for a dot segment",
+    async (method, url, patch, status) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      for (const username of ["", ".", ".."]) {
+        const res = await appFor(username).inject({
+          method: method as "GET" | "POST",
+          url: url as string,
+          ...(patch ? { payload: { patch } } : {}),
+        });
+        expect(res.statusCode).toBe(status);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a username containing dots", async () => {
+    const fetchMock = vi.fn(async (_url: string) => ({
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await appFor("sam.lee").inject({ method: "GET", url: "/v1/me/profile" });
+    expect(fetchMock.mock.calls[0][0]).toContain("/sam.lee");
+  });
+});

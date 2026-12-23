@@ -63,10 +63,15 @@ describe("GET /v1/forums", () => {
 describe("GET /v1/forums/:id", () => {
   it("URL-encodes the forum id in the upstream call", async () => {
     const app = buildApp();
-    await app.inject({ method: "GET", url: "/v1/forums/f-abc-123" });
+    await app.inject({
+      method: "GET",
+      url: "/v1/forums/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    });
     const fetchMock = vi.mocked(fetch);
     const calledUrl = fetchMock.mock.calls[0][0] as string;
-    expect(calledUrl).toBe(`${GATEWAY}/v1/forums/f-abc-123`);
+    expect(calledUrl).toBe(
+      `${GATEWAY}/v1/forums/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`,
+    );
   });
 });
 
@@ -75,13 +80,13 @@ describe("POST /v1/forums/:id/discussions", () => {
     const app = buildApp();
     await app.inject({
       method: "POST",
-      url: "/v1/forums/f-123/discussions",
+      url: "/v1/forums/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/discussions",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ topic: "Build tools", text: "What do you use?" }),
     });
     const fetchMock = vi.mocked(fetch);
     expect(fetchMock).toHaveBeenCalledWith(
-      `${GATEWAY}/v1/forums/f-123/discussions`,
+      `${GATEWAY}/v1/forums/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/discussions`,
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
@@ -96,10 +101,15 @@ describe("POST /v1/forums/:id/discussions", () => {
 describe("GET /v1/discussions/:id", () => {
   it("proxies to the gateway discussion endpoint", async () => {
     const app = buildApp();
-    await app.inject({ method: "GET", url: "/v1/discussions/d-456" });
+    await app.inject({
+      method: "GET",
+      url: "/v1/discussions/dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    });
     const fetchMock = vi.mocked(fetch);
     const calledUrl = fetchMock.mock.calls[0][0] as string;
-    expect(calledUrl).toBe(`${GATEWAY}/v1/discussions/d-456`);
+    expect(calledUrl).toBe(
+      `${GATEWAY}/v1/discussions/dddddddd-dddd-4ddd-8ddd-dddddddddddd`,
+    );
   });
 });
 
@@ -108,17 +118,40 @@ describe("POST /v1/discussions/:id/messages", () => {
     const app = buildApp();
     await app.inject({
       method: "POST",
-      url: "/v1/discussions/d-456/messages",
+      url: "/v1/discussions/dddddddd-dddd-4ddd-8ddd-dddddddddddd/messages",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "hello!" }),
     });
     const fetchMock = vi.mocked(fetch);
     expect(fetchMock).toHaveBeenCalledWith(
-      `${GATEWAY}/v1/discussions/d-456/messages`,
+      `${GATEWAY}/v1/discussions/dddddddd-dddd-4ddd-8ddd-dddddddddddd/messages`,
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ text: "hello!" }),
       }),
     );
+  });
+});
+
+describe("ids in upstream paths", () => {
+  it.each([
+    ["GET", "/v1/forums/:id", "forum_id"],
+    ["POST", "/v1/forums/:id/discussions", "forum_id"],
+    ["GET", "/v1/discussions/:id", "discussion_id"],
+    ["POST", "/v1/discussions/:id/messages", "discussion_id"],
+  ])("%s %s answers 400 for any other value", async (method, url, name) => {
+    const app = buildApp();
+    for (const id of ["not-an-id", "..%2Fother", "1234"]) {
+      const res = await app.inject({
+        method: method as "GET" | "POST",
+        url: url.replace(":id", id),
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({
+        status: "error",
+        reason: `invalid ${name}`,
+      });
+    }
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 });

@@ -43,6 +43,7 @@
 // radius becomes visible before the write happens, not after.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { invalidValue, nameSegment, uuidSegment } from "./upstream_path.js";
 
 export interface GrantAgentAclPatch {
   agent_name?: string;
@@ -133,10 +134,11 @@ async function fetchOwnAgents(
   slug: string,
   token: string,
 ): Promise<AgentView[] | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/workspaces/${encodeURIComponent(slug)}/agents`,
-    { headers: authHeaders(token) },
-  );
+  const segment = nameSegment(slug);
+  if (segment === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/workspaces/${segment}/agents`, {
+    headers: authHeaders(token),
+  });
   if (!res.ok) return undefined;
   const body = (await res.json()) as { agents: AgentView[] };
   return body.agents;
@@ -157,10 +159,11 @@ async function fetchCurrentAcls(
   agentId: string,
   token: string,
 ): Promise<AclRow[] | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/agents/${encodeURIComponent(agentId)}/acls`,
-    { headers: authHeaders(token) },
-  );
+  const segment = uuidSegment(agentId);
+  if (segment === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/agents/${segment}/acls`, {
+    headers: authHeaders(token),
+  });
   if (!res.ok) return undefined;
   const body = (await res.json()) as { acls: AclRow[] };
   return body.acls;
@@ -288,9 +291,11 @@ export function registerGrantAgentAclRoutes(
         };
       }
       const proposed = upsertSubject(current, subject, patch.level!);
+      const segment = uuidSegment(agent.agent_id);
+      if (segment === null) return invalidValue(reply, "agent_id");
 
       const previewRes = await fetch(
-        `${registryUrl}/v1/agents/${encodeURIComponent(agent.agent_id)}/acls/preview`,
+        `${registryUrl}/v1/agents/${segment}/acls/preview`,
         {
           method: "POST",
           headers: jsonHeaders(req.rawToken),
@@ -376,6 +381,8 @@ export function registerGrantAgentAclRoutes(
       }
       agentId = agent.agent_id;
     }
+    const segment = uuidSegment(agentId);
+    if (segment === null) return invalidValue(reply, "agent_id");
 
     let subject = roundTrippedSubject;
     if (!subject) {
@@ -416,14 +423,11 @@ export function registerGrantAgentAclRoutes(
     }
     const proposed = upsertSubject(current, subject, patch.level!);
 
-    const res = await fetch(
-      `${registryUrl}/v1/agents/${encodeURIComponent(agentId)}/acls`,
-      {
-        method: "PUT",
-        headers: jsonHeaders(req.rawToken),
-        body: JSON.stringify({ acls: proposed, reason: patch.reason }),
-      },
-    );
+    const res = await fetch(`${registryUrl}/v1/agents/${segment}/acls`, {
+      method: "PUT",
+      headers: jsonHeaders(req.rawToken),
+      body: JSON.stringify({ acls: proposed, reason: patch.reason }),
+    });
     reply.code(res.status);
     return await res.json();
   });

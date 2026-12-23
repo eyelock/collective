@@ -49,6 +49,7 @@
 // top of (not a replacement for) the registry's own authorization.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { invalidValue, nameSegment } from "./upstream_path.js";
 
 export interface InviteOrAssignRolePatch {
   action?: string;
@@ -121,10 +122,11 @@ async function fetchCards(
   slug: string,
   token: string,
 ): Promise<CardView[] | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/workspaces/${encodeURIComponent(slug)}/cards`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
+  const segment = nameSegment(slug);
+  if (segment === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/workspaces/${segment}/cards`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (!res.ok) return undefined;
   // GET /v1/workspaces/{slug}/cards is a bare array (ADR-0139), not a
   // {cards: [...]} envelope.
@@ -136,10 +138,11 @@ async function fetchMembers(
   slug: string,
   token: string,
 ): Promise<MemberView[] | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/workspaces/${encodeURIComponent(slug)}/members`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
+  const segment = nameSegment(slug);
+  if (segment === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/workspaces/${segment}/members`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (!res.ok) return undefined;
   const body = (await res.json()) as { members: MemberView[] };
   return body.members;
@@ -265,6 +268,8 @@ export function registerInviteOrAssignRoleRoutes(
       }
 
       const slug = req.username;
+      const segment = nameSegment(slug);
+      if (segment === null) return invalidValue(reply, "username");
       const jsonHeaders = {
         "Content-Type": "application/json",
         Authorization: `Bearer ${req.rawToken}`,
@@ -288,7 +293,7 @@ export function registerInviteOrAssignRoleRoutes(
           resolvedCardId = card.card_id;
         }
         const res = await fetch(
-          `${registryUrl}/v1/workspaces/${encodeURIComponent(slug)}/invitations`,
+          `${registryUrl}/v1/workspaces/${segment}/invitations`,
           {
             method: "POST",
             headers: jsonHeaders,
@@ -300,7 +305,7 @@ export function registerInviteOrAssignRoleRoutes(
       }
 
       const res = await fetch(
-        `${registryUrl}/v1/workspaces/${encodeURIComponent(slug)}/members`,
+        `${registryUrl}/v1/workspaces/${segment}/members`,
         {
           method: "POST",
           headers: jsonHeaders,
