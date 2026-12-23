@@ -20,6 +20,7 @@
 // diff.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { invalidValue, nameSegment } from "./upstream_path.js";
 
 export interface WorkspaceDefaultsPatch {
   timezone?: string;
@@ -74,10 +75,11 @@ async function fetchWorkspace(
   username: string,
   token: string,
 ): Promise<WorkspaceView | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/workspaces/${encodeURIComponent(username)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
+  const slug = nameSegment(username);
+  if (slug === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/workspaces/${slug}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (!res.ok) return undefined;
   return (await res.json()) as WorkspaceView;
 }
@@ -181,17 +183,16 @@ export function registerWorkspaceDefaultsRoutes(
           reason: `"${badLevel}" isn't a valid default_engagement_level — must be one of assistant, probe, question, review`,
         };
       }
-      const res = await fetch(
-        `${registryUrl}/v1/workspaces/${encodeURIComponent(req.username)}`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${req.rawToken}`,
-          },
-          body: JSON.stringify(typed),
+      const slug = nameSegment(req.username);
+      if (slug === null) return invalidValue(reply, "username");
+      const res = await fetch(`${registryUrl}/v1/workspaces/${slug}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${req.rawToken}`,
         },
-      );
+        body: JSON.stringify(typed),
+      });
       reply.code(res.status);
       return await res.json();
     },

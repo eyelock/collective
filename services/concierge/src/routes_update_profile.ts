@@ -13,6 +13,7 @@
 // invoking confirm after a Partner has explicitly approved the proposed diff.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { invalidValue, nameSegment } from "./upstream_path.js";
 
 export interface ProfilePatch {
   bio?: string;
@@ -44,10 +45,11 @@ async function fetchProfile(
   username: string,
   token: string,
 ): Promise<ProfileView | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/partners/${encodeURIComponent(username)}/profile`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
+  const name = nameSegment(username);
+  if (name === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/partners/${name}/profile`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (!res.ok) return undefined;
   return (await res.json()) as ProfileView;
 }
@@ -126,6 +128,8 @@ export function registerUpdateProfileRoutes(
           reason: `"${bad}" isn't editable via chat — only bio and skills can be changed here`,
         };
       }
+      const name = nameSegment(req.username);
+      if (name === null) return invalidValue(reply, "username");
       const current = await fetchProfile(
         registryUrl,
         req.username,
@@ -136,22 +140,19 @@ export function registerUpdateProfileRoutes(
         return { status: "error", reason: "could not load current profile" };
       }
       const typed = patch as ProfilePatch;
-      const res = await fetch(
-        `${registryUrl}/v1/partners/${encodeURIComponent(req.username)}/profile`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${req.rawToken}`,
-          },
-          body: JSON.stringify({
-            availability: current.availability,
-            skills: typed.skills ?? current.skills,
-            contact: current.contact,
-            bio: typed.bio ?? current.bio,
-          }),
+      const res = await fetch(`${registryUrl}/v1/partners/${name}/profile`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${req.rawToken}`,
         },
-      );
+        body: JSON.stringify({
+          availability: current.availability,
+          skills: typed.skills ?? current.skills,
+          contact: current.contact,
+          bio: typed.bio ?? current.bio,
+        }),
+      });
       reply.code(res.status);
       return await res.json();
     },
