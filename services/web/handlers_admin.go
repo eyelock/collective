@@ -267,6 +267,8 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "", "Deactivation failed — try again."
 	case "member_reactivate_failed":
 		return "", "Reactivation failed — try again."
+	case "member_last_platform_admin":
+		return "", "That member is the only active platform model admin — grant someone else first."
 	case "member_has_history":
 		return "", "This member has activity history and can't be permanently removed — deactivate them instead."
 	case "member_remove_failed":
@@ -778,6 +780,8 @@ func (s *server) handleAdminDeactivateMember(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/admin?err=member_unreachable#members", http.StatusSeeOther)
 	case status == http.StatusForbidden:
 		http.Redirect(w, r, "/admin?err=forbidden#members", http.StatusSeeOther)
+	case status == http.StatusUnprocessableEntity:
+		http.Redirect(w, r, "/admin?err=member_last_platform_admin#members", http.StatusSeeOther)
 	case status == http.StatusConflict:
 		http.Redirect(w, r, "/admin?err=member_already_deactivated#members", http.StatusSeeOther)
 	case status != http.StatusOK:
@@ -814,6 +818,8 @@ func (s *server) handleAdminPurgeMember(w http.ResponseWriter, r *http.Request) 
 		http.Redirect(w, r, "/admin?err=member_unreachable#members", http.StatusSeeOther)
 	case status == http.StatusForbidden:
 		http.Redirect(w, r, "/admin?err=forbidden#members", http.StatusSeeOther)
+	case status == http.StatusUnprocessableEntity:
+		http.Redirect(w, r, "/admin?err=member_last_platform_admin#members", http.StatusSeeOther)
 	case status == http.StatusConflict:
 		http.Redirect(w, r, "/admin?err=member_has_history#members", http.StatusSeeOther)
 	case status != http.StatusOK:

@@ -198,6 +198,9 @@ access and calendar feed tokens), the permission and platform model admin
 queries, the integration and store credential queries, the email sender lookup
 and the notification fan-out and delivery.
 
+Deactivation and purge are both refused (422 `last_platform_admin`) for the
+only active platform model admin ([ADR-0150](0150-platform-model-admin.md)).
+
 ---
 
 ## Purge pre-check scope

@@ -89,6 +89,15 @@ func (d *Deps) HandleDeactivateMember(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"status": "error", "reason": "registry unreachable"})
 		return
 	}
+	if status == http.StatusUnprocessableEntity {
+		// The registry changed nothing, so give the login back. A retry repeats
+		// both calls if this fails.
+		if err := d.KC.EnableUser(r.Context(), slug, targetID); err != nil {
+			d.Logger.Error("keycloak re-enable failed after refused deactivate", "err", err, "partner", targetID)
+		}
+		respondLastPlatformAdmin(w)
+		return
+	}
 	if status == http.StatusConflict {
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "already_deactivated"})
 		return
@@ -155,6 +164,10 @@ func (d *Deps) HandlePurgeMember(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"status": "error", "reason": "registry unreachable"})
 		return
 	}
+	if status == http.StatusUnprocessableEntity {
+		respondLastPlatformAdmin(w)
+		return
+	}
 	if status == http.StatusConflict {
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "history_exists"})
 		return
@@ -169,6 +182,12 @@ func (d *Deps) HandlePurgeMember(w http.ResponseWriter, r *http.Request) {
 		// Registry row is already gone; log but don't fail the caller.
 	}
 	httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// respondLastPlatformAdmin reports a refusal to take the only active platform
+// model admin out of use (ADR-0150).
+func respondLastPlatformAdmin(w http.ResponseWriter) {
+	httpx.RespondJSON(w, http.StatusUnprocessableEntity, map[string]string{"status": "denied", "reason": "last_platform_admin"})
 }
 
 // samePartner compares two partner ids as UUIDs, so another spelling of the
