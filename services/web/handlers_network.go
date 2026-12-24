@@ -42,14 +42,13 @@ type NetworkPage struct {
 	AssociatesCount int
 	AssociatesPager Pager
 	Invitations     []map[string]any // pending/past bring-on-board invitations
-	NewToken        string           // shown once, right after a bring-on-board
 	JoinURL         string
 	Error           string
 	Notice          string
 }
 
 func (s *server) handleNetwork(w http.ResponseWriter, r *http.Request) {
-	s.renderNetwork(w, r, sessionFrom(r.Context()), "", "", "")
+	s.renderNetwork(w, r, sessionFrom(r.Context()), "", "")
 }
 
 // renderNetwork loads ONE PAGE of the rolodex (cards) + ONE PAGE of the
@@ -59,17 +58,16 @@ func (s *server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 // via namespaced query params (cards_limit/cards_offset vs
 // assoc_limit/assoc_offset, see pager.go's paramPrefix) so paging one never
 // resets the other. An optional inline error banner / freshly-minted
-// activation token keep a failed action or a created invitation on the styled
-// page (ADR-0023). newToken + joinURL are non-empty only right after a
+// activation link keep a failed action or a created invitation on the styled
+// page (ADR-0023). joinURL is non-empty only right after a
 // bring-on-board.
-func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, sess *session, errMsg, newToken, joinURL string) {
+func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, sess *session, errMsg, joinURL string) {
 	slug := sess.Username
 	page := NetworkPage{
 		basePage: basePage{Title: "Network", Me: sess, Section: "network"},
 		Slug:     slug,
 		Notice:   s.pageMessage(w, r, "notice"),
 		Error:    errMsg,
-		NewToken: newToken,
 		JoinURL:  joinURL,
 	}
 
@@ -232,11 +230,11 @@ func (s *server) handleCardCreate(w http.ResponseWriter, r *http.Request) {
 	resp, status, err := s.registryCall(r.Context(), sess, http.MethodPost,
 		"/v1/workspaces/"+url.PathEscape(sess.Username)+"/cards", body)
 	if err != nil {
-		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the card wasn't saved.", "", "")
+		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the card wasn't saved.", "")
 		return
 	}
 	if status != http.StatusOK {
-		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the card."), "", "")
+		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the card."), "")
 		return
 	}
 	http.Redirect(w, r, "/network?notice=card_added", http.StatusSeeOther)
@@ -248,11 +246,11 @@ func (s *server) handleCardUpdate(w http.ResponseWriter, r *http.Request) {
 	resp, status, err := s.registryCall(r.Context(), sess, http.MethodPatch,
 		"/v1/cards/"+url.PathEscape(r.PathValue("id")), body)
 	if err != nil {
-		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the card wasn't saved.", "", "")
+		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the card wasn't saved.", "")
 		return
 	}
 	if status != http.StatusOK {
-		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the change."), "", "")
+		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the change."), "")
 		return
 	}
 	http.Redirect(w, r, "/network?notice=card_updated", http.StatusSeeOther)
