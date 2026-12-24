@@ -1,0 +1,36 @@
+# Infra-layer overlay: a network for each channel. deploy-infra.sh layers it when
+# infra.env has CHANNEL_NETWORKS=split. The services a channel needs join both
+# channel networks; each channel's app services join only their own
+# (CHANNEL_NETWORK in compose.channel.yml), so neither channel reaches the other.
+# They stay on collective-shared as well, which the operator one-shots use.
+services:
+  postgres:
+    networks:
+      channel-prod:
+        aliases: [postgres]
+      channel-edge:
+        aliases: [postgres]
+  keycloak:
+    networks:
+      channel-prod:
+        aliases: [keycloak]
+      channel-edge:
+        aliases: [keycloak]
+  security-scanner:
+    networks:
+      channel-prod:
+        aliases: [security-scanner]
+      channel-edge:
+        aliases: [security-scanner]
+  caddy:
+    networks:
+      channel-prod: {}
+      channel-edge: {}
+
+networks:
+  channel-prod:
+    external: true
+    name: collective-prod-net
+  channel-edge:
+    external: true
+    name: collective-edge-net

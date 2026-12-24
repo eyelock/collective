@@ -100,8 +100,10 @@ services:
       # See docs/runbooks/data/restore-drill.md.
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
-      KC_DB_USERNAME: collective
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in env.infra}
+      # Keycloak's own database role where the installation has separate ones
+      # (postgres/setup-roles.sh); otherwise the server's admin role.
+      KC_DB_USERNAME: ${KC_DB_USERNAME:-collective}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:-${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in env.infra}}
     depends_on:
       postgres:
         condition: service_healthy

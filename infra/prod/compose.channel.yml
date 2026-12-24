@@ -52,6 +52,19 @@ x-channel-networks: &channel-networks
   default: {}
   collective-shared: {}
 
+# Each service is given only the settings it reads, never the whole env-file. A
+# bare `KEY:` takes its value from the channel env-file (--env-file) and stays
+# unset when the file has none. A service that starts reading a new setting must
+# list it here; render-config.test.sh fails otherwise.
+x-env-database: &env-database
+  DATABASE_URL:
+x-env-login: &env-login
+  OIDC_AUDIENCE:
+  OIDC_ISSUER_URL:
+  OIDC_ISSUER_URLS:
+x-env-login-go: &env-login-go
+  OIDC_JWKS_BASE_URL:
+
 services:
   migrate:
     <<: *logging
@@ -76,14 +89,29 @@ services:
       # │       deploy can never be handed the edge env-file/DB. Enforce it there
       # │       the same fail-closed way; do not rely on operator discipline.
       # └─
-      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in the channel env-file}
+      # MIGRATE_DATABASE_URL is the schema owner's login where the installation
+      # has separate database roles; without it, migrate uses DATABASE_URL.
+      DATABASE_URL: ${MIGRATE_DATABASE_URL:-${DATABASE_URL:?set DATABASE_URL in the channel env-file}}
     networks: *channel-networks
 
   registry:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}registry:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
     environment:
+      <<: [*env-database, *env-login, *env-login-go]
+      REGISTRY_PORT:
+      REGISTRY_PUBLIC_URL:
+      COLLECTIVE_ISSUER:
+      COLLECTIVE_JWKS_BASE_URL:
+      COLLECTIVE_ROOT_KEY:
+      COLLECTIVE_SIGNING_PRIVATE_KEY:
+      COLLECTIVE_SIGNING_PUBLIC_KEY:
+      DRIFT_CHECK_MIN_INTERVAL_SECONDS:
+      DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS:
+      DRIFT_SWEEP_INTERVAL_SECONDS:
+      DRIFT_SWEEP_MAX_CHECKS_PER_TICK:
+      GITHUB_API_BASE:
+      OUTBOUND_ALLOWED_HOSTS:
       HEALTHCHECK_URL: http://127.0.0.1:7101/health
     depends_on:
       migrate:
@@ -105,8 +133,39 @@ services:
   gateway:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}gateway:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
     environment:
+      <<: [*env-database, *env-login, *env-login-go]
+      AGENT_EVALS_REPO_ROOT:
+      ANTHROPIC_API_KEY:
+      ANTHROPIC_MODEL:
+      COLLECTIVE_CHANNEL:
+      COLLECTIVE_MCP_URL:
+      COLLECTIVE_PROVISIONER_CLIENT_ID:
+      COLLECTIVE_PROVISIONER_SECRET:
+      COLLECTIVE_ROOT_KEY:
+      CONCIERGE_URL:
+      DATA_EXPORT_CLEANUP_INTERVAL_SECONDS:
+      GATEWAY_PORT:
+      GATEWAY_PUBLIC_URL:
+      GOLD_SWEEP_INTERVAL_SECONDS:
+      GOLD_SWEEP_TOKEN:
+      INBOUND_EVENT_LOG:
+      KEYCLOAK_URL:
+      METER_URL:
+      NOTIFIER_URL:
+      OUTBOUND_ALLOWED_HOSTS:
+      REGISTRY_URL:
+      RELEASE_ANNOUNCE_TOKEN:
+      ROUTING_CANDIDATE_INTERVAL_SECONDS:
+      ROUTING_CANDIDATE_SWEEP_TOKEN:
+      SCHEDULE_POLL_INTERVAL:
+      SECURITY_SCANNER_URL:
+      SHADOW_SCAN_DISPATCH_INTERVAL_SECONDS:
+      SHADOW_SCAN_DISPATCH_TOKEN:
+      SHADOW_SCAN_RETENTION_DAYS:
+      SLACK_API_BASE:
+      SLACK_BOT_TOKEN:
+      WEB_URL:
       HEALTHCHECK_URL: http://127.0.0.1:7100/health
       COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem before up}
     depends_on:
@@ -131,7 +190,14 @@ services:
   logger:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}logger:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      <<: [*env-database]
+      DEMAND_RETENTION_DAYS:
+      DEMAND_RETENTION_SWEEP_SECONDS:
+      FORUM_RETENTION_DAYS:
+      FORUM_RETENTION_SWEEP_SECONDS:
+      LOGGER_INTEGRITY_SWEEP_SECONDS:
+      LOGGER_MAX_ATTEMPTS:
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -140,8 +206,10 @@ services:
   meter:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}meter:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
     environment:
+      <<: [*env-database, *env-login, *env-login-go]
+      METER_PORT:
+      REGISTRY_URL:
       HEALTHCHECK_URL: http://127.0.0.1:7300/health
     depends_on:
       migrate:
@@ -159,8 +227,19 @@ services:
   notifier:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}notifier:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
     environment:
+      <<: [*env-database, *env-login-go]
+      COLLECTIVE_ID:
+      CONSULTANCY_PROPOSAL_EXPIRY:
+      EXPIRY_TICK_INTERVAL:
+      GATEWAY_PUBLIC_URL:
+      GATEWAY_URL:
+      NOTIFIER_CREDS_REFRESH_INTERVAL:
+      NOTIFIER_POLL_INTERVAL:
+      NOTIFIER_PORT:
+      OUTBOUND_ALLOWED_HOSTS:
+      REVIEW_EXPIRY:
+      WEB_PUBLIC_URL:
       HEALTHCHECK_URL: http://127.0.0.1:7400/health
       COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem before up}
     depends_on:
@@ -179,8 +258,13 @@ services:
   collective-mcp:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}collective-mcp:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
     environment:
+      <<: [*env-database, *env-login]
+      COLLECTIVE_MCP_PORT:
+      CONCIERGE_PUBLIC_URL:
+      CONCIERGE_URL:
+      METER_PUBLIC_URL:
+      METER_URL:
       HEALTHCHECK_URL: http://127.0.0.1:7201/health
     depends_on:
       migrate:
@@ -196,7 +280,20 @@ services:
   concierge:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}concierge:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
+    environment:
+      <<: [*env-login]
+      ANTHROPIC_API_BASE:
+      ANTHROPIC_API_KEY:
+      COLLECTIVE_MCP_URL:
+      CONCIERGE_EVAL_TRANSCRIPT:
+      CONCIERGE_FALLBACK_MODEL:
+      CONCIERGE_PORT:
+      CONCIERGE_REFUSED_LIMIT:
+      CONCIERGE_REFUSED_WINDOW_SECONDS:
+      GATEWAY_URL:
+      OPENAI_API_BASE:
+      OPENAI_API_KEY:
+      REGISTRY_URL:
     depends_on:
       gateway:
         condition: service_healthy
@@ -215,8 +312,20 @@ services:
   web:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}web:${COLLECTIVE_IMAGE_TAG:-dev}
-    env_file: ["${CHANNEL_ENV_FILE:?set CHANNEL_ENV_FILE=./env.prod-channel or ./env.edge-channel}"]
     environment:
+      <<: [*env-database, *env-login, *env-login-go]
+      CONCIERGE_URL:
+      DOCS_DIR:
+      GATEWAY_PUBLIC_URL:
+      GATEWAY_URL:
+      METER_URL:
+      OIDC_CLIENT_ID:
+      REGISTRY_GIT_URL:
+      REGISTRY_URL:
+      SECURITY_SCANNER_URL:
+      VERSION_PROBE_TOKEN:
+      WEB_PORT:
+      WEB_PUBLIC_URL:
       HEALTHCHECK_URL: http://127.0.0.1:7500/health
     depends_on:
       gateway:
@@ -243,6 +352,9 @@ services:
 
 networks:
   default: {}
+  # The network this channel reaches the infra layer over. CHANNEL_NETWORK
+  # names the channel's own one (compose.infra.channel-networks.yml joins the
+  # infra services to it); without it, both channels use collective-shared.
   collective-shared:
     external: true
-    name: collective-shared
+    name: ${CHANNEL_NETWORK:-collective-shared}

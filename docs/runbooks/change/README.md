@@ -7,6 +7,8 @@ or uptime.
 - [deploy-and-rollback.md](deploy-and-rollback.md) — the tag-driven release
   pipeline: build + push to GHCR, the deploy script, rc rehearsals, rollback, and
   the migration failure mode.
+- [separate-channels.md](separate-channels.md) — give each channel and database
+  its own roles, keys and network on a running box, and turn each back off.
 - [keycloak-postgres-migration.md](keycloak-postgres-migration.md) — the one-time
   H2→Postgres cutover (ADR-0123): export → deploy → import → verify, and rollback.
 - [fk-preflight.md](fk-preflight.md) — `make fk-preflight`: the read-only,
