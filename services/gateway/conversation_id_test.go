@@ -9,12 +9,12 @@ import (
 func TestValidPayloadConversationID(t *testing.T) {
 	for payload, want := range map[string]bool{
 		`{"conversation_id":"6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"}`: true,
-		`{"conversation_id":""}`:       true,
-		`{"conversation_id":null}`:     true,
-		`{"query":"hi"}`:               true,
-		`"plain text"`:                 true,
-		`{"conversation_id":"conv-1"}`: false,
-		`{"conversation_id":7}`:        false,
+		`{"conversation_id":""}`:                                     true,
+		`{"conversation_id":null}`:                                   true,
+		`{"query":"hi"}`:                                             true,
+		`"plain text"`:                                               true,
+		`{"conversation_id":"conv-1"}`:                               false,
+		`{"conversation_id":7}`:                                      false,
 		`{"conversation_id":"urn:uuid:6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"}`: false,
 	} {
 		if got := validPayloadConversationID(json.RawMessage(payload)); got != want {
