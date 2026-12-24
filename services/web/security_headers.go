@@ -8,7 +8,8 @@ import (
 // contentSecurityPolicy keeps scripts, styles, frames and requests to the
 // service's own origin. The templates still use inline scripts, handlers and
 // styles, hence 'unsafe-inline'. Images may come from any https host because
-// member-written markdown can embed them.
+// member-written markdown can embed them, and from blob: URLs for the preview
+// of an image attached in the concierge.
 var contentSecurityPolicy = securityPolicy("")
 
 // helpSecurityPolicy also admits the CDN the Help site loads docsify from.
@@ -18,7 +19,7 @@ func securityPolicy(assets string) string {
 	return "default-src 'self'; " +
 		"script-src 'self' 'unsafe-inline'" + assets + "; " +
 		"style-src 'self' 'unsafe-inline'" + assets + "; " +
-		"img-src 'self' data: https:; " +
+		"img-src 'self' data: blob: https:; " +
 		"font-src 'self' data:" + assets + "; " +
 		"connect-src 'self'" + assets + "; " +
 		"object-src 'none'; " +
