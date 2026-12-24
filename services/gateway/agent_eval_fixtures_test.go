@@ -48,7 +48,7 @@ func TestDiskAgentEvalFixtures_Load(t *testing.T) {
 
 	t.Run("plugin-seeded home wins", func(t *testing.T) {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, ".agents", "plugins", "starter", "agents", "helper.evals.json"), valid)
+		writeFile(t, filepath.Join(root, contentAgentEvalDir, "helper.evals.json"), valid)
 		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
 		if _, home, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok || home != "plugin" {
 			t.Fatalf("Load = (home %q, ok %v), want plugin, true", home, ok)
@@ -65,7 +65,7 @@ func TestDiskAgentEvalFixtures_Load(t *testing.T) {
 
 	t.Run("an invalid plugin fixture falls through to the in-repo one", func(t *testing.T) {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, ".agents", "plugins", "starter", "agents", "helper.evals.json"), []byte(`{"not":"an evals doc"`))
+		writeFile(t, filepath.Join(root, contentAgentEvalDir, "helper.evals.json"), []byte(`{"not":"an evals doc"`))
 		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
 		if _, home, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok || home != "in-repo" {
 			t.Fatalf("Load = (home %q, ok %v), want in-repo, true", home, ok)
@@ -157,10 +157,13 @@ func TestCheckAgentEvalsRepoRoot(t *testing.T) {
 	if err := checkAgentEvalsRepoRoot(inRepo); err != nil {
 		t.Errorf("in-repo home present: got %v, want nil", err)
 	}
-	plugin := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(plugin, ".agents", "plugins", "starter", "agents"), 0o755); err != nil {
-		t.Fatal(err)
+	noFixtures := t.TempDir()
+	writeFile(t, filepath.Join(noFixtures, contentAgentEvalDir, "helper.md"), []byte("an agent with no evals"))
+	if err := checkAgentEvalsRepoRoot(noFixtures); err == nil {
+		t.Error("agents but no fixtures: got nil, want an error")
 	}
+	plugin := t.TempDir()
+	writeFile(t, filepath.Join(plugin, contentAgentEvalDir, "helper.evals.json"), []byte(`{}`))
 	if err := checkAgentEvalsRepoRoot(plugin); err != nil {
 		t.Errorf("plugin home present: got %v, want nil", err)
 	}

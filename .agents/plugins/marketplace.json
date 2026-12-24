@@ -23,36 +23,6 @@
       "policy": {
         "installation": "AVAILABLE"
       }
-    },
-    {
-      "name": "collective-partner",
-      "source": {
-        "source": "local",
-        "path": "./.agents/plugins/collective-partner"
-      },
-      "policy": {
-        "installation": "AVAILABLE"
-      }
-    },
-    {
-      "name": "collective-foundations",
-      "source": {
-        "source": "local",
-        "path": "./.agents/plugins/collective-foundations"
-      },
-      "policy": {
-        "installation": "AVAILABLE"
-      }
-    },
-    {
-      "name": "collective-starter",
-      "source": {
-        "source": "local",
-        "path": "./.agents/plugins/collective-starter"
-      },
-      "policy": {
-        "installation": "AVAILABLE"
-      }
     }
   ]
 }

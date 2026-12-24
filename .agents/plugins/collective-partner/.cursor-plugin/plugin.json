@@ -1,8 +1,0 @@
-{
-  "name": "collective-partner",
-  "description": "Claude Code plugin for Partners *using* Collective (vs developers building it). Wraps the engagement-level spectrum (ask-a-question, create-review, create-consultancy) and workspace setup (setup-agents, setup-skills, audit-setup) as sub-agents that walk Partners through the underlying `collective` CLI calls. Pairs with the partner-essentials skill.",
-  "author": {
-    "name": "eyelock",
-    "url": "https://github.com/eyelock"
-  }
-}

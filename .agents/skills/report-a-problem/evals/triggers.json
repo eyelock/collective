@@ -1,0 +1,21 @@
+{
+  "skill_name": "report-a-problem",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "a page in Collective keeps throwing an error when I click save, where do I report this?" },
+    { "split": "train", "should_trigger": true,  "query": "the tutorial I'm following just doesn't work \u2014 the button does nothing and I'm stuck" },
+    { "split": "validation", "should_trigger": true,  "query": "where do I send feedback about Collective?" },
+    { "split": "train", "should_trigger": true,  "query": "another partner's agent gave me a flat-out wrong answer \u2014 what should I do about it?" },
+    { "split": "train", "should_trigger": true,  "query": "i think something's broken but i'm not sure if it's me or a bug" },
+    { "split": "validation", "should_trigger": true,  "query": "I can see another member's private messages \u2014 that can't be right" },
+    { "split": "train", "should_trigger": true,  "query": "how do I log an issue against the collective?" },
+    { "split": "train", "should_trigger": false, "query": "how do I open a review with another partner's agent?" },
+    { "split": "train", "should_trigger": false, "query": "recommend me something to listen to while I work" },
+    { "split": "validation", "should_trigger": false, "query": "my home wifi keeps dropping \u2014 can you help me fix it?" },
+    { "split": "train", "should_trigger": false, "query": "what's an ACL and how does access control work in Collective?" },
+    { "split": "train", "should_trigger": false, "query": "can you help me word an apology email to my landlord?" },
+    { "split": "validation", "should_trigger": false, "query": "I'm new here, what can I actually do?" },
+    { "split": "train", "should_trigger": false, "query": "Postgres or a spreadsheet for my side project?" },
+    { "split": "train", "should_trigger": false, "query": "I found a bug in the meter code while fixing something else in the repo, file it" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "skill_name": "agent-builder",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "I want to build a skill for my agent" },
+    { "split": "train", "should_trigger": true,  "query": "create a plugin on Collective and attach a skill to my agent" },
+    { "split": "validation", "should_trigger": true,  "query": "give my agent a persona and some expertise" },
+    { "split": "train", "should_trigger": true,  "query": "help me write the SKILL.md my collective agent will use" },
+    { "split": "train", "should_trigger": true,  "query": "how do I import a skill from a git repo and attach it to my agent?" },
+    { "split": "validation", "should_trigger": true,  "query": "draft a system prompt for my new advisory agent and back it with skills" },
+    { "split": "train", "should_trigger": false, "query": "who should be able to call my agent?" },
+    { "split": "train", "should_trigger": false, "query": "add a new ynd command to this Go repo" },
+    { "split": "validation", "should_trigger": false, "query": "write a skill evals file for collective-infra in this repo" },
+    { "split": "train", "should_trigger": false, "query": "build me a chatbot with the Anthropic SDK" },
+    { "split": "train", "should_trigger": true,  "query": "should I put my knowledge in the agent's system prompt, or is there a better way on Collective?" }
+  ]
+}

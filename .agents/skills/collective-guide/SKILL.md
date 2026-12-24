@@ -1,6 +1,6 @@
 ---
 name: collective-guide
-description: Helps people use Collective, the platform where a trusted group shares professional expertise through AI agents with per-caller access rules. Covers asking another member's agent, the inbox and notifications, questions, reviews and consultancy, publishing an agent and controlling who can call it, the collective CLI, integrations, and which Collective plugin to install. Use when someone mentions Collective, the collective CLI, a partner's agent, engagement levels, or asks how to do something on the platform.
+description: The front door for people using Collective, the platform where a trusted group shares professional expertise through AI agents. Use it for "how do I" questions: installing and logging in to the collective CLI, pointing it at a hosted server, finding a member's agent and asking it something, publishing an agent, controlling who can call it, connecting Slack, GitHub, Jira or email, bringing your own model key, using it from MCP, sharing a skill, offboarding a member, consent and deletion, and finding the right docs page, plugin or skill. For a command cheatsheet on routine tasks use collective-user. Not for developing Collective's own code, releases or LLM model catalogue: that is collective-dev.
 ---
 
 # Use Collective
@@ -50,16 +50,26 @@ as raw Markdown.
 
 For a person, give the browser form: `https://eyelock.github.io/collective/#/guides/access-control`.
 
-## Deeper help in other plugins
+## Deeper help from the other skills
 
-The same marketplace (`eyelock-collective`) has plugins that go further. If one is
-installed, use it for its job instead of working the steps out here.
+The `collective-guide` plugin carries more than this skill. Hand a job to the one
+that owns it instead of working the steps out here. Someone who picked only this
+skill does not have them: use the table above.
 
-| Plugin | What it adds |
+| Job | Skill |
 |---|---|
-| `collective-partner` | Sub-agents that walk through asking, answering, reviews, consultancy and workspace setup, with day-to-day, configuration, agent-building and problem-reporting skills |
-| `collective-foundations` | The `collective-concepts` skill: the platform's model and why it works that way |
-| `collective-starter` | Starter agents and the skills they compose, to try or to copy |
+| Day-to-day CLI commands and their web equivalents | `collective-user` |
+| A primer for a new Partner | `partner-essentials` |
+| A tour, tutorial by tutorial | `collective-explorer` |
+| Deciding how to set up a workspace, agents and access | `collective-configuration` |
+| Writing skills and a persona for an agent | `agent-builder` |
+| Why the platform works the way it does | `collective-concepts` |
+| Reporting a fault or giving feedback | `report-a-problem` |
+
+Sub-agents walk through asking, answering, reviews, consultancy and workspace
+setup (`ask-a-question`, `answer-a-question`, `create-review`,
+`create-consultancy`, `audit-setup`, `setup-agents`, `setup-skills`). Starter
+agents and the `collectives-*` skills are there to try or to copy.
 
 ## Known traps
 

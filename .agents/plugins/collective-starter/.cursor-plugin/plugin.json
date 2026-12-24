@@ -1,8 +1,0 @@
-{
-  "name": "collective-starter",
-  "description": "the collective's starter agents + the skills they compose: a checkout-able Claude Code harness, and the seed for a collective's owned workspace.",
-  "author": {
-    "name": "eyelock",
-    "url": "https://github.com/eyelock"
-  }
-}

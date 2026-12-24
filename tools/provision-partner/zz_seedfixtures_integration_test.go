@@ -47,15 +47,11 @@ func TestSeedFixturesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
 	}
-	srcSkills, err := parsePluginSkills(filepath.Join(repoRoot, ".agents/plugins/collective-starter/skills"))
+	srcSkills, _, err := loadStarterContent(filepath.Join(repoRoot, ".agents"))
 	if err != nil {
-		t.Fatalf("parse starter skills: %v", err)
+		t.Fatalf("load starter content: %v", err)
 	}
-	concept, err := parseSkillDir(filepath.Join(repoRoot, ".agents/plugins/collective-foundations/skills/collective-concepts"))
-	if err != nil {
-		t.Fatalf("parse collective-concepts: %v", err)
-	}
-	for _, src := range append(srcSkills, concept) {
+	for _, src := range srcSkills {
 		var ct, iv []byte
 		if err := st.pool.QueryRow(ctx,
 			`SELECT body_encrypted, body_iv FROM skills WHERE workspace_id=$1 AND name=$2`,

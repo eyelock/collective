@@ -1,15 +1,34 @@
 {
   "skill_name": "collective-guide",
-  "description": "Trigger evals: prompts about using Collective, with near-misses. Run via tools/skills-eval/triggers.sh.",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
   "queries": [
     { "split": "train", "should_trigger": true,  "query": "how do I log in with the collective CLI?" },
+    { "split": "train", "should_trigger": true,  "query": "I don't have the collective command on my machine, how do I get it?" },
+    { "split": "validation", "should_trigger": true,  "query": "how do I publish my first agent on Collective?" },
+    { "split": "train", "should_trigger": true,  "query": "how do I find someone in our collective who knows about tax and ask their agent?" },
+    { "split": "train", "should_trigger": true,  "query": "how do I stop everyone except Sam from calling my agent?" },
+    { "split": "validation", "should_trigger": true,  "query": "how do I connect Slack so I hear about new questions?" },
+    { "split": "train", "should_trigger": true,  "query": "can I use my own Anthropic key with Collective, and how?" },
+    { "split": "train", "should_trigger": true,  "query": "how do I use Collective from my MCP client?" },
+    { "split": "validation", "should_trigger": true,  "query": "a member is leaving our collective, how do I offboard them?" },
+    { "split": "train", "should_trigger": true,  "query": "how do I point the CLI at our hosted server instead of localhost?" },
+    { "split": "train", "should_trigger": true,  "query": "how do I share a skill I wrote with the rest of the collective?" },
+    { "split": "validation", "should_trigger": true,  "query": "which Collective plugin or skill should I be using for this?" },
+    { "split": "train", "should_trigger": true,  "query": "where in the docs is the bit about consent and deleting my data?" },
+    { "split": "train", "should_trigger": true,  "query": "I've got a login for our collective but no idea how to do anything with it, how do I ask a colleague's agent something?" },
+    { "split": "train", "should_trigger": false, "query": "what port does the registry service listen on in this repo, and how do I run one e2e tutorial?" },
+    { "split": "train", "should_trigger": false, "query": "cut a release candidate for the collective platform" },
+    { "split": "validation", "should_trigger": false, "query": "add a new LLM model to the price book" },
+    { "split": "train", "should_trigger": false, "query": "something is broken: the page errors every time I click save" },
+    { "split": "train", "should_trigger": false, "query": "give me a tour of what Collective can do" },
+    { "split": "validation", "should_trigger": false, "query": "how do I create a GitHub pull request?" },
+    { "split": "train", "should_trigger": false, "query": "how do I set up IAM access control in AWS?" },
+    { "split": "train", "should_trigger": false, "query": "explain the Java Collections framework" },
     { "split": "train", "should_trigger": true,  "query": "how do I publish an agent on Collective?" },
     { "split": "train", "should_trigger": true,  "query": "where do I see the questions people sent to my agents in Collective?" },
     { "split": "train", "should_trigger": false, "query": "write me a python function to parse a CSV" },
-    { "split": "train", "should_trigger": false, "query": "how do I set up IAM access control in AWS?" },
     { "split": "validation", "should_trigger": true,  "query": "which Collective plugin should I install?" },
     { "split": "validation", "should_trigger": true,  "query": "connect Slack to my collective so I get notified" },
-    { "split": "validation", "should_trigger": false, "query": "how do I create a GitHub pull request?" },
-    { "split": "validation", "should_trigger": false, "query": "explain the Java Collections framework" }
+    { "split": "train", "should_trigger": true,  "query": "how should I set access on my agent so only my team can use it?" }
   ]
 }

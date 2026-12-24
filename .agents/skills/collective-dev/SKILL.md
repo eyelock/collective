@@ -139,7 +139,7 @@ approval is what flips `owner_scope='collective'`/`is_template=true`.
   (e.g. the Schedule spine's `schedule_grant`) is structurally impossible on
   the collective-owned template row — each partner must set it explicitly on
   their own copy after seeding.
-- **`.agents/plugins/collective-starter/agents/*.md` is a different thing
+- **The starter agents in `.agents/agents/` are a different thing
   entirely** — Claude Code dev personas, not in-product template agents.
 
 **Before creating or promoting a template agent, read
