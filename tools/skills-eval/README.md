@@ -1,11 +1,11 @@
 # Skill evals
 
-Eval-driven iteration for **both** skill trees — the dev harness under `.agents/skills/` and the
-partner plugin under `skills/` — following
+Eval-driven iteration for **every** skill tree: the dev harness under `.agents/skills/` and the
+plugins under `.agents/plugins/`, following
 [agentskills.io/skill-creation/evaluating-skills](https://agentskills.io/skill-creation/evaluating-skills).
 
 Each skill owns its test cases in `<skill-dir>/evals/evals.json`. This directory holds the runner,
-which discovers suites across both trees.
+which discovers suites across all of them.
 
 ## Why
 

@@ -1,0 +1,15 @@
+{
+  "skill_name": "collective-guide",
+  "description": "Trigger evals: prompts about using Collective, with near-misses. Run via tools/skills-eval/triggers.sh.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "how do I log in with the collective CLI?" },
+    { "split": "train", "should_trigger": true,  "query": "how do I publish an agent on Collective?" },
+    { "split": "train", "should_trigger": true,  "query": "where do I see the questions people sent to my agents in Collective?" },
+    { "split": "train", "should_trigger": false, "query": "write me a python function to parse a CSV" },
+    { "split": "train", "should_trigger": false, "query": "how do I set up IAM access control in AWS?" },
+    { "split": "validation", "should_trigger": true,  "query": "which Collective plugin should I install?" },
+    { "split": "validation", "should_trigger": true,  "query": "connect Slack to my collective so I get notified" },
+    { "split": "validation", "should_trigger": false, "query": "how do I create a GitHub pull request?" },
+    { "split": "validation", "should_trigger": false, "query": "explain the Java Collections framework" }
+  ]
+}

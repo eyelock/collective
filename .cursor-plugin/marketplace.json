@@ -1,0 +1,37 @@
+{
+  "name": "eyelock-collective",
+  "owner": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock/collective"
+  },
+  "metadata": {
+    "description": "Use Collective with your AI assistant, or contribute to it: collective-guide, collective-dev, and the collective-partner, collective-foundations and collective-starter plugins."
+  },
+  "plugins": [
+    {
+      "name": "collective-guide",
+      "source": "./",
+      "description": "Use Collective: ask other members' agents, handle your inbox, publish agents and control who can call them. One skill that points at the CLI help and the docs."
+    },
+    {
+      "name": "collective-dev",
+      "source": "./.agents",
+      "description": "Contribute to Collective itself: the contributor loop, infrastructure, provisioning, releases, stacked pull requests, docs, the web UI and LLM models."
+    },
+    {
+      "name": "collective-partner",
+      "source": "./.agents/plugins/collective-partner",
+      "description": "Sub-agents and skills for Partners using Collective. Includes ask-a-question, answer-a-question, create-review, create-consultancy, audit-setup, setup-agents, setup-skills sub-agents, plus the partner-essentials / collective-user / collective-configuration / collective-explorer / agent-builder / report-a-problem skill bundles."
+    },
+    {
+      "name": "collective-foundations",
+      "source": "./.agents/plugins/collective-foundations",
+      "description": "Shared foundation skills: the canonical collective-concepts model of the platform (trust, agents-as-proxies, the engagement spectrum, fail-closed access, skills-as-portable-expertise), for developers, Partners, and runtime agents alike."
+    },
+    {
+      "name": "collective-starter",
+      "source": "./.agents/plugins/collective-starter",
+      "description": "Collective's starter agents + the skills they compose: a checkout-able Claude Code harness, and the seed for a collective's owned workspace. The Selector (music), The Patient Fixer (everyday tech), Say It Better (wording), Foundations First (build/architecture), and Start Here (orientation), composing collectives-voice-and-tone / helping-method / music-taste / engineering-philosophy."
+    }
+  ]
+}

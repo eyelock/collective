@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Validate every Claude harness artifact in this repo — all skill/agent trees —
-# against the agentskills.io spec and the repo's reality. One gate, four trees:
+# against the agentskills.io spec and the repo's reality. One gate, four trees, plus the marketplace indexes:
 #
-#   • dev harness        — .agents/skills + .agents/agents (developers of the platform)
-#   • partner plugin     — skills/ + agents/ (the collective-partner plugin end users install)
-#   • foundations plugin — plugins/collective-foundations/skills (the shared collective-concepts model)
-#   • starter plugin     — plugins/collective-starter (collectives's user-facing starter agents + skills;
+#   • dev harness        : .agents/skills + .agents/agents (developers of the platform)
+#   • partner plugin     : .agents/plugins/collective-partner (what end users install)
+#   • foundations plugin : .agents/plugins/collective-foundations/skills (the shared collective-concepts model)
+#   • starter plugin     : .agents/plugins/collective-starter (collectives's user-facing starter agents + skills;
 #                          installable from the marketplace, and the seed for a collective workspace)
 #
 # Checks (per tree; some are tree-specific — see TREES below):
@@ -23,7 +23,7 @@
 #      against the schema once it's merged (ADR-0148 §4).
 #   4. Manifest (plugin trees only) — every skill/agent in plugin.json + marketplace.json
 #      exists, and every present skill/agent is registered (no orphans). (ENH #318)
-#   5. CLI drift (partner tree only) — every `collective …` command written in a
+#   5. CLI drift (partner tree and the collective-guide skill): every `collective …` command written in a
 #      skill/agent maps to a live verb in clients/cli + isn't a known-removed pattern.
 #      The partner artifacts are CLI-command-heavy; this is their regression guard (#318).
 #   6. Agent-eval fixture shape (ADR-0177, #501) — every <name>.evals.json across
@@ -32,6 +32,9 @@
 #      the same case shape (unique non-zero int id, a prompt, >=1 assertion/check)
 #      the agent-eval engine enforces — not a tree-scoped check, both homes span
 #      trees this gate already covers plus in-repo-only fixtures.
+#   7. Marketplaces: the four vendor indexes agree on the marketplace name and on
+#      plugin names and sources; each source has a manifest with the same plugin
+#      name; the Claude and Cursor manifests of a plugin agree.
 #
 # Legitimately-absent paths (runtime-generated, gitignored, deliberately retired)
 # go in IGNORE_PATHS — keep it short and commented so it can't hide real rot.
@@ -61,6 +64,7 @@ TREES = [
         "agents": ".agents/agents",
         "manifest": None,         # not a packaged plugin
         "cli_drift": False,       # references build tooling/prose, not the `collective` CLI surface
+        "cli_drift_skills": ["collective-guide"],   # the user-facing skill does name CLI verbs
     },
     {
         "label": "partner plugin",
@@ -97,7 +101,7 @@ IGNORE_PATHS = {
 REPO_PREFIXES = (
     "services/", "adapters/", "clients/", "domain/", "libs/", "policy/",
     "tools/", "tests/", "infra/", "docs/", "cmd/",
-    ".github/", ".agents/", ".claude/", ".claude-plugin/",
+    ".github/", ".agents/", ".claude/", ".claude-plugin/", ".cursor-plugin/",
 )
 ROOT_FILES = {
     "docker-compose.yml", "Makefile", "go.work", "go.work.sum",
@@ -311,11 +315,69 @@ def cli_drift(files):
                     err(f"{rel}:{ln}: removed CLI pattern `{pat.strip()}` in: {text.strip()}")
 
 
+def load_json(rel):
+    try:
+        with open(os.path.join(repo_root, rel), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        err(f"{rel}: missing or invalid JSON ({e})")
+        return None
+
+
+MARKETPLACES = [
+    ".claude-plugin/marketplace.json",
+    ".cursor-plugin/marketplace.json",
+    ".github/plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",   # Codex: source is {source, path}
+]
+
+
+def check_marketplaces():
+    listed = {}
+    for rel in MARKETPLACES:
+        data = load_json(rel)
+        if data is None:
+            continue
+        plugins = []
+        for p in data.get("plugins", []):
+            src = p.get("source")
+            if isinstance(src, dict):
+                src = src.get("path")
+            plugins.append((p.get("name"), src))
+        listed[rel] = (data.get("name"), plugins)
+    reference = listed.get(MARKETPLACES[0])
+    if reference is None:
+        return
+    for rel, got in listed.items():
+        if got != reference:
+            err(f"{rel}: marketplace name, plugin names or sources differ from {MARKETPLACES[0]}")
+    for name, src in reference[1]:
+        if not name or not src:
+            err(f"{MARKETPLACES[0]}: a plugin has no name or source"); continue
+        rels = [os.path.normpath(os.path.join(src, d, "plugin.json"))
+                for d in (".claude-plugin", ".cursor-plugin")]
+        claude, cursor = (load_json(r) for r in rels)
+        if claude is None or cursor is None:
+            continue
+        for r, man in zip(rels, (claude, cursor)):
+            if man.get("name") != name:
+                err(f"{r}: name `{man.get('name')}` != marketplace entry `{name}`")
+        # Product plugins list skills and agents for Claude Code only; Cursor
+        # finds them in their folders. Everything the two share must match.
+        for key in sorted(set(claude) & set(cursor)):
+            if claude[key] != cursor[key]:
+                err(f"{rels[1]}: `{key}` differs from {rels[0]}")
+        for p in claude.get("skills", []) + claude.get("agents", []):
+            if not os.path.exists(os.path.join(repo_root, src, p)):
+                err(f"{rels[0]}: references missing path `{p}`")
+
+
 # --- walk every tree ---------------------------------------------------------
 for tree in TREES:
     skills_dir = os.path.join(repo_root, tree["skills"])
     agents_dir = os.path.join(repo_root, tree["agents"])
     drift_files, present_skills, present_agents = [], [], []
+    user_drift_files = []
 
     if os.path.isdir(skills_dir):
         for entry in sorted(os.listdir(skills_dir)):
@@ -334,6 +396,8 @@ for tree in TREES:
                         fp = os.path.join(root, fn)
                         check_paths(fp)
                         drift_files.append(fp)
+                        if entry in tree.get("cli_drift_skills", []):
+                            user_drift_files.append(fp)
 
     if os.path.isdir(agents_dir):
         for fn in sorted(os.listdir(agents_dir)):
@@ -349,6 +413,10 @@ for tree in TREES:
         check_manifest(tree, present_skills, present_agents)
     if tree.get("cli_drift"):
         cli_drift(drift_files)
+    elif user_drift_files:
+        cli_drift(user_drift_files)
+
+check_marketplaces()
 
 
 # --- Agent behavioural eval fixtures (ADR-0177, #501) ------------------------
@@ -401,5 +469,5 @@ if errors:
         print("  ✗ " + e)
     sys.exit(1)
 
-print("skills-check OK — all trees: frontmatter, paths, evals, manifest, CLI verbs, and agent-eval fixtures all valid")
+print("skills-check OK, all trees: frontmatter, paths, evals, manifest, CLI verbs, agent-eval fixtures and marketplaces all valid")
 PYEOF

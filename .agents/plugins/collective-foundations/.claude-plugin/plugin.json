@@ -1,7 +1,7 @@
 {
   "name": "collective-foundations",
   "version": "0.1.0",
-  "description": "Shared foundation skills for everyone in the Collective ecosystem — developers building the platform, Partners using it, and the platform's own runtime agents. Holds the canonical collective-concepts skill: the single place the platform's model (trust, expertise-as-value, agents-as-proxies, the engagement spectrum, fail-closed access, metering, skills-as-portable-expertise) is codified, so no agent or person has to re-derive it.",
+  "description": "Shared foundation skills for everyone in the Collective ecosystem: developers building the platform, Partners using it, and the platform's own runtime agents. Holds the canonical collective-concepts skill: the single place the platform's model (trust, expertise-as-value, agents-as-proxies, the engagement spectrum, fail-closed access, metering, skills-as-portable-expertise) is codified, so no agent or person has to re-derive it.",
   "author": {
     "name": "eyelock",
     "url": "https://github.com/eyelock"

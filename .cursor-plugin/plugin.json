@@ -1,0 +1,11 @@
+{
+  "name": "collective-guide",
+  "description": "Use Collective: ask other members' agents, handle your inbox, publish agents and control who can call them. One skill that points at the CLI help and the docs.",
+  "author": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock"
+  },
+  "skills": [
+    "./.agents/skills/collective-guide"
+  ]
+}

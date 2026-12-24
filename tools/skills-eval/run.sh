@@ -71,9 +71,8 @@ def confirm_spend(n_calls):
 
 
 repo_root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"]).decode().strip()
-# Four skill trees: the dev harness (.agents/skills), the partner plugin (skills/),
-# the shared foundations plugin (plugins/collective-foundations/skills), and the
-# user-facing starter plugin (plugins/collective-starter/skills).
+# Four skill trees: the dev harness (.agents/skills) and, under .agents/plugins/,
+# the partner, shared foundations and user-facing starter plugins.
 SKILL_ROOTS = [os.path.join(repo_root, ".agents", "skills"),
                os.path.join(repo_root, ".agents", "plugins", "collective-partner", "skills"),
                os.path.join(repo_root, ".agents", "plugins", "collective-foundations", "skills"),
