@@ -62,13 +62,13 @@ Fetch one agent by ID.
 
 ### `my_context`
 
-The authenticated Partner's own projects, tasks, reviews and consultancies.
+The authenticated Partner's projects, the tasks they can see, their open reviews and their accepted consultancies. Tasks are not limited to the Partner's own: they include, for example, other people's tasks in projects the Partner can read.
 
 ```json
 { "name": "my_context", "arguments": { "area": "tasks" } }
 ```
 
-`area` is optional: `projects`, `tasks`, `reviews` or `consultancies`. Without it the result is counts only (`projects`, `tasks_open`, `reviews_open`, `consultancies_active`). With it the result lists that one area. The HTTP adapter caches the result per Partner for the Partner's context cache TTL; the stdio adapter does not cache.
+`area` is optional: `projects`, `tasks`, `reviews` or `consultancies`. Without it the result is counts only (`projects`, `tasks_open`, `reviews_open`, `consultancies_active`). With it the result lists that one area. The task, review and consultancy counts and lists cover at most the first 50 of each; the task list includes done tasks, which `tasks_open` leaves out. The HTTP adapter caches the result per Partner for the Partner's context cache TTL; the stdio adapter does not cache.
 
 ### `my_usage`
 
@@ -214,6 +214,8 @@ Mark one notification as seen. Omit `notification_id` to mark all unseen at once
 
 A token lasts 5 minutes, works once, and only for the Partner who made the proposal. It is held in the adapter process, so restarting the adapter loses it. An expired or used token returns an error; propose again. A rejected proposal returns `{ "error": "…" }` with `isError: true`.
 
+A confirm that the platform refuses is different: its error body comes back as an ordinary result, **without** `isError`, so read the body to find out whether the change happened. The token is spent either way, so propose again.
+
 The web chat shows the diff as a card with Confirm and Discard actions. Another MCP client should show the `diff` to the Partner, then call the same tool again with the token.
 
 ### `update_my_profile`
@@ -266,7 +268,7 @@ Open a review with an agent, or record a consultancy intent. Does nothing until 
 | `text` (opening message) | required | — |
 | `use_case` | — | required |
 | `expected_value` | — | optional |
-| `source_kind`, `source_id` | optional, both or neither (continues from an earlier item, for example `source_kind: "ask"`) | — |
+| `source_kind`, `source_id` | optional, both or neither: continues from an earlier ask. `source_kind` must be `ask` and `source_id` that ask's interaction id (a UUID). Both are checked only on confirm | — |
 
 A consultancy intent is a signal only: no agent is invoked and nothing is billed. When the agent belongs to another Partner, the diff names its owner.
 
@@ -280,7 +282,7 @@ Bring a rolodex card into the caller's workspace, or change a member's role. Doe
 { "name": "invite_or_assign_role", "arguments": { "confirm_token": "<token>" } }
 ```
 
-`action` is `invite` or `assign_role`. `invite` takes `card_name` and adds that person as an Associate. `assign_role` takes `username` (an existing member) and `role_slug`; the only role it grants is `workspace.co_admin`.
+`action` is `invite` or `assign_role`. `invite` takes `card_name` and creates an invitation for that card; it does not add the person. The confirm response carries a one-time `token` for the activation link, returned only this once, so keep it. The person becomes an Associate when they accept the invitation. The card must be active and have a valid contact email, and both are checked only on confirm. `assign_role` takes `username` (an existing member) and `role_slug`; the only role it grants is `workspace.co_admin`.
 
 ### `grant_agent_acl`
 
