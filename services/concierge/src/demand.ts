@@ -50,12 +50,14 @@ export function detectProbeGap(
 // detectDiscoverGap returns a signal when a text discovery matched no agents.
 // This is the weaker signal (a keyword miss isn't always a true gap), but it's
 // cheap and additive; reports (FR24) can weight it below probe-all-declined.
+// record is false for a chat search, whose miss is not reported.
 export function detectDiscoverGap(
   query: string,
   resultCount: number,
+  record = true,
 ): DemandSignal | null {
   const q = query.trim();
-  if (!q) return null;
+  if (!record || !q) return null;
   if (resultCount > 0) return null;
   return { query_text: q, signal_type: "discover-empty", candidate_count: 0 };
 }

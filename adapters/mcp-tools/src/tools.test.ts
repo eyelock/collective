@@ -216,6 +216,17 @@ describe("discover", () => {
     expect(url).toContain("q=joke");
   });
 
+  it("forwards record_demand=false", async () => {
+    stubFetch({ results: [] });
+    const { client } = await setup();
+    await client.callTool({
+      name: "discover",
+      arguments: { q: "joke", record_demand: false },
+    });
+    const [url] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
+    expect(url).toContain("record_demand=false");
+  });
+
   it("forwards Bearer token", async () => {
     stubFetch({});
     const { client } = await setup();

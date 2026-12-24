@@ -8,17 +8,19 @@ The automated twin is [`tests/e2e/40-concierge-tool-use.sh`](https://github.com/
 
 **Before (ADR-0058):** The web folded the conversation history into a flat prompt string and called `POST /v1/concierge/broker {concierge-agent-id}`. The concierge agent received a monologue, guessed an answer, and replied. There was no way to fetch live data mid-turn.
 
-**After (ADR-0061):** The web sends the conversation history to `POST /v1/concierge/chat`. The concierge runs Claude with five tools — `discover`, `list_members`, `probe`, `broker`, `ask` — and lets the model decide what to call. Only the data Claude actually needs is fetched.
+**After (ADR-0061):** The web sends the conversation history to `POST /v1/concierge/chat`. The concierge runs a tool-use loop over an explicit list of platform tools and lets the model decide what to call. Only the data the model actually needs is fetched.
 
-## The five tools
+## The tools
 
-| Tool | What it calls | When Claude uses it |
-|---|---|---|
-| `discover` | `GET /v1/concierge/discover?q=` | Partner asks what the collective can do |
-| `list_members` | `GET /v1/members` | Partner asks who's here or who's available |
-| `probe` | `POST /v1/concierge/probe` | Candidates found — confirm which can actually handle the request |
-| `broker` | `POST /v1/concierge/broker` (assistant) | Probe confirmed — dispatch to the chosen agent |
-| `ask` | `POST /v1/concierge/broker` (question) | Partner wants to send an async question to a Partner via their agent |
+| Tools | What the loop does |
+|---|---|
+| `discover`, `list_members`, `get_agent`, `inbox`, `read_question`, `notifications`, `usage` and the `my_*` reads | Runs them straight away |
+| `interact`, `ask`, `answer`, `mark_seen` | Shows a card with the recipient and the exact text; runs the call only when you confirm it |
+| The propose tools (`update_my_profile`, `set_workspace_defaults` and the others) | Shows the change as a card; only you can confirm or discard it |
+
+A card means the response carries `result.diff_card` in place of `result.reply`. See ADR-0171.
+
+A confirm token is good once. If the platform does not accept a confirmed action, the thread shows why and the card reads *Not completed*. A hand-off that needs the agent owner's approval is reported as waiting for it. A discarded request is left out of the next turn.
 
 ## Setup
 
@@ -142,11 +144,11 @@ Concierge drawer with a question and its reply.
 
 When the drawer has no specific target (front door mode), `handleConciergeAsk` serialises the session thread into the messages array and calls `POST /v1/concierge/chat`. When Discover points the drawer at a specific agent, the handler keeps using `POST /v1/concierge/broker` directly — the targeted-agent flow is unchanged (ADR-0058 §1).
 
-The response shape (`{ "result": { "reply": "..." } }`) is identical to the broker response, so `parseConciergeReply` in the web handler works without modification.
+A reply has the shape `{ "result": { "reply": "..." } }`, identical to the broker response, so `parseConciergeReply` in the web handler reads both.
 
 ## Invariants
 
 - The concierge owns no database connection (ADR-0034). Every tool call goes through an existing HTTP service endpoint.
 - RBAC and JWT forwarding happen in those endpoint handlers — the tool layer just passes the token through.
-- Demand-signal emission (`detect_probe_gap`, `detect_discover_gap`) still fires inside `POST /v1/concierge/probe` and `GET /v1/concierge/discover` — the tool loop triggers it automatically.
+- Demand-signal emission (`detect_probe_gap`, `detect_discover_gap`) still fires inside `POST /v1/concierge/probe` and `GET /v1/concierge/discover` — a chat search passes `record_demand=false`, so its misses are not recorded.
 - The seeded concierge agent (`…0004`) is kept for TermQ/CLI callers. The web front door no longer talks to it.

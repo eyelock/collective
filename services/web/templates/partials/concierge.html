@@ -143,11 +143,20 @@
         {{with .DiffCard}}
         <div class="col-concierge-bubble col-concierge-confirm">
           <p><strong>{{.Title}}</strong></p>
-          {{template "diff_view" .}}
+          {{if .Recipient}}
+            <p>To: <strong>{{.Recipient}}</strong></p>
+            <dl>
+              {{range .Exact}}<dt>{{.Name}}</dt><dd class="col-turn-body">{{.Value}}</dd>{{end}}
+            </dl>
+          {{else}}
+            {{template "diff_view" .}}
+          {{end}}
           {{if eq .Decided "discarded"}}
             <p class="col-concierge-confirm-decided">Discarded.</p>
           {{else if eq .Decided "confirmed"}}
             <p class="col-concierge-confirm-decided">Confirmed.</p>
+          {{else if or (eq .Decided "failed") (eq .Decided "refused")}}
+            <p class="col-concierge-confirm-decided">Not completed.</p>
           {{else}}
             <div class="col-concierge-confirm-actions">
               <button type="button" class="btn-sm" hx-post="/concierge/tool-confirm"

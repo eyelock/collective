@@ -23,7 +23,6 @@ import { CallerRefused, resolveLLMConfig } from "./llm_config.js";
 import {
   runChatLoop,
   defaultMcpClientFactory,
-  defaultConfirmationChecker,
   ASK_KEYS,
   type ChatTurn,
   type ChatImage,
@@ -46,6 +45,7 @@ import { registerNotificationPrefsRoutes } from "./routes_notification_prefs.js"
 import { registerInviteOrAssignRoleRoutes } from "./routes_invite_or_assign_role.js";
 import { registerGrantAgentAclRoutes } from "./routes_grant_agent_acl.js";
 import { registerToolConfirmRoutes } from "./routes_tool_confirm.js";
+import { PendingActionStore } from "./pending_actions.js";
 import { classifyLLMError } from "./errors.js";
 import { uuidSegment } from "./upstream_path.js";
 
@@ -90,6 +90,7 @@ const JWKS_BY_ISSUER = new Map(
 );
 
 const fastify = Fastify({ logger: { level: "info" } });
+const pendingActions = new PendingActionStore();
 
 fastify.decorateRequest("partnerId", "");
 fastify.decorateRequest("collectiveSlug", "");
@@ -156,44 +157,46 @@ async function emitDemandSignal(
   }
 }
 
-fastify.get<{ Querystring: { q?: string; owner?: string } }>(
-  "/v1/concierge/discover",
-  async (req, reply) => {
-    const q = (req.query.q ?? "").trim();
-    // ADR-0127: owner narrows discovery to one Partner's agents by username, so
-    // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
-    // registry ANDs it onto the visibility filter — it can only narrow.
-    const owner = (req.query.owner ?? "").trim();
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (owner) params.set("owner", owner);
-    const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
-      headers: { Authorization: `Bearer ${req.rawToken}` },
-    });
-    if (!upstream.ok) {
-      reply.code(502);
-      return {
-        status: "error",
-        reason: `registry returned ${upstream.status}`,
-      };
-    }
-    const body = await upstream.json();
-    // ADR-0139: registry /v1/agents now returns a bare JSON array.
-    const agentList: DiscoveredAgent[] = Array.isArray(body)
-      ? (body as DiscoveredAgent[])
-      : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ??
-        []);
+fastify.get<{
+  Querystring: { q?: string; owner?: string; record_demand?: string };
+}>("/v1/concierge/discover", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  // ADR-0127: owner narrows discovery to one Partner's agents by username, so
+  // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
+  // registry ANDs it onto the visibility filter — it can only narrow.
+  const owner = (req.query.owner ?? "").trim();
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (owner) params.set("owner", owner);
+  const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
+    headers: { Authorization: `Bearer ${req.rawToken}` },
+  });
+  if (!upstream.ok) {
+    reply.code(502);
+    return {
+      status: "error",
+      reason: `registry returned ${upstream.status}`,
+    };
+  }
+  const body = await upstream.json();
+  // ADR-0139: registry /v1/agents now returns a bare JSON array.
+  const agentList: DiscoveredAgent[] = Array.isArray(body)
+    ? (body as DiscoveredAgent[])
+    : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ?? []);
 
-    // ADR-0095: templates are copy sources, not browsable agents (they render
-    // in the admin console only), and a partner-hidden copy drops from every
-    // discovery surface. Both still resolve by id — this is visibility only.
-    const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
-    const gap = detectDiscoverGap(q, results.length);
-    if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
+  // ADR-0095: templates are copy sources, not browsable agents (they render
+  // in the admin console only), and a partner-hidden copy drops from every
+  // discovery surface. Both still resolve by id — this is visibility only.
+  const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
+  const gap = detectDiscoverGap(
+    q,
+    results.length,
+    req.query.record_demand !== "false",
+  );
+  if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
 
-    return { results, caller: req.partnerId };
-  },
-);
+  return { results, caller: req.partnerId };
+});
 
 // Collective-wide unmatched-demand report (FR24). ?since=YYYY-MM-DD and ?limit=N pass through.
 fastify.get<{ Querystring: { since?: string; limit?: string } }>(
@@ -559,7 +562,6 @@ fastify.post<{ Body: ChatRequest }>(
     }
 
     const mcpFactory = defaultMcpClientFactory(COLLECTIVE_MCP_URL);
-    const checkConfirmation = defaultConfirmationChecker(GATEWAY_URL);
     const identityPrimer = await fetchIdentityPrimer(req.rawToken, req.log);
 
     try {
@@ -583,31 +585,12 @@ fastify.post<{ Body: ChatRequest }>(
             body: JSON.stringify(usage),
           }).catch((err) => req.log.warn({ err }, "llm.usage report failed"));
         },
-        checkConfirmation,
+        { store: pendingActions, partnerId: req.partnerId },
         identityPrimer,
         req.username,
       );
-      // ADR-0168: a hand-off to a discovered agent the Partner doesn't own
-      // pauses here instead of returning a reply — the web layer renders a
-      // confirm/decline card and only a Confirm dispatches the real call.
-      if ("confirmation" in outcome) {
-        return {
-          result: {
-            confirmation: {
-              confirmation_id: outcome.confirmation.confirmationId,
-              agent_name: outcome.confirmation.agentName,
-              agent_owner_username: outcome.confirmation.agentOwnerUsername,
-              teaser: outcome.confirmation.teaser,
-            },
-            ...(CONCIERGE_EVAL_TRANSCRIPT
-              ? { tool_trace: outcome.toolTrace }
-              : {}),
-          },
-        };
-      }
-      // #575: a confirm-gated propose tool (update_my_profile today) completed
-      // and returned a diff — pause here instead of returning a reply so the
-      // web layer renders a structured diff card with Confirm/Discard actions.
+      // #575: an action or a proposed change pauses here instead of returning
+      // a reply, so the web layer renders a card with Confirm/Discard.
       if ("diffCard" in outcome) {
         return {
           result: {
@@ -616,7 +599,12 @@ fastify.post<{ Body: ChatRequest }>(
               title: outcome.diffCard.title,
               fields: outcome.diffCard.fields,
               confirm_token: outcome.diffCard.confirmToken,
+              recipient: outcome.diffCard.recipient,
+              exact_text: outcome.diffCard.exactText,
             },
+            ...(CONCIERGE_EVAL_TRANSCRIPT && outcome.toolTrace
+              ? { tool_trace: outcome.toolTrace }
+              : {}),
           },
         };
       }
@@ -657,7 +645,11 @@ registerUsageRoutes(fastify, GATEWAY_URL);
 registerNotificationPrefsRoutes(fastify, REGISTRY_URL);
 registerInviteOrAssignRoleRoutes(fastify, REGISTRY_URL);
 registerGrantAgentAclRoutes(fastify, REGISTRY_URL);
-registerToolConfirmRoutes(fastify, defaultMcpClientFactory(COLLECTIVE_MCP_URL));
+registerToolConfirmRoutes(
+  fastify,
+  defaultMcpClientFactory(COLLECTIVE_MCP_URL),
+  pendingActions,
+);
 
 const start = async () => {
   try {
