@@ -1105,7 +1105,8 @@ main[data-nav-group] hgroup:has(h1) {
 }
 
 .col-main {
-  padding: 1.5rem 2rem;
+  /* The right side clears the Concierge tab. */
+  padding: 1.5rem 2.5rem 1.5rem 2rem;
 }
 
 .col-footer {
@@ -2098,6 +2099,12 @@ section h2 {
   overflow-x: auto;
   max-width: 100%;
 }
+/* Basecoat sets every table cell to nowrap, which pushes free text off the
+   card. Cells holding prose wrap. */
+.table td.col-wrap {
+  white-space: normal;
+  min-width: 14rem;
+}
 /* Tailwind utility the Basecoat tabs markup expects (not in the vendored CDN
    build, same as .overflow-x-auto). */
 .w-full {
@@ -2222,22 +2229,11 @@ section h2 {
    card's default padding since the table supplies its own cell padding) so it
    reads as a distinct panel rather than sitting bare on the page.
 
-   Column sizing uses table-layout:fixed with an explicit rem width per column
-   in the <colgroup> — EXCEPT Preview, which is left unconstrained. Per the
-   CSS2.1 fixed-table-layout algorithm, an unconstrained column absorbs 100% of
-   whatever width is left over once every constrained column has taken its
-   share — Preview is the only such column, so it gets all of it. This is what
-   makes it a real dynamic fill that grows/shrinks with the viewport, with the
-   fixed columns never being squeezed below a size that fits their real
-   content (checked against actual data: longest notification_type is
-   "skill.gold.cap_reached" at 22 chars, longest action label "Open
-   discussion →").
-
-   table-layout:auto (the earlier attempt) does NOT reliably honor a per-cell
-   max-width when deciding column widths — that's specifically a fixed-layout
-   behavior — which is why that attempt let one column balloon and squeeze
-   Preview to almost nothing. Don't drop table-layout:fixed again without
-   re-deriving this. */
+   Column sizing uses table-layout:fixed with a rem width per column in the
+   <colgroup>, except the title column, which takes what is left and holds the
+   preview under the title. A separate preview column had no room at 1280px and
+   the headings printed over each other. table-layout:auto does not honour a
+   per-cell max-width, so keep it fixed. */
 .col-notif-card > section {
   padding: 0;
 }
@@ -2250,9 +2246,6 @@ section h2 {
 }
 .col-notif-col-type {
   width: 12rem;
-}
-.col-notif-col-title {
-  width: 13rem;
 }
 .col-notif-col-from {
   width: 11rem;
@@ -2290,8 +2283,13 @@ section h2 {
 .col-notif-from {
   overflow-wrap: anywhere;
 }
-/* Preview recedes now that Title carries the headline; single line, ellipsis —
-   reliable specifically because the table is fixed-layout (see above). */
+/* Both wrap: Basecoat's nowrap on every cell would print them over the next
+   column. */
+.col-notif-table .col-notif-title,
+.col-notif-table .col-notif-from {
+  white-space: normal;
+}
+/* The preview sits under the title: single line, ellipsis. */
 .col-notif-trunc {
   overflow: hidden;
   text-overflow: ellipsis;

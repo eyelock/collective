@@ -541,7 +541,7 @@
         <td>{{.changed_at}}</td>
         <td>{{if .agent_name}}{{.agent_name}}{{else}}<small>an agent</small>{{end}}</td>
         <td>{{if .changed_by}}{{.changed_by}}{{else}}<small>—</small>{{end}}</td>
-        <td>{{if .reason}}{{.reason}}{{else}}<small>—</small>{{end}}</td>
+        <td class="col-wrap">{{if .reason}}{{.reason}}{{else}}<small>—</small>{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="4">No ACL changes recorded yet.</td></tr>

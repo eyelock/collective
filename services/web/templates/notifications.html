@@ -73,13 +73,9 @@
       <colgroup>
         <col class="col-notif-col-check">
         <col class="col-notif-col-type">
-        <col class="col-notif-col-title">
+        <col>{{/* Title and preview: no width, so table-layout:fixed gives this
+                   column whatever the others leave. */}}
         <col class="col-notif-col-from">
-        <col>{{/* Preview: no explicit width — table-layout:fixed gives every
-                   unconstrained column an equal share of whatever space is left
-                   over once the others claim theirs; this is the only such
-                   column, so it gets ALL of it. This is what makes it a real
-                   dynamic fill instead of a hardcoded cap. */}}
         <col class="col-notif-col-created">
         <col class="col-notif-col-seen">
         <col class="col-notif-col-action">
@@ -90,7 +86,6 @@
           <th>Type</th>
           <th>Title</th>
           <th>From</th>
-          <th>Preview</th>
           <th>Created</th>
           <th>Seen</th>
           <th></th>
@@ -107,7 +102,10 @@
               {{end}}
             </td>
             <td class="col-notif-nowrap"><code>{{$type}}</code></td>
-            <td class="col-notif-title">{{if index . "title"}}{{index . "title"}}{{else}}<span class="col-muted">—</span>{{end}}</td>
+            <td>
+              <div class="col-notif-title">{{if index . "title"}}{{index . "title"}}{{else}}<span class="col-muted">—</span>{{end}}</div>
+              <div class="col-notif-trunc col-muted" title="{{index . "preview"}}">{{index . "preview"}}</div>
+            </td>
             <td class="col-notif-from">
               {{if index . "actor_name"}}
                 <span class="col-avatar">{{initials (index . "actor_name")}}</span>
@@ -115,7 +113,6 @@
                 {{if index . "actor_is_agent"}}<span class="badge-secondary col-notif-agent-badge" title="Agent">{{icon "bot"}}</span>{{end}}
               {{else}}<span class="col-muted">—</span>{{end}}
             </td>
-            <td class="col-notif-trunc col-muted" title="{{index . "preview"}}">{{index . "preview"}}</td>
             <td class="col-notif-nowrap"><small title="{{index . "created_at"}}">{{relTime (index . "created_at")}}</small></td>
             <td class="col-notif-nowrap">
               {{if index . "seen_at"}}

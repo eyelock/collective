@@ -66,7 +66,7 @@
           <tr>
             <td><code>{{index . "username"}}</code></td>
             <td><span class="col-level-{{index . "level"}}">{{index . "level"}}</span></td>
-            <td><small>{{index . "reason"}}</small></td>
+            <td class="col-wrap"><small>{{index . "reason"}}</small></td>
           </tr>
         {{end}}
       </tbody>
@@ -87,8 +87,8 @@
             <tr>
               <td><small>{{index . "changed_at"}}</small></td>
               <td><code>{{index . "changed_by_username"}}</code></td>
-              <td><small>{{if index . "reason"}}{{index . "reason"}}{{else}}<em>(no reason)</em>{{end}}</small></td>
-              <td><small><code>{{acls (index . "before_snapshot")}}</code> &nbsp;→&nbsp; <code>{{acls (index . "after_snapshot")}}</code></small></td>
+              <td class="col-wrap"><small>{{if index . "reason"}}{{index . "reason"}}{{else}}<em>(no reason)</em>{{end}}</small></td>
+              <td class="col-wrap"><small><code>{{acls (index . "before_snapshot")}}</code> &nbsp;→&nbsp; <code>{{acls (index . "after_snapshot")}}</code></small></td>
             </tr>
           {{end}}
         </tbody>
