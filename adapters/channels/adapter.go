@@ -41,6 +41,7 @@ type DeliveryRequest struct {
 	RecipientName  string // for personalisation
 	CollectiveSlug string
 	DeepLink       string // URL to the subject in the web UI (built by the notifier)
+	ReplyToken     string // proves a reply by email comes from this recipient; empty if none
 }
 
 // ChannelAdapter delivers a notification over exactly one transport. Type()

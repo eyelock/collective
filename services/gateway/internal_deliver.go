@@ -47,6 +47,7 @@ type deliverRequest struct {
 	RecipientName  string `json:"recipient_name"`
 	CollectiveSlug string `json:"collective_slug"`
 	DeepLink       string `json:"deep_link"`
+	RecipientID    string `json:"recipient_id"` // the member, when the recipient is one
 }
 
 // deliverResponse returns the adapter verdict. Status is one of the
@@ -104,6 +105,16 @@ func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A member who is emailed about a thread gets the token their reply needs.
+	var replyToken string
+	if req.RecipientID != "" && req.SubjectID != "" {
+		collectiveID := claims.CollectiveID
+		if collectiveID == "" {
+			collectiveID = req.CollectiveID
+		}
+		replyToken = s.signer.ReplyToken(collectiveID, req.RecipientID, req.SubjectID)
+	}
+
 	status, derr := s.delivery.Dispatch(r.Context(), req.Adapter, creds, channels.DeliveryRequest{
 		Address:        req.Address,
 		Type:           req.Type,
@@ -112,6 +123,7 @@ func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
 		RecipientName:  req.RecipientName,
 		CollectiveSlug: req.CollectiveSlug,
 		DeepLink:       req.DeepLink,
+		ReplyToken:     replyToken,
 	})
 	resp := deliverResponse{Status: status}
 	if errors.Is(derr, outbound.ErrRefused) {

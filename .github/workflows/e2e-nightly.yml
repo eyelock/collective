@@ -132,7 +132,7 @@ jobs:
           COLLECTIVE_SIGNING_PRIVATE_KEY="$SEED$PUB" COLLECTIVE_SIGNING_PUBLIC_KEY="$PUB" COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/registry > /tmp/registry.log 2>&1 &
           DEMAND_RETENTION_SWEEP_SECONDS=5 FORUM_RETENTION_SWEEP_SECONDS=5 /tmp/logger > /tmp/logger.log 2>&1 &
           /tmp/meter    > /tmp/meter.log    2>&1 &
-          COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" EXPIRY_TICK_INTERVAL=2s NOTIFIER_POLL_INTERVAL=200ms NOTIFIER_CREDS_REFRESH_INTERVAL=10s OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/notifier > /tmp/notifier.log 2>&1 &
+          COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" EXPIRY_TICK_INTERVAL=2s NOTIFIER_POLL_INTERVAL=200ms NOTIFIER_CREDS_REFRESH_INTERVAL=10s INBOUND_DKIM_RECORDS_FILE="$PWD/infra/dev/dkim-records" OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/notifier > /tmp/notifier.log 2>&1 &
           (cd services/concierge && pnpm run dev > /tmp/concierge.log 2>&1 &)
           for i in $(seq 1 30); do
             curl -sf http://localhost:7100/v1/.well-known/jwks.json >/dev/null 2>&1 && break

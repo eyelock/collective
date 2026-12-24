@@ -144,6 +144,7 @@ cmd_up() {
   # windows and polls for ~30s — against the default tick it always times
   # out when the suite runs on this stack.
   ( cd "$ROOT/services/notifier" && OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost NOTIFIER_POLL_INTERVAL=200ms EXPIRY_TICK_INTERVAL=2s COLLECTIVE_SIGNING_KEY_PEM="$PEM" \
+      INBOUND_DKIM_RECORDS_FILE="$ROOT/infra/dev/dkim-records" \
       GATEWAY_URL=$GW REGISTRY_URL=$REG GATEWAY_PUBLIC_URL=$GW nohup "$RUN/notifier" > "$RUN/logs/notifier.log" 2>&1 & )
   ( cd "$ROOT/services/logger" && DEMAND_RETENTION_SWEEP_SECONDS=5 FORUM_RETENTION_SWEEP_SECONDS=5 \
       nohup "$RUN/logger" > "$RUN/logs/logger.log" 2>&1 & )

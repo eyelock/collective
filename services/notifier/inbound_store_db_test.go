@@ -61,29 +61,26 @@ func TestPgxInboundStoreLookupSender_DeactivatedMember(t *testing.T) {
 
 	store := pgxInboundStore{pool: pool}
 	// deactivate sets exactly the listed members as deactivated, then looks up.
-	lookup := func(deactivated ...string) (string, string, error) {
+	lookup := func(in string, deactivated ...string) (string, string, error) {
 		t.Helper()
 		exec(`UPDATE partners SET deactivated_at = CASE WHEN id = ANY($3::uuid[]) THEN now() END
 			WHERE id IN ($1, $2)`, first, second, deactivated)
-		return store.LookupSender(ctx, "email", address)
+		return store.LookupSender(ctx, "email", address, in)
 	}
 
-	for _, c := range []struct {
-		name, deactivated, wantPartner, wantCollective string
-	}{
-		{"deactivated in the first", first, second, secondID},
-		{"deactivated in the second", second, first, firstID},
-	} {
-		partner, collective, err := lookup(c.deactivated)
-		if err != nil || partner != c.wantPartner || collective != c.wantCollective {
-			t.Errorf("%s: LookupSender = (%q, %q, %v), want (%q, %q)",
-				c.name, partner, collective, err, c.wantPartner, c.wantCollective)
+	// Each collective's mailbox finds its own member for the shared address.
+	for _, c := range []struct{ collective, want string }{{firstID, first}, {secondID, second}} {
+		partner, collective, err := lookup(c.collective)
+		if err != nil || partner != c.want || collective != c.collective {
+			t.Errorf("LookupSender in %q = (%q, %q, %v), want (%q, %q)",
+				c.collective, partner, collective, err, c.want, c.collective)
 		}
 	}
-	if partner, _, err := lookup(first, second); err == nil {
-		t.Errorf("deactivated in both: LookupSender matched %q, want no match", partner)
+	// A member deactivated here is not matched, whatever they are elsewhere.
+	if partner, _, err := lookup(firstID, first); err == nil {
+		t.Errorf("deactivated: LookupSender matched %q, want no match", partner)
 	}
-	if _, _, err := lookup(); err != nil {
-		t.Errorf("reactivated: LookupSender: %v", err)
+	if partner, _, err := lookup(secondID, first); err != nil || partner != second {
+		t.Errorf("active in the other: LookupSender = (%q, %v), want %q", partner, err, second)
 	}
 }

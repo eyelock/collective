@@ -75,6 +75,7 @@ type deliverPayload struct {
 	RecipientName  string `json:"recipient_name"`
 	CollectiveSlug string `json:"collective_slug"`
 	DeepLink       string `json:"deep_link"`
+	RecipientID    string `json:"recipient_id"`
 }
 
 // dispatchDelivery asks the gateway to send one notification over one route and
@@ -144,7 +145,7 @@ func drainDeliveries(ctx context.Context, logger *slog.Logger, pool *pgxpool.Poo
 	rows, err := pool.Query(ctx, `
 		SELECT cd.id::text, dr.adapter, dr.address, COALESCE(dr.integration_id::text, ''),
 		       n.collective_id::text, n.notification_type, COALESCE(n.subject_id::text, ''), COALESCE(n.preview, ''),
-		       COALESCE(p.username, ''), col.slug
+		       COALESCE(p.username, ''), col.slug, COALESCE(p.id::text, '')
 		FROM channel_deliveries cd
 		JOIN delivery_routes dr ON dr.id  = cd.route_id
 		JOIN notifications n     ON n.id  = cd.notification_id
@@ -166,7 +167,7 @@ func drainDeliveries(ctx context.Context, logger *slog.Logger, pool *pgxpool.Poo
 		var d deliveryRow
 		if err := rows.Scan(&d.deliveryID, &d.p.Adapter, &d.p.Address, &d.p.IntegrationID,
 			&d.p.CollectiveID, &d.p.Type, &d.p.SubjectID, &d.p.Preview,
-			&d.p.RecipientName, &d.p.CollectiveSlug); err != nil {
+			&d.p.RecipientName, &d.p.CollectiveSlug, &d.p.RecipientID); err != nil {
 			rows.Close()
 			return 0, err
 		}

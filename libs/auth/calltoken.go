@@ -45,9 +45,10 @@ type CallTokenClaims struct {
 // Signer mints + signs call-tokens with the collective's private key and
 // publishes the matching public key as a JWKS for verifiers.
 type Signer struct {
-	issuer string  // calling collective URL → the call-token `iss`
-	priv   jwk.Key // RSA private key (carries kid + alg)
-	pubSet jwk.Set // cached single-key public JWKS
+	issuer   string  // calling collective URL → the call-token `iss`
+	priv     jwk.Key // RSA private key (carries kid + alg)
+	pubSet   jwk.Set // cached single-key public JWKS
+	replyKey []byte  // MAC key for email reply tokens (replytoken.go)
 }
 
 // GenerateSigner mints a fresh RSA-2048 signing key — for dev / tests where no
@@ -98,7 +99,7 @@ func newSigner(issuer string, raw *rsa.PrivateKey) (*Signer, error) {
 	if err := pubSet.AddKey(pub); err != nil {
 		return nil, err
 	}
-	return &Signer{issuer: issuer, priv: priv, pubSet: pubSet}, nil
+	return &Signer{issuer: issuer, priv: priv, pubSet: pubSet, replyKey: replyTokenKey(raw)}, nil
 }
 
 func keyThumbprint(k jwk.Key) (string, error) {

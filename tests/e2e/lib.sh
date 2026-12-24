@@ -326,3 +326,49 @@ print_summary() {
   echo "=========================================="
   [ "$FAIL" -eq 0 ]
 }
+
+# reply_token <address> <subject-id> prints the reply token from the
+# notification GreenMail holds for that address about that subject.
+reply_token() {
+  python3 - "${SMTP_HOST:-localhost}" "${GREENMAIL_IMAP_PORT:-3143}" "$1" "$2" <<'PY'
+import email, imaplib, sys, time
+host, port, address, subject = sys.argv[1:]
+for _ in range(30):
+    m = imaplib.IMAP4(host, int(port))
+    m.login(address, 'test')
+    m.select('INBOX')
+    for num in m.search(None, 'ALL')[1][0].split():
+        msg = email.message_from_bytes(m.fetch(num, '(RFC822)')[1][0][1])
+        if msg['X-Collective-Subject-ID'] == subject and msg['X-Collective-Reply-Token']:
+            print(msg['X-Collective-Reply-Token'])
+            sys.exit(0)
+    m.logout()
+    time.sleep(1)
+sys.exit(1)
+PY
+}
+
+# smtp_send <from> <to> sends the message on stdin (CRLF line ends) to GreenMail.
+smtp_send() {
+  local data line
+  data=$(cat)
+  exec 3<>"/dev/tcp/${SMTP_HOST:-localhost}/${SMTP_PORT:-1025}"
+  read -r _ <&3
+  for line in "HELO e2e" "MAIL FROM:<$1>" "RCPT TO:<$2>" "DATA"; do
+    printf '%s\r\n' "$line" >&3; read -r _ <&3
+  done
+  printf '%s\r\n.\r\n' "${data%$'\r'}" >&3
+  read -r _ <&3
+  printf 'QUIT\r\n' >&3; read -r _ <&3
+  exec 3<&- ; exec 3>&-
+}
+
+# send_signed_reply <from> <to> <message-id> <subject-id> <token> <body> sends a
+# reply signed by the sender's domain. An empty token leaves the header out.
+send_signed_reply() {
+  local token=""
+  [ -z "$5" ] || token="X-Collective-Reply-Token: $5"$'\n'
+  printf 'From: %s\nTo: %s\nSubject: re\nMessage-Id: <%s>\nX-Collective-Subject-ID: %s\n%s\n%s\n' \
+    "$1" "$2" "$3" "$4" "$token" "$6" |
+    "$(dirname "${BASH_SOURCE[0]}")/../../tools/dev/sign-mail.sh" | smtp_send "$1" "$2"
+}

@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
+	"mime"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -17,8 +20,10 @@ type InboundMsg struct {
 	MessageID  string
 	InReplyTo  string // In-Reply-To header (stripped)
 	References string // first entry from References header
-	From       string // sender address
+	From       string // sender address; empty unless From names exactly one
 	SubjectID  string // X-Collective-Subject-ID header value
+	ReplyToken string // X-Collective-Reply-Token header value
+	Raw        []byte // the whole message as fetched, for signature checks
 	Body       string // stripped reply text (no quoted history)
 	RawHeaders string // full header block for provenance archiving
 	ReceivedAt time.Time
@@ -107,7 +112,9 @@ func PollIMAP(ctx context.Context, cfg Config) ([]InboundMsg, error) {
 			MessageID:  stripAngle(parsed["Message-Id"]),
 			InReplyTo:  stripAngle(parsed["In-Reply-To"]),
 			References: firstRef(parsed["References"]),
-			From:       extractAddr(parsed["From"]),
+			From:       senderAddr(headerRaw),
+			ReplyToken: parsed["X-Collective-Reply-Token"],
+			Raw:        joinMessage(headerRaw, bodyRaw),
 			SubjectID:  parsed["X-Collective-Subject-Id"],
 			Body:       StripQuoted(bodyRaw),
 			RawHeaders: headerRaw,
@@ -201,15 +208,31 @@ func firstRef(refs string) string {
 	return stripAngle(strings.Fields(refs)[0])
 }
 
-// extractAddr extracts a bare email address from a From header.
-func extractAddr(from string) string {
-	if idx := strings.Index(from, "<"); idx >= 0 {
-		end := strings.Index(from, ">")
-		if end > idx {
-			return strings.TrimSpace(from[idx+1 : end])
-		}
+// joinMessage rebuilds a message from its fetched header and text sections.
+// Servers differ on whether the header section ends with the blank line that
+// separates the two, so exactly one is written.
+func joinMessage(header, body string) []byte {
+	return []byte(strings.TrimRight(header, "\r\n") + "\r\n\r\n" + body)
+}
+
+// senderAddr returns the address in the message's From header. It is empty when
+// the message has no From header or more than one, or the header does not parse
+// as exactly one address.
+func senderAddr(headerRaw string) string {
+	m, err := mail.ReadMessage(strings.NewReader(headerRaw))
+	if err != nil || len(m.Header["From"]) != 1 {
+		return ""
 	}
-	return strings.TrimSpace(from)
+	// Only the address is used, so a display name in a charset Go does not
+	// know is passed through rather than failing the parse.
+	parser := mail.AddressParser{WordDecoder: &mime.WordDecoder{
+		CharsetReader: func(_ string, r io.Reader) (io.Reader, error) { return r, nil },
+	}}
+	list, err := parser.ParseList(m.Header["From"][0])
+	if err != nil || len(list) != 1 {
+		return ""
+	}
+	return list[0].Address
 }
 
 // StripQuoted removes common email reply artefacts so only the new text remains.
