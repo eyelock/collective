@@ -44,6 +44,14 @@ type collectiveMember struct {
 	DeactivatedAt *time.Time `json:"deactivated_at,omitempty"`
 }
 
+// aclReasonSQL reads an acl_changes reason (alias `c`) with a project id in it
+// replaced by the project's name, joined as `pr` by aclReasonJoin. The stored
+// audit row is left as written.
+const (
+	aclReasonSQL  = `COALESCE(replace(c.reason, pr.id::text, pr.display_name), c.reason, '')`
+	aclReasonJoin = `LEFT JOIN projects pr ON pr.collective_id = c.collective_id AND position(pr.id::text in c.reason) > 0`
+)
+
 // aclChangeEntry is one row of the collective-wide ACL audit trail — a flat,
 // list-friendly projection of acl_changes (no before/after snapshots; the
 // per-agent ACL history page carries those). For the admin console's audit view.
@@ -266,13 +274,14 @@ func (s pgxACLStore) CountCollectiveMembers(ctx context.Context, collectiveID st
 
 func (s pgxACLStore) ListCollectiveACLChanges(ctx context.Context, collectiveID string, limit int) ([]aclChangeEntry, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT ac.agent_id::text, COALESCE(a.name, ''), COALESCE(p.username, ''),
-		       COALESCE(ac.reason, ''), ac.changed_at
-		FROM acl_changes ac
-		LEFT JOIN agents a ON a.id = ac.agent_id
-		LEFT JOIN partners p ON p.id = ac.changed_by
-		WHERE ac.collective_id = $1
-		ORDER BY ac.changed_at DESC
+		SELECT c.agent_id::text, COALESCE(a.name, ''), COALESCE(p.username, ''),
+		       `+aclReasonSQL+`, c.changed_at
+		FROM acl_changes c
+		LEFT JOIN agents a ON a.id = c.agent_id
+		LEFT JOIN partners p ON p.id = c.changed_by
+		`+aclReasonJoin+`
+		WHERE c.collective_id = $1
+		ORDER BY c.changed_at DESC
 		LIMIT $2
 	`, collectiveID, limit)
 	if err != nil {
@@ -347,9 +356,10 @@ func (s pgxACLStore) ReplaceACLs(ctx context.Context, collectiveID, agentID, cha
 func (s pgxACLStore) ACLHistory(ctx context.Context, collectiveID, agentID string, limit, offset int) ([]historyEntry, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id::text, c.changed_at, c.changed_by::text, p.username,
-		       COALESCE(c.reason, ''), c.before_snapshot::text, c.after_snapshot::text
+		       `+aclReasonSQL+`, c.before_snapshot::text, c.after_snapshot::text
 		FROM acl_changes c
 		JOIN partners p ON p.id = c.changed_by
+		`+aclReasonJoin+`
 		WHERE c.collective_id = $1 AND c.agent_id = $2
 		ORDER BY c.changed_at DESC
 		LIMIT $3 OFFSET $4
