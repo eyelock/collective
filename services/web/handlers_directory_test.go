@@ -252,7 +252,6 @@ func (f *dirQueryFakeCaller) Stream(_ context.Context, _ string, _ svcclient.Ide
 func TestDirectory_filtersPageOverTheRegistrysFilteredQuery(t *testing.T) {
 	reg := newDirQueryFake().
 		on("/v1/members/counts", http.StatusOK, `{"partner":1,"associate":1}`).
-		on("/v1/agents?limit=1", http.StatusOK, `[]`).
 		onPaged("/v1/members?tier=partner", http.StatusOK,
 			`[{"username":"kai","display_name":"Kai Tanaka","tier":"partner"}]`, "", "1").
 		onPaged("/v1/members?tier=associate", http.StatusOK,
@@ -290,7 +289,6 @@ func TestDirectory_filtersPageOverTheRegistrysFilteredQuery(t *testing.T) {
 func TestDirectory_filteredViewGetsARealPager(t *testing.T) {
 	reg := newDirQueryFake().
 		on("/v1/members/counts", http.StatusOK, `{"partner":12,"associate":0}`).
-		on("/v1/agents?limit=1", http.StatusOK, `[]`).
 		onPaged("/v1/members?limit=5&offset=5&tier=partner", http.StatusOK,
 			`[{"username":"u5","tier":"partner"}]`, "", "12")
 
@@ -308,7 +306,6 @@ func TestDirectory_filteredViewGetsARealPager(t *testing.T) {
 func TestDirectory_unfilteredAllViewIsCappedNotPaged(t *testing.T) {
 	reg := newDirQueryFake().
 		on("/v1/members/counts", http.StatusOK, `{"partner":2,"associate":0}`).
-		on("/v1/agents?limit=1", http.StatusOK, `[]`).
 		on("/v1/agents", http.StatusOK, `[]`).
 		onPaged("/v1/members", http.StatusOK,
 			`[{"username":"kai","tier":"partner"}]`,

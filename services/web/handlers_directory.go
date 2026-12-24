@@ -21,6 +21,8 @@
 // Pagination (#599, CONTRIBUTING.md's web-consumption-pattern split):
 //   - A single-tier filter (Partners/Associates/Agents) is one source, one
 //     paginated query — real numbered pager (pager.go), same as Admin Members.
+//     Agents is the exception: unlisted rows are dropped here, so every page
+//     is read and the pager runs over what is left.
 //   - The unfiltered "All" view mixes two independently-sorted sources
 //     (people-group-entirely-before-agents-group, not an alphabetical
 //     interleave) — a true merge-pager is real complexity for a rare case.
@@ -35,6 +37,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 
 	"github.com/eyelock/collective/libs/svcclient"
 )
@@ -74,8 +77,8 @@ type DirectoryPage struct {
 	// current: "" (everything) | "partners" | "associates" | "agents".
 	Filter string
 	// Counts for the filter chips — CountPartners/CountAssociates from
-	// /v1/members/counts, CountAgents from /v1/agents' X-Total-Count, always
-	// exact regardless of the active filter or page.
+	// /v1/members/counts, CountAgents from the listed agents, always exact
+	// regardless of the active filter or page.
 	CountAll, CountPartners, CountAssociates, CountAgents int
 	// Pager — a real numbered pager, populated only for a single-tier filter
 	// (Partners/Associates/Agents). Empty (zero value) for the unfiltered
@@ -118,10 +121,11 @@ func (s *server) handleDirectory(w http.ResponseWriter, r *http.Request) {
 	if countNote != "" {
 		page.Notes = append(page.Notes, countNote)
 	}
-	agentsTotal, agentsTotalNote := s.directoryAgentsTotal(r.Context(), sess)
-	page.CountAgents = agentsTotal
-	if agentsTotalNote != "" {
-		page.Notes = append(page.Notes, agentsTotalNote)
+	// One read serves the chip, the rows and the pager, so they cannot disagree.
+	agents, agentsNote := s.directoryAgents(r.Context(), sess)
+	page.CountAgents = len(agents)
+	if agentsNote != "" {
+		page.Notes = append(page.Notes, agentsNote)
 	}
 	page.CountAll = page.CountPartners + page.CountAssociates + page.CountAgents
 
@@ -139,13 +143,9 @@ func (s *server) handleDirectory(w http.ResponseWriter, r *http.Request) {
 			page.Pager = buildPager(r, "/directory", url.Values{"filter": {filter}}, "", svcclient.TotalCount(hdr), s.effectivePageSize(r.Context(), sess))
 		}
 	case "agents":
-		entries, hdr, note := s.directoryAgentsPage(r, sess)
-		page.Entries = entries
-		if note != "" {
-			page.Notes = append(page.Notes, note)
-		} else {
-			page.Pager = buildPager(r, "/directory", url.Values{"filter": {"agents"}}, "", svcclient.TotalCount(hdr), s.effectivePageSize(r.Context(), sess))
-		}
+		limit := s.directoryPageSize(r, sess)
+		page.Entries = pageOf(agents, r, limit)
+		page.Pager = buildPager(r, "/directory", url.Values{"filter": {"agents"}}, "", len(agents), limit)
 	default:
 		people, peopleHdr, peopleNote := s.directoryMembersPage(r, sess, "")
 		if peopleNote != "" {
@@ -153,16 +153,14 @@ func (s *server) handleDirectory(w http.ResponseWriter, r *http.Request) {
 		} else if svcclient.NextLink(peopleHdr) != "" {
 			page.Capped = true
 		}
-		agents, agentsHdr, agentsNote := s.directoryAgentsPage(r, sess)
-		if agentsNote != "" {
-			page.Notes = append(page.Notes, agentsNote)
-		} else if svcclient.NextLink(agentsHdr) != "" {
+		limit := s.directoryPageSize(r, sess)
+		if len(agents) > limit {
 			page.Capped = true
 		}
 		// People-group-entirely-before-agents-group (not an alphabetical
 		// interleave) — see the package doc comment for why this makes the
 		// capped concatenation coherent without a merge-pager.
-		page.Entries = append(people, agents...)
+		page.Entries = append(people, agents[:min(limit, len(agents))]...)
 	}
 
 	s.render(w, "directory.html", page)
@@ -183,23 +181,6 @@ func (s *server) directoryTierCounts(ctx context.Context, sess *session) (partne
 		associate = int(v)
 	}
 	return partner, associate, ""
-}
-
-// directoryAgentsTotal counts the agents the Directory lists, for the Agents
-// chip. The registry's X-Total-Count also counts templates and hidden copies,
-// which have no row here, so every page is read and filtered.
-func (s *server) directoryAgentsTotal(ctx context.Context, sess *session) (int, string) {
-	rows, err := s.registryListAll(ctx, sess, "/v1/agents")
-	if err != nil {
-		return 0, "Couldn't load agents right now — the agent list may be incomplete."
-	}
-	n := 0
-	for _, a := range rows {
-		if listedInDirectory(a) {
-			n++
-		}
-	}
-	return n, ""
 }
 
 // listedInDirectory reports whether an agent row has a Directory entry.
@@ -260,26 +241,16 @@ func (s *server) directoryMembersPage(r *http.Request, sess *session, tier strin
 	return out, resp.Header, ""
 }
 
-// directoryAgentsPage fetches ONE page of live (non-withdrawn) agents (#599),
-// forwarding the request's own ?limit=/?offset=. owner_scope is read
-// DEFENSIVELY (ADR-0094): a "collective" scope renders the agent as
-// collective-scoped, under no partner; an absent field degrades to
+// directoryAgents returns every agent the Directory lists, by name. The
+// registry's pages and X-Total-Count also hold templates and hidden copies,
+// which have no row here, so every page is read, filtered and then paged here.
+// owner_scope is read DEFENSIVELY (ADR-0094): a "collective" scope renders the
+// agent as collective-scoped, under no partner; an absent field degrades to
 // partner-owned, attributed to its owner.
-func (s *server) directoryAgentsPage(r *http.Request, sess *session) ([]directoryEntry, http.Header, string) {
-	q := url.Values{}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		q.Set("limit", v)
-	}
-	if v := r.URL.Query().Get("offset"); v != "" {
-		q.Set("offset", v)
-	}
-	path := "/v1/agents"
-	if len(q) > 0 {
-		path += "?" + q.Encode()
-	}
-	rows, hdr, err := s.registryGetArray(r.Context(), sess, path)
+func (s *server) directoryAgents(ctx context.Context, sess *session) ([]directoryEntry, string) {
+	rows, err := s.registryListAll(ctx, sess, "/v1/agents")
 	if err != nil {
-		return nil, nil, "Couldn't load agents right now — the agent list may be incomplete."
+		return nil, "Couldn't load agents right now — the agent list may be incomplete."
 	}
 	var out []directoryEntry
 	for _, a := range rows {
@@ -306,7 +277,22 @@ func (s *server) directoryAgentsPage(r *http.Request, sess *session) ([]director
 		out = append(out, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Display < out[j].Display })
-	return out, hdr, ""
+	return out, ""
+}
+
+// directoryPageSize is the request's ?limit=, else the caller's stored size.
+func (s *server) directoryPageSize(r *http.Request, sess *session) int {
+	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 {
+		return v
+	}
+	return s.effectivePageSize(r.Context(), sess)
+}
+
+// pageOf is the slice of entries at the request's ?offset=, at most limit long.
+func pageOf(entries []directoryEntry, r *http.Request, limit int) []directoryEntry {
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	offset = min(max(offset, 0), len(entries))
+	return entries[offset : offset+min(limit, len(entries)-offset)]
 }
 
 // displayOrHandle returns the display name when present, else the handle —

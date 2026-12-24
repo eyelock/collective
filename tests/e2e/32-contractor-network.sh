@@ -304,6 +304,10 @@ curl -s -o /dev/null --max-time 10 -X POST -H 'Content-Type: application/json' \
 MEMBER2_TOKEN=$(acquire_token "$ASSOC2_USER" "$ASSOC2_PASS")   # log in via Keycloak
 assert_nonempty "$MEMBER2_TOKEN"
 
+step "T32.45b" "An Associate cannot be given a collective-wide role — 403"
+assert_eq "403" "$(st -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"role_slug":"collective.admin","scope_type":"collective"}' "$REGISTRY_URL/v1/partners/$ASSOC2_USER/roles")"
+
 step "T32.46" "Sam nominates that Associate for full Partner membership (FR63)"
 NOM_ID=$(jpath "$(post "$SAM_TOKEN" "$REGISTRY_URL/v1/workspaces/sam/nominations" "{\"username\":\"$ASSOC2_USER\",\"rationale\":\"ready to run their own workspace\"}")" "['nomination_id']")
 assert_nonempty "$NOM_ID"
@@ -313,6 +317,12 @@ assert_eq "403" "$(st -X POST -H "Authorization: Bearer $NOOR_TOKEN" "$REGISTRY_
 
 step "T32.48" "Kai (collective admin) approves — the Associate is promoted to Partner"
 assert_eq "200" "$(st -X POST -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/nominations/$NOM_ID/approve")"
+
+step "T32.48b" "  …and can now hold a collective-wide role, which an Associate cannot"
+ROLE_URL="$REGISTRY_URL/v1/partners/$ASSOC2_USER/roles"
+assert_eq "200" "$(st -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"role_slug":"collective.admin","scope_type":"collective"}' "$ROLE_URL")"
+del "$KAI_TOKEN" "$ROLE_URL/collective.admin?scope_type=collective" >/dev/null
 
 step "T32.49" "The new Partner now owns a provisioned workspace"
 assert_eq "200" "$(st -H "Authorization: Bearer $MEMBER2_TOKEN" "$REGISTRY_URL/v1/workspaces/$ASSOC2_USER")"

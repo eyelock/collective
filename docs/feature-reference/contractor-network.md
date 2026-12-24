@@ -153,7 +153,7 @@ After removal the twin asserts:
 
 ## T32.45–T32.49: Nominate Associate → Partner (FR63)
 
-The nomination path is unchanged. Because approval also **dissolves the durable edge** — a promoted Partner is a peer now, not someone's Associate — the twin runs this on a *second* Associate (Sam brings another card on board), so the two terminal acts don't consume each other. Sam nominates them for full Partnership; a non-admin (Noor) cannot approve (`403`); Kai, the collective admin, approves, and the new Partner's workspace is provisioned. Nomination is a **collective** decision, never a single Partner's call.
+The nomination path is unchanged. Because approval also **dissolves the durable edge** — a promoted Partner is a peer now, not someone's Associate — the twin runs this on a *second* Associate (Sam brings another card on board), so the two terminal acts don't consume each other. Sam nominates them for full Partnership; a non-admin (Noor) cannot approve (`403`); Kai, the collective admin, approves, and the new Partner's workspace is provisioned. Nomination is a **collective** decision, never a single Partner's call. While still an Associate they cannot be given a collective-wide role (`403`); once promoted they can.
 
 ```bash
 # (second Associate already brought on board the same way as T32.6–T32.8)

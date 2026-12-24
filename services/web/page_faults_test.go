@@ -70,14 +70,44 @@ func TestAgentOptions_nameTheOwnerAndSkipTemplates(t *testing.T) {
 	}
 }
 
-func TestDirectoryAgentsTotal_countsOnlyListedAgents(t *testing.T) {
-	reg := newFake().on("GET", "/v1/agents", 200, `[
-		{"agent_id":"a1","name":"joke"},
-		{"agent_id":"a2","name":"joke","is_template":true},
-		{"agent_id":"a3","name":"old","hidden_at":"2026-01-01T00:00:00Z"}]`)
-	n, note := newTestServer(t, reg, nil, nil).directoryAgentsTotal(ctxReq(http.MethodGet, "/", "", nil).Context(), testSession())
-	if n != 1 || note != "" {
-		t.Errorf("total = %d, note = %q; want 1 and none", n, note)
+func TestDirectoryAgents_countAndPagerSkipUnlisted(t *testing.T) {
+	reg := newDirQueryFake().
+		on("/v1/members/counts", http.StatusOK, `{"partner":0,"associate":0}`).
+		onPaged("/v1/agents", http.StatusOK, `[
+			{"agent_id":"a1","name":"alpha","owner_username":"sam"},
+			{"agent_id":"a2","name":"template","is_template":true},
+			{"agent_id":"a3","name":"hidden","hidden_at":"2026-01-01T00:00:00Z"}]`,
+			`</v1/agents?offset=3>; rel="next"`, "60").
+		on("/v1/agents?offset=3", http.StatusOK, `[
+			{"agent_id":"a4","name":"charlie","owner_username":"sam"},
+			{"agent_id":"a5","name":"bravo","owner_username":"sam"}]`)
+	s := dirTestServer(t, reg)
+
+	for _, c := range []struct {
+		query, pager  string
+		want, notWant []string
+	}{
+		{"?filter=agents", "Page 1 of 1", []string{"alpha", "bravo", "charlie"}, []string{"template", "hidden"}},
+		{"?filter=agents&limit=2", "Page 1 of 2", []string{"alpha", "bravo"}, []string{"charlie"}},
+		{"?filter=agents&limit=2&offset=2", "Page 2 of 2", []string{"charlie"}, []string{"alpha", "bravo"}},
+	} {
+		body := renderDirectoryOn(t, s, c.query)
+		if !strings.Contains(body, c.pager) {
+			t.Errorf("%s: missing %q", c.query, c.pager)
+		}
+		if !strings.Contains(body, `Agents <span class="badge-secondary col-count">3</span>`) {
+			t.Errorf("%s: Agents count is not 3", c.query)
+		}
+		for _, name := range c.want {
+			if !strings.Contains(body, "/agents/sam/"+name) {
+				t.Errorf("%s: missing %q", c.query, name)
+			}
+		}
+		for _, name := range c.notWant {
+			if strings.Contains(body, "/agents/sam/"+name) {
+				t.Errorf("%s: should not list %q", c.query, name)
+			}
+		}
 	}
 }
 
