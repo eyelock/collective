@@ -55,5 +55,5 @@ Most Builder/Community-helpfulness signals **have no data source**. Honouring th
 
 - PRD **FR52** (recognition metrics), Phase 3 #5
 - [ADR-0040 — engagement-level on the usage aggregate + per-agent analytics](./0040-usage-aggregate-engagement-level-and-per-agent-analytics.md) — the FR73 sibling; supplies the owner rollup recognition reuses
-- [ADR-0031 — service-to-service auth hardening](./0031-service-to-service-auth-hardening.md) — caller-from-token scoping
+- [ADR-0031 — service-to-service auth hardening](./0031-service-trust-boundary-and-auth-model.md) — caller-from-token scoping
 - Tutorial: [`docs/feature-reference/recognition-dashboards.md`](../../feature-reference/recognition-dashboards.md)

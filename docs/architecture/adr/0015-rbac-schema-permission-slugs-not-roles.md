@@ -61,5 +61,5 @@ role_assignments (partner_id, role_id, scope_type, scope_id, collective_id, gran
 ## References
 
 - [`services/registry/rbac.go`](../../../services/registry/rbac.go) — HasPermission
-- [`infra/docker/postgres-init.sql`](../../../infra/docker/postgres-init.sql) — roles / permissions / role_permissions / role_assignments
+- [`tools/migrate/migrations/00001_baseline.sql`](../../../tools/migrate/migrations/00001_baseline.sql) — roles / permissions / role_permissions / role_assignments
 - ADR-0014 (Multi-collective tenant isolation)

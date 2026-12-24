@@ -20,7 +20,7 @@ Collective's deciders observed:
 **Native-first clients with web parity.**
 
 - **Phase 1**: CLI + TermQ as the primary clients. No web UI.
-- **Phase 2**: web UI lands (htmx + Pico, see ADR-0022) **with parity** to the CLI — every backend endpoint reachable via both. Native macOS continues via TermQ; iOS deferred.
+- **Phase 2**: web UI lands (htmx + Pico, see ADR-0023) **with parity** to the CLI — every backend endpoint reachable via both. Native macOS continues via TermQ; iOS deferred.
 - **Phase 3**: iOS. Android in later phases. The web UI remains as the lowest-friction surface for non-technical Partners.
 
 "Web parity" is a constraint: every endpoint the CLI uses must be reachable from the web UI, and the other way round. No CLI-only or web-only features.
@@ -47,6 +47,6 @@ Collective's deciders observed:
 ## References
 
 - [`overview.md`](../overview.md) §"Cross-cutting Decisions"
-- [`adapters/termq/`](../../../adapters/termq/)
-- ADR-0022 (Web stack: htmx + Pico + server-side Go templates)
+- `adapters/termq/` (not in this repository)
+- ADR-0023 (Web stack: htmx + Pico + server-side Go templates)
 - PRD §"Phase 2 — Partner Ready"

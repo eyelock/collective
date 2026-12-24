@@ -21,7 +21,7 @@ A review thread is bilateral *in its schema* (`asker_partner` ↔ `target_partne
 
 A project is **collective-scoped** — a peer of workspaces — because its members are drawn from *many* workspaces. Membership is split deliberately:
 
-- **Partner membership is RBAC.** A Partner is "in" a project exactly when they hold a project-scoped role (`project.owner` / `project.member`) — a `role_assignment` at `scope_type='project'`. There is no `project_members` table, for the same reason there's no `workspace_members` table. This adds `'project'` as a third RBAC scope ([ADR-0015](../architecture/adr/0015-rbac-permission-slugs.md)).
+- **Partner membership is RBAC.** A Partner is "in" a project exactly when they hold a project-scoped role (`project.owner` / `project.member`) — a `role_assignment` at `scope_type='project'`. There is no `project_members` table, for the same reason there's no `workspace_members` table. This adds `'project'` as a third RBAC scope ([ADR-0015](../architecture/adr/0015-rbac-schema-permission-slugs-not-roles.md)).
 - **Agent membership is a thin table.** Agents aren't RBAC subjects (they live beside RBAC like `agent_acls`), so they get a `project_agents` row. Crucially, **an agent acts on behalf of its owner** (FR49): every write it makes is attributed `(agent_id, owner_partner)` and stays accountable to that Partner — never an ownerless principal. "No relay" means any member can reach the agent in the project without its owner conducting; it does *not* mean the agent floats free.
 
 **Creation** is the one action not gated by a permission slug — a project-scoped role can't gate creating a project that doesn't exist yet. So creation is gated only by authenticated collective membership, and the creator is granted `project.owner` atomically (the bootstrap exception, documented in ADR-0045).
@@ -102,7 +102,7 @@ curl -s "$GATEWAY_URL/v1/projects/suggestions" -H "Authorization: Bearer $SAM_TO
 
 ## T31.11–T31.13: The boundaries
 
-- **Unauthenticated** reads are rejected `401` — no `?collective_id=` back door ([ADR-0031](../architecture/adr/0031-service-to-service-auth-hardening.md)).
+- **Unauthenticated** reads are rejected `401` — no `?collective_id=` back door ([ADR-0031](../architecture/adr/0031-service-trust-boundary-and-auth-model.md)).
 - A **non-member** (Kai is the agent's owner but not a Partner member here) is denied `project:read` with `403` — project authority is per-project RBAC, not collective-wide.
 - A task with **no title** is rejected `400`.
 

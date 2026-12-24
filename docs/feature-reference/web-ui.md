@@ -206,7 +206,7 @@ The single "everything involving me" view:
 - Consultancy proposals and active engagements
 - **Threads you're in** — the forum discussions you started or posted in (Phase 4 Track B Step 5). Each has a **Mute** button: muting hides the thread here and silences its notifications (htmx-swaps the section so it drops out instantly). This is the same `/v1/me/discussions` participation feed the dashboard surfaces ([ADR-0059](../architecture/adr/0059-thread-participation-feed-and-mute.md)) — the inbox just adds it alongside the engagement queue, and the feed already excludes muted threads.
 
-The questions + reviews are surfaced from the same `subject_id` rename ([ADR-0022](../architecture/adr/0022-subject-id-rename.md)) — one inbox, two kinds of subject.
+The questions + reviews are surfaced from the same `subject_id` rename ([ADR-0022](../architecture/adr/0022-subject-id-replaces-question-id-on-notifications.md)) — one inbox, two kinds of subject.
 
 > **CLI equivalent:** `collective inbox` (the threads section is web-only — it composes the dashboard's discussions read).
 
@@ -237,7 +237,7 @@ Add a member by username + role:
 - `workspace.co_admin` — full ACL edit, cannot transfer the workspace
 - `workspace.viewer` — read-only
 
-Roles use slugs ([ADR-0015](../architecture/adr/0015-rbac-permission-slugs.md)) so the CLI, schema, API, and UI all speak the same name. Display names are a UI concern only.
+Roles use slugs ([ADR-0015](../architecture/adr/0015-rbac-schema-permission-slugs-not-roles.md)) so the CLI, schema, API, and UI all speak the same name. Display names are a UI concern only.
 
 > **CLI equivalent:** `collective workspace members add -workspace sam-ws -partner noor -role workspace.co_admin`.
 

@@ -44,8 +44,8 @@ The C1 (workspace management) design review established that workspaces can't be
 
 ## References
 
-- [`infra/docker/postgres-init.sql`](../../../infra/docker/postgres-init.sql) — collectives table + collective_id columns
-- [`services/registry/collectives.go`](../../../services/registry/collectives.go) — in-memory cache
+- [`tools/migrate/migrations/00001_baseline.sql`](../../../tools/migrate/migrations/00001_baseline.sql) — collectives table + collective_id columns
+- [`services/registry/collectives_store.go`](../../../services/registry/collectives_store.go) — in-memory cache
 - ADR-0015 (RBAC schema)
 - ADR-0016 (Separate Partner row per collective)
 - ADR-0021 (collective_id never in URLs)

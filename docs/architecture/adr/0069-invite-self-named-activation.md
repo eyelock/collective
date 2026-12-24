@@ -5,11 +5,11 @@
 **Date:** 2026-05-29
 **Supersedes:** —
 **Superseded by:** ADR-0120 (in part — the contractor invite shape)
-**Amends:** ADR-0045 (collective-issued member session tokens — the accept contract changes)
+**Amends:** ADR-0048 (collective-issued member session tokens — the accept contract changes)
 
 ## Context
 
-FR72 invitations (ADR-0045) originally required the inviting Partner to **name the
+FR72 invitations (ADR-0048) originally required the inviting Partner to **name the
 invitee** at invite time: the `invitations` row carried `invitee_username` /
 `invitee_display_name`, and accepting the magic link was a one-click confirm that
 minted a partner row under that pre-chosen name.
@@ -43,7 +43,7 @@ and is left NULL at creation (migration `20260529030000`).
 ≤ 64 chars) **before** any DB work, mints the partner row with the supplied name,
 and enforces the existing collision check at accept time (409 if taken). The gateway
 forwards the two new fields to the registry and otherwise mints the member session
-token exactly as before (ADR-0045).
+token exactly as before (ADR-0048).
 
 ### The invite link lands on the public showcase
 

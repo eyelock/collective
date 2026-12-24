@@ -12,7 +12,7 @@ which discovers suites across both trees.
 A skill is only worth its context cost if it makes the agent measurably better at the task
 than no skill at all. Evals answer that: run each case **with the skill** and **without any
 skill** (the baseline), then grade both against assertions. The delta is the skill's value;
-it also catches regressions when a skill drifts (the failure mode [ENH #317] documented).
+it also catches regressions when a skill drifts (the failure mode ENH #317 documented).
 
 ## `evals.json` format
 
@@ -94,4 +94,3 @@ pass rate is high and the baseline delta is real.
   (frontmatter, path references, evals structure, plugin manifest, and — for the partner
   plugin — `collective` CLI-verb drift). Run these evals by hand when you change a skill.
 
-[ENH #317]: https://github.com/eyelock/collective/issues/317

@@ -12,7 +12,7 @@ synthetic git bundle — `githttp.go`), ADR-0081 (skill spec conformance — the
 
 **Note (2026-12-23):** where this ADR says an agent is `agents/<slug>/agent.md`, the bundle now
 writes `agents/<slug>.md`: ynh reads agents only as files directly in `agents/`
-([#13](https://github.com/eyelock/collective/issues/13)). Agents whose names convert to the same
+(#13). Agents whose names convert to the same
 slug also take the end of their id. The decision here is unchanged.
 
 ## Context

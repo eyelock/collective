@@ -39,6 +39,6 @@ The TermQ adapter (`adapters/termq/`) is the reference shape — it speaks MCP t
 
 ## References
 
-- [`adapters/termq/`](../../../adapters/termq/) — reference adapter
+- `adapters/termq/` (not in this repository) — reference adapter
 - [`tutorial/termq-adapter.md`](../../feature-reference/termq-adapter.md)
 - [MCP specification](https://spec.modelcontextprotocol.io/)

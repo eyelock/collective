@@ -1,6 +1,6 @@
 # API path-design checklist
 
-Authoritative source: [ADR-0157](architecture/adr/0157-http-api-path-conventions.md).
+Authoritative source: [ADR-0157](adr/0157-http-api-path-conventions.md).
 This is its working checklist — walk it whenever you design, add, rename, or
 review an HTTP endpoint on any service (gateway, registry, meter, concierge).
 

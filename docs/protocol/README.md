@@ -64,6 +64,6 @@ Same policy as the database schema (see [`schema.md#schema-evolution`](../archit
 1. **Code first**: change the actual handler in `services/.../main.go` (and its tests).
 2. **Update the relevant doc here**: `api.md` for HTTP, `events.md` for outbox payloads, `mcp-tools.md` for MCP tools.
 3. **If the change is observable in a tutorial step**: update the matching `docs/feature-reference/NN-*.md` and `tests/e2e/NN-*.sh`.
-4. **If the change touches the DB schema**: add a goose migration under `tools/migrate` (ADR-0046) and update [`architecture/schema.md`](../architecture/schema.md).
+4. **If the change touches the DB schema**: add a goose migration under `tools/migrate` (ADR-0053) and update [`architecture/schema.md`](../architecture/schema.md).
 
 A future linter could check that every route in code appears in `api.md` and vice versa. Not yet built — Phase 2 candidate.

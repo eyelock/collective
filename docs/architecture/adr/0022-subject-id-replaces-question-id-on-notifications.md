@@ -53,6 +53,6 @@ Code paths updated:
 
 ## References
 
-- [`infra/docker/postgres-init.sql`](../../../infra/docker/postgres-init.sql) — notifications.subject_id
+- [`tools/migrate/migrations/00001_baseline.sql`](../../../tools/migrate/migrations/00001_baseline.sql) — notifications.subject_id
 - [`services/notifier/main.go`](../../../services/notifier/main.go), [`services/gateway/main.go`](../../../services/gateway/main.go)
 - ADR-0020 (review engagement level)
