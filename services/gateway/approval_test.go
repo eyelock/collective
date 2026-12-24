@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
+	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
@@ -113,6 +114,25 @@ func TestParkForApproval_Returns202AndParks(t *testing.T) {
 	}
 	if resp.Status != "pending_approval" || resp.InteractionID == "" {
 		t.Errorf("resp = %+v", resp)
+	}
+}
+
+func TestParkForApproval_DeactivatedOwnerIsRefused(t *testing.T) {
+	ob := &fakeOutboxStore{}
+	s := approvalServer(&fakePendingStore{parkErr: pending.ErrOwnerDeactivated})
+	s.outbox = ob
+	rec := httptest.NewRecorder()
+	ar := &registryAccessResponse{Agent: registryAgent{ID: vUUID, Name: "tell-me-a-joke", OwnerPartner: vCaller}}
+	req := apitypes.InteractRequest{AgentID: vUUID, EngagementLevel: "assistant", Payload: json.RawMessage(`{"message":"hi"}`)}
+
+	s.parkForApproval(context.Background(), rec, "c-uuid", ar, "33333333-3333-3333-3333-333333333333", req)
+
+	var resp apitypes.InteractResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || resp.Status != forums.StatusNotTakingRequests || resp.Status == "denied" || resp.Reason != reasonNotTakingRequests || resp.InteractionID != "" {
+		t.Errorf("code = %d, resp = %+v", rec.Code, resp)
 	}
 }
 

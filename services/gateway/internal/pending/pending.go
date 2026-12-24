@@ -14,10 +14,16 @@ package pending
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ErrOwnerDeactivated is returned by Park when the owner who would have to
+// decide has been deactivated: nothing is queued.
+var ErrOwnerDeactivated = errors.New("owner deactivated")
 
 // Store is the data-access seam for the FR31 interaction approval gate.
 type Store interface {
@@ -92,6 +98,19 @@ func (s PgxStore) Park(ctx context.Context, ins InteractionInsert, payloadJSON [
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// The lock orders this against a deactivation: either it stops the row
+	// inserted here, or this sees the owner deactivated and inserts nothing.
+	var active bool
+	if err := tx.QueryRow(ctx, `
+		SELECT deactivated_at IS NULL FROM partners
+		WHERE collective_id = $1 AND id = $2 FOR SHARE
+	`, ins.CollectiveID, ins.OwnerPartner).Scan(&active); err != nil {
+		return fmt.Errorf("check owner: %w", err)
+	}
+	if !active {
+		return ErrOwnerDeactivated
+	}
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO pending_interactions

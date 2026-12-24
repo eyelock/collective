@@ -71,6 +71,13 @@ describe("confirming an action card", () => {
   it.each([
     [{ status: "unavailable" }, "I couldn't find a match for that."],
     [{ status: "error", reason: "out of credit" }, "out of credit"],
+    [
+      {
+        status: "not_taking_requests",
+        reason: "this agent is not taking requests at the moment",
+      },
+      "this agent is not taking requests at the moment",
+    ],
     [{ status: "rate_limited" }, "Too many requests — try again shortly."],
   ])("reports why %o was not accepted", async (answer, reason) => {
     const { post } = await setup(answer);

@@ -144,7 +144,7 @@ never progress, so they are cancelled at deactivation time.
 | Entity | Column | Action |
 |---|---|---|
 | `invitations` (pending, sent by deactivated partner) | `inviter_partner_id` | Mark `status = 'revoked'` — invitees can no longer accept |
-| `pending_interactions` (awaiting this partner's approval) | `owner_partner` | Set status to `stopped`, with the admin as decider; notify caller. A request made afterwards waits undecided until reactivation |
+| `pending_interactions` (awaiting this partner's approval) | `owner_partner` | Set status to `stopped`, with the admin as decider; notify caller. A request made afterwards is refused as "not taking requests" and nothing is queued, until reactivation |
 | `nominations` (this partner nominated for full membership) | `associate_partner_id` | Auto-decline the nomination |
 
 ### Historical / billing records — never touched

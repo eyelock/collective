@@ -17,6 +17,8 @@ import (
 const (
 	accessLevelBounded = "bounded"
 	reasonBoundedOnly  = "bounded access allows probe only"
+	// reasonNotTakingRequests does not say why the owner cannot be asked.
+	reasonNotTakingRequests = "this agent is not taking requests at the moment"
 )
 
 // levelAllows reports whether an allowed caller's access level covers the

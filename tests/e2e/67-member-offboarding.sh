@@ -37,7 +37,8 @@
 # Deactivation with an approval waiting on the member (ADR-0144):
 #   T67.23  A deactivation that fails part-way keeps none of its changes
 #   T67.24  Trying again → 200; member marked, approval stopped by the admin
-#   T67.25  The person who asked is notified once
+#   T67.25  The person who asked is notified once; asking again is refused and
+#           nothing is queued
 #
 # A deactivated admin whose access token has not expired (ADR-0015, ADR-0144):
 #   T67.26  Refused admin actions, the platform model admin role included
@@ -526,6 +527,14 @@ step "T67.25b" "  …once, from one stopped interaction"
 assert_eq "1 1" "$(psql_count "notifications WHERE subject_id='$PENDING_ID' AND notification_type='interaction_stopped'") \
 $(psql_count "interactions WHERE status='stopped' AND response_payload->>'pending_id'='$PENDING_ID'")"
 
+step "T67.25c" "Asking again: told the agent is not taking requests"
+REFUSED=$(post "$NOOR_TOKEN" "$GATEWAY_URL/v1/interactions" \
+  "{\"agent_id\":\"$GATED_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"message\":\"asked after\"}}")
+assert_eq "not_taking_requests this agent is not taking requests at the moment" \
+  "$(jpath "$REFUSED" "['status']") $(jpath "$REFUSED" "['reason']")"
+step "T67.25d" "  …and nothing waits on sam"
+assert_eq "0" "$(psql_count "pending_interactions WHERE agent_id='$GATED_ID' AND status='pending_approval'")"
+
 # ---- T67.26-29 — a deactivated admin with an unexpired token ----------------
 step "T67.26setup" "  …sam is a collective and platform model admin, signs in, is deactivated"
 drop_approval_fixtures
@@ -818,9 +827,14 @@ step "T67.36d" "Before deactivation: read usage → 200"
 assert_eq "200" "$(read_usage)"
 
 assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
-# Parked after the deactivation, which stops the ones already waiting.
-SECOND_PENDING=$(park)
-assert_eq_setup "$SECOND_PENDING" "noor's second interaction was not parked"
+# A request waiting on a deactivated owner: the gateway queues none and the
+# deactivation stops the earlier ones, so it is a copy of the first made here.
+SECOND_PENDING=$(psql_exec -c \
+  "INSERT INTO pending_interactions (collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, agent_snapshot)
+   SELECT collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, agent_snapshot
+   FROM pending_interactions WHERE id='$FIRST_PENDING'
+   RETURNING id;" | head -1 | tr -d ' \n')
+assert_eq_setup "$SECOND_PENDING" "could not queue a second request"
 
 step "T67.37a" "Deactivated: approve → 401, the request still waits"
 assert_eq "401 pending_approval" "$(approve "$SECOND_PENDING") $(pending_status "$SECOND_PENDING")"
