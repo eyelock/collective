@@ -29,7 +29,7 @@ graph TD
         subgraph "MCP Adapters"
             CollectiveMCP["collective-mcp\n(TypeScript) :7201\nStreamable HTTP transport\nMCP tool catalogue"]
             MCPSTDIO["mcp-stdio\n(TypeScript)\nStdio transport\nFor TermQ / Cursor / Claude Code"]
-            MCPTools["mcp-tools\n(TypeScript, Shared)\nUnified tool catalogue\n12 tools across platform"]
+            MCPTools["mcp-tools\n(TypeScript, Shared)\nUnified tool catalogue\nacross platform"]
         end
 
         subgraph "Secondary Services"
@@ -118,7 +118,7 @@ graph TD
 | **Notifier** | Reads `interactions`, derives notifications, delivers via channel adapters (email/Slack/web). Idempotent via unique index. |
 | **collective-mcp** | Streamable HTTP MCP transport secured by Bearer token. Used by Claude Code, Cursor, web MCP clients. |
 | **mcp-stdio** | Pure MCP stdio transport for TermQ/Cursor/Claude Code (local). Same tool catalogue as collective-mcp. |
-| **mcp-tools** | Shared TypeScript library of 12 MCP tools consumed by both transports. |
+| **mcp-tools** | Shared TypeScript library of the MCP tools consumed by both transports. |
 | **Mock Runtime** | Dev-only agent runtime simulator. Verifies call-token JWTs before responding. |
 | **PostgreSQL** | Single shared Postgres 16 instance. Schema managed via goose migrations. Outbox pattern ensures event atomicity. |
 | **Keycloak** | OIDC IdP for the `collective` realm. Custom claims: `partner_id`, `collective_id`. JWKS validated independently by Concierge and Gateway. |

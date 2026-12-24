@@ -7,7 +7,7 @@ Cross-service contracts. The wire formats and schemas that services produce / co
 |---|---|
 | [`api.md`](./api.md) | Every HTTP endpoint across gateway / registry / concierge / meter / notifier — request and response shapes, status codes, auth |
 | [`events.md`](./events.md) | Outbox event payloads carried through `outbox_events` → `interactions` |
-| [`mcp-tools.md`](./mcp-tools.md) | The twelve MCP tools + resource catalogue — shared package served by both stdio and HTTP transports |
+| [`mcp-tools.md`](./mcp-tools.md) | The MCP tools + resource catalogue — shared package served by both stdio and HTTP transports |
 | [`openapi/`](./openapi/) | Machine-readable Swagger 2.0 specs per service — generated from handler annotations via `make generate-api-spec`. Consume these with any OpenAPI tooling or browse them in the [API Explorer](../api-explorer.html ':ignore'). |
 
 The database schema reference lives one directory over at [`architecture/schema.md`](../architecture/schema.md) — it's organisationally "architecture" not "protocol", but you'll usually read it alongside the API doc.
