@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-msgauth/dkim"
 
@@ -36,7 +37,7 @@ func testDKIMRecord() string {
 
 // testMailbox is collective c0's mailbox, resolving every DKIM name to the test key.
 func testMailbox() inboundMailbox {
-	return inboundMailbox{CollectiveID: "c0", LookupTXT: func(string) ([]string, error) {
+	return inboundMailbox{CollectiveID: "c0", LookupTXT: func(context.Context, string) ([]string, error) {
 		return []string{testDKIMRecord()}, nil
 	}}
 }
@@ -82,9 +83,64 @@ func TestVerifySenderDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := verifySenderDomain(tt.raw, tt.from, testMailbox().LookupTXT)
+			err := verifySenderDomain(context.Background(), tt.raw, tt.from, testMailbox().LookupTXT)
 			if (err == nil) != tt.ok {
 				t.Errorf("verifySenderDomain = %v, want ok=%v", err, tt.ok)
+			}
+		})
+	}
+}
+
+// A From written so that the address parser and the DKIM verifier read
+// different fields must not pass.
+func TestVerifySenderDomain_OneFromHeader(t *testing.T) {
+	const victim = "victim@example.com"
+	var signed bytes.Buffer
+	msg := "From: colleague@example.com\r\nTo: noreply@collective.local\r\n\r\nmy reply\r\n"
+	if err := dkim.Sign(&signed, strings.NewReader(msg), &dkim.SignOptions{
+		Domain: "example.com", Selector: "test", Signer: testDKIMKey(),
+		HeaderCanonicalization: dkim.CanonicalizationRelaxed,
+	}); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	for name, field := range map[string]string{
+		"space before the colon":  "From : ",
+		"tab before the colon":    "From\t: ",
+		"no-break space in name":  "From\u00a0: ",
+		"second From, other case": "FROM: ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			forged := "From: " + victim + "\r\n" +
+				strings.Replace(signed.String(), "From: colleague", field+"colleague", 1)
+			if err := verifySenderDomain(context.Background(), []byte(forged), victim, testMailbox().LookupTXT); err == nil {
+				t.Error("verified a message the signer wrote from another address")
+			}
+		})
+	}
+}
+
+func TestVerifySenderDomain_LookupDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	stalled := func(ctx context.Context, _ string) ([]string, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("lookup has no deadline")
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	// Two signatures, so that they are verified in parallel.
+	one := signedMail(t, "sam@example.com", "example.com")
+	sig, _, _ := bytes.Cut(one, []byte("From: "))
+	raw := append(append([]byte{}, sig...), one...)
+	for name, ctx := range map[string]context.Context{"caller's deadline": ctx, "own deadline": context.Background()} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			if err := verifySenderDomain(ctx, raw, "sam@example.com", stalled); err == nil {
+				t.Error("verified without a key")
+			}
+			if took := time.Since(start); took > dkimTimeout+time.Second {
+				t.Errorf("took %v", took)
 			}
 		})
 	}
@@ -102,6 +158,7 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 	unsigned := good
 	unsigned.Raw = []byte("From: sam@x.io\r\n\r\nmy reply\r\n")
 	noToken := good
+	noToken.Raw = unsigned.Raw // the token is checked before any key lookup
 	noToken.ReplyToken = ""
 	otherMember := good
 	otherMember.ReplyToken = signer.ReplyToken("c0", "p-2", "t-1")
@@ -133,7 +190,7 @@ func TestTXTLookup_RecordsFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("e2e._domainkey.example.com v=DKIM1; p=abc\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := txtLookup(path)("e2e._domainkey.example.com")
+	got, err := txtLookup(path)(context.Background(), "e2e._domainkey.example.com")
 	if err != nil || len(got) != 1 || got[0] != "v=DKIM1; p=abc" {
 		t.Errorf("lookup = (%q, %v)", got, err)
 	}

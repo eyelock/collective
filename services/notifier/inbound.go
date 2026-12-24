@@ -112,15 +112,7 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 		return store.FinalizeInbound(ctx, msg, "rejected", "missing X-Collective-Subject-ID header", "", "")
 	}
 
-	// 3. An email is attributed to its From address once that address's domain
-	// has signed the message.
-	if msg.Source == "email" {
-		if err := verifySenderDomain(msg.Raw, msg.From, mailbox.LookupTXT); err != nil {
-			return store.FinalizeInbound(ctx, msg, "rejected", "sender not verified: "+err.Error(), "", mailbox.CollectiveID)
-		}
-	}
-
-	// 4. Look up the sender among the members of the mailbox's collective.
+	// 3. Look up the sender among the members of the mailbox's collective.
 	senderPartner, collectiveID, err := store.LookupSender(ctx, msg.Source, msg.From, mailbox.CollectiveID)
 	if err != nil {
 		return store.FinalizeInbound(ctx, msg, "rejected", "sender not enrolled: "+msg.From, "", mailbox.CollectiveID)
@@ -132,9 +124,18 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 		return store.FinalizeInbound(ctx, msg, "error", "dispatch error: call-token signer not configured", senderPartner, collectiveID)
 	}
 
-	// 5. The reply carries the token sent to this member about this thread.
+	// 4. The reply carries the token sent to this member about this thread.
 	if msg.Source == "email" && !signer.VerifyReplyToken(msg.ReplyToken, collectiveID, senderPartner, msg.SubjectID) {
 		return store.FinalizeInbound(ctx, msg, "rejected", "missing or invalid reply token", senderPartner, collectiveID)
+	}
+
+	// 5. An email is attributed to its From address once that address's domain
+	// has signed the message. It comes after the token, so only a token holder
+	// can cause DNS lookups.
+	if msg.Source == "email" {
+		if err := verifySenderDomain(ctx, msg.Raw, msg.From, mailbox.LookupTXT); err != nil {
+			return store.FinalizeInbound(ctx, msg, "rejected", "sender not verified: "+err.Error(), "", mailbox.CollectiveID)
+		}
 	}
 
 	// 6. Identify whether subject_id is a review thread or a question.
