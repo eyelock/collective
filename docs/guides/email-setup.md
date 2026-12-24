@@ -48,8 +48,8 @@ The notifier picks up the credentials within a minute and begins sending from th
 Replying to a notification from a mail app is **not supported yet**. Members answer in the web UI.
 
 The integration has an **Inbound** section with an **IMAP poll** mode. It reads a mailbox, but only
-accepts a message that carries the `X-Collective-Subject-ID` header naming a review thread or a
-question and the `X-Collective-Reply-Token` header from that member's notification, and that the
+accepts a message that carries the `X-Collective-Subject-ID` header naming a review thread,
+a question or a discussion, and the `X-Collective-Reply-Token` header from that member's notification, and that the
 sender's domain signed with DKIM. A mail app's reply does not carry those headers, so leave the mode off unless something of
 yours sends messages that do (see [Inbound Channels](/feature-reference/inbound-channels.md)).
 

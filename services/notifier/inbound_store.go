@@ -22,7 +22,7 @@ type inboundStore interface {
 	LookupSender(ctx context.Context, source, from, inCollective string) (partnerID, collectiveID string, err error)
 
 	// LookupSubjectKind reports whether subjectID names a "review" thread, a
-	// "question", or is "unknown" within the given collective.
+	// "question", a "discussion", or is "unknown" within the given collective.
 	LookupSubjectKind(ctx context.Context, subjectID, collectiveID string) (string, error)
 
 	// FinalizeInbound records the resolved status/reason/attribution on the
@@ -77,6 +77,7 @@ func (s pgxInboundStore) LookupSubjectKind(ctx context.Context, subjectID, colle
 		SELECT CASE
 		  WHEN EXISTS(SELECT 1 FROM review_threads WHERE id = $1 AND collective_id = $2) THEN 'review'
 		  WHEN EXISTS(SELECT 1 FROM questions WHERE id = $1 AND collective_id = $2) THEN 'question'
+		  WHEN EXISTS(SELECT 1 FROM discussions WHERE id = $1 AND collective_id = $2) THEN 'discussion'
 		  ELSE 'unknown'
 		END
 	`, subjectID, collectiveID).Scan(&kind)

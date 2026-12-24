@@ -6,6 +6,7 @@ require (
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/eyelock/collective/domain v0.0.0
 	github.com/teambition/rrule-go v1.8.2
+	golang.org/x/text v0.45.0
 )
 
 require (

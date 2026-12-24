@@ -4,12 +4,14 @@ Tutorial 18 made notifications go OUT via email. **Replying to one from a mail a
 
 A message sent in to the polled mailbox is accepted only when all of these hold:
 
-- it carries the `X-Collective-Subject-ID` header naming a **review thread** or a **question**;
+- it carries the `X-Collective-Subject-ID` header naming a **review thread**, a **question** or a **discussion**;
 - it has one `From` address, and that address's domain signed the message with DKIM (the same organisational domain);
 - the address is an identity link of a member of the mailbox's collective;
 - it carries, in `X-Collective-Reply-Token`, the token from the notification sent to that member about that thread.
 
-Discussions are not accepted, and a mail app's reply does not carry these headers.
+A mail app's reply does not carry these headers.
+
+The posted text is the message's plain text, without quoted history. A body with both plain text and HTML posts the plain text only; HTML alone posts nothing. A reply to a discussion is held to the same access rule as a post in the web UI.
 
 This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → claim → sender attribution → subject lookup → audit row → gateway dispatch. `COLLECTIVE_SIGNING_KEY_PEM` must be set on both services — run `make dev-keys` once per dev machine.
 
@@ -18,7 +20,7 @@ This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → cla
 ```
 1. Outbound (Channel Adapters):
    notification fires → email leaves with
-     X-Collective-Subject-ID: <thread or question id>
+     X-Collective-Subject-ID: <thread, question or discussion id>
      X-Collective-Reply-Token: <token for this member and thread>
      Auto-Submitted: auto-generated  (so mail servers don't auto-reply)
 
@@ -33,7 +35,7 @@ This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → cla
    verify the DKIM signature of the From domain →
    find the sender via an identity_link in this collective →
    verify the reply token →
-   resolve subject_id → review_threads / questions →
+   resolve subject_id → review_threads / questions / discussions →
    dispatch to gateway /v1/internal/dispatch via signed call-token →
    record inbound_messages row with status=processed
 ```
@@ -147,7 +149,7 @@ These all land in `inbound_messages` with `status='rejected'` + an explanatory `
 - **Sending domain did not sign the message** → `rejection_reason='sender not verified: …'`
 - **Sender email not enrolled in this collective** → `rejection_reason='sender not enrolled: <address>'`
 - **Token missing, or issued for another member or thread** → `rejection_reason='missing or invalid reply token'`
-- **Subject ID doesn't match any review/question** (a discussion id included) → `rejection_reason='subject_id not found in this collective'`
+- **Subject ID doesn't match any review, question or discussion** → `rejection_reason='subject_id not found in this collective'`
 
 Every inbound is audited — even rejections. Posting the same `Message-Id` twice is a no-op past the first claim.
 
@@ -171,7 +173,7 @@ E2E (`tests/e2e/20-inbound-channels.sh`) automates all of these.
 
 - **Schema:** `inbound_messages(id, external_id UNIQUE, source, collective_id, sender_partner, subject_id, status, rejection_reason, received_at, processed_at)`
 - **Notifier:** `inbound.go` — `processInbound`, `claimInbound`, `finalizeInbound`; `inbound_store.go` `LookupSender` resolves the sender via `identity_links` (ADR-0122); `inbound_sender.go` checks the DKIM signature; `inbound_imap.go` — `drainIMAPInbound` wraps `emailadapter.PollIMAP`
-- **Email adapter:** `adapters/email/imap.go` — `PollIMAP`, `StripQuoted`, header helpers
+- **Email adapter:** `adapters/email/imap.go` — `PollIMAP`, `StripQuoted`, header helpers; `body.go` reads the plain text of a MIME body
 - **Main loop:** 2 s `inboundTicker` calls `drainIMAPInbound`; creds refreshed on `credsRefreshTicker` (default 60 s)
 
 ## Where to go next

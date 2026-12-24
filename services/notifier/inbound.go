@@ -88,6 +88,23 @@ func stripQuoted(body string) string {
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
+// withoutReplyToken drops the reply token from a header block, folded lines
+// included, so the archived headers do not carry it.
+func withoutReplyToken(headers string) string {
+	var out []string
+	dropping := false
+	for _, line := range strings.SplitAfter(headers, "\n") {
+		if line != "" && line[0] != ' ' && line[0] != '\t' {
+			name, _, _ := strings.Cut(line, ":")
+			dropping = strings.EqualFold(strings.TrimSpace(name), "X-Collective-Reply-Token")
+		}
+		if !dropping {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "")
+}
+
 // processInbound runs the dedupe + auth + routing pipeline for one
 // inbound message. Transport-agnostic — IMAP poll and future webhook
 // handlers both call this.
@@ -138,7 +155,7 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 		}
 	}
 
-	// 6. Identify whether subject_id is a review thread or a question.
+	// 6. Identify whether subject_id is a review thread, a question or a discussion.
 	kind, err := store.LookupSubjectKind(ctx, msg.SubjectID, collectiveID)
 	if err != nil || kind == "unknown" {
 		return store.FinalizeInbound(ctx, msg, "rejected", "subject_id not found in this collective", senderPartner, collectiveID)
@@ -189,7 +206,7 @@ func routeInbound(ctx context.Context, gatewayURL, collectiveID, kind string, ms
 			"external_parent_id":   msg.InReplyTo,
 			"external_message_ref": msg.References,
 			"adapter_type":         msg.Source,
-			"raw_payload":          msg.RawHeaders,
+			"raw_payload":          withoutReplyToken(msg.RawHeaders),
 		}
 	}
 	body, _ := json.Marshal(payload)
