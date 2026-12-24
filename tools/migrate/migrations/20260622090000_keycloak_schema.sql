@@ -13,7 +13,11 @@
 -- it just leaves an empty, unused schema. Fully retiring this — neutering the
 -- migration AND moving the dev stack's Keycloak to its own DB — is a deliberate
 -- follow-up, not part of the S2 compose split.
-CREATE SCHEMA IF NOT EXISTS keycloak AUTHORIZATION collective;
+--
+-- Owned by whoever migrates (the `collective` role wherever this schema is
+-- used): naming that role would stop a channel's own owner role, which is not a
+-- member of it, from migrating an empty database.
+CREATE SCHEMA IF NOT EXISTS keycloak;
 
 -- +goose Down
 -- Intentionally a no-op. Dropping this schema would destroy every member's

@@ -189,6 +189,10 @@ if [ -x "$FETCH_SECRETS" ]; then
 else
   log "no shim at $FETCH_SECRETS — assuming env-file is already in place at $ENV_FILE"
 fi
+# The edge channel has its own signing key where one has been set.
+if [ "$CHANNEL" = edge ] && [ -f "${PEM_FILE%.pem}.edge.pem" ]; then
+  PEM_FILE="${PEM_FILE%.pem}.edge.pem"
+fi
 if [ -f "$PEM_FILE" ]; then
   COLLECTIVE_SIGNING_KEY_PEM="$(cat "$PEM_FILE")"
   export COLLECTIVE_SIGNING_KEY_PEM

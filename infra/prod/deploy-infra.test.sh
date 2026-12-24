@@ -19,7 +19,7 @@ export MOCK_CALLS="$WORK/calls"
 
 # Fake PROD_DIR with the compose files + recording ensure-* stubs.
 PDIR="$WORK/opt"; mkdir -p "$PDIR"
-cp "$HERE/compose.infra.yml" "$HERE/compose.infra.box.yml" "$HERE/compose.infra.data-volume.yml" "$PDIR/"
+cp "$HERE/compose.infra.yml" "$HERE/compose.infra.box.yml" "$HERE/compose.infra.data-volume.yml" "$HERE/compose.infra.channel-networks.yml" "$PDIR/"
 for s in ensure-shared-network.sh ensure-data-volumes.sh; do
   printf '#!/usr/bin/env bash\necho "STUB %s: COLLECTIVE_PROJECT=${COLLECTIVE_PROJECT:-} OVERLAY=${COLLECTIVE_COMPOSE_OVERLAY:-}" >> "$MOCK_CALLS"\n' "$s" > "$PDIR/$s"
   chmod +x "$PDIR/$s"
@@ -74,6 +74,14 @@ check "base + both overlays layered"     "grep '^DOCKER: compose.*up -d' '$MOCK_
 check "env-file passed to compose"       "grep '^DOCKER: compose.*up -d' '$MOCK_CALLS' | grep -q -- \"--env-file $ENVF\""
 check "reports converged"                "grep -q 'infra layer converged' <<<\"\$OUT\""
 check "health gate covers the scanner"   "grep -q 'security-scanner healthy' <<<\"\$OUT\""
+
+check "no channel networks unless asked for" "! grep -q 'compose.infra.channel-networks.yml' '$MOCK_CALLS'"
+
+echo "== channel networks =="
+{ cat "$ENVF"; echo CHANNEL_NETWORKS=split; } > "$WORK/split.env"
+run_di "$WORK/split.env"
+check "exits 0"                          "[ $RC -eq 0 ]"
+check "layers the channel networks overlay" "grep '^DOCKER: compose.*up -d' '$MOCK_CALLS' | grep -q 'compose.infra.channel-networks.yml'"
 
 echo "== fail-closed guards =="
 run_di "$WORK/nonexistent.env"
