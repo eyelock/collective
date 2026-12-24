@@ -53,6 +53,6 @@ Plus: consultancy "Coming soon" UI captures intent into `consultancy_intent` —
 
 ## References
 
-- [`services/gateway/reviews.go`](../../../services/gateway/reviews.go)
+- [`services/gateway/review_wrapper.go`](../../../services/gateway/review_wrapper.go)
 - [`tutorial/review-level.md`](../../feature-reference/review-level.md)
 - ADR-0022 (subject_id rename)

@@ -115,8 +115,11 @@ caller to the platform. Use no other value.
 So one step runs once, after import, before the first Partner:
 
 ```sh
-export KEYCLOAK_ADMIN_PASSWORD=...        # the box admin password (env-file)
-provision-partner realm-init --keycloak-base http://localhost:8080
+# On the box, inside the compose network (Keycloak publishes no port).
+export KEYCLOAK_ADMIN_PASSWORD=$(sudo grep ^KEYCLOAK_ADMIN_PASSWORD= /etc/collective/env | cut -d= -f2-)
+sudo --preserve-env=KEYCLOAK_ADMIN_PASSWORD docker run --rm --network collective-prod_default \
+  -e KEYCLOAK_ADMIN_PASSWORD ghcr.io/eyelock/collective-provision-partner:<release-tag> \
+  realm-init --keycloak-base http://keycloak:8080/auth
 ```
 
 Output:
@@ -169,15 +172,39 @@ sudo docker run --rm --network collective-prod_default --env-file /etc/collectiv
 - **Admin password** comes from the env-file: `KEYCLOAK_ADMIN_PASSWORD` is a `:?`-guarded
   interpolation in `compose.yml` (the stack refuses to start if it is unset). It is never defaulted
   to a real value and never echoed. `KEYCLOAK_ADMIN` defaults to `admin`.
-- **Using the admin console.** Open an SSH tunnel to the box (`ssh -L 8080:localhost:8080`) and
-  go to `http://localhost:8080/admin`.
+- **No admin console from outside.** Production publishes no Keycloak port, and Caddy answers 404
+  for the admin console and the `master` realm, so an SSH tunnel does not reach it. Administer with
+  `kcadm.sh` inside the container:
+  `sudo docker exec -it collective-prod-keycloak-1 /opt/keycloak/bin/kcadm.sh ...`
 
 ---
 
 ## Verify it is safe — the checklist
 
-After first boot + realm-init, confirm the three invariants. (`$KC` is the Keycloak base; on the
-box that is `http://localhost:8080` over an SSH tunnel.)
+After first boot + realm-init, confirm the three invariants. On the box:
+
+```bash
+# On the box. Production publishes no Keycloak port and Caddy does not serve the admin
+# API, so use kcadm inside the container, which already holds the admin password.
+sudo docker exec -i collective-prod-keycloak-1 sh -s <<'EOS'
+K=/opt/keycloak/bin/kcadm.sh
+$K config credentials --server http://localhost:8080/auth --realm master \
+  --user "${KEYCLOAK_ADMIN:-admin}" --password "$KEYCLOAK_ADMIN_PASSWORD" || exit 1
+
+# (a) No dev users: each must print an empty list.
+for u in kai sam noor; do
+  echo "$u:"; $K get users -r c0 -q exact=true -q username=$u
+done
+
+# (b) registrationAllowed must be false, bruteForceProtected true.
+$K get realms/c0 --fields registrationAllowed,bruteForceProtected,sslRequired
+EOS
+```
+
+An error or blank output means the check did not run, not that it passed.
+
+(c) is the throwaway account in the dry run below. The commands that follow use `$KC`, the base of
+a local dry run; they do not reach a production box.
 
 > **Local dry-run.** To rehearse the whole import + realm-init + provision path locally without a
 > box — and without colliding with a running `make dev` session — bring the prod realm up on

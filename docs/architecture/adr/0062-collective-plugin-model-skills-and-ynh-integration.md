@@ -273,5 +273,5 @@ PAT management lives under workspace settings: create, name, scope, revoke.
 - [ADR-0032 — Collective signing key + call-token minting](./0032-collective-signing-key-and-call-token-minting.md)
 - [ADR-0014 — Multi-collective tenant isolation](./0014-multi-collective-tenant-isolation-in-code.md)
 - [agentskills.io specification](https://agentskills.io/specification)
-- [domain/partner-workspace/README.md](../../domain/partner-workspace/README.md)
+- [domain/partner-workspace/README.md](../../../domain/partner-workspace/README.md)
 - PRD FR3, FR12, FR65, NFR6, NFR8, NFR12

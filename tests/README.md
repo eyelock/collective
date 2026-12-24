@@ -31,7 +31,7 @@ make test-e2e-02                # single tutorial by number
 make test-reset                 # truncate transient state for a clean baseline
 ```
 
-Test IDs (T2.10 etc.) match section anchors in the tutorial docs — a failed ID points at a single line of human-readable documentation. See [`docs/tutorial/manual-test-plan.md`](../docs/tutorial/manual-test-plan.md) for the full index.
+Test IDs (T2.10 etc.) match section anchors in the tutorial docs — a failed ID points at a single line of human-readable documentation. See [`docs/feature-reference/manual-test-plan.md`](../docs/feature-reference/manual-test-plan.md) for the full index.
 
 ### CI
 

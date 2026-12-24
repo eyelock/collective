@@ -23,24 +23,10 @@ lists it in [`OUTBOUND_ALLOWED_HOSTS`](../runbooks/lifecycle/secrets-setup.md).
 
 ADR-0152 lets a Partner import a skill from a git remote: fetch → validate
 → quarantine → security-shield scan → promote-or-reject. Slice 1 shipped that
-path but left two honesty gaps and no way back in:
-
-1. **No loud signal that an import is a frozen snapshot.** Nothing told the
-   importing Partner, at import time or when looking at the skill later, that
-   the platform does not watch the upstream repo for later changes —
-   including the worst case, that the version they run was found compromised
-   upstream after the fact.
-2. **No re-import.** The only way to pick up upstream's later state was to
-   import a brand-new skill from scratch.
-3. **A rejected import vanished with no reason.** If the security shield
-   flagged or couldn't complete on an imported skill, slice 1 deleted the row
-   outright — the skill (and why it failed) was simply gone.
-
-This is v0.6 scope for **honesty**, not monitoring: there is still no
-polling, no webhook, no "new version available" badge. Automatic
-upstream-change detection remains slice 2 (issue #407 item 2), not built
-here. What changed is that every surface now tells the truth about what it
-knows, and a Partner can act on that truth by re-fetching on demand.
+path. Every surface that shows an imported skill says what it knows about its source, and the owner
+can check for an upstream change and re-import. How an imported skill changes over time is covered in
+[external skill drift and lifecycle](./external-skill-drift-lifecycle.md)
+([ADR-0181](../architecture/adr/0181-external-skill-import-update-lifecycle.md)).
 
 ---
 

@@ -1,7 +1,7 @@
 # ADR-0162 — Schedule spine: availability + booking (FR8)
 
 **Status:** Accepted
-**Implementation:** Building — epic [#494](https://github.com/eyelock/collective/issues/494) sequences five slices; S1 (spine core: schema, contract, booking lifecycle — [#495](https://github.com/eyelock/collective/issues/495)) is landed. Demand and framing in [#313](https://github.com/eyelock/collective/issues/313).
+**Implementation:** Building — epic #494 sequences five slices; S1 (spine core: schema, contract, booking lifecycle — #495) is landed. Demand and framing in #313.
 **Date:** 2026-07-05
 **Builds on:** ADR-0066 (spine-and-adapter pattern — this is the fourth spine, after Discuss / Tasks / Store), ADR-0072/0073 (unified tasks + the polymorphic `source_kind`/`source_id` link this reuses), ADR-0077 (contractor cards — whose freetext `availability` string is the FR8 seam this spine deepens), ADR-0097 (unified integrations API — where calendar credentials live), ADR-0122 (notification one-model — how holds reach a human), ADR-0135 (external identity resolution), ADR-0099 (visibility rules — the unanchored-booking authz answer)
 **Depended on by:** ADR-0160 (intern loop) — its Signal-tier *timers* ("this is going stale") need a clock; §6 reserves them a seat without putting them in v1 scope

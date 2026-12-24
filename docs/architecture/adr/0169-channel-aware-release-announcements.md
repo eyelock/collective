@@ -3,7 +3,7 @@
 **Status:** Proposed
 **Implementation:** Built alongside this ADR (issue #489) — migration, gateway fan-out filter, provisioning reconcile, release-pipeline gateway selection
 **Date:** 2026-07-06
-**Builds on:** ADR-0163 (three-layer box: prod/edge release channels, each with its own gateway + database), ADR-0142 (the release-announce endpoint and its MOTD fan-out)
+**Builds on:** ADR-0163 (three-layer box: prod/edge release channels, each with its own gateway + database), ADR-0143 (the release-announce endpoint and its MOTD fan-out)
 
 ---
 

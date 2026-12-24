@@ -1,7 +1,7 @@
 # ADR-0165 — Make it pay: the settlement spine (invoices, rate cards, BYO-processor collection)
 
 **Status:** Proposed
-**Implementation:** Design-only — captured on `investigate/make-it-pay`; scope is the domain model and v1 shape, no build is agreed. Issue [#314](https://github.com/eyelock/collective/issues/314), milestone v0.11.
+**Implementation:** Design-only — captured on `investigate/make-it-pay`; scope is the domain model and v1 shape, no build is agreed. Issue #314, milestone v0.11.
 **Date:** 2026-07-05
 **Builds on:** ADR-0117/0118 (true-cost ledger + distribution — the figures this spine collects), ADR-0119 (BYOK caller-pays — the credential philosophy this ADR extends from keys to processor accounts), ADR-0033/0153 (billing RBAC), ADR-0049 + ADR-0094 §6 (attribution law: who the billing principal *is*), ADR-0162 (schedule spine — the booked session this ADR prices), ADR-0097 (unified integrations — where processor credentials live), ADR-0073 (polymorphic `source_kind`/`source_id` — how line items point at their origin), ADR-0160 (graduated-autonomy dial — the issuance dial reuses its shape), ADR-0066 (spine-and-adapter — the `PaymentRail` contract follows the template)
 **Relates:** the deferred Costs-tab overhaul (parked at ADR-0158 time "for later-beta real-billing") lands here as §7.
