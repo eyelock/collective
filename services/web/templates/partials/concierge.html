@@ -155,7 +155,7 @@
             <p class="col-concierge-confirm-decided">Discarded.</p>
           {{else if eq .Decided "confirmed"}}
             <p class="col-concierge-confirm-decided">Confirmed.</p>
-          {{else if eq .Decided "failed"}}
+          {{else if or (eq .Decided "failed") (eq .Decided "refused")}}
             <p class="col-concierge-confirm-decided">Not completed.</p>
           {{else}}
             <div class="col-concierge-confirm-actions">

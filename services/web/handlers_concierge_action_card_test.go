@@ -118,3 +118,15 @@ func TestBuildChatMessages_LeavesOutADiscardedRequest(t *testing.T) {
 		t.Fatalf("messages = %+v", msgs)
 	}
 }
+
+func TestBuildChatMessages_KeepsARefusedRequestWithItsReason(t *testing.T) {
+	msgs := buildChatMessages([]conciergeTurn{
+		{Role: "you", Text: "ask the helper"},
+		{Role: "concierge", DiffCard: &conciergeDiffCard{Decided: "refused"}},
+		{Role: "concierge", Text: "out of credit"},
+	}, "and then?")
+
+	if len(msgs) != 3 || msgs[0].Content != "ask the helper" || msgs[1].Content != "out of credit" {
+		t.Fatalf("messages = %+v", msgs)
+	}
+}

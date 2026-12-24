@@ -436,7 +436,7 @@ func (s *server) decideConciergeToolAction(w http.ResponseWriter, r *http.Reques
 
 	// The platform did not accept it: keep the reason in the thread.
 	if reason, refused := toolRefusal(respBody); refused {
-		s.markDiffCardDecided(sess, token, "failed")
+		s.markDiffCardDecided(sess, token, "refused")
 		s.appendConciergeTurn(sess, conciergeTurn{Role: "concierge", Text: reason})
 		s.renderFragment(w, "concierge_thread", s.conciergePage(sess, ""))
 		return
@@ -727,8 +727,9 @@ func buildChatMessages(prior []conciergeTurn, question string) []chatMessage {
 	var lastRole string
 	for _, t := range prior {
 		if t.Text == "" {
-			// A request whose card was not carried out is left out, so it is
-			// not joined to the next message.
+			// A request with no reply to its card (discarded, or a call that
+			// failed) is left out, so it is not joined to the next message.
+			// A refused one keeps its reason as the reply.
 			if dc := t.DiffCard; lastRole == "user" && dc != nil && (dc.Decided == "discarded" || dc.Decided == "failed") {
 				msgs = msgs[:len(msgs)-1]
 				lastRole = ""

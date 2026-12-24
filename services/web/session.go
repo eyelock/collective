@@ -173,7 +173,7 @@ type conciergeDiffCard struct {
 	Recipient    string
 	Exact        []conciergeExactText
 	ConfirmToken string
-	// Decided is set once the requester has acted (confirmed, discarded or failed),
+	// Decided is set once the requester has acted (confirmed, discarded, refused or failed),
 	// so a re-render of history doesn't show live Confirm/Discard buttons for
 	// a card that's already been resolved. Empty until then.
 	Decided string
