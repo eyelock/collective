@@ -206,7 +206,10 @@ func parseTemplates() (map[string]*template.Template, error) {
 				if !ok {
 					continue
 				}
-				subj, _ := m["subject"].(string)
+				subj, _ := m["subject_label"].(string)
+				if subj == "" {
+					subj, _ = m["subject"].(string)
+				}
 				lvl, _ := m["level"].(string)
 				parts = append(parts, subj+"="+lvl)
 			}
@@ -215,6 +218,7 @@ func parseTemplates() (map[string]*template.Template, error) {
 			}
 			return strings.Join(parts, ", ")
 		},
+		"hasPrefix": strings.HasPrefix,
 		"hasLevel": func(levels any, name string) bool {
 			switch xs := levels.(type) {
 			case []string:
@@ -387,28 +391,24 @@ func parseTemplates() (map[string]*template.Template, error) {
 			}
 			return template.HTML(`<span class="` + cls + `">` + template.HTMLEscapeString(s) + `</span>`)
 		},
-		// assigneeLabel renders a task's assignee from its summary row. The ticket
-		// summary carries raw UUIDs (assignee_partner / assignee_agent, at most one
-		// set — tickets_one_assignee CHECK); there's no resolved handle on the
-		// projection, so show the kind + a short id, or "—" when unassigned.
+		// assigneeLabel renders a task's assignee from its summary row. The
+		// handler resolves assignee_name; without one the kind stands alone,
+		// never an id (ADR-0073). "—" means unassigned.
 		"assigneeLabel": func(row any) template.HTML {
 			m, ok := row.(map[string]any)
 			if !ok {
 				return template.HTML(`<small>—</small>`)
 			}
-			short := func(s string) string {
-				if len(s) > 8 {
-					return s[:8]
-				}
-				return s
-			}
+			kind := ""
 			if a, _ := m["assignee_agent"].(string); a != "" {
-				return template.HTML(`<span class="col-pill">agent</span> <code>` + template.HTMLEscapeString(short(a)) + `</code>`)
+				kind = "agent"
+			} else if p, _ := m["assignee_partner"].(string); p != "" {
+				kind = "partner"
+			} else {
+				return template.HTML(`<small>—</small>`)
 			}
-			if p, _ := m["assignee_partner"].(string); p != "" {
-				return template.HTML(`<span class="col-pill">partner</span> <code>` + template.HTMLEscapeString(short(p)) + `</code>`)
-			}
-			return template.HTML(`<small>—</small>`)
+			name, _ := m["assignee_name"].(string)
+			return template.HTML(`<span class="col-pill">` + kind + `</span> ` + template.HTMLEscapeString(name))
 		},
 		// draftBadge renders the ADR-0072 draft badge for a task whose lifecycle is
 		// "draft" (uncommitted quick-capture); committed tickets render nothing.

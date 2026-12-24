@@ -108,6 +108,10 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		page.History = append(page.History, listFromMap(resp, "history")...)
 	}
 
+	handles := s.memberHandles(r.Context(), sess)
+	labelACLSubjects(page.ACLs, handles)
+	labelACLSubjects(page.History, handles)
+
 	if resp, err := s.gatewayGetJSON(r.Context(), sess, "/v1/agents/"+agentID+"/safeguards"); err == nil {
 		page.Safeguards = resp
 	}
@@ -262,6 +266,46 @@ func aclSubjectDisplay(subject any, pidToUser map[string]string) string {
 		}
 	}
 	return s
+}
+
+// memberHandles maps partner_id to handle over every member the caller has
+// dealt with, so a past member still reads by name.
+func (s *server) memberHandles(ctx context.Context, sess *session) map[string]string {
+	handles := map[string]string{}
+	if resp, err := s.registryGetJSON(ctx, sess, "/v1/members/names"); err == nil {
+		for _, m := range listFromMap(resp, "names") {
+			if id := str(m["partner_id"]); id != "" {
+				handles[id] = firstNonEmpty(str(m["username"]), str(m["display_name"]))
+			}
+		}
+	}
+	return handles
+}
+
+// labelACLSubjects adds subject_label, the name to show, to ACL rows and to the
+// rows inside each history entry's snapshots. A raw partner id is never shown.
+func labelACLSubjects(rows []map[string]any, handles map[string]string) {
+	label := func(row map[string]any) {
+		pid, ok := strings.CutPrefix(str(row["subject"]), "partner:")
+		if !ok {
+			row["subject_label"] = str(row["subject"])
+			return
+		}
+		row["subject_label"] = firstNonEmpty(handles[pid], "a member")
+	}
+	for _, row := range rows {
+		if _, ok := row["subject"]; ok {
+			label(row)
+		}
+		for _, key := range []string{"before_snapshot", "after_snapshot"} {
+			snap, _ := row[key].([]any)
+			for _, entry := range snap {
+				if m, ok := entry.(map[string]any); ok {
+					label(m)
+				}
+			}
+		}
+	}
 }
 
 // handleStartReview submits a review-engagement-level interact through the gateway.

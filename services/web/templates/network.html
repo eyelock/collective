@@ -70,7 +70,7 @@
           <td>
             {{range index . "shared_agents"}}<span class="col-pill col-pill-agent">{{index . "agent_name"}}</span> {{else}}<small>—</small>{{end}}
           </td>
-          <td>{{with index . "annotation"}}<small>{{.}}</small>{{else}}<small>—</small>{{end}}</td>
+          <td class="col-wrap">{{with index . "annotation"}}<small>{{.}}</small>{{else}}<small>—</small>{{end}}</td>
           <td>{{if $frozen}}<small>Frozen — no login</small>{{else}}<a href="/people/{{index . "member_username"}}?from=network#relationship">Manage →</a>{{end}}</td>
         </tr>
         {{end}}

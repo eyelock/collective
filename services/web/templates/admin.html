@@ -394,7 +394,7 @@
   <p class="col-panel-help">
     The models this collective's agents and concierge can run, and what each costs (ADR-0119).
     Rates are the platform's price book (read-only here) — <a href="/costs">see what you've actually spent →</a>.
-    Individual agents pin their own model on the agent page; Partners bring their own vendor key on the Integrations tab.
+    Individual agents pin their own model on the agent page; Partners bring their own vendor key under Workspace settings → Models.
     Retiring a model here is a <strong>platform-wide</strong> action — it hides the model from selection for every
     collective, not just this one. Existing pins to a retired model keep working; retiring only stops new picks.
     {{if not .IsPlatformModelAdmin}}
@@ -541,7 +541,7 @@
         <td>{{.changed_at}}</td>
         <td>{{if .agent_name}}{{.agent_name}}{{else}}<small>an agent</small>{{end}}</td>
         <td>{{if .changed_by}}{{.changed_by}}{{else}}<small>—</small>{{end}}</td>
-        <td>{{if .reason}}{{.reason}}{{else}}<small>—</small>{{end}}</td>
+        <td class="col-wrap">{{if .reason}}{{.reason}}{{else}}<small>—</small>{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="4">No ACL changes recorded yet.</td></tr>
@@ -796,7 +796,7 @@
 <div role="tabpanel" id="spine-discuss" aria-labelledby="admin-tab-spine-discuss" tabindex="-1" hidden>
 {{template "spines_spine_overview_tab" (dict
     "Title"        "Collective Discuss channels"
-    "Intro"        "These collective credentials can back Discuss. Bind a channel to one from that Forum's own Integrations section — posts then mirror out to Slack or GitHub Discussions, and replies flow back in."
+    "Intro"        "These collective credentials can back Discuss. Bind a channel to one from that Forum's own Spines section — posts then mirror out to Slack or GitHub Discussions, and replies flow back in."
     "Credentials"  .DiscussCredentials
     "ValidateBase" "/admin/spines/credentials"
     "EmptyTitle"   "No collective credentials can back Discuss yet."
@@ -805,7 +805,7 @@
 <div role="tabpanel" id="spine-tasks" aria-labelledby="admin-tab-spine-tasks" tabindex="-1" hidden>
 {{template "spines_spine_overview_tab" (dict
     "Title"        "Collective task trackers"
-    "Intro"        "These collective credentials can back Tasks. Connect a tracker to one from a task's own Integrations section — tasks then mirror to GitHub Issues or Jira, and status flows back."
+    "Intro"        "These collective credentials can back Tasks. Connect a tracker to one from a task's own Spines section — tasks then mirror to GitHub Issues or Jira, and status flows back."
     "Credentials"  .TasksCredentials
     "ValidateBase" "/admin/spines/credentials"
     "EmptyTitle"   "No collective credentials can back Tasks yet."

@@ -768,9 +768,9 @@ Notifications (invite emails, ask-answered alerts) now route through SES.
 
 **→ MANUAL (currently UI-only):**
 
-For each persona: Spines → Credentials → **Add a credential**, type GitHub Issues (or GitHub
-Discussions, GitHub All). Use the PAT from Phase 0.4. Bind the relevant repo from Step 6.4 to
-the persona's workspace or forum.
+For each persona: Spines → Credentials → **Add a credential**, type GitHub, ticking the spines it
+can be used for. Use the PAT from Phase 0.4. Bind the relevant repo from Step 6.4 to
+the persona's forum or task.
 
 This is the one step without automation today. See [Known gaps](#known-gaps--follow-ups).
 

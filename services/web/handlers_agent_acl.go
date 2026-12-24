@@ -149,6 +149,12 @@ func (s *server) renderAgentACLPanels(w http.ResponseWriter, r *http.Request, se
 	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/agents/"+agentID+"/acls/history"); err == nil {
 		data["History"] = listFromMap(resp, "history")
 	}
+	handles := s.memberHandles(r.Context(), sess)
+	for _, key := range []string{"ACLs", "History"} {
+		if rows, ok := data[key].([]map[string]any); ok {
+			labelACLSubjects(rows, handles)
+		}
+	}
 	s.renderFragment(w, "fragment_acl_panels", data)
 }
 

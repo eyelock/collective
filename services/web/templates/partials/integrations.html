@@ -17,7 +17,7 @@
      The binding picker JS in base.html (data-binding-* hooks) drives the form. */}}
 {{define "external_integrations"}}
 <details class="col-panel" style="margin-top:1.5rem" open>
-  <summary><strong>Spines</strong> · connect this to Slack, email, or another channel</summary>
+  <summary><strong>Spines</strong> · {{if eq .Spine "discuss"}}connect this to Slack or GitHub Discussions{{else}}connect this to GitHub Issues or Jira{{end}}</summary>
   {{if .Bindings}}
     {{range .Bindings}}{{if index . "is_primary"}}{{$u := index . "deep_link"}}{{if $u}}
       <p><a href="{{$u}}" role="button" class="btn-outline" target="_blank" rel="noopener">Continue in {{adapterLabel (index . "adapter_type")}} →</a></p>
@@ -52,7 +52,7 @@
     </table>
     </div>
   {{else}}
-    <section class="empty"><header><h3>Not connected to anything yet.</h3><p>Bind this to a Slack channel (or an email list) below to mirror it there.</p></header></section>
+    <section class="empty"><header><h3>Not connected to anything yet.</h3><p>Bind this to {{if eq .Spine "discuss"}}a Slack channel or GitHub Discussions category{{else}}a GitHub repository or Jira project{{end}} below to mirror it there.</p></header></section>
   {{end}}
   {{if not .CanManage}}
   <p class="col-panel-help"><small>Only this forum's owner or a collective admin can change these bindings.</small></p>
@@ -82,9 +82,9 @@
     <label class="label"><input type="checkbox" name="is_primary"> Make this the primary destination (deep-links + inbox previews use it)</label>
     <button type="submit" class="btn">{{icon "plus"}} Add binding</button>
   </form>
-  <small>Slack and GitHub Issues list containers as you type. GitHub Discussions lists repositories first — pick one to list its categories. Email takes the list address directly. The credentials themselves (tokens, secrets) are managed at <a href="/workspace/spines#credentials">Spines → Credentials</a>.</small>
+  <small>Slack and GitHub Issues list containers as you type. GitHub Discussions lists repositories first — pick one to list its categories. The credentials themselves (tokens, secrets) are managed at <a href="/workspace/spines#credentials">Spines → Credentials</a>.</small>
   {{else}}
-  <section class="empty"><header><h3>No Slack, GitHub Discussions, or email credential yet.</h3><p>Add one at <a href="/workspace/spines#credentials">Spines → Credentials</a>, then come back to bind this to it.</p></header></section>
+  <section class="empty"><header><h3>No {{if eq .Spine "discuss"}}Slack or GitHub Discussions{{else}}GitHub Issues or Jira{{end}} credential yet.</h3><p>Add one at <a href="/workspace/spines#credentials">Spines → Credentials</a>, then come back to bind this to it.</p></header></section>
   {{end}}
 </details>
 {{end}}

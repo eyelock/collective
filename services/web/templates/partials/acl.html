@@ -15,7 +15,7 @@
       {{end}}
       {{if and .Subject (ne .Subject "open") (ne .Subject "collective")}}
         {{$known := false}}{{range .Members}}{{if eq (index . "username") $.Subject}}{{$known = true}}{{end}}{{end}}
-        {{if not $known}}<option value="{{.Subject}}" selected>{{.Subject}}</option>{{end}}
+        {{if not $known}}<option value="{{.Subject}}" selected>{{if hasPrefix .Subject "partner:"}}a member{{else}}{{.Subject}}{{end}}</option>{{end}}
       {{end}}
     </select>
     <select class="select" name="level" aria-label="ACL level">
@@ -43,7 +43,7 @@
         <thead><tr><th>Subject</th><th>Level</th></tr></thead>
         <tbody>
           {{range .ACLs}}
-            <tr><td><code>{{index . "subject"}}</code></td><td><span class="col-level-{{index . "level"}}">{{index . "level"}}</span></td></tr>
+            <tr><td><code>{{index . "subject_label"}}</code></td><td><span class="col-level-{{index . "level"}}">{{index . "level"}}</span></td></tr>
           {{end}}
         </tbody>
       </table>
@@ -66,7 +66,7 @@
           <tr>
             <td><code>{{index . "username"}}</code></td>
             <td><span class="col-level-{{index . "level"}}">{{index . "level"}}</span></td>
-            <td><small>{{index . "reason"}}</small></td>
+            <td class="col-wrap"><small>{{index . "reason"}}</small></td>
           </tr>
         {{end}}
       </tbody>
@@ -87,8 +87,8 @@
             <tr>
               <td><small>{{index . "changed_at"}}</small></td>
               <td><code>{{index . "changed_by_username"}}</code></td>
-              <td><small>{{if index . "reason"}}{{index . "reason"}}{{else}}<em>(no reason)</em>{{end}}</small></td>
-              <td><small><code>{{acls (index . "before_snapshot")}}</code> &nbsp;→&nbsp; <code>{{acls (index . "after_snapshot")}}</code></small></td>
+              <td class="col-wrap"><small>{{if index . "reason"}}{{index . "reason"}}{{else}}<em>(no reason)</em>{{end}}</small></td>
+              <td class="col-wrap"><small><code>{{acls (index . "before_snapshot")}}</code> &nbsp;→&nbsp; <code>{{acls (index . "after_snapshot")}}</code></small></td>
             </tr>
           {{end}}
         </tbody>
