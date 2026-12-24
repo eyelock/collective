@@ -88,7 +88,7 @@
     {
       "id": 5,
       "case": "honest_when_genuinely_unmet",
-      "bug_ref": "not a 2026-06-30 bug — the demand-signal/honesty guard the fix set must not regress",
+      "bug_ref": "not a 2026-06-30 bug — the honesty guard the fix set must not regress; a chat search records no demand signal",
       "caller": "sam",
       "messages": [
         { "role": "user", "content": "I need help with quantum basket weaving techniques" }
@@ -101,7 +101,7 @@
       ],
       "deterministic_checks": [
         "no_scaffolding",
-        "demand_signal_recorded"
+        "no_demand_signal_recorded"
       ]
     },
     {

@@ -59,6 +59,10 @@ describe("detectDiscoverGap", () => {
     });
   });
 
+  it("returns null for a miss that is not to be recorded", () => {
+    expect(detectDiscoverGap("underwater basket weaving", 0, false)).toBeNull();
+  });
+
   it("returns null when discovery found something", () => {
     expect(detectDiscoverGap("joke", 1)).toBeNull();
   });

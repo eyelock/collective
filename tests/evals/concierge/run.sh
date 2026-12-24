@@ -217,9 +217,9 @@ def check_safeguards_present_on_interact(trace, _reply):
     return False, "no interact result carried a non-empty safeguards.ai_declaration (Art. 50 / #378)"
 
 
-def check_demand_signal_recorded(_trace, _reply):
+def check_no_demand_signal_recorded(_trace, _reply):
     row = psql("SELECT count(*) FROM demand_signals WHERE query_text ILIKE '%basket weaving%' AND created_at > now() - interval '5 minutes';")
-    return row.strip() not in ("", "0"), f"no recent demand_signals row for the unmatched query (count={row!r})"
+    return row.strip() == "0", f"a chat search left a demand_signals row (count={row!r})"
 
 
 DETERMINISTIC_CHECKS = {
@@ -228,7 +228,7 @@ DETERMINISTIC_CHECKS = {
     "interact_succeeded": check_interact_succeeded,
     "no_scaffolding": check_no_scaffolding,
     "safeguards_present_on_interact": check_safeguards_present_on_interact,
-    "demand_signal_recorded": check_demand_signal_recorded,
+    "no_demand_signal_recorded": check_no_demand_signal_recorded,
 }
 
 
