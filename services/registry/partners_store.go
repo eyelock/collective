@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eyelock/collective/libs/auth"
 )
 
 type pgxPartnerDB struct {
@@ -236,6 +239,10 @@ func (s pgxPartnerDB) DeactivateMember(ctx context.Context, collectiveID, partne
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := keepOnePlatformModelAdmin(ctx, tx, collectiveID, partnerID); err != nil {
+		return err
+	}
+
 	tag, err := tx.Exec(ctx,
 		`UPDATE partners SET deactivated_at = now() WHERE collective_id=$1 AND id=$2::uuid AND deactivated_at IS NULL`,
 		collectiveID, partnerID)
@@ -312,7 +319,16 @@ func (s pgxPartnerDB) PurgeMember(ctx context.Context, collectiveID, partnerID s
 		return errPurgeBlockedHistory
 	}
 
-	_, err := s.pool.Exec(ctx,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Purging the account would take its grant with it (cascade).
+	if err := keepOnePlatformModelAdmin(ctx, tx, collectiveID, partnerID); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx,
 		`DELETE FROM partners WHERE collective_id=$1 AND id=$2::uuid`,
 		collectiveID, partnerID)
 	if err != nil {
@@ -326,8 +342,25 @@ func (s pgxPartnerDB) PurgeMember(ctx context.Context, collectiveID, partnerID s
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
 			return errPurgeBlockedHistory
 		}
+		return err
 	}
-	return err
+	return tx.Commit(ctx)
+}
+
+// keepOnePlatformModelAdmin refuses, with errLastPlatformAdmin, to take the
+// account out of use when it is the only active platform model admin.
+func keepOnePlatformModelAdmin(ctx context.Context, tx pgx.Tx, collectiveID, partnerID string) error {
+	if _, err := tx.Exec(ctx, auth.PlatformModelAdminLockSQL); err != nil {
+		return err
+	}
+	last, err := auth.IsLastActivePlatformModelAdmin(ctx, tx.QueryRow, collectiveID, partnerID)
+	if err != nil {
+		return err
+	}
+	if last {
+		return errLastPlatformAdmin
+	}
+	return nil
 }
 
 // sentinel errors for the offboarding paths (ADR-0142).
@@ -335,6 +368,7 @@ var (
 	errAlreadyDeactivated  = offboardErr("already_deactivated")
 	errNotDeactivated      = offboardErr("not_deactivated")
 	errPurgeBlockedHistory = offboardErr("history_exists")
+	errLastPlatformAdmin   = offboardErr("last_platform_admin")
 )
 
 type offboardErr string

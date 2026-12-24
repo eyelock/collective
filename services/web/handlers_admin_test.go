@@ -675,6 +675,18 @@ func TestHandleAdminMemberOffboard(t *testing.T) {
 		}
 	})
 
+	t.Run("deactivate: login not restored → redirect err=member_login_still_disabled", func(t *testing.T) {
+		gw := newFake().on(http.MethodPost, "/v1/admin/members/"+pID+"/deactivate", http.StatusBadGateway, `{"reason":"login_still_disabled"}`)
+		s := newTestServer(t, fullAdminReg(), gw, nil)
+		rec := httptest.NewRecorder()
+		r := ctxReq(http.MethodPost, "/admin/members/"+pID+"/deactivate", "reason_category=inactivity", map[string]string{"partner_id": pID})
+		s.handleAdminDeactivateMember(rec, r)
+		loc := rec.Header().Get("Location")
+		if !strings.Contains(loc, "member_login_still_disabled") {
+			t.Errorf("redirect location = %q, want member_login_still_disabled", loc)
+		}
+	})
+
 	t.Run("deactivate: gateway 403 → redirect err=forbidden", func(t *testing.T) {
 		gw := newFake().on(http.MethodPost, "/v1/admin/members/"+pID+"/deactivate", http.StatusForbidden, `{}`)
 		s := newTestServer(t, fullAdminReg(), gw, nil)

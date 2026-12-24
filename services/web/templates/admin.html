@@ -222,7 +222,7 @@
       <tbody>
         {{range .PlatformModelAdmins}}
         <tr>
-          <td><code>{{.username}}</code></td>
+          <td><code>{{.username}}</code>{{if .deactivated_at}} <span class="badge-secondary">deactivated</span>{{end}}</td>
           <td><code>{{.collective}}</code></td>
           <td>{{shortDate .granted_at}}</td>
           <td>{{.granted_by}}</td>

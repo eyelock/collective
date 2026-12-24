@@ -90,6 +90,9 @@ func (f fakeStore) RevokePlatformModelAdmin(_ context.Context, collectiveID, par
 	if f.revokeErr != nil {
 		return f.revokeErr
 	}
+	if len(f.admins) == 1 && f.admins[0].CollectiveID == collectiveID && f.admins[0].PartnerID == partnerID {
+		return ErrLastActiveAdmin
+	}
 	if f.revoked != nil {
 		f.revoked[collectiveID+"/"+partnerID] = true
 	}

@@ -15,8 +15,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eyelock/collective/libs/auth"
 )
 
 // Account is one partner in one collective — what a grant belongs to. The same
@@ -34,7 +37,13 @@ type PlatformModelAdmin struct {
 	Account
 	GrantedAt time.Time `json:"granted_at"`
 	GrantedBy string    `json:"granted_by"`
+	// DeactivatedAt is set while the account is deactivated: it keeps the
+	// grant but does not hold the role.
+	DeactivatedAt *time.Time `json:"deactivated_at,omitempty"`
 }
+
+// ErrLastActiveAdmin refuses a revoke that would leave nobody holding the role.
+var ErrLastActiveAdmin = errors.New("last active platform model admin")
 
 // AuditEntry is one audited platform-model action — who did what, when, and
 // an ADR-0019-style before/after JSONB snapshot of the change.
@@ -63,8 +72,8 @@ type Store interface {
 	// GrantPlatformModelAdmin upserts a grant. Idempotent — granting an
 	// existing admin again is a no-op, not an error.
 	GrantPlatformModelAdmin(ctx context.Context, collectiveID, partnerID, grantedBy string) error
-	// RevokePlatformModelAdmin removes a grant. The caller must independently
-	// guard against revoking the last remaining admin (store stays dumb).
+	// RevokePlatformModelAdmin removes a grant. It returns ErrLastActiveAdmin,
+	// removing nothing, for the only holder who is not deactivated.
 	RevokePlatformModelAdmin(ctx context.Context, collectiveID, partnerID string) error
 }
 
@@ -106,7 +115,7 @@ func (s PgxStore) IsPlatformModelAdmin(ctx context.Context, collectiveSlug, part
 
 func (s PgxStore) ListPlatformModelAdmins(ctx context.Context) ([]PlatformModelAdmin, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT a.collective_id::text, c.slug, a.partner_id::text, p.username, a.granted_at, a.granted_by
+		SELECT a.collective_id::text, c.slug, a.partner_id::text, p.username, a.granted_at, a.granted_by, p.deactivated_at
 		FROM platform_model_admins a
 		JOIN collectives c ON c.id = a.collective_id
 		JOIN partners p ON p.collective_id = a.collective_id AND p.id = a.partner_id
@@ -119,7 +128,7 @@ func (s PgxStore) ListPlatformModelAdmins(ctx context.Context) ([]PlatformModelA
 	out := []PlatformModelAdmin{}
 	for rows.Next() {
 		var a PlatformModelAdmin
-		if err := rows.Scan(&a.CollectiveID, &a.Collective, &a.PartnerID, &a.Username, &a.GrantedAt, &a.GrantedBy); err != nil {
+		if err := rows.Scan(&a.CollectiveID, &a.Collective, &a.PartnerID, &a.Username, &a.GrantedAt, &a.GrantedBy, &a.DeactivatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -154,10 +163,33 @@ func (s PgxStore) GrantPlatformModelAdmin(ctx context.Context, collectiveID, par
 }
 
 func (s PgxStore) RevokePlatformModelAdmin(ctx context.Context, collectiveID, partnerID string) error {
-	_, err := s.Pool.Exec(ctx,
-		`DELETE FROM platform_model_admins WHERE collective_id::text = $1 AND partner_id::text = $2`,
-		collectiveID, partnerID)
-	return err
+	// An id that is not a UUID names no grant.
+	cid, errC := uuid.Parse(collectiveID)
+	pid, errP := uuid.Parse(partnerID)
+	if errC != nil || errP != nil {
+		return nil
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, auth.PlatformModelAdminLockSQL); err != nil {
+		return err
+	}
+	last, err := auth.IsLastActivePlatformModelAdmin(ctx, tx.QueryRow, cid.String(), pid.String())
+	if err != nil {
+		return err
+	}
+	if last {
+		return ErrLastActiveAdmin
+	}
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM platform_model_admins WHERE collective_id = $1::uuid AND partner_id = $2::uuid`,
+		cid.String(), pid.String()); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s PgxStore) RecordPlatformModelAudit(ctx context.Context, e AuditEntry) error {
