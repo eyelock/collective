@@ -163,7 +163,7 @@ The complete `notification_type` vocabulary, with recipient + subject routing. S
 |---|---|---|---|
 | `interaction_pending_approval` | any level, `pending_id` present, status `pending_approval` | agent owner | pending_id |
 | `interaction_approved` | pending interaction approved (status `ok`/`error`) | original caller | pending_id |
-| `interaction_stopped` | pending interaction stopped | original caller | pending_id |
+| `interaction_stopped` | pending interaction stopped by the owner, or because the owner was deactivated (`reason: owner_deactivated` in the `response_payload`; the preview says which) | original caller | pending_id |
 | `ask_answered` | assistant `ok`, unstamped ask (not self-ask, front-door agents suppressed) | agent owner | outbox_id (→ `/collab/ask/{id}`) |
 | `ask_conversation_answered` | assistant `ok` with `conversation_id` in request_payload (ADR-0078) | agent owner | conversation_id — one living notification per conversation, re-bumped per turn |
 | `question_received` | question `ok` | agent owner | question_id |

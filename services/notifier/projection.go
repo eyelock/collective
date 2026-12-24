@@ -52,11 +52,17 @@ func deriveNotifications(engagementLevel, status string, callerPartner, ownerPar
 				Preview:          "an interaction is pending your approval",
 			}}
 		case "stopped":
+			// The registry marks the stops a deactivation makes; any other stop
+			// is the owner's own decision.
+			preview := "your interaction was stopped by the agent owner"
+			if extractField(responsePayload, "reason") == "owner_deactivated" {
+				preview = "your interaction was stopped because the agent owner was deactivated"
+			}
 			return []derivedNotification{{
 				RecipientPartner: callerPartner,
 				Type:             "interaction_stopped",
 				SubjectID:        pendingID,
-				Preview:          "your interaction was stopped by the agent owner",
+				Preview:          preview,
 			}}
 		case "ok", "error":
 			return []derivedNotification{{
