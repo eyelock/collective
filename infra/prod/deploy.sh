@@ -100,6 +100,9 @@ is_prerelease_tag() {
   esac
 }
 
+# shellcheck source=release-lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/release-lib.sh"
+
 # --- argument parsing --------------------------------------------------------
 ROLLBACK=false
 CHANNEL=""
@@ -350,6 +353,19 @@ if command -v aws >/dev/null 2>&1; then
     echo "$GHCR_TOKEN" | docker login ghcr.io -u x-access-token --password-stdin
     ok "authenticated to ghcr.io"
   fi
+fi
+
+# --- pin images (ADR-0188) ---------------------------------------------------
+# With a verified manifest stored for TAG, run its digests, not the tag.
+if [ -f "$(release_manifest_file "$TAG")" ]; then
+  step "Pin images to the release manifest"
+  _pin="$(mktemp)"
+  trap 'rm -f "${_pin:?}"' EXIT
+  _files=("$COMPOSE_FILE")
+  for _o in ${_overlays[@]+"${_overlays[@]}"}; do _files+=("$_o"); done
+  release_pin_overlay "$TAG" "${_files[@]}" >"$_pin" || die "could not pin the images for $TAG"
+  COMPOSE_ARGS+=(-f "$_pin")
+  ok "images pinned by digest"
 fi
 
 # --- pull --------------------------------------------------------------------

@@ -32,9 +32,10 @@ A tag builds images — it does **not** deploy. The box converges separately, vi
 
 ```
 git tag vX.Y.Z ──push──▶ .github/workflows/release.yml
-                           ├─ resolve tag → commit SHA
+                           ├─ resolve tag → commit SHA, which must be on a release branch
                            ├─ build + push every release image to GHCR  (vX.Y.Z and the SHA)
-                           ├─ announce: GitHub Release (+ forum post for stable tags)
+                           ├─ announce: GitHub Release + signed release manifest
+                           │            (+ forum post for stable tags)
                            └─ release job (environment: production):
                                 AWS_RELEASE_ROLE_ARN set? ─ no ─▶ skip (notice), workflow still green
                                                           └ yes ─▶ assume op-release-ci via OIDC →
@@ -73,6 +74,18 @@ concierge respond, `pgbackrest check` is green. A deploy is **not done until the
 gate is green**; a red gate aborts the deploy (the stack is rolled but flagged),
 and `autoupdate.sh` retries on the next tick. Break-glass: `COLLECTIVE_SKIP_VERIFY=1`.
 Run the gate any time for ongoing health: `/opt/collective/provision-verify.sh`.
+
+### What the updater verifies
+
+Each release carries `release-manifest.json` (version, commit, image digests) and its signature as
+release assets ([ADR-0188](/architecture/adr/0188-releases-deploy-what-they-can-verify.md)).
+`autoupdate.sh` verifies them, then takes the box scripts from that commit and the images from those
+digests. Verified manifests are kept in `/opt/collective/releases/`. A version that is not
+`vX.Y.Z` or `vX.Y.Z-rc.N` is ignored; a release with no verified manifest is not deployed, and the
+updater log says why. Releases from before manifests deploy by tag.
+
+A stable tag must be on `main`; a pre-release tag on `main`, `develop` or `hotfix/*`. Dispatch the
+workflow from `main` or from the tag, since the updater accepts no other signing ref.
 
 ### Which images
 
@@ -273,7 +286,7 @@ The env-file secrets that the *stack* reads (DB password, root key, signing PEM,
 ### The `production` environment
 
 Create a **`production`** environment (Settings → Environments). The OIDC trust pins
-`…:environment:production` (ADR-0126) and the `release` job declares it. Optionally add protection
+`…:environment:production` (ADR-0126). The build, announce and `release` jobs declare it. Optionally add protection
 rules (required reviewers / a wait timer) to turn the environment into a **deploy-approval gate**.
 
 ---

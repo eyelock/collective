@@ -11,6 +11,12 @@ name: release
 # stored AWS key — that role can write ONLY the release SSM params. See the
 # collective-release skill and docs/runbooks/change/channel-promotion.md.
 #
+# The build and announce jobs run in the production environment, and the tagged
+# commit must be on a release branch (tools/release-check-ref.sh). announce also
+# publishes a signed manifest of the image digests, which the updater verifies
+# (ADR-0188). Dispatch from main or from the tag: the updater accepts no other
+# signing ref.
+#
 # Tags:
 #   vX.Y.Z        stable release (prod channel via /collective/prod/DESIRED_VERSION)
 #   vX.Y.Z-rc.N   pre-release candidate (edge channel via /collective/edge/DESIRED_VERSION)
@@ -54,14 +60,19 @@ jobs:
       sha: ${{ steps.r.outputs.sha }}
       prerelease: ${{ steps.r.outputs.prerelease }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
       - name: Resolve tag + commit SHA
         id: r
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
@@ -79,6 +90,12 @@ jobs:
           echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
           echo "Resolved $TAG -> $SHA (prerelease=$PRE)"
 
+      - name: Confirm the commit is on a release branch
+        env:
+          TAG: ${{ steps.r.outputs.tag }}
+          SHA: ${{ steps.r.outputs.sha }}
+        run: bash tools/release-check-ref.sh "$TAG" "$SHA"
+
   # Build + push the deployable images. mock-runtime is acceptance-only and
   # is deliberately NOT in this matrix — it is built locally by `make images`
   # for the e2e parity run, never published.
@@ -87,6 +104,7 @@ jobs:
     needs: resolve
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: production
     strategy:
       fail-fast: false
       matrix:
@@ -161,6 +179,7 @@ jobs:
       # can pin either. Build context is the repo root for all images (Go replace
       # directives + the pnpm workspace) — see the Makefile `images` target.
       - name: Build + push ${{ matrix.service }}
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -192,6 +211,19 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,scope=${{ matrix.service }},mode=max
 
+      # The announce job collects these into the signed release manifest.
+      - name: Record the image digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "$DIGEST" > "$RUNNER_TEMP/${{ matrix.service }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.service }}
+          path: ${{ runner.temp }}/${{ matrix.service }}
+          if-no-files-found: error
+          overwrite: true
+
   # Generate release notes from conventional commits, create a GitHub Release,
   # and (when the ANNOUNCE_* pair for this release's kind is configured) post a
   # discussion to the collective's announcement forum. Runs in parallel with
@@ -203,8 +235,10 @@ jobs:
     needs: [resolve, build-push]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: production
     permissions:
       contents: write  # create GitHub Releases
+      id-token: write  # keyless signature over the release manifest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -226,6 +260,37 @@ jobs:
           ANNOUNCE_TOKEN_EDGE: ${{ secrets.ANNOUNCE_TOKEN_EDGE }}
         run: bash tools/announce-release.sh
 
+      # A tag from before ADR-0188 (a rollback rebuild) has no manifest script;
+      # the updater deploys those by tag.
+      - name: Check for the manifest script
+        id: manifest
+        run: echo "present=$([ -f tools/release-manifest.sh ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.manifest.outputs.present == 'true'
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.manifest.outputs.present == 'true'
+        with:
+          # Same version as RELEASE_COSIGN_IMAGE in infra/prod/release-lib.sh.
+          cosign-release: v3.1.7
+
+      - name: Publish the signed release manifest
+        if: steps.manifest.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          bash tools/release-manifest.sh "$TAG" "$SHA" "$RUNNER_TEMP/digests" > release-manifest.json
+          cosign sign-blob --yes --bundle release-manifest.sigstore.json release-manifest.json
+          gh release upload "$TAG" release-manifest.json release-manifest.sigstore.json --clobber
+
   # Trigger the deploy by setting DESIRED_VERSION in SSM (ADR-0126). The box's
   # autoupdate timer compares it to the running VERSION and pulls the release
   # tarball (its versioned deploy.sh/compose.yml/Caddyfile) + runs the deploy.
@@ -235,7 +300,8 @@ jobs:
   # images on GHCR, box simply not pulled).
   release:
     name: set desired version
-    needs: [resolve, build-push]
+    # After announce: the updater needs the release manifest it publishes.
+    needs: [resolve, build-push, announce]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The OIDC trust pins this environment (ADR-0126); it also gives you an

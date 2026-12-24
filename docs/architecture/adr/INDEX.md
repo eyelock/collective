@@ -4,7 +4,7 @@
      Source of truth is each ADR's own header; this is a derived view.
      This is the authoritative ADR ledger — README.md holds process/guardrails only. -->
 
-Derived from the ADR headers in this directory (186 records). Regenerate with
+Derived from the ADR headers in this directory (187 records). Regenerate with
 `make adr-index`; CI fails (`make adr-index-check`) on a duplicate number or a stale index.
 
 | # | Title | Status | Supersedes | Superseded by |
@@ -195,3 +195,4 @@ Derived from the ADR headers in this directory (186 records). Regenerate with
 | [0185](./0185-price-book-sync-from-open-price-map.md) | Price-book sync from the open LiteLLM price map — proposed, confirmed, never auto-applied | Proposed | — | — |
 | [0186](./0186-immutable-skill-versions.md) | Immutable skill versions — a live pointer, a draft beside it, and a plaintext content identity | Proposed | — | — |
 | [0187](./0187-skill-autonomy-ladder.md) | The skill autonomy ladder — per-deployment tiers earned on evidence from real work | Proposed | — | — |
+| [0188](./0188-releases-deploy-what-they-can-verify.md) | Releases build and deploy only what they can verify | Proposed | — | — |

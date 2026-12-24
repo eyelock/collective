@@ -53,9 +53,10 @@ REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 # routing rehomes there) — the SSM path itself is unchanged by this slice.
 BOX_SSM_PREFIX="/collective/prod"
 CHANNELS="prod edge"                          # ADR-0163 S3 — the two app-service channels
-PROD_DIR="/opt/collective"
+PROD_DIR="${COLLECTIVE_PROD_DIR:-/opt/collective}"
 REPO="eyelock/collective"
-LOG="/var/log/collective/autoupdate.log"
+LOG="${COLLECTIVE_AUTOUPDATE_LOG:-/var/log/collective/autoupdate.log}"
+INFRA_ENV_FILE="${COLLECTIVE_INFRA_ENV_FILE:-/etc/collective/infra.env}"
 
 log() { printf '%s  %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG"; }
 die() { log "ERROR: $*"; exit 1; }
@@ -69,6 +70,22 @@ ssm() {
     --with-decryption \
     --query Parameter.Value \
     --output text 2>/dev/null
+}
+
+# Release verification (ADR-0188), from the on-box script directory: this script
+# runs from a temporary copy. Absent only on a box not yet populated.
+if [ -f "$PROD_DIR/release-lib.sh" ]; then
+  # shellcheck source=release-lib.sh
+  . "$PROD_DIR/release-lib.sh"
+fi
+
+# ensure_manifest TAG — a verified manifest is stored for TAG.
+ensure_manifest() {
+  local tag="$1" token
+  [ -f "$(release_manifest_file "$tag")" ] && return 0
+  token=$(ssm "$BOX_SSM_PREFIX" GITHUB_DEPLOY_TOKEN || true)
+  [ -n "$token" ] || { log "GITHUB_DEPLOY_TOKEN not in SSM"; return 1; }
+  release_fetch_manifest "$tag" "$token" >>"$LOG" 2>&1
 }
 
 # is_prerelease_tag TAG — mirrors deploy.sh's guard (ADR-0163 S3 guard #1):
@@ -191,6 +208,11 @@ if [ -f "$BOOTSTRAP_CONF" ]; then
     "$PROD_DIR/fetch-secrets.sh" >>"$LOG" 2>&1 || die "fetch-secrets (split) failed — cannot bootstrap the env layout"
   fi
   if [ -x "$PROD_DIR/deploy-infra.sh" ]; then
+    infra_tag=$(grep -m1 '^COLLECTIVE_IMAGE_TAG=' "$INFRA_ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
+    if declare -F is_release_version >/dev/null && is_release_version "$infra_tag" \
+      && release_needs_manifest "$infra_tag"; then
+      ensure_manifest "$infra_tag" || die "no verified release manifest for infra tag $infra_tag (see $LOG)"
+    fi
     if ! "$PROD_DIR/deploy-infra.sh" >>"$LOG" 2>&1; then
       die "infra layer converge failed (see $LOG) — channel deploys need postgres/keycloak/caddy up"
     fi
@@ -236,7 +258,7 @@ C0_SUSPENDED="${C0_SUSPENDED_RAW:-false}"
 # from a channel's OWN /etc/collective/<channel>.env (app config, its own DB).
 # Finalizing this box-level file's exact wiring for a real cutover box is
 # Phase D's job (out of scope here — local + unit only, no real box).
-BOX_ENV_FILE="/etc/collective/env"
+BOX_ENV_FILE="${COLLECTIVE_BOX_ENV_FILE:-/etc/collective/env}"
 
 CLEANUP_DIRS=()
 trap 'rm -rf "${CLEANUP_DIRS[@]:-}"; rm -f "${COLLECTIVE_AUTOUPDATE_SELF:-}"' EXIT
@@ -257,11 +279,24 @@ deploy_channel() {
 
   local tmpdir; tmpdir=$(mktemp -d); CLEANUP_DIRS+=("$tmpdir")
 
+  # From the first signed release on, deploy only what the manifest names: the
+  # scripts come from its commit and the images from its digests.
+  local ref="$desired"
+  if release_needs_manifest "$desired"; then
+    if ! ensure_manifest "$desired"; then
+      log "[$channel] ERROR: no verified release manifest for $desired — not deploying it"
+      return 1
+    fi
+    ref=$(jq -r .commit "$(release_manifest_file "$desired")")
+  else
+    log "[$channel] $desired predates release manifests — deploying by tag"
+  fi
+
   log "[$channel] Downloading release tarball for $desired"
   curl -fsSL \
     -H "Authorization: Bearer $gh_token" \
     -H "Accept: application/vnd.github.v3.tarball" \
-    "https://api.github.com/repos/$REPO/tarball/$desired" \
+    "https://api.github.com/repos/$REPO/tarball/$ref" \
     -o "$tmpdir/release.tar.gz"
 
   mkdir -p "$tmpdir/extract"
@@ -364,6 +399,12 @@ for CHANNEL in $CHANNELS; do
   # ever downloading/calling deploy.sh; deploy.sh re-checks (defense in depth).
   if [ "$CHANNEL" = prod ] && is_prerelease_tag "$DESIRED"; then
     log "[$CHANNEL] ERROR: refusing pre-release DESIRED_VERSION=$DESIRED on the prod channel (edge only) — leaving prod as-is"
+    continue
+  fi
+
+  declare -F is_release_version >/dev/null || die "release-lib.sh not found in $PROD_DIR"
+  if ! is_release_version "$DESIRED"; then
+    log "[$CHANNEL] ERROR: DESIRED_VERSION is not a release version (vX.Y.Z or vX.Y.Z-rc.N) — ignoring it"
     continue
   fi
 
