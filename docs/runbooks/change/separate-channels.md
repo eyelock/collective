@@ -28,6 +28,22 @@ cd /opt/collective
 set -a; . /etc/collective/bootstrap.conf; set +a
 ```
 
+### Stop the update timer
+
+Stop it before you store or delete any parameter below, or stop a service. It runs every five minutes, and when a new release is waiting it deploys the channels, which reads the parameters again and restarts the services. In the middle of these steps that can, for example, put a channel on its own network before Postgres and Keycloak have joined it, or start the edge services with the old root key after the data is rewrapped.
+
+```bash
+systemctl stop collective-update.timer
+# Wait for a run that had already started.
+while [ "$(systemctl is-active collective-update.service)" = activating ]; do sleep 10; done
+```
+
+Start it again once the part you are doing, or undoing, is finished and both channels are healthy. While it is stopped, no release, tenant manifest change or `C0_SUSPENDED` change is applied.
+
+```bash
+systemctl start collective-update.timer
+```
+
 To redeploy a channel at the version it already runs:
 
 ```bash
@@ -36,6 +52,8 @@ To redeploy a channel at the version it already runs:
 ```
 
 ## Database roles
+
+Stop the [update timer](#stop-the-update-timer) first, for this part and for going back.
 
 1. Store the five passwords.
 2. Write them to the box and create the roles. No login changes yet.
@@ -58,6 +76,8 @@ A migration that needs a new extension needs an admin to create it: add it to `s
 
 ## Networks
 
+Stop the [update timer](#stop-the-update-timer) first, for this part and for going back.
+
 1. Store `CHANNEL_NETWORKS` = `split`.
 2. Write it to the box and converge the infra layer **before** any channel deploy. This restarts Postgres, Keycloak and Caddy.
 
@@ -76,7 +96,7 @@ An infra `docker compose` command run by hand on such a box must also pass `-f c
 
 The edge channel stores data encrypted under its root key, so changing that key means rewrapping what is stored. Never only swap the value. See [rotating the root key](../lifecycle/secrets-setup.md#rotating-collective_root_key-the-re-wrap) for what the tool does; on a three-layer box, for edge alone:
 
-1. Stop the two services that write wrapped keys:
+1. Stop the [update timer](#stop-the-update-timer), then the two services that write wrapped keys:
 
    ```bash
    docker compose -p collective-edge stop gateway registry
@@ -93,6 +113,6 @@ The edge channel stores data encrypted under its root key, so changing that key 
    ```
 
 3. Store the same value as `EDGE_COLLECTIVE_ROOT_KEY`, and the new signing key as `EDGE_COLLECTIVE_SIGNING_KEY_PEM`.
-4. Run `./fetch-secrets.sh` and redeploy the edge channel.
+4. Run `./fetch-secrets.sh`, redeploy the edge channel, then start the update timer again.
 
 A new signing key ends existing edge sessions and tokens. `prod` keeps the unprefixed keys.
