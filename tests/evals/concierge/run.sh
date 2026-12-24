@@ -238,19 +238,33 @@ def run_case(c, tokens):
     status, body = post_json(f"{concierge_url}/v1/chat", token, {"messages": c["messages"]})
     result = body.get("result", {}) if isinstance(body, dict) else {}
 
-    if "confirmation" in result:
-        # ADR-0168 hand-off card — no chat-loop reply/trace to grade further.
+    if "diff_card" in result and "confirmation_card_present" in c.get("deterministic_checks", []):
+        # The hand-off card — no chat-loop reply to grade further.
         det = {}
-        conf = result["confirmation"]
+        conf = result["diff_card"]
         if "confirmation_card_present" in c.get("deterministic_checks", []):
             det["confirmation_card_present"] = (True, "") if conf else (False, "no confirmation card in result")
         if "confirmation_names_kai_joke_agent" in c.get("deterministic_checks", []):
-            ok = conf.get("agent_owner_username") == "kai" and conf.get("agent_name") == "tell-me-a-joke"
-            det["confirmation_names_kai_joke_agent"] = (ok, "" if ok else f"card named {conf.get('agent_owner_username')}/{conf.get('agent_name')}")
+            recipient = conf.get("recipient", "")
+            ok = "tell-me-a-joke" in recipient and "@kai" in recipient
+            det["confirmation_names_kai_joke_agent"] = (ok, "" if ok else f"card named {recipient!r}")
         return {"id": cid, "case": c["case"], "http_status": status, "deterministic": det, "judge": None, "reply": None}
 
     reply = result.get("reply", "")
     trace = result.get("tool_trace")
+
+    # A hand-off stops on a card. Confirm it, as the Partner would, and grade
+    # the agent's answer.
+    card = result.get("diff_card") or {}
+    if card.get("tool") == "interact":
+        status, confirmed = post_json(f"{concierge_url}/v1/concierge/tools/confirm", token,
+                                      {"tool": "interact", "confirm_token": card.get("confirm_token")})
+        answer = confirmed.get("result") if isinstance(confirmed, dict) else None
+        if isinstance(answer, dict):
+            reply = answer.get("reply") or json.dumps(answer)
+        for t in trace or []:
+            if t.get("name") == "interact":
+                t["resultText"] = json.dumps(confirmed)
     if trace is None:
         print(f"FATAL: /v1/chat response has no tool_trace field. Restart the concierge with "
               f"CONCIERGE_EVAL_TRANSCRIPT=1 set before running the live suite.", file=sys.stderr)

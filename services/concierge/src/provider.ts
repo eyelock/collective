@@ -8,7 +8,12 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 
-export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type ChatTurn = {
+  role: "user" | "assistant";
+  content: string;
+  // Set when someone other than the Partner or the Concierge wrote the turn.
+  external?: boolean;
+};
 
 // ChatImage carries the partner's attached image for the current turn. data is
 // already base64-encoded (the Go web handler does that before serialising).
