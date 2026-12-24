@@ -9,6 +9,7 @@
 #     with origin / behaviour / acl_contract
 #   - `collective publish -out` writes a harness that released ynh installs
 #     (tools/dev/install-ynh.sh, E2E_YNH_DIR), and `bundle verify` passes
+#     (skipped outside CI when the registry has no signing key)
 #   - unpublish — marketplace listings no longer include it
 #   - bundle 404s when not published
 #   - re-publish refreshes published_at without duplicating row
@@ -105,7 +106,16 @@ else
 fi
 
 step "T16.11c" "  …and collective bundle verify still passes"
-OUT=$(cli_kai bundle verify "$JOKE_ID" 2>&1) && grep -q "verified against" <<<"$OUT" && pass || fail "$OUT"
+OUT=$(cli_kai bundle verify "$JOKE_ID" 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ] && grep -q "verified against" <<<"$OUT"; then
+  pass
+elif [ "$RC" -eq 0 ] && [ -z "${CI:-}" ] && grep -q "^UNSIGNED" <<<"$OUT"; then
+  # Signing is optional for the registry; tools/dev/stack.sh starts it without a key.
+  skip "signing key not configured"
+else
+  fail "$OUT"
+fi
 
 # Each install gets its own home: nothing of the runner's is read or written.
 step "T16.11d" "Released ynh installs it, with the system prompt as instructions"
