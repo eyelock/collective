@@ -64,10 +64,9 @@ func (s *server) handleConsentUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("consent update failed (status %d)", status), status)
 		return
 	}
-	back := strings.TrimSpace(r.FormValue("back"))
-	param := "notice"
-	if !isLocalURL(back) {
-		back, param = "/consent", "flash"
+	back, param := "/consent", "flash"
+	if v := strings.TrimSpace(r.FormValue("back")); isLocalURL(v) {
+		back, param = v, "notice"
 	}
 	http.Redirect(w, r, s.messageURL(w, r, back, param, "Preferences saved."), http.StatusSeeOther)
 }

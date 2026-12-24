@@ -45,10 +45,7 @@ func (s *server) handlePrivacyDataExport(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	notice := "Data export requested. You'll be notified when it's ready to download."
-	back := strings.TrimSpace(r.FormValue("back"))
-	if !isLocalURL(back) {
-		back = "/profile?tab=data"
-	}
+	back := localPathOr(strings.TrimSpace(r.FormValue("back")), "/profile?tab=data")
 	http.Redirect(w, r, s.messageURL(w, r, back, "notice", notice), http.StatusSeeOther)
 }
 
@@ -90,9 +87,6 @@ func (s *server) handlePrivacyDeletionRequest(w http.ResponseWriter, r *http.Req
 		return
 	}
 	notice := "Deletion request submitted. Your interaction history will be erased within minutes."
-	back := strings.TrimSpace(r.FormValue("back"))
-	if !isLocalURL(back) {
-		back = "/profile?tab=data"
-	}
+	back := localPathOr(strings.TrimSpace(r.FormValue("back")), "/profile?tab=data")
 	http.Redirect(w, r, s.messageURL(w, r, back, "notice", notice), http.StatusSeeOther)
 }

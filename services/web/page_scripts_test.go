@@ -26,6 +26,7 @@ type scriptPage struct {
 	Path   string         `json:"path"`
 	Ready  string         `json:"ready"` // selector that proves the whole page rendered
 	Search []scriptSearch `json:"search,omitempty"`
+	Run    string         `json:"run,omitempty"` // script run once the page has loaded; a rejection is an error
 	Shot   string         `json:"shot,omitempty"`
 	landed string
 }
@@ -109,6 +110,17 @@ func TestPagesLoadWithoutScriptErrors(t *testing.T) {
 	// The last script of the layout: a page cut short by a template error has
 	// none of the scripts this test is about.
 	const whole = `script[src*="/static/js/tooltip.js"]`
+	// Attaches an image to a concierge turn and waits for its preview to load.
+	const attach = `(async () => {
+		const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==";
+		const files = new DataTransfer();
+		files.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], "dot.png", { type: "image/png" }));
+		const form = document.createElement("form");
+		form.innerHTML = '<textarea name="question"></textarea><input type="file">';
+		form.querySelector("input").files = files.files;
+		conciergeOnSubmit(form);
+		await document.querySelector("img.col-concierge-thumb").decode();
+	})()`
 	pages := []scriptPage{
 		{
 			Path: "/workspace/agents", landed: "/workspace/agents", Ready: whole,
@@ -125,13 +137,14 @@ func TestPagesLoadWithoutScriptErrors(t *testing.T) {
 			Path: "/admin#agents-user", landed: "/admin#agents-user", Ready: whole,
 			Search: []scriptSearch{search("Search user agents", "#user-agents-table", "joke", "jokes")},
 		},
+		{Path: "/profile", landed: "/profile", Ready: whole, Run: attach},
 		// A message is shown as text, so its paragraph holds no elements.
 		{Path: "/consent?flash=detail", landed: "/consent", Ready: "#toaster .toast p:not(:has(*))"},
 		// Ready once docsify has rendered the home page.
 		{Path: "/help/", landed: "/help/#/", Ready: ".markdown-section h1"},
 	}
 	if dir := os.Getenv("PAGE_SHOTS_DIR"); dir != "" {
-		for i, name := range []string{"agents", "analytics", "admin", "admin-collective", "admin-user", "message", "help"} {
+		for i, name := range []string{"agents", "analytics", "admin", "admin-collective", "admin-user", "attach", "message", "help"} {
 			pages[i].Shot = filepath.Join(dir, name+".png")
 		}
 	}
