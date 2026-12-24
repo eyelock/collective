@@ -43,6 +43,10 @@ const maxImageBytes = 10 << 20 // 10 MiB
 type ConciergePage struct {
 	basePage
 	Error string
+	// InviteURL is the activation link of an invitation just confirmed in chat.
+	// It lets someone join, so it is only on the page answering that confirm:
+	// never a turn, never on the session, never logged.
+	InviteURL string
 }
 
 // handleConciergeAsk takes a free-text question from the drawer, brokers it to
@@ -469,7 +473,15 @@ func (s *server) decideConciergeToolAction(w http.ResponseWriter, r *http.Reques
 	}
 	s.markDiffCardDecided(sess, token, decided)
 	s.appendConciergeTurn(sess, conciergeTurn{Role: "concierge", Text: reply})
-	s.renderFragment(w, "concierge_thread", s.conciergePage(sess, ""))
+	page := s.conciergePage(sess, "")
+	// invite_or_assign_role answers with a token only for an invitation; the
+	// registry returns it this once.
+	if succeeded && tool == "invite_or_assign_role" {
+		if page.InviteURL = s.inviteURL(r, respBody); page.InviteURL != "" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+	}
+	s.renderFragment(w, "concierge_thread", page)
 }
 
 // markDiffCardDecided finds the pending diff card by its confirm token and
