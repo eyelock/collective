@@ -88,6 +88,16 @@ ensure_manifest() {
   release_fetch_manifest "$tag" "$token" >>"$LOG" 2>&1
 }
 
+# confirm_branch CHANNEL TAG — the commit in TAG's stored manifest is on a branch
+# CHANNEL may run (ADR-0188).
+confirm_branch() {
+  local channel="$1" tag="$2" token commit
+  token=$(ssm "$BOX_SSM_PREFIX" GITHUB_DEPLOY_TOKEN || true)
+  [ -n "$token" ] || { log "GITHUB_DEPLOY_TOKEN not in SSM"; return 1; }
+  commit=$(jq -r .commit "$(release_manifest_file "$tag")")
+  release_on_branch "$channel" "$commit" "$token" 2>>"$LOG"
+}
+
 # is_prerelease_tag TAG — mirrors deploy.sh's guard (ADR-0163 S3 guard #1):
 # suffix-based, branch-agnostic. Duplicated deliberately — defense in depth,
 # not a shared library, so neither script depends on the other being current.
@@ -212,6 +222,12 @@ if [ -f "$BOOTSTRAP_CONF" ]; then
     if declare -F is_release_version >/dev/null && is_release_version "$infra_tag" \
       && release_needs_manifest "$infra_tag"; then
       ensure_manifest "$infra_tag" || die "no verified release manifest for infra tag $infra_tag (see $LOG)"
+      # This runs every tick, so a confirmed tag is remembered.
+      on_main="$(release_manifest_file "$infra_tag").on-main"
+      if [ ! -f "$on_main" ]; then
+        confirm_branch prod "$infra_tag" || die "infra tag $infra_tag: cannot confirm its commit is on main"
+        touch "$on_main"
+      fi
     fi
     if ! "$PROD_DIR/deploy-infra.sh" >>"$LOG" 2>&1; then
       die "infra layer converge failed (see $LOG) — channel deploys need postgres/keycloak/caddy up"
@@ -281,15 +297,20 @@ deploy_channel() {
 
   # From the first signed release on, deploy only what the manifest names: the
   # scripts come from its commit and the images from its digests.
-  local ref="$desired"
+  local ref
   if release_needs_manifest "$desired"; then
     if ! ensure_manifest "$desired"; then
       log "[$channel] ERROR: no verified release manifest for $desired — not deploying it"
       return 1
     fi
+    if ! confirm_branch "$channel" "$desired"; then
+      log "[$channel] ERROR: cannot confirm the commit of $desired is on a release branch — not deploying it"
+      return 1
+    fi
     ref=$(jq -r .commit "$(release_manifest_file "$desired")")
   else
-    log "[$channel] $desired predates release manifests — deploying by tag"
+    ref=$(release_unsigned_commit "$desired")
+    log "[$channel] $desired predates release manifests — deploying commit $ref"
   fi
 
   log "[$channel] Downloading release tarball for $desired"

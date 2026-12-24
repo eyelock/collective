@@ -9,8 +9,10 @@
 
 RELEASE_REPO="${COLLECTIVE_RELEASE_REPO:-eyelock/collective}"
 RELEASE_MANIFEST_DIR="${COLLECTIVE_RELEASE_MANIFEST_DIR:-${COLLECTIVE_PROD_DIR:-/opt/collective}/releases}"
-# The first release that publishes a manifest. Older tags deploy by tag.
-RELEASE_FIRST_MANIFEST="v0.9.1"
+# The releases cut before manifests, each with its commit. Only these deploy
+# without one; their box scripts are taken from the commit, not the tag. A release
+# made before this workflow is in place must be added here.
+RELEASE_UNSIGNED="v0.9.0=1bb965a6a9b5d1f753ee512eba56f01ce073d09a"
 RELEASE_COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
 
 # is_release_version V — vX.Y.Z, optionally -rc.N, -beta.N or -alpha.N.
@@ -20,17 +22,20 @@ is_release_version() {
   [[ "$1" =~ $re ]]
 }
 
-# release_needs_manifest V — true from RELEASE_FIRST_MANIFEST on (pre-release
-# suffix ignored).
-release_needs_manifest() {
-  local a b c x y z
-  IFS=. read -r a b c <<<"${1#v}"
-  IFS=. read -r x y z <<<"${RELEASE_FIRST_MANIFEST#v}"
-  c="${c%%-*}"
-  if ((a != x)); then ((a > x)); return; fi
-  if ((b != y)); then ((b > y)); return; fi
-  ((c >= z))
+# release_unsigned_commit V — the commit of V, if V is in RELEASE_UNSIGNED.
+release_unsigned_commit() {
+  local entry
+  for entry in $RELEASE_UNSIGNED; do
+    if [ "${entry%%=*}" = "$1" ]; then
+      printf '%s\n' "${entry#*=}"
+      return 0
+    fi
+  done
+  return 1
 }
+
+# release_needs_manifest V — true unless V is in RELEASE_UNSIGNED.
+release_needs_manifest() { ! release_unsigned_commit "$1" >/dev/null; }
 
 release_manifest_file() { printf '%s/%s.json' "$RELEASE_MANIFEST_DIR" "$1"; }
 
@@ -80,21 +85,47 @@ release_check_manifest() {
   ' "$1" >/dev/null 2>&1
 }
 
-# release_verify_signature DIR TAG — DIR holds release-manifest.json and its
-# bundle; the signer must be this repository's release workflow, run for TAG or
-# dispatched from main. COLLECTIVE_COSIGN replaces the containerised cosign.
-release_verify_signature() {
-  local dir="$1" tag="$2" identity
-  identity="^https://github\\.com/${RELEASE_REPO}/\\.github/workflows/release\\.yml@refs/(heads/main|tags/${tag//./\\.})\$"
-  local args=(verify-blob
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com
-    --certificate-identity-regexp "$identity")
+# release_cosign DIR ARGS... — verify DIR's manifest against its bundle.
+# COLLECTIVE_COSIGN replaces the containerised cosign.
+release_cosign() {
+  local dir="$1"
+  shift
+  local args=(verify-blob --certificate-oidc-issuer https://token.actions.githubusercontent.com "$@")
   if [ -n "${COLLECTIVE_COSIGN:-}" ]; then
     "$COLLECTIVE_COSIGN" "${args[@]}" --bundle "$dir/release-manifest.sigstore.json" "$dir/release-manifest.json"
   else
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$dir:/release:ro" "$RELEASE_COSIGN_IMAGE" \
       "${args[@]}" --bundle /release/release-manifest.sigstore.json /release/release-manifest.json
   fi
+}
+
+# release_verify_signature DIR TAG — DIR holds release-manifest.json and its
+# bundle. The signer must be this repository's release workflow, either run for
+# TAG on the very commit the manifest names, or dispatched from main.
+release_verify_signature() {
+  local dir="$1" tag="$2" workflow commit
+  workflow="^https://github\\.com/${RELEASE_REPO}/\\.github/workflows/release\\.yml@refs/"
+  commit="$(jq -r .commit "$dir/release-manifest.json")"
+  release_cosign "$dir" --certificate-identity-regexp "${workflow}tags/${tag//./\\.}\$" \
+    --certificate-github-workflow-sha "$commit" \
+    || release_cosign "$dir" --certificate-identity-regexp "${workflow}heads/main\$"
+}
+
+# release_on_branch CHANNEL SHA TOKEN — SHA is on a branch CHANNEL may run: main
+# for prod; main, develop or hotfix/* for edge.
+release_on_branch() {
+  local channel="$1" sha="$2" api="https://api.github.com/repos/$RELEASE_REPO" base bases="main" status hotfixes
+  local auth=(-H "Authorization: Bearer $3" -H "Accept: application/vnd.github+json")
+  if [ "$channel" = edge ]; then
+    hotfixes="$(curl -fsSL "${auth[@]}" "$api/git/matching-refs/heads/hotfix/" | jq -r '.[].object.sha')" || hotfixes=""
+    bases="main develop $hotfixes"
+  fi
+  for base in $bases; do
+    # "behind" or "identical": the branch already contains SHA.
+    status="$(curl -fsSL "${auth[@]}" "$api/compare/$base...$sha?per_page=1" | jq -r .status)" || continue
+    case "$status" in behind | identical) return 0 ;; esac
+  done
+  return 1
 }
 
 # release_fetch_manifest TAG TOKEN — download, verify and store TAG's manifest.
@@ -119,9 +150,9 @@ _release_fetch_into() {
     curl -fsSL "${auth[@]}" -H "Accept: application/octet-stream" "$url" -o "$dir/$asset" \
       || { echo "download of $asset for $tag failed" >&2; return 1; }
   done
-  release_verify_signature "$dir" "$tag" || { echo "signature check failed for $tag" >&2; return 1; }
   release_check_manifest "$dir/release-manifest.json" "$tag" \
     || { echo "release manifest for $tag is not well formed" >&2; return 1; }
+  release_verify_signature "$dir" "$tag" || { echo "signature check failed for $tag" >&2; return 1; }
   mkdir -p "$RELEASE_MANIFEST_DIR"
   cp "$dir/release-manifest.json" "$(release_manifest_file "$tag")"
 }

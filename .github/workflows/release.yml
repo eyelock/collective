@@ -261,7 +261,7 @@ jobs:
         run: bash tools/announce-release.sh
 
       # A tag from before ADR-0188 (a rollback rebuild) has no manifest script;
-      # the updater deploys those by tag.
+      # the updater deploys only the ones it lists without one.
       - name: Check for the manifest script
         id: manifest
         run: echo "present=$([ -f tools/release-manifest.sh ] && echo true || echo false)" >> "$GITHUB_OUTPUT"

@@ -24,9 +24,10 @@ for v in "" main dev 0.9.1 v0.9 v0.9.1.1 v01.2.3 v0.9.1-rc v0.9.1-x.1 'v0.9.1/..
   check "rejects $(printf '%q' "$v")" "! is_release_version $(printf '%q' "$v")"
 done
 
-echo "== first signed release =="
-for v in v0.9.1 v0.9.1-rc.1 v0.10.0 v1.0.0; do check "$v needs a manifest" "release_needs_manifest $v"; done
-for v in v0.9.0 v0.8.12 v0.5.26; do check "$v predates manifests" "! release_needs_manifest $v"; done
+echo "== unsigned releases =="
+for v in v0.0.1 v0.8.999 v0.9.0-rc.1 v0.9.1 v1.0.0; do check "$v needs a manifest" "release_needs_manifest $v"; done
+check "v0.9.0 predates manifests" "! release_needs_manifest v0.9.0"
+check "v0.9.0 is pinned to its commit" "[ \"\$(release_unsigned_commit v0.9.0)\" = 1bb965a6a9b5d1f753ee512eba56f01ce073d09a ]"
 
 echo "== release branches =="
 REPO="$WORK/repo"
@@ -49,6 +50,19 @@ check "rc on develop"                  "ref_ok v1.0.0-rc.1 $ON_DEVELOP"
 check "rc on a hotfix branch"          "ref_ok v1.0.0-rc.1 $ON_HOTFIX"
 check "rc elsewhere refused"           "! ref_ok v1.0.0-rc.1 $ELSEWHERE"
 check "bad version refused"            "! ref_ok v1 $ON_MAIN"
+
+echo "== announcement =="
+git -C "$REPO" tag v1.0.0 "$ON_MAIN"
+STUBS="$WORK/bin"; mkdir -p "$STUBS"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$STUBS/gh"
+announce() {
+  printf '#!/usr/bin/env bash\n%s\n' "$1" >"$STUBS/curl"
+  chmod +x "$STUBS"/*
+  (cd "$REPO" && PATH="$STUBS:$PATH" TAG=v1.0.0 ANNOUNCE_GATEWAY_URL=https://x.invalid ANNOUNCE_TOKEN=t \
+    bash "$ROOT/tools/announce-release.sh" >/dev/null 2>&1)
+}
+check "unreachable gateway is not fatal"  "announce 'printf \"\\n000\"; exit 7'"
+check "unreadable response is not fatal"  "announce 'printf \"<html>\\n200\"'"
 
 echo "== manifest =="
 DIGESTS="$WORK/digests"; mkdir -p "$DIGESTS"

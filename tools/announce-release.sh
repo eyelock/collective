@@ -155,18 +155,18 @@ fi
 # Strip the Full diff line — Collective users don't have source access.
 FORUM_BODY="${RC_BANNER}$(printf '%s' "$BODY" | grep -v '^\*\*Full diff:')"
 
-POST_RESP=$(curl -s -w "\n%{http_code}" -X POST \
+POST_RESP=$(curl -s --max-time 60 -w "\n%{http_code}" -X POST \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   "${GATEWAY_URL}/v1/internal/release-announce" \
-  -d "$(jq -n --arg tag "$TAG" --arg body "$FORUM_BODY" '{tag: $tag, body: $body}')")
+  -d "$(jq -n --arg tag "$TAG" --arg body "$FORUM_BODY" '{tag: $tag, body: $body}')") || true
 
 HTTP_CODE=$(printf '%s' "$POST_RESP" | tail -1)
 RESP_BODY=$(printf '%s' "$POST_RESP" | sed '$d')
 
 if [[ "$HTTP_CODE" == "200" ]]; then
-  POSTED=$(printf '%s' "$RESP_BODY" | jq -r '.posted // 0')
-  SKIPPED=$(printf '%s' "$RESP_BODY" | jq -r '.skipped // 0')
+  POSTED=$(printf '%s' "$RESP_BODY" | jq -r '.posted // 0') || POSTED="?"
+  SKIPPED=$(printf '%s' "$RESP_BODY" | jq -r '.skipped // 0') || SKIPPED="?"
   echo "Release announced to ${POSTED} collective(s) (${SKIPPED} skipped)."
 else
   echo "WARNING: release-announce returned HTTP ${HTTP_CODE}: ${RESP_BODY}" >&2

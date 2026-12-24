@@ -82,9 +82,11 @@ release assets ([ADR-0188](/architecture/adr/0188-releases-deploy-what-they-can-
 `autoupdate.sh` verifies them, then takes the box scripts from that commit and the images from those
 digests. Verified manifests are kept in `/opt/collective/releases/`. A version that is not
 `vX.Y.Z` or `vX.Y.Z-rc.N` is ignored; a release with no verified manifest is not deployed, and the
-updater log says why. Releases from before manifests deploy by tag.
+updater log says why. The releases from before manifests are listed in `release-lib.sh` and deploy
+from their listed commit.
 
-A stable tag must be on `main`; a pre-release tag on `main`, `develop` or `hotfix/*`. Dispatch the
+The prod channel and the infra layer run only commits on `main`; edge also runs commits on `develop`
+or `hotfix/*`. The updater checks this itself. Dispatch the
 workflow from `main` or from the tag, since the updater accepts no other signing ref.
 
 ### Which images
