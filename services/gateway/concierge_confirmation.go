@@ -40,6 +40,7 @@ import (
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
+	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
@@ -382,7 +383,7 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 		_, _, err := s.park(ctx, collectiveID, agent, rec.RequesterPartner, req)
 		if errors.Is(err, pending.ErrOwnerDeactivated) {
 			httpx.RespondJSON(w, http.StatusOK, ConfirmationDecisionResponse{
-				Status: "denied", Reason: reasonNotTakingRequests,
+				Status: forums.StatusNotTakingRequests, Reason: reasonNotTakingRequests,
 				AgentName: agent.Name, OwnerUsername: agent.OwnerUsername,
 			})
 			return

@@ -530,7 +530,7 @@ $(psql_count "interactions WHERE status='stopped' AND response_payload->>'pendin
 step "T67.25c" "Asking again: told the agent is not taking requests"
 REFUSED=$(post "$NOOR_TOKEN" "$GATEWAY_URL/v1/interactions" \
   "{\"agent_id\":\"$GATED_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"message\":\"asked after\"}}")
-assert_eq "denied this agent is not taking requests at the moment" \
+assert_eq "not_taking_requests this agent is not taking requests at the moment" \
   "$(jpath "$REFUSED" "['status']") $(jpath "$REFUSED" "['reason']")"
 step "T67.25d" "  …and nothing waits on sam"
 assert_eq "0" "$(psql_count "pending_interactions WHERE agent_id='$GATED_ID' AND status='pending_approval'")"

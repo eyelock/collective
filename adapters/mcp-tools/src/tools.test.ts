@@ -26,6 +26,14 @@ const METER = "http://meter";
 // NFR10: a denied broker result must never carry the gateway's reason, the
 // agent's restriction, or its owner into the model's context (ADR-0127).
 describe("brokerResultText (denial sanitization)", () => {
+  it("passes on that an agent is not taking requests, with its reason", () => {
+    const body = {
+      status: "not_taking_requests",
+      reason: "this agent is not taking requests at the moment",
+    };
+    expect(JSON.parse(brokerResultText(200, body))).toEqual(body);
+  });
+
   const leaky = {
     status: "denied",
     reason: "agent restricted to owner",

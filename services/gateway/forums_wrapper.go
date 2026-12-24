@@ -82,10 +82,11 @@ func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, coll
 	}
 	req := apitypes.InteractRequest{AgentID: ra.ID, EngagementLevel: "assistant", Payload: payload}
 	if needsOwnerApproval(ra) {
-		// Queued for the owner; forums posts no reply for a non-ok status.
+		// Queued for the owner: no reply yet. Refused: forums tells whoever asked.
 		_, _, err := a.srv.park(ctx, collectiveID, ra, callerID, req)
 		if errors.Is(err, pending.ErrOwnerDeactivated) {
-			return nil, "not_taking_requests", nil
+			note, _ := json.Marshal(reasonNotTakingRequests)
+			return note, forums.StatusNotTakingRequests, nil
 		}
 		if err != nil {
 			a.srv.logger.Error("park for approval failed", "err", err, "agent", ra.Name)

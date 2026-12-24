@@ -21,7 +21,7 @@ While deactivated (ADR-0144):
 |---|---|
 | Session token, even one issued before | 401 `account not active` from gateway, registry, meter and concierge (503 if the member lookup itself fails) |
 | Permissions, admin roles included | None held |
-| Agents that need their approval | New requests are refused (`status: denied`, "this agent is not taking requests at the moment"); nothing is queued |
+| Agents that need their approval | New requests are refused (`status: not_taking_requests`, "this agent is not taking requests at the moment"); nothing is queued. A forum mention gets that as a reply |
 | Personal access token (registry `/git/` routes) | 401 |
 | Calendar feed address | The same 404 as an unknown one |
 | Notification deliveries | Nothing queued; anything waiting is closed unsent |

@@ -92,3 +92,28 @@ func TestForumAgentReplyRecordsSafeguards(t *testing.T) {
 		t.Errorf("source_attribution = %+v", sg.SourceAttribution)
 	}
 }
+
+func TestForumMentionOfAgentNotTakingRequestsIsAnswered(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{"@Bot help", 1},
+		// Triggered by subscription only: nobody asked it.
+		{"help", 0},
+	} {
+		store := &fakeStore{agents: []ForumAgentMember{{AgentID: "agent-1", AgentName: "bot", TriggerMode: "both"}}}
+		d := depsFor(store)
+		d.Registry = fakeAccessResolver{agent: Agent{ID: "agent-1", Name: "bot"}, allowed: true}
+		d.LLM = &fakeAgentInvoker{result: json.RawMessage(`"not right now"`), status: StatusNotTakingRequests}
+
+		d.reactToMessage(context.Background(), "c", "slug", vUUID, vUUID, vCaller, tc.body, 0, true)
+
+		if len(store.posted) != tc.want {
+			t.Fatalf("%q: replies = %d, want %d", tc.body, len(store.posted), tc.want)
+		}
+		if tc.want == 1 && (store.posted[0].Body != "not right now" || store.posted[0].AuthorAgent != "agent-1") {
+			t.Errorf("reply = %+v", store.posted[0])
+		}
+	}
+}

@@ -34,6 +34,7 @@ import (
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
+	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
@@ -50,10 +51,10 @@ func (s *server) parkForApproval(
 	pendingID, resultBody, err := s.park(ctx, collectiveID, ar.Agent, callerID, req)
 	if errors.Is(err, pending.ErrOwnerDeactivated) {
 		_, _ = s.emitOutbox(ctx, collectiveID, "interaction.denied", ar.Agent, callerID, req, nil, "denied:"+reasonNotTakingRequests, nil, nil)
-		// 200: clients word a 403 as "no match" and other codes as an outage,
-		// and the caller has to be told this.
+		// Its own status on a 200: clients word "denied" or a 403 as "no match"
+		// and other codes as an outage, and the caller has to be told this.
 		httpx.RespondJSON(w, http.StatusOK, apitypes.InteractResponse{
-			Status: "denied", Reason: reasonNotTakingRequests,
+			Status: forums.StatusNotTakingRequests, Reason: reasonNotTakingRequests,
 			EngagementLevel: req.EngagementLevel, AgentName: ar.Agent.Name,
 		})
 		return

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
+	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
@@ -130,7 +131,7 @@ func TestParkForApproval_DeactivatedOwnerIsRefused(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusOK || resp.Status != "denied" || resp.Reason != reasonNotTakingRequests || resp.InteractionID != "" {
+	if rec.Code != http.StatusOK || resp.Status != forums.StatusNotTakingRequests || resp.Status == "denied" || resp.Reason != reasonNotTakingRequests || resp.InteractionID != "" {
 		t.Errorf("code = %d, resp = %+v", rec.Code, resp)
 	}
 }

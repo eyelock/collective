@@ -27,8 +27,8 @@ Access stops as soon as you deactivate them, including in a browser or command l
 - Email replies from their linked address are refused.
 - Their personal integrations are not used: incoming webhooks are refused, nothing is sent out through them, their calendar is not fetched and their own model key is not used.
 - A store that reads from S3 or GitHub with their own credentials cannot be read or written by anyone. Exporting or installing a skill bundle that includes files from such a store fails as a whole, even when the skill belongs to someone else.
-- Approvals waiting on them are stopped, and the people who asked are notified.
-- Their agents that need approval take no new requests. The person asking is told that the agent is not taking requests at the moment. A mention in a forum gets no reply. Invitations they sent that are still pending are revoked, and a pending nomination of them for full membership is declined.
+- Approvals waiting on them are stopped, and the people who asked are notified. Invitations they sent that are still pending are revoked, and a pending nomination of them for full membership is declined.
+- Their agents that need approval take no new requests. The person asking is told that the agent is not taking requests at the moment. A mention in a forum gets that as a reply in the thread.
 - They disappear from the member directory and from anyone building a new ACL rule or invite.
 
 Integrations and stores that use the collective's own credentials carry on as before.
