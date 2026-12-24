@@ -12,8 +12,8 @@ row in the hub's per-service table.
 ## First commands
 
 ```bash
-# Is Keycloak up and healthy? (It publishes no port, so ask compose.)
-docker compose -f /opt/collective/compose.yml ps keycloak
+# Is Keycloak up and healthy? (It publishes no port, so ask Docker.)
+docker ps -a --filter name=-keycloak- --format '{{.Names}} {{.Status}}'
 
 # Does the public issuer URL resolve through Caddy (what gateway/registry validate against)?
 curl -fs https://<host>/auth/realms/<realm>/.well-known/openid-configuration | grep issuer

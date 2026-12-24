@@ -61,7 +61,7 @@ After login as **Sam**, you'll see the left-hand nav:
 
 ```
 Your expertise
-  Overview
+  Dashboard
   Schedule
   Agents
   Skills
