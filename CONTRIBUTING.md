@@ -152,6 +152,20 @@ Notes:
   formatter) — see `.prettierignore`. They stay hand-maintained.
 - Run `make fmt` before you commit. If CI's `format + lint` gate is red, you skipped a step.
 
+### What CI runs when
+
+| Trigger | What runs |
+|---|---|
+| Draft pull request | Guard checks and unit tests; no format + lint, E2E or coverage |
+| Ready pull request into another branch (a stack slice) | Guard checks, unit tests, format + lint |
+| Ready pull request into `develop` or `main` | All of the above, plus E2E and coverage |
+| `run-e2e` label on any pull request, draft or not | The full E2E suite (`e2e-nightly.yml`) |
+| Nightly, 03:17 UTC, or a manual dispatch | The full E2E suite (`e2e-nightly.yml`) |
+
+Changes that touch no code skip unit tests, E2E and coverage. The `run-e2e` run
+is separate from **All Clear**, so check its own result. The design is
+[ADR-0176](docs/architecture/adr/0176-two-tier-ci-fast-lane-for-stacked-prs.md).
+
 ## The harness's remote includes are pinned
 
 `.agents/harness/plugin.json` pins every remote include to a full commit SHA

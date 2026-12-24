@@ -23,6 +23,8 @@ CI cost is keyed to the PR's **base branch** — a PR pays for what its base pro
 
 Mechanically: the `pull_request` trigger loses its base-branch filter, and `e2e-test` + `coverage` gain a `contains(fromJSON('["main", "develop"]'), github.base_ref)` condition alongside the existing draft-PR skip. `all-clear` is unchanged — skipped heavy jobs still report green, exactly as they already did for docs-only changes.
 
+A draft pull request also skips format+lint, whatever its base. The `run-e2e` label and the nightly run are a separate workflow, `e2e-nightly.yml`: they run on drafts too, do not feed `all-clear`, and its job sets the same test timings as `ci.yml`'s `e2e-test`, which has to be kept in step by hand.
+
 Two side decisions ride along:
 
 1. **`e2e-test` no longer `needs: unit-test`.** The chaining was a fail-fast economy (don't boot the stack if units are red) that cost ~5.5 min of wall clock on every green run. Green runs dominate, so the suite now runs in parallel with the unit job: Tier-2 wall clock drops from ~15 min to ~10 min. The cost is E2E minutes spent on runs whose unit suite fails — rare at PR time, and bounded by the 15-min job timeout.

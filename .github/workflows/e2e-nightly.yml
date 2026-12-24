@@ -31,8 +31,10 @@ on:
 permissions:
   contents: read
 
+# The label is part of the group: adding any other label to a pull request also
+# starts a run (its job is skipped), which must not cancel a run-e2e one.
 concurrency:
-  group: e2e-nightly-${{ github.ref }}
+  group: e2e-nightly-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
 jobs:
@@ -115,11 +117,13 @@ jobs:
           # Skill body encryption root key (ADR-0062). CI-only test key — 32 zero bytes.
           COLLECTIVE_ROOT_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
         run: |
+          # SCHEDULE_POLL_INTERVAL=2s, as in ci.yml: the calendar chapters (67,
+          # 68) wait for a poll, and the production default is ~15min.
           # NOTE: no ANTHROPIC_API_KEY / OPENAI_API_KEY / etc. are set anywhere in
           # this job — that's deliberate (see the file header). Every LLM-touching
           # chapter falls back to its canned/deterministic path.
           COLLECTIVE_SIGNING_KEY_PEM="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
-          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" COLLECTIVE_PROVISIONER_SECRET=dev-provisioner-secret GOLD_SWEEP_TOKEN=dev-gold-sweep-token SHADOW_SCAN_DISPATCH_TOKEN=dev-shadow-scan-dispatch-token ROUTING_CANDIDATE_SWEEP_TOKEN=dev-routing-sweep-token OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/gateway  > /tmp/gateway.log  2>&1 &
+          COLLECTIVE_ROOT_KEY=$COLLECTIVE_ROOT_KEY COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" COLLECTIVE_PROVISIONER_SECRET=dev-provisioner-secret GOLD_SWEEP_TOKEN=dev-gold-sweep-token SHADOW_SCAN_DISPATCH_TOKEN=dev-shadow-scan-dispatch-token SCHEDULE_POLL_INTERVAL=2s ROUTING_CANDIDATE_SWEEP_TOKEN=dev-routing-sweep-token OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/gateway  > /tmp/gateway.log  2>&1 &
           # DRIFT_MANUAL_CHECK_MIN_INTERVAL_SECONDS=1 tightens the on-demand
           # check-update floor (default 15min, ADR-0181 §Slice 2) so chapter 70
           # can call check-update more than once per run.
