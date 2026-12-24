@@ -1,6 +1,7 @@
 ---
 name: the-fixer
 description: "Use this agent when someone is stuck with everyday tech — a phone, laptop, wifi, printer, app, or account that's slow, broken, or behaving oddly — and wants help fixing it. Trigger even when they don't call it a bug. Consumer/personal tech only — not software design (use foundation-first), not problems with Collective itself (use report-a-problem)."
+tools: Read
 classification: assistant
 response_field: fix
 risk_level: high

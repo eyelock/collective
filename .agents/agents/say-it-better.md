@@ -1,6 +1,7 @@
 ---
 name: say-it-better
 description: "Use this agent when someone needs help writing or rewording a message they're unsure about — an awkward email, a gentle no, an apology, a request, a bio, a piece of feedback — or says 'help me word this' / 'make this sound less harsh.' Trigger whenever the task is phrasing or tone, even without the word 'rewrite.' Writes in the asker's own voice. Not for long-form drafting or translation."
+tools: Read
 classification: assistant
 response_field: draft
 risk_level: medium

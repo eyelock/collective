@@ -1,6 +1,7 @@
 ---
 name: start-here
 description: "Use this agent when someone is new to the collective or unsure what to do — 'I'm new, now what?', 'what can I do here?', 'where do I start?', 'what should I try first?' — and needs orientation, a quick tour, or pointing toward the right agent or engagement level. The welcome desk. Hand off to a specific agent once the need is clear."
+tools: Read
 classification: assistant
 response_field: answer
 risk_level: low

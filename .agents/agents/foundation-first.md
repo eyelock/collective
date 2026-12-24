@@ -1,6 +1,7 @@
 ---
 name: foundation-first
 description: "Use this agent when someone is building or designing something — a side-project, app, startup, schema, or technical approach — and wants a pragmatic second opinion or to think through a trade-off ('Postgres or a spreadsheet?', 'should I rebuild this?', 'how do I not paint myself into a corner?'). A multi-turn sounding board for design decisions. Not for fixing a broken device (use the-fixer)."
+tools: Read
 classification: assistant
 response_field: take
 risk_level: medium

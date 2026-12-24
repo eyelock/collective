@@ -26,10 +26,8 @@
 #   5. CLI drift (user-facing skills and agents that are CLI-heavy): every
 #      `collective …` command written in them maps to a live verb in clients/cli
 #      and isn't a known-removed pattern (#318).
-#   6. Agent-eval fixture shape (ADR-0177, #501): every <name>.evals.json across
-#      BOTH agent-eval fixture homes (.agents/agents/ for plugin-seeded agents;
-#      tests/evals/agents/ for migration-seeded ones) is checked against the same
-#      case shape (unique non-zero int id, a prompt, >=1 assertion/check) the
+#   6. Agent-eval fixture shape (ADR-0177, #501): every <name>.evals.json under
+#      tests/evals/agents/ (ADR-0189) is checked against the same case shape (unique non-zero int id, a prompt, >=1 assertion/check) the
 #      agent-eval engine enforces.
 #   7. Marketplaces: the four vendor indexes agree on the marketplace name and on
 #      plugin names and sources; each source has a manifest with the same plugin
@@ -383,11 +381,10 @@ check_marketplaces()
 
 
 # --- Agent behavioural eval fixtures (ADR-0177, #501) ------------------------
-# Both fixture homes (plugin-seeded agents' sibling <name>.evals.json, and
-# migration-seeded agents' tests/evals/agents/<name>.evals.json) get the same
-# case-shape check evals/evals.json already gets above — services/gateway/
+# Every agent fixture (tests/evals/agents/<name>.evals.json) gets the same
+# case-shape check evals/evals.json already gets above: services/gateway/
 # skill_silver.go::validateEvals (reused verbatim by the agent-eval engine,
-# ADR-0177 §2) is still the one schema both paths mirror.
+# ADR-0177 §2) is still the one schema both mirror.
 def check_case_list(path_label, cases):
     if not isinstance(cases, list) or not cases:
         err(f"{path_label}: no eval cases"); return
@@ -417,13 +414,8 @@ def check_agent_evals_file(path):
     check_case_list(rel, spec.get("evals", []))
 
 
-agent_evals_files = sorted(glob.glob(os.path.join(repo_root, ".agents/agents/*.evals.json")))
-in_repo_agent_evals_dir = os.path.join(repo_root, "tests/evals/agents")
-if os.path.isdir(in_repo_agent_evals_dir):
-    for fn in sorted(os.listdir(in_repo_agent_evals_dir)):
-        if fn.endswith(".evals.json"):
-            agent_evals_files.append(os.path.join(in_repo_agent_evals_dir, fn))
-for p in agent_evals_files:
+agent_evals_dir = os.path.join(repo_root, "tests/evals/agents")
+for p in sorted(glob.glob(os.path.join(agent_evals_dir, "*.evals.json"))):
     check_agent_evals_file(p)
 
 if errors:

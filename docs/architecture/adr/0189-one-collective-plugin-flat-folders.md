@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Implementation:** Implemented (PR #167)
 **Date:** 2026-12-24
-**Supersedes:** ADR-0132 (the plugin layout), ADR-0136 (the starter content path)
+**Supersedes:** ADR-0132 (the plugin layout), ADR-0136 (the starter content path), ADR-0177 (the plugin-seeded fixture home)
 **Builds on:** ADR-0132, ADR-0134, ADR-0177
 
 ---
@@ -24,8 +24,8 @@ ynh harness can now pick single skills, so the folders no longer pay for themsel
 3. **`collective-dev` is the whole `.agents/` folder**, so it carries the user-facing ones too.
 4. **The starter content is an explicit list** in `tools/provision-partner`, not a folder
    (replaces the path in ADR-0136).
-5. **Plugin-seeded agent evals stay beside their agent** (`.agents/agents/<name>.evals.json`,
-   the fixture home of ADR-0177).
+5. **Every agent eval fixture lives in `tests/evals/agents/`**, the in-repo home of ADR-0177.
+   `.agents/agents/` holds agent definitions only, so the plugin-seeded home is gone.
 
 `collective-concepts` remains the one codified model of the platform (ADR-0132).
 

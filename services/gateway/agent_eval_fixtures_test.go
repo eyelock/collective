@@ -46,16 +46,7 @@ func TestDiskAgentEvalFixtures_Load(t *testing.T) {
 		}
 	})
 
-	t.Run("plugin-seeded home wins", func(t *testing.T) {
-		root := t.TempDir()
-		writeFile(t, filepath.Join(root, contentAgentEvalDir, "helper.evals.json"), valid)
-		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
-		if _, home, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok || home != "plugin" {
-			t.Fatalf("Load = (home %q, ok %v), want plugin, true", home, ok)
-		}
-	})
-
-	t.Run("in-repo home is used when no plugin fixture exists", func(t *testing.T) {
+	t.Run("finds the fixture by agent name", func(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
 		if _, home, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok || home != "in-repo" {
@@ -63,12 +54,11 @@ func TestDiskAgentEvalFixtures_Load(t *testing.T) {
 		}
 	})
 
-	t.Run("an invalid plugin fixture falls through to the in-repo one", func(t *testing.T) {
+	t.Run("an invalid fixture is not loaded", func(t *testing.T) {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, contentAgentEvalDir, "helper.evals.json"), []byte(`{"not":"an evals doc"`))
-		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
-		if _, home, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok || home != "in-repo" {
-			t.Fatalf("Load = (home %q, ok %v), want in-repo, true", home, ok)
+		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), []byte(`{"not":"an evals doc"`))
+		if _, _, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); ok {
+			t.Fatal("expected no fixture")
 		}
 	})
 
@@ -147,8 +137,8 @@ func TestCheckAgentEvalsRepoRoot(t *testing.T) {
 	if err := checkAgentEvalsRepoRoot(""); err == nil || !strings.Contains(err.Error(), "AGENT_EVALS_REPO_ROOT") {
 		t.Errorf("empty root: got %v, want an error naming AGENT_EVALS_REPO_ROOT", err)
 	}
-	if err := checkAgentEvalsRepoRoot(t.TempDir()); err == nil || !strings.Contains(err.Error(), "has neither") {
-		t.Errorf("root with no fixture home: got %v, want a 'has neither' error", err)
+	if err := checkAgentEvalsRepoRoot(t.TempDir()); err == nil || !strings.Contains(err.Error(), "has no") {
+		t.Errorf("root with no fixture dir: got %v, want a 'has no' error", err)
 	}
 	inRepo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(inRepo, inRepoAgentEvalDir), 0o755); err != nil {
@@ -157,21 +147,11 @@ func TestCheckAgentEvalsRepoRoot(t *testing.T) {
 	if err := checkAgentEvalsRepoRoot(inRepo); err != nil {
 		t.Errorf("in-repo home present: got %v, want nil", err)
 	}
-	noFixtures := t.TempDir()
-	writeFile(t, filepath.Join(noFixtures, contentAgentEvalDir, "helper.md"), []byte("an agent with no evals"))
-	if err := checkAgentEvalsRepoRoot(noFixtures); err == nil {
-		t.Error("agents but no fixtures: got nil, want an error")
-	}
-	plugin := t.TempDir()
-	writeFile(t, filepath.Join(plugin, contentAgentEvalDir, "helper.evals.json"), []byte(`{}`))
-	if err := checkAgentEvalsRepoRoot(plugin); err != nil {
-		t.Errorf("plugin home present: got %v, want nil", err)
-	}
 }
 
 func TestHandleSubmitAgentEvalRun_MisconfiguredRootIs503(t *testing.T) {
 	store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
-	broken := diskAgentEvalFixtures{rootErr: errors.New(`agent-eval fixture root "/nope" has neither`)}
+	broken := diskAgentEvalFixtures{rootErr: errors.New(`agent-eval fixture root "/nope" has no`)}
 	s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, &fakeAgentEvalJobs{}, broken)
 	rec := httptest.NewRecorder()
 	req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
@@ -179,7 +159,7 @@ func TestHandleSubmitAgentEvalRun_MisconfiguredRootIs503(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503, body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "has neither") || strings.Contains(rec.Body.String(), "author one") {
+	if !strings.Contains(rec.Body.String(), "has no") || strings.Contains(rec.Body.String(), "author one") {
 		t.Errorf("body should carry the root error, not the per-agent hint: %s", rec.Body.String())
 	}
 }
