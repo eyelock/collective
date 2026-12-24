@@ -335,7 +335,7 @@
   <section>
     <h3>Integration identities</h3>
     <p class="col-panel-help">
-      Link your accounts on the systems this collective integrates with (Slack, GitHub, email).
+      Link your accounts on the systems this collective integrates with (Slack, GitHub, Jira, email).
       When you post in a bound system — a reply in a Slack channel, a comment on a GitHub issue —
       the platform attributes it to you; and when the collective mirrors your messages out, they
       go as <em>you</em> rather than an anonymous app.
@@ -386,7 +386,7 @@
           </div>
           <div class="field">
             <label class="label" for="identity-address">Your id there</label>
-            <input class="input" id="identity-address" name="address" type="text" required placeholder="U12345678 / you@example.com / alice">
+            <input class="input" id="identity-address" name="address" type="text" required placeholder="U12345678 / you@example.com / alice / Jira account id">
           </div>
         </div>
         <button type="submit" class="btn">Link identity</button>
@@ -399,8 +399,15 @@
           <li><small>Choose <strong>Copy member ID</strong> — it's the <code>U…</code> value to paste above.</small></li>
         </ol>
       </details>
+      <details class="col-inline-help">
+        <summary>How do I find my Jira account id?</summary>
+        <ol>
+          <li><small>In Jira, click your profile picture (top right) → <strong>Profile</strong>.</small></li>
+          <li><small>Copy the last part of the page address, after <code>/people/</code>, without any <code>?…</code> suffix.</small></li>
+        </ol>
+      </details>
     {{else}}
-      <section class="empty"><header><h3>No integrations bound yet.</h3><p>An identity needs a bound integration to link into — ask a collective admin to add a Slack, GitHub, or email integration on the Integrations tab, then come back here to link your identity in it.</p></header></section>
+      <section class="empty"><header><h3>No integrations bound yet.</h3><p>An identity needs a bound integration to link into — ask a collective admin to add a Slack, GitHub, Jira, or email integration on the Integrations tab, then come back here to link your identity in it.</p></header></section>
     {{end}}
   </section>
   </div>

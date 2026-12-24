@@ -524,3 +524,13 @@ func TestPartnerPage_GatesMemberSessions(t *testing.T) {
 		t.Error("partner session should pass through to the handler")
 	}
 }
+
+func TestProfileOffersJiraIdentityLink(t *testing.T) {
+	reg := newFake().on("GET", "/v1/partners/alice/carriers", 200,
+		`{"carriers":[{"id":"j1","name":"Acme Jira","scope":"collective"}]}`)
+	s := newTestServer(t, reg, nil, nil)
+	body := run(t, s.handleProfile, ctxReq(http.MethodGet, "/profile", "", nil)).Body.String()
+	if !strings.Contains(body, `value="jira:j1"`) {
+		t.Error("profile should offer a Jira integration to link an identity in")
+	}
+}

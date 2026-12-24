@@ -31,13 +31,19 @@ type eventPayload struct {
 		} `json:"fields"`
 	} `json:"issue"`
 	Comment *struct {
-		ID   string `json:"id"`
-		Body any    `json:"body"` // ADF or plain string
+		ID           string    `json:"id"`
+		Body         any       `json:"body"` // ADF or plain string
+		Author       *jiraUser `json:"author"`
+		UpdateAuthor *jiraUser `json:"updateAuthor"`
 	} `json:"comment"`
-	User *struct {
-		DisplayName string `json:"displayName"`
-		AccountID   string `json:"accountId"`
-	} `json:"user"`
+	// User is set on issue events. A comment event names its sender on the
+	// comment.
+	User *jiraUser `json:"user"`
+}
+
+type jiraUser struct {
+	DisplayName string `json:"displayName"`
+	AccountID   string `json:"accountId"`
 }
 
 // Webhook is an http.Handler that validates JIRA's HMAC-SHA256 webhook
@@ -46,7 +52,7 @@ type eventPayload struct {
 //
 // Supported events:
 //   - jira:issue_created, jira:issue_updated, jira:issue_deleted
-//   - jira:comment_created, jira:comment_updated, jira:comment_deleted
+//   - comment_created, comment_updated, comment_deleted (no "jira:" prefix)
 type Webhook struct {
 	secret string
 	sw     task.SpineWriter
@@ -104,7 +110,7 @@ func (wh *Webhook) dispatch(ctx context.Context, body []byte) error {
 	switch {
 	case strings.HasPrefix(p.WebhookEvent, "jira:issue_"):
 		return wh.handleIssueEvent(ctx, p)
-	case strings.HasPrefix(p.WebhookEvent, "jira:comment_"):
+	case strings.HasPrefix(p.WebhookEvent, "comment_"):
 		return wh.handleCommentEvent(ctx, p)
 	}
 	return nil
@@ -162,23 +168,23 @@ func (wh *Webhook) handleCommentEvent(ctx context.Context, p eventPayload) error
 	ref := contract.ExternalRef{Adapter: "jira", ThreadRef: threadRef, MessageRef: msgRef}
 
 	switch p.WebhookEvent {
-	case "jira:comment_created":
+	case "comment_created":
 		return wh.sw.AppendTaskStub(ctx, task.TaskStub{
 			ExternalRef:    ref,
-			AuthorExternal: authorFromUser(p.User),
+			AuthorExternal: authorFromUser(p.Comment.Author),
 			AuthorStatus:   "unmapped",
 			BodyKind:       "full",
 			Body:           extractText(p.Comment.Body),
 		})
-	case "jira:comment_updated":
+	case "comment_updated":
 		body := extractText(p.Comment.Body)
 		return wh.sw.AmendTaskStub(ctx, ref, task.UpdateTaskRequest{
 			ExternalRef: ref,
 			Body:        &body,
 		})
-	case "jira:comment_deleted":
+	case "comment_deleted":
 		return wh.sw.CloseTaskStub(ctx, ref,
-			contract.PartnerRef{Username: authorFromUser(p.User)})
+			contract.PartnerRef{Username: authorFromUser(p.Comment.UpdateAuthor)})
 	}
 	return nil
 }
@@ -200,10 +206,7 @@ func extractText(v any) string {
 
 // authorFromUser returns the sender's account id. A display name is not
 // unique, so it never identifies a sender.
-func authorFromUser(u *struct {
-	DisplayName string `json:"displayName"`
-	AccountID   string `json:"accountId"`
-}) string {
+func authorFromUser(u *jiraUser) string {
 	if u == nil {
 		return ""
 	}

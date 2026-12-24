@@ -307,7 +307,7 @@ Events: discussion, discussion_comment
 # JIRA webhook (on the site):
 http://localhost:7100/v1/inbound/jira/events?collective_id=c0
 Events: jira:issue_created, jira:issue_updated, jira:issue_deleted,
-        jira:comment_created, jira:comment_updated, jira:comment_deleted
+        comment_created, comment_updated, comment_deleted
 ```
 
 The gateway tries the inbound secret of every registered instance in the collective, and a delivery acts as the instance that verified it (ADR-0093); when a personal and a collective-owned instance both verify, the collective-owned one is used. A delivery no secret verifies is refused with 401, including JIRA when no secret is set. The list projection's `inbound_ready` flag tells you whether an instance carries its inbound secret yet.

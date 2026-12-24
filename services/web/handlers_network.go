@@ -393,7 +393,7 @@ func (s *server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/partners/"+url.PathEscape(sess.Username)+"/identity-links"); err == nil {
 		page.Identities = listFromMap(resp, "identities")
 	}
-	for _, adapter := range []string{"slack", "github", "email"} {
+	for _, adapter := range []string{"slack", "github", "jira", "email"} {
 		if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/partners/"+url.PathEscape(sess.Username)+"/carriers?adapter="+adapter); err == nil {
 			for _, c := range listFromMap(resp, "carriers") {
 				c["adapter"] = adapter
