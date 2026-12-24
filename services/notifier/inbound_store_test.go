@@ -79,7 +79,7 @@ func TestProcessInbound(t *testing.T) {
 			store:      &fakeInboundStore{claimed: true},
 			msg:        inboundMessage{ExternalID: "email:2", Source: "email", From: "sam@x.io"},
 			wantStatus: "rejected",
-			wantReason: "missing X-Collective-Subject-ID header",
+			wantReason: "missing X-Collective-Subject-ID header or reply address",
 			wantFinal:  true,
 		},
 		{

@@ -24,10 +24,14 @@ type InboundMsg struct {
 	From       string // sender address; empty unless From names exactly one
 	SubjectID  string // X-Collective-Subject-ID header value
 	ReplyToken string // X-Collective-Reply-Token header value
-	Raw        []byte // the whole message as fetched, for signature checks
-	Body       string // plain text of the reply, without quoted history
-	RawHeaders string // full header block for provenance archiving
-	ReceivedAt time.Time
+	// ToTags and CcTags are the tags of the mailbox's plus-addresses the
+	// message was sent to; To is read only when there is exactly one.
+	ToTags, CcTags []string
+	Automatic      bool   // a program sent it (RFC 3834 Auto-Submitted)
+	Raw            []byte // the whole message as fetched, for signature checks
+	Body           string // plain text of the reply, without quoted history
+	RawHeaders     string // full header block for provenance archiving
+	ReceivedAt     time.Time
 }
 
 // dialIMAP opens the mailbox connection over cfg's dialer, secured as
@@ -57,10 +61,10 @@ func dialIMAP(ctx context.Context, cfg Config, addr string, tlsCfg *tls.Config) 
 }
 
 // PollIMAP fetches unseen messages from the configured IMAP mailbox.
-// Returns (nil, nil) when InboundMode != "imap_poll" or the host is empty.
+// Returns (nil, nil) unless cfg.PollsInbound.
 // Marks fetched messages as \Seen so they are not re-fetched on the next poll.
 func PollIMAP(ctx context.Context, cfg Config) ([]InboundMsg, error) {
-	if cfg.InboundMode != InboundModeIMAPPoll || cfg.IMAPHost == "" {
+	if !cfg.PollsInbound() {
 		return nil, nil
 	}
 	addr := cfg.IMAPHost + ":" + imapPort(cfg.IMAPPort)
@@ -122,6 +126,7 @@ func PollIMAP(ctx context.Context, cfg Config) ([]InboundMsg, error) {
 			ReceivedAt: time.Now().UTC(),
 		}
 		// Also try capitalised variants (headers are case-insensitive).
+		im.ToTags, im.CcTags, im.Automatic = recipients(headerRaw, cfg.FromAddress)
 		if im.MessageID == "" {
 			im.MessageID = stripAngle(parsed["Message-ID"])
 		}

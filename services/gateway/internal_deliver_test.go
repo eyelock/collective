@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -178,5 +179,81 @@ func TestInternalDeliver_ReplyToken(t *testing.T) {
 	postDeliver(s, mintDeliverToken(s), body+`}`)
 	if got.ReplyToken != "" {
 		t.Errorf("a recipient who is not a member was sent token %q", got.ReplyToken)
+	}
+}
+
+// unreadableSender fails to read the notification sender, and nothing else.
+type unreadableSender struct{ *fakePartnerIntegrationStore }
+
+func (unreadableSender) GetNotificationSenderCreds(context.Context, string) (map[string]string, bool, error) {
+	return nil, false, errors.New("boom")
+}
+
+// A notification about a thread carries a Reply-To only when the collective
+// reads a mailbox whose address can hold the tag; it is sent either way.
+func TestInternalDeliver_ReplyAddress(t *testing.T) {
+	polled := func(from string) map[string]string {
+		return map[string]string{"inbound_mode": "imap_poll", "imap_host": "imap.x.io", "from_address": from}
+	}
+	member := `,"recipient_id":"` + vCaller + `"}`
+	for name, c := range map[string]struct {
+		store     integrations.Store
+		recipient string
+		want      bool
+	}{
+		"polled mailbox":      {&fakePartnerIntegrationStore{credsResult: polled("noreply@x.io")}, member, true},
+		"not a member":        {&fakePartnerIntegrationStore{credsResult: polled("noreply@x.io")}, "}", false},
+		"no sender":           {&fakePartnerIntegrationStore{}, member, false},
+		"sender unreadable":   {unreadableSender{&fakePartnerIntegrationStore{}}, member, false},
+		"mailbox not polled":  {&fakePartnerIntegrationStore{credsResult: map[string]string{"from_address": "noreply@x.io"}}, member, false},
+		"address too long":    {&fakePartnerIntegrationStore{credsResult: polled("notifications1@x.io")}, member, false},
+		"address not a plain": {&fakePartnerIntegrationStore{credsResult: polled("N <n@x.io>")}, member, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := deliverServer(&fakePartnerIntegrationStore{})
+			s.partnerIntegrations = c.store
+			var got channels.DeliveryRequest
+			s.delivery.Register("email", func(map[string]string) channels.ChannelAdapter { return capturingAdapter{&got} })
+
+			body := strings.TrimSuffix(deliverBody("email", "k@x.io"), "}") + c.recipient
+			rec := postDeliver(s, mintDeliverToken(s), body)
+			if got.Address != "k@x.io" {
+				t.Fatalf("not sent: %s", rec.Body)
+			}
+			if !c.want {
+				if got.ReplyTo != "" {
+					t.Errorf("Reply-To = %q, want none", got.ReplyTo)
+				}
+				return
+			}
+			tag, ok := strings.CutPrefix(got.ReplyTo, "noreply+")
+			tag, ok2 := strings.CutSuffix(tag, "@x.io")
+			thread, ok3 := auth.ReplyTagThread(tag)
+			if !ok || !ok2 || !ok3 || thread != vUUID || !s.signer.VerifyReplyTag(tag, vUUID, vCaller) {
+				t.Errorf("Reply-To = %q is not this member's address for the thread", got.ReplyTo)
+			}
+		})
+	}
+}
+
+type failingAdapter struct{ err error }
+
+func (failingAdapter) Type() string { return "email" }
+
+func (f failingAdapter) Deliver(context.Context, channels.DeliveryRequest) (string, error) {
+	return channels.StatusRetry, f.err
+}
+
+// A mail server that quotes a header in its refusal does not get the token
+// into the delivery record.
+func TestInternalDeliver_ErrorCarriesNoReplyTag(t *testing.T) {
+	tag := strings.Repeat("a", auth.ReplyTagLen)
+	s := deliverServer(&fakePartnerIntegrationStore{})
+	s.delivery.Register("email", func(map[string]string) channels.ChannelAdapter {
+		return failingAdapter{errors.New("554 refused header Reply-To: noreply+" + tag + "@x.io")}
+	})
+	rec := postDeliver(s, mintDeliverToken(s), deliverBody("email", "k@x.io"))
+	if strings.Contains(rec.Body.String(), tag) || !strings.Contains(rec.Body.String(), "noreply+redacted@x.io") {
+		t.Errorf("response = %s", rec.Body)
 	}
 }

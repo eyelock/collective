@@ -203,7 +203,7 @@
     <input class="input" type="text" name="from_name" autocomplete="off" placeholder="Collective" value="{{cfg $r "from_name"}}">
   </div>
   <div class="field">
-    <label class="label">Reply-To <small>(optional — if set, replies go here instead of the from address)</small></label>
+    <label class="label">Reply-To <small>(optional — set on mirrored discussion messages only; with inbound mail on, a notification about a thread carries its own reply address instead)</small></label>
     <input class="input" type="email" name="reply_to" autocomplete="off" placeholder="replies@example.com" value="{{cfg $r "reply_to"}}">
   </div>
   <div class="field">
@@ -216,8 +216,10 @@
   </div>
   <details class="col-inline-help">
     <summary>Inbound (IMAP) — optional</summary>
-    <p>When configured, the platform polls this mailbox for replies and routes them back to the thread they came from.
-    Point your domain's <strong>Reply-To</strong> or catch-all at the address below so replies land here.</p>
+    <p>On the notification sender, the platform polls this mailbox for replies and routes them back to the thread they came from.
+    Each notification's <strong>Reply-To</strong> is the From address with <code>+</code> and a tag before the <code>@</code>,
+    so this mailbox needs <strong>plus-addressing</strong> and must receive mail for the From address. That address can have
+    13 characters or fewer before the <code>@</code>.</p>
     <div class="field">
       <label class="label">Inbound mode</label>
       <select class="select" name="inbound_mode">

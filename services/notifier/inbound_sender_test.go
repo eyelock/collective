@@ -83,7 +83,7 @@ func TestVerifySenderDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := verifySenderDomain(context.Background(), tt.raw, tt.from, testMailbox().LookupTXT)
+			err := verifySenderDomain(context.Background(), tt.raw, tt.from, testMailbox().LookupTXT, "")
 			if (err == nil) != tt.ok {
 				t.Errorf("verifySenderDomain = %v, want ok=%v", err, tt.ok)
 			}
@@ -112,7 +112,7 @@ func TestVerifySenderDomain_OneFromHeader(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			forged := "From: " + victim + "\r\n" +
 				strings.Replace(signed.String(), "From: colleague", field+"colleague", 1)
-			if err := verifySenderDomain(context.Background(), []byte(forged), victim, testMailbox().LookupTXT); err == nil {
+			if err := verifySenderDomain(context.Background(), []byte(forged), victim, testMailbox().LookupTXT, ""); err == nil {
 				t.Error("verified a message the signer wrote from another address")
 			}
 		})
@@ -136,7 +136,7 @@ func TestVerifySenderDomain_LookupDeadline(t *testing.T) {
 	for name, ctx := range map[string]context.Context{"caller's deadline": ctx, "own deadline": context.Background()} {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
-			if err := verifySenderDomain(ctx, raw, "sam@example.com", stalled); err == nil {
+			if err := verifySenderDomain(ctx, raw, "sam@example.com", stalled, ""); err == nil {
 				t.Error("verified without a key")
 			}
 			if took := time.Since(start); took > dkimTimeout+time.Second {

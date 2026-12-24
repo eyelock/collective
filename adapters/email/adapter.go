@@ -99,6 +99,11 @@ func (c Config) dialTLS(ctx context.Context, address string, tlsCfg *tls.Config)
 // InboundModeIMAPPoll is the v1 inbound mode for IMAP polling.
 const InboundModeIMAPPoll = "imap_poll"
 
+// PollsInbound reports whether the platform reads replies from this mailbox.
+func (c Config) PollsInbound() bool {
+	return c.InboundMode == InboundModeIMAPPoll && c.IMAPHost != ""
+}
+
 // ConfigFromCreds builds a Config from an integration credential map so gateway
 // fanout and the notifier can construct an Adapter from stored encrypted creds.
 func ConfigFromCreds(creds map[string]string) Config {
