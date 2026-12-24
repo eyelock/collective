@@ -108,7 +108,7 @@ Expected — the upstream JSON, pretty-printed as the tool's text content (short
 
 ## T5.4: tools/call interact — broker a real call
 
-`interact` and `ask` are [task tools](./async-tasks.md). The answer arrives at once, but the server keeps running until the task expires (15 minutes), even after its input ends. So these steps run it in the background, wait, then stop it.
+`interact` and `ask` are [task tools](./async-tasks.md). The server writes the answer, then exits, because its input has ended.
 
 Look up the IDs of Kai's two agents:
 
@@ -128,9 +128,7 @@ cat > /tmp/in <<EOF
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"interact","arguments":{"agent_id":"$JOKE_ID"}}}
 EOF
-node adapters/mcp-stdio/dist/index.js < /tmp/in > /tmp/out 2>/dev/null &
-sleep 5; kill $!
-grep '"id":2}' /tmp/out | python3 -c "
+node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | grep '"id":2}' | python3 -c "
 import json, sys
 print(json.loads(sys.stdin.read())['result']['content'][0]['text'])
 "
@@ -175,9 +173,7 @@ cat > /tmp/in <<EOF
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"interact","arguments":{"agent_id":"$SECRET_ID"}}}
 EOF
-COLLECTIVE_TOKEN="$SAM_TOKEN" node adapters/mcp-stdio/dist/index.js < /tmp/in > /tmp/out 2>/dev/null &
-sleep 5; kill $!
-grep '"id":2}' /tmp/out | python3 -c "
+COLLECTIVE_TOKEN="$SAM_TOKEN" node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | grep '"id":2}' | python3 -c "
 import json, sys
 print(json.loads(sys.stdin.read())['result']['content'][0]['text'])
 "

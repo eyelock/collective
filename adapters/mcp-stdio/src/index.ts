@@ -15,12 +15,10 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  InMemoryTaskStore,
-  InMemoryTaskMessageQueue,
-} from "@modelcontextprotocol/sdk/experimental/tasks";
+import { InMemoryTaskMessageQueue } from "@modelcontextprotocol/sdk/experimental/tasks";
 import { registerTools, registerResources } from "@collective/mcp-tools";
 import { loadToken } from "./lib.js";
+import { StdioTaskStore } from "./task_store.js";
 
 // mcp-stdio runs OUTSIDE the service mesh (spawned on the partner's machine by
 // Claude Code / Cursor / TermQ), so it reaches concierge/meter over the public
@@ -57,7 +55,7 @@ async function main() {
           requests: { tools: { call: {} } },
         },
       },
-      taskStore: new InMemoryTaskStore(),
+      taskStore: new StdioTaskStore(),
       taskMessageQueue: new InMemoryTaskMessageQueue(),
     },
   );
