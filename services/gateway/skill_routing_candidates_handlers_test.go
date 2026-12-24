@@ -29,6 +29,9 @@ type fakeRoutingCandidateStore struct {
 	evalAvg   float64
 	evalErr   error
 
+	ownerScope string
+	scopeErr   error
+
 	candidate      routingCandidateRow
 	candidateFound bool
 	getErr         error
@@ -139,6 +142,10 @@ func (f *fakeRoutingCandidateStore) RevertDial(_ context.Context, skillID string
 	f.revertedSkill = skillID
 	return f.revertErr
 }
+func (f *fakeRoutingCandidateStore) WorkspaceOwnerScope(context.Context, string, string) (string, error) {
+	return f.ownerScope, f.scopeErr
+}
+
 func (f *fakeRoutingCandidateStore) SkillRoutingState(context.Context, string, string) (string, string, string, string, string, bool, error) {
 	return f.workspaceID, f.fidelity, f.acceptedVendor, f.acceptedModel, f.acceptedEvalID, f.stateFound, f.stateErr
 }

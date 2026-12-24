@@ -274,6 +274,9 @@ type routingCandidateStore interface {
 	// authz) and current routing state (fidelity/accepted vendor+model/eval
 	// id) in one read.
 	SkillRoutingState(ctx context.Context, skillID, collectiveID string) (workspaceID, fidelity, acceptedVendor, acceptedModel, acceptedEvalID string, found bool, err error)
+	// WorkspaceOwnerScope says whether the workspace belongs to a partner or to
+	// the collective.
+	WorkspaceOwnerScope(ctx context.Context, workspaceID, collectiveID string) (string, error)
 	// WorkspaceOwnerPartner resolves the workspace.owner role assignment —
 	// the notify-target for a routing suggestion (no other "skill owner"
 	// column exists; ownership is workspace-scoped, ADR-0015).

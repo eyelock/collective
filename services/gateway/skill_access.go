@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -20,7 +21,8 @@ const (
 	skillReadAccess skillAccess = iota
 	// skillWriteAccess covers anything that changes state, spends money or
 	// returns model output based on the skill: skill:write on the skill's
-	// workspace, or collective:admin.
+	// workspace, or collective:admin. A skill in the collective-owned workspace
+	// needs agent:manage_collective instead, as in the registry (ADR-0134).
 	skillWriteAccess
 )
 
@@ -49,24 +51,32 @@ func (s *server) requireSkillAccess(w http.ResponseWriter, r *http.Request, skil
 		return notFound()
 	}
 
-	callerID := authctx.PartnerID(r.Context())
-	slug := authctx.CollectiveSlug(r.Context())
-	permission := "skill:read"
-	if access == skillWriteAccess {
-		permission = "skill:write"
-	}
-	allowed, err := s.perms.HasPermission(r.Context(), slug, callerID, permission, "workspace", workspaceID)
+	allowed, err := s.hasSkillAccess(r.Context(), workspaceID, collectiveID, access)
 	if err != nil {
 		return checkFailed(err)
-	}
-	if !allowed && access == skillWriteAccess {
-		allowed, err = s.perms.HasPermission(r.Context(), slug, callerID, "collective:admin", "collective", collectiveID)
-		if err != nil {
-			return checkFailed(err)
-		}
 	}
 	if !allowed {
 		return notFound()
 	}
 	return workspaceID, true
+}
+
+func (s *server) hasSkillAccess(ctx context.Context, workspaceID, collectiveID string, access skillAccess) (bool, error) {
+	callerID := authctx.PartnerID(ctx)
+	slug := authctx.CollectiveSlug(ctx)
+	if access == skillReadAccess {
+		return s.perms.HasPermission(ctx, slug, callerID, "skill:read", "workspace", workspaceID)
+	}
+	scope, err := s.routingCandidates.WorkspaceOwnerScope(ctx, workspaceID, collectiveID)
+	if err != nil {
+		return false, err
+	}
+	if scope == "collective" {
+		return s.perms.HasPermission(ctx, slug, callerID, "agent:manage_collective", "collective", collectiveID)
+	}
+	allowed, err := s.perms.HasPermission(ctx, slug, callerID, "skill:write", "workspace", workspaceID)
+	if err != nil || allowed {
+		return allowed, err
+	}
+	return s.perms.HasPermission(ctx, slug, callerID, "collective:admin", "collective", collectiveID)
 }

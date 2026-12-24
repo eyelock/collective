@@ -289,6 +289,14 @@ func (s pgxRoutingCandidateStore) SkillRoutingState(ctx context.Context, skillID
 	return workspaceID, fidelity, acceptedVendor, acceptedModel, evalID, true, nil
 }
 
+func (s pgxRoutingCandidateStore) WorkspaceOwnerScope(ctx context.Context, workspaceID, collectiveID string) (string, error) {
+	var scope string
+	err := s.pool.QueryRow(ctx,
+		`SELECT owner_scope FROM workspaces WHERE id = $1 AND collective_id = $2`,
+		workspaceID, collectiveID).Scan(&scope)
+	return scope, err
+}
+
 func (s pgxRoutingCandidateStore) WorkspaceOwnerPartner(ctx context.Context, workspaceID string) (string, bool, error) {
 	var partnerID string
 	err := s.pool.QueryRow(ctx, `

@@ -16,9 +16,10 @@ const (
 	accessWorkspace = "22222222-2222-2222-2222-222222222222"
 	accessChild     = "33333333-3333-3333-3333-333333333333" // run, scan or target id
 
-	mayRead  = "skill:read|workspace|" + accessWorkspace
-	mayWrite = "skill:write|workspace|" + accessWorkspace
-	mayAdmin = "collective:admin|collective|c-uuid"
+	mayRead   = "skill:read|workspace|" + accessWorkspace
+	mayWrite  = "skill:write|workspace|" + accessWorkspace
+	mayAdmin  = "collective:admin|collective|c-uuid"
+	mayCurate = "agent:manage_collective|collective|c-uuid"
 )
 
 // grantPerms allows exactly the permission|scope_type|scope_id triples it lists.
@@ -163,14 +164,36 @@ func TestSkillRoutes_CheckSkillPermission(t *testing.T) {
 	}
 }
 
+// A collective-owned skill is changed only with agent:manage_collective, as in
+// the registry.
+func TestSkillRoutes_CollectiveWorkspaceWrites(t *testing.T) {
+	for _, rt := range skillRoutes {
+		if !rt.write {
+			continue
+		}
+		t.Run(rt.name, func(t *testing.T) {
+			for grant, want := range map[string]bool{mayCurate: true, mayWrite: false, mayAdmin: false} {
+				s := accessServer(t, grant)
+				s.routingCandidates.(*fakeRoutingCandidateStore).ownerScope = "collective"
+				if rec := rt.serve(s); (rec.Code < 300) != want || (!want && rec.Code != http.StatusNotFound) {
+					t.Errorf("with %s: status = %d, allowed should be %v: %s", grant, rec.Code, want, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
 func TestRequireSkillAccess_Outcomes(t *testing.T) {
 	get := skillRoutes[0]
 	for name, tc := range map[string]struct {
 		break_ func(*server)
 		want   int
 	}{
-		"no such skill":          {func(s *server) { s.routingCandidates.(*fakeRoutingCandidateStore).stateFound = false }, http.StatusNotFound},
-		"lookup fails":           {func(s *server) { s.routingCandidates.(*fakeRoutingCandidateStore).stateErr = errors.New("db down") }, http.StatusInternalServerError},
+		"no such skill": {func(s *server) { s.routingCandidates.(*fakeRoutingCandidateStore).stateFound = false }, http.StatusNotFound},
+		"lookup fails":  {func(s *server) { s.routingCandidates.(*fakeRoutingCandidateStore).stateErr = errors.New("db down") }, http.StatusInternalServerError},
+		"scope lookup fails": {func(s *server) {
+			s.routingCandidates.(*fakeRoutingCandidateStore).scopeErr = errors.New("db down")
+		}, http.StatusInternalServerError},
 		"permission check fails": {func(s *server) { s.perms = grantPerms{err: errors.New("registry down")} }, http.StatusInternalServerError},
 		"admin check fails":      {func(s *server) { s.perms = &adminCheckFails{} }, http.StatusInternalServerError},
 	} {
@@ -178,7 +201,7 @@ func TestRequireSkillAccess_Outcomes(t *testing.T) {
 			s := accessServer(t, mayRead)
 			tc.break_(s)
 			rt := get
-			if name == "admin check fails" {
+			if name == "admin check fails" || name == "scope lookup fails" {
 				rt = skillRoutes[1]
 			}
 			if rec := rt.serve(s); rec.Code != tc.want {
