@@ -84,42 +84,46 @@ document.addEventListener("htmx:afterSwap", function (e) {
 });
 // Prevent drag-and-drop from inserting a local file path as text. Route the
 // dropped file to the file input instead so it's included in the next submission.
+//
+// Delegated: a drawer redraw replaces the form, so bind once on document.
 (function () {
-  document.addEventListener("DOMContentLoaded", function () {
-    var form = document.querySelector(".col-concierge-form");
+  // A drag event's target can be a text node, which has no closest().
+  function formAt(node) {
+    var el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    return el && el.closest(".col-concierge-form");
+  }
+  document.addEventListener("dragover", function (e) {
+    if (formAt(e.target)) e.preventDefault();
+  });
+  document.addEventListener("drop", function (e) {
+    var form = formAt(e.target);
     if (!form) return;
-    form.addEventListener("dragover", function (e) {
-      e.preventDefault();
-    });
-    form.addEventListener("drop", function (e) {
-      e.preventDefault();
-      var files = e.dataTransfer && e.dataTransfer.files;
-      if (!files || !files.length) return;
-      var fileInput = form.querySelector('input[type="file"]');
-      if (fileInput) {
-        var dt = new DataTransfer();
-        dt.items.add(files[0]);
-        fileInput.files = dt.files;
-        fileInput.dispatchEvent(new Event("change"));
-      }
-    });
+    e.preventDefault();
+    var files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !files.length) return;
+    var fileInput = form.querySelector('input[type="file"]');
+    if (fileInput) {
+      var dt = new DataTransfer();
+      dt.items.add(files[0]);
+      fileInput.files = dt.files;
+      // Bubbles, as a real change does, so the listener below hears it.
+      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
   });
 })();
 // Show the selected filename next to the Attach button when the file input changes.
 (function () {
-  document.addEventListener("DOMContentLoaded", function () {
-    var form = document.querySelector(".col-concierge-form");
-    if (!form) return;
-    var fileInput = form.querySelector('input[type="file"]');
-    if (!fileInput) return;
-    fileInput.addEventListener("change", function () {
-      var label = form.querySelector(".col-concierge-filename");
-      if (!label) return;
-      label.textContent =
-        fileInput.files && fileInput.files.length > 0
-          ? fileInput.files[0].name
-          : "";
-    });
+  document.addEventListener("change", function (e) {
+    var fileInput = e.target;
+    if (!fileInput.matches('.col-concierge-form input[type="file"]')) return;
+    var label = fileInput
+      .closest(".col-concierge-form")
+      .querySelector(".col-concierge-filename");
+    if (!label) return;
+    label.textContent =
+      fileInput.files && fileInput.files.length > 0
+        ? fileInput.files[0].name
+        : "";
   });
 })();
 
