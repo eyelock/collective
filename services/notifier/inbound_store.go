@@ -16,10 +16,10 @@ type inboundStore interface {
 	// only if this call won the race (the row didn't already exist).
 	ClaimInbound(ctx context.Context, msg inboundMessage) (bool, error)
 
-	// LookupSender resolves an enrolled channel address to its owning partner
-	// and collective. A non-nil error means "not enrolled / not found", which a
+	// LookupSender resolves a channel address enrolled in the given collective to
+	// its owning partner and collective. A non-nil error means "not enrolled / not found", which a
 	// deactivated member's address is too.
-	LookupSender(ctx context.Context, source, from string) (partnerID, collectiveID string, err error)
+	LookupSender(ctx context.Context, source, from, inCollective string) (partnerID, collectiveID string, err error)
 
 	// LookupSubjectKind reports whether subjectID names a "review" thread, a
 	// "question", or is "unknown" within the given collective.
@@ -49,21 +49,22 @@ func (s pgxInboundStore) ClaimInbound(ctx context.Context, msg inboundMessage) (
 	return tag.RowsAffected() > 0, nil
 }
 
-func (s pgxInboundStore) LookupSender(ctx context.Context, source, from string) (string, string, error) {
+func (s pgxInboundStore) LookupSender(ctx context.Context, source, from, inCollective string) (string, string, error) {
 	// Inbound attribution reads identity links (ADR-0122), not delivery routes —
 	// "recognise me as this", separate from "reach me there". The address maps to
 	// at most one recipient per (collective, adapter); inbound senders are people.
 	// A deactivated member creates no new content (ADR-0144), so their link does
-	// not match. It is kept: reactivation restores it. The filter also lets the
-	// same address still match a collective where its member is active.
+	// not match. It is kept: reactivation restores it. Only the collective whose
+	// mailbox received the message is searched.
 	var partnerID, collectiveID string
 	err := s.pool.QueryRow(ctx, `
 		SELECT il.recipient_id::text, il.collective_id::text
 		FROM identity_links il
 		JOIN partners p ON p.id = il.recipient_id AND p.deactivated_at IS NULL
 		WHERE il.adapter = $1 AND il.address = $2 AND il.recipient_kind = 'partner'
+		  AND il.collective_id = $3::uuid
 		LIMIT 1
-	`, source, from).Scan(&partnerID, &collectiveID)
+	`, source, from, inCollective).Scan(&partnerID, &collectiveID)
 	if err != nil {
 		return "", "", err
 	}

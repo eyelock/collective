@@ -49,7 +49,8 @@ Replying to a notification from a mail app is **not supported yet**. Members ans
 
 The integration has an **Inbound** section with an **IMAP poll** mode. It reads a mailbox, but only
 accepts a message that carries the `X-Collective-Subject-ID` header naming a review thread or a
-question. A mail app's reply does not carry that header, so leave the mode off unless something of
+question and the `X-Collective-Reply-Token` header from that member's notification, and that the
+sender's domain signed with DKIM. A mail app's reply does not carry those headers, so leave the mode off unless something of
 yours sends messages that do (see [Inbound Channels](/feature-reference/inbound-channels.md)).
 
 To turn it on, set **Inbound mode** to **IMAP poll** when creating or editing the integration, then

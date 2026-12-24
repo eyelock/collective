@@ -42,6 +42,8 @@ type inboundMessage struct {
 	Source     string // "email" | "slack"
 	From       string // sender email address (or Slack user)
 	SubjectID  string // value of X-Collective-Subject-ID
+	ReplyToken string // value of X-Collective-Reply-Token
+	Raw        []byte // the whole message, for the email signature check
 	Body       string // already-stripped reply text (no quoted history)
 	// RFC 2822 threading headers — populated by the IMAP poll path (ADR-0102 §4).
 	// Empty for Slack (future) and other transports without threading headers.
@@ -94,7 +96,7 @@ func stripQuoted(body string) string {
 // COLLECTIVE_SIGNING_KEY_PEM is required; startup fails if unset.
 //
 // Returns (status, reason) for the inbound_messages row.
-func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore, msg inboundMessage, gatewayURL string, signer *auth.Signer) (string, string) {
+func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore, msg inboundMessage, gatewayURL string, signer *auth.Signer, mailbox inboundMailbox) (string, string) {
 	// 1. Dedupe — INSERT ON CONFLICT NOTHING. If we don't claim it, skip silently.
 	claimed, err := store.ClaimInbound(ctx, msg)
 	if err != nil {
@@ -110,24 +112,39 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 		return store.FinalizeInbound(ctx, msg, "rejected", "missing X-Collective-Subject-ID header", "", "")
 	}
 
-	// 3. Look up sender via the channels table.
-	senderPartner, collectiveID, err := store.LookupSender(ctx, msg.Source, msg.From)
+	// 3. Look up the sender among the members of the mailbox's collective.
+	senderPartner, collectiveID, err := store.LookupSender(ctx, msg.Source, msg.From, mailbox.CollectiveID)
 	if err != nil {
-		return store.FinalizeInbound(ctx, msg, "rejected", "sender not enrolled: "+msg.From, "", "")
+		return store.FinalizeInbound(ctx, msg, "rejected", "sender not enrolled: "+msg.From, "", mailbox.CollectiveID)
 	}
 
-	// 4. Identify whether subject_id is a review thread or a question.
-	kind, err := store.LookupSubjectKind(ctx, msg.SubjectID, collectiveID)
-	if err != nil || kind == "unknown" {
-		return store.FinalizeInbound(ctx, msg, "rejected", "subject_id not found in this collective", senderPartner, collectiveID)
-	}
-
-	// 5. Route into the gateway's internal-dispatch endpoint (ADR-0071).
 	if signer == nil {
 		logger.Error("inbound dispatch misconfigured — signer is nil (COLLECTIVE_SIGNING_KEY_PEM required)",
 			"external_id", msg.ExternalID)
 		return store.FinalizeInbound(ctx, msg, "error", "dispatch error: call-token signer not configured", senderPartner, collectiveID)
 	}
+
+	// 4. The reply carries the token sent to this member about this thread.
+	if msg.Source == "email" && !signer.VerifyReplyToken(msg.ReplyToken, collectiveID, senderPartner, msg.SubjectID) {
+		return store.FinalizeInbound(ctx, msg, "rejected", "missing or invalid reply token", senderPartner, collectiveID)
+	}
+
+	// 5. An email is attributed to its From address once that address's domain
+	// has signed the message. It comes after the token, so only a token holder
+	// can cause DNS lookups.
+	if msg.Source == "email" {
+		if err := verifySenderDomain(ctx, msg.Raw, msg.From, mailbox.LookupTXT); err != nil {
+			return store.FinalizeInbound(ctx, msg, "rejected", "sender not verified: "+err.Error(), "", mailbox.CollectiveID)
+		}
+	}
+
+	// 6. Identify whether subject_id is a review thread or a question.
+	kind, err := store.LookupSubjectKind(ctx, msg.SubjectID, collectiveID)
+	if err != nil || kind == "unknown" {
+		return store.FinalizeInbound(ctx, msg, "rejected", "subject_id not found in this collective", senderPartner, collectiveID)
+	}
+
+	// 7. Route into the gateway's internal-dispatch endpoint (ADR-0071).
 	if err := routeInbound(ctx, gatewayURL, collectiveID, kind, msg, senderPartner, signer); err != nil {
 		logger.Error("inbound dispatch failed", "external_id", msg.ExternalID, "kind", kind, "err", err)
 		return store.FinalizeInbound(ctx, msg, "error", "dispatch failed: "+err.Error(), senderPartner, collectiveID)

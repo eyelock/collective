@@ -42,7 +42,8 @@ moving parts:
    notifier has already started. When IMAP is configured (`inbound_mode=imap_poll`),
    the notifier also polls the inbox every 2 s. It accepts only a message that
    carries the `X-Collective-Subject-ID` header naming a review thread or a
-   question (see [Inbound Channels](./inbound-channels.md)). Replying to a
+   question, is DKIM-signed by the sender's domain and carries the reply token
+   from that member's notification (see [Inbound Channels](./inbound-channels.md)). Replying to a
    notification from a mail app is not supported yet: answer in the web UI.
 
 ## Walkthrough

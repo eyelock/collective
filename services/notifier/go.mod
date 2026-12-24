@@ -3,8 +3,10 @@ module github.com/eyelock/collective/services/notifier
 go 1.26.0
 
 require (
+	github.com/emersion/go-msgauth v0.7.2
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
+	golang.org/x/net v0.64.0
 )
 
 require (
