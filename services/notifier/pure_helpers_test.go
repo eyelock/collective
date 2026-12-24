@@ -88,3 +88,11 @@ func TestInboundEnv(t *testing.T) {
 		}
 	})
 }
+
+func TestWithoutReplyToken(t *testing.T) {
+	in := "From: a@example.com\r\nx-collective-reply-token: abc\r\n def\r\nSubject: re\r\n\r\n"
+	want := "From: a@example.com\r\nSubject: re\r\n\r\n"
+	if got := withoutReplyToken(in); got != want {
+		t.Errorf("withoutReplyToken = %q, want %q", got, want)
+	}
+}

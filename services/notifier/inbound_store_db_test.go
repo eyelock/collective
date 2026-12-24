@@ -84,3 +84,39 @@ func TestPgxInboundStoreLookupSender_DeactivatedMember(t *testing.T) {
 		t.Errorf("active in the other: LookupSender = (%q, %v), want %q", partner, err, second)
 	}
 }
+
+// Live-Postgres test of the subject lookup. Opt-in: needs a migrated database in
+// DEMO_SEED_DSN.
+func TestPgxInboundStoreLookupSubjectKind_Discussion(t *testing.T) {
+	dsn := os.Getenv("DEMO_SEED_DSN")
+	if dsn == "" {
+		t.Skip("DEMO_SEED_DSN not set — skipping live-DB test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var collectiveID, discussionID string
+	if err := pool.QueryRow(ctx, `
+		WITH c AS (SELECT id FROM collectives WHERE slug='c0'),
+		p AS (SELECT id FROM partners WHERE collective_id = (SELECT id FROM c) LIMIT 1),
+		f AS (SELECT id FROM forums WHERE collective_id = (SELECT id FROM c) LIMIT 1)
+		INSERT INTO discussions (collective_id, forum_id, topic, started_by)
+		SELECT c.id, f.id, 'inbound lookup', p.id FROM c, f, p
+		RETURNING collective_id::text, id::text`).Scan(&collectiveID, &discussionID); err != nil {
+		t.Fatalf("insert discussion: %v", err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM discussions WHERE id=$1`, discussionID) })
+
+	store := pgxInboundStore{pool: pool}
+	if kind, err := store.LookupSubjectKind(ctx, discussionID, collectiveID); err != nil || kind != "discussion" {
+		t.Errorf("own collective: kind = %q, %v, want discussion", kind, err)
+	}
+	const other = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	if kind, err := store.LookupSubjectKind(ctx, discussionID, other); err != nil || kind != "unknown" {
+		t.Errorf("another collective: kind = %q, %v, want unknown", kind, err)
+	}
+}

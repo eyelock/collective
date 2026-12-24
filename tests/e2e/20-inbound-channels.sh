@@ -161,6 +161,26 @@ step "T20.12" "Reject: no reply token"
 send_signed_reply "$KAI_EMAIL" "$INBOUND_ADDR" "e2e-20-notoken-$$" "$THREAD_ID" "" "reply"
 rejected "e2e-20-notoken-$$" "missing or invalid reply token"
 
+step "T20.13" "A plain and HTML reply posts only the new plain text"
+printf 'From: %s\nTo: %s\nSubject: re\nMessage-Id: <e2e-20-multipart-%s>\nX-Collective-Subject-ID: %s\nX-Collective-Reply-Token: %s\nMIME-Version: 1.0\nContent-Type: multipart/alternative; boundary="b"\n\n--b\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: quoted-printable\n\nT20 caf=C3=A9 %s\n\nOn Thu, 24 Dec 2026 at 10:00, Collective <\nnoreply@collective.local> wrote:\n\n> T20 quoted\n--b\nContent-Type: text/html; charset=UTF-8\n\n<div>T20 markup</div>\n--b--\n' \
+  "$KAI_EMAIL" "$INBOUND_ADDR" "$$" "$THREAD_ID" "$TOKEN" "$$" |
+  "$(dirname "$0")/../../tools/dev/sign-mail.sh" | smtp_send "$KAI_EMAIL" "$INBOUND_ADDR"
+poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-multipart-$$' AND status = 'processed'"
+GOT=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/reviews/$THREAD_ID")
+echo "$GOT" | grep -q "T20 café $$\"" && ! echo "$GOT" | grep -qE "T20 quoted|T20 markup" && pass || fail "thread was: $GOT"
+
+step "T20.14" "A reply to a discussion is posted as the member who sent it"
+FORUM_ID=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$GATEWAY_URL/v1/forums" |
+  python3 -c "import sys,json; print([f['id'] for f in json.load(sys.stdin)['forums'] if f['slug']=='general'][0])")
+DISC_RESP=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"topic":"T20 discussion","text":"@kai opening post"}' "$GATEWAY_URL/v1/forums/$FORUM_ID/discussions")
+DISC_ID=$(jpath "$DISC_RESP" "['discussion_id']")
+DISC_TOKEN=$(reply_token "$KAI_EMAIL" "$DISC_ID") || DISC_TOKEN=""
+[ -n "$DISC_TOKEN" ] || fail "no reply token for the discussion: $DISC_RESP"
+send_signed_reply "$KAI_EMAIL" "$INBOUND_ADDR" "e2e-20-discussion-$$" "$DISC_ID" "$DISC_TOKEN" "T20 discussion reply $$"
+poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-discussion-$$' AND status = 'processed'"
+assert_eq "1" "$(psql_count "discussion_messages WHERE discussion_id = '$DISC_ID' AND author_partner = '$KAI_ID' AND body = 'T20 discussion reply $$'")"
+
 # Cleanup
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/delivery-routes/$KAI_ROUTE" >/dev/null
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/identity-links/$KAI_CH" >/dev/null

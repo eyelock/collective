@@ -24,7 +24,7 @@ type InboundMsg struct {
 	SubjectID  string // X-Collective-Subject-ID header value
 	ReplyToken string // X-Collective-Reply-Token header value
 	Raw        []byte // the whole message as fetched, for signature checks
-	Body       string // stripped reply text (no quoted history)
+	Body       string // plain text of the reply, without quoted history
 	RawHeaders string // full header block for provenance archiving
 	ReceivedAt time.Time
 }
@@ -116,7 +116,7 @@ func PollIMAP(ctx context.Context, cfg Config) ([]InboundMsg, error) {
 			ReplyToken: parsed["X-Collective-Reply-Token"],
 			Raw:        joinMessage(headerRaw, bodyRaw),
 			SubjectID:  parsed["X-Collective-Subject-Id"],
-			Body:       StripQuoted(bodyRaw),
+			Body:       replyText(parsed, bodyRaw),
 			RawHeaders: headerRaw,
 			ReceivedAt: time.Now().UTC(),
 		}
@@ -238,23 +238,42 @@ func senderAddr(headerRaw string) string {
 // StripQuoted removes common email reply artefacts so only the new text remains.
 // Exported for use by the notifier's inbound pipeline.
 func StripQuoted(body string) string {
-	lines := strings.Split(body, "\r\n")
-	if len(lines) == 1 {
-		lines = strings.Split(body, "\n")
-	}
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(lines))
-	for _, line := range lines {
+	for i, line := range lines {
 		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "On ") && strings.HasSuffix(trim, "wrote:") {
-			break
-		}
-		if trim == "--" || trim == "-- " {
-			break
-		}
-		if strings.HasPrefix(line, ">") {
+		if trim == "--" || trim == "-- " || strings.HasPrefix(line, ">") || startsQuote(trim, lines[i+1:]) {
 			break
 		}
 		out = append(out, line)
 	}
 	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// startsQuote reports whether a line, with the lines after it, introduces the
+// quoted original: an "On <date>, <name> wrote:" attribution, which mail apps
+// may wrap onto a second line, or an Outlook-style separator.
+func startsQuote(line string, rest []string) bool {
+	if strings.HasPrefix(line, "-----Original Message-----") {
+		return true
+	}
+	if len(line) >= 20 && strings.Trim(line, "_") == "" {
+		for _, next := range rest {
+			if next = strings.TrimSpace(next); next != "" {
+				return strings.HasPrefix(next, "From:")
+			}
+		}
+		return false
+	}
+	if !strings.HasPrefix(line, "On ") {
+		return false
+	}
+	if strings.HasSuffix(line, "wrote:") {
+		return true
+	}
+	if len(rest) == 0 {
+		return false
+	}
+	next := strings.TrimSpace(rest[0])
+	return strings.HasSuffix(next, "wrote:") && strings.ContainsAny(line, "0123456789")
 }
