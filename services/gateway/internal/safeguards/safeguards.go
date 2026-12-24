@@ -32,6 +32,9 @@ type Agent struct {
 	Name          string
 	OwnerPartner  string
 	OwnerUsername string
+	// OwnerScope is 'partner' or 'collective' (ADR-0094). A collective-owned
+	// agent has no OwnerPartner or OwnerUsername.
+	OwnerScope string
 }
 
 // AccessResolver resolves agent metadata + the caller's ACL decision in one
@@ -50,6 +53,9 @@ type Deps struct {
 // interaction. Pure function — depends only on the agent record. The
 // gateway is the sole producer; no agent code path can bypass this.
 func ApplySafeguards(agent Agent) apitypes.Safeguards {
+	if agent.OwnerScope == ownerScopeCollective {
+		return collectiveSafeguards(agent)
+	}
 	owner := agent.OwnerUsername
 	if owner == "" {
 		owner = agent.OwnerPartner
@@ -70,6 +76,27 @@ func ApplySafeguards(agent Agent) apitypes.Safeguards {
 			Method:      "consultancy",
 			AgentID:     agent.ID,
 			Description: fmt.Sprintf("Request a consultancy engagement with %s for personalised guidance.", owner),
+		},
+	}
+}
+
+const ownerScopeCollective = "collective"
+
+// collectiveSafeguards is the block for an agent the collective owns. There is
+// no owner to name, and only an agent's owner can take on a consultancy
+// engagement, so none is offered.
+func collectiveSafeguards(agent Agent) apitypes.Safeguards {
+	return apitypes.Safeguards{
+		AIDeclaration:      "This response is from an AI agent run by the collective, not by a person.",
+		GuidanceDisclaimer: "This is general guidance only and does not constitute professional advice.",
+		SourceAttribution: apitypes.SafeguardAttribution{
+			Agent:      agent.Name,
+			OwnerScope: ownerScopeCollective,
+		},
+		EscalationPath: apitypes.SafeguardEscalation{
+			Method:      "none",
+			AgentID:     agent.ID,
+			Description: "The collective runs this agent, so there is no individual owner to request a consultancy engagement with.",
 		},
 	}
 }

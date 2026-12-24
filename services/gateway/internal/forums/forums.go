@@ -562,6 +562,7 @@ func (d *Deps) reactToMessage(
 				Safeguards: safeguards.ApplySafeguards(safeguards.Agent{
 					ID: agent.ID, Name: agent.Name,
 					OwnerPartner: agent.OwnerPartner, OwnerUsername: agent.OwnerUsername,
+					OwnerScope: agent.OwnerScope,
 				})}); err != nil {
 			d.Logger.Error("forum agent message post failed", "err", err, "agent", t.AgentName)
 		}

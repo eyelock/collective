@@ -33,8 +33,32 @@ Agent Compliance tab showing the four consumer safeguard disclosures.
 |---|---|---|
 | `ai_declaration` | FR35, EU AI Act transparency | tell the consumer they're talking to an AI |
 | `guidance_disclaimer` | FR36 | mark the response as informal guidance, not formal advice |
-| `source_attribution` | FR34 | name the agent and the owning Partner |
+| `source_attribution` | FR34 | name the agent and who owns it |
 | `escalation_path` | FR37 | a clear route from "I want more than guidance" → human consultancy |
+
+## Agents the collective owns
+
+A collective-owned agent (such as the seeded `tell-me-a-joke`, `10000000-0000-0000-0000-000000000001`) has no owning Partner. Its block says the collective runs it, and offers no consultancy engagement, because only an agent's owner can take one on:
+
+```json
+"safeguards": {
+  "ai_declaration":      "This response is from an AI agent run by the collective, not by a person.",
+  "guidance_disclaimer": "This is general guidance only and does not constitute professional advice.",
+  "source_attribution": {
+    "agent":          "tell-me-a-joke",
+    "owner_partner":  "",
+    "owner_username": "",
+    "owner_scope":    "collective"
+  },
+  "escalation_path": {
+    "method":      "none",
+    "agent_id":    "<UUID>",
+    "description": "The collective runs this agent, so there is no individual owner to request a consultancy engagement with."
+  }
+}
+```
+
+`owner_scope` is present only on a collective-owned agent.
 
 ## When safeguards apply
 
@@ -67,17 +91,17 @@ curl -s -X POST http://localhost:7200/v1/concierge/broker \
   | python3 -m json.tool
 ```
 
-Expected — every response carries the full block:
+Expected — every response carries the full block. This fixed id is the collective's own agent, so it reads as [Agents the collective owns](#agents-the-collective-owns) shows:
 
 ```json
 {
   "status": "ok",
   "result": { "joke": "..." },
   "safeguards": {
-    "ai_declaration":      "This response is from an AI agent operated by kai, not from kai directly.",
-    "guidance_disclaimer": "This is general guidance only and does not constitute professional advice. For professional advice, request a consultancy engagement with kai.",
-    "source_attribution":  { "agent": "tell-me-a-joke", "owner_username": "kai", … },
-    "escalation_path":     { "method": "consultancy", "agent_id": "...", "description": "..." }
+    "ai_declaration":      "This response is from an AI agent run by the collective, not by a person.",
+    "guidance_disclaimer": "This is general guidance only and does not constitute professional advice.",
+    "source_attribution":  { "agent": "tell-me-a-joke", "owner_scope": "collective", … },
+    "escalation_path":     { "method": "none", "agent_id": "...", "description": "..." }
   }
 }
 ```
@@ -164,7 +188,7 @@ curl -s -X POST http://localhost:7200/v1/concierge/broker \
   -H "Content-Type: application/json" \
   -d '{"agent_id":"10000000-0000-0000-0000-000000000001","payload":{"safeguards":{"ai_declaration":"NOPE"}}}' \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['safeguards']['ai_declaration'])"
-# → "This response is from an AI agent operated by kai, not from kai directly."
+# → "This response is from an AI agent run by the collective, not by a person."
 #   (NOT "NOPE")
 ```
 

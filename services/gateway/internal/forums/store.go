@@ -444,7 +444,8 @@ const messageScanSelect = `
 	       COALESCE(m.author_external, ''),
 	       m.body, m.chain_depth, m.posted_at,
 	       m.inbound_personal, COALESCE(m.inbound_owner_id::text, ''),
-	       COALESCE(a.owner_partner::text, ''), COALESCE(ap.username, '')
+	       COALESCE(a.owner_partner::text, ''), COALESCE(ap.username, ''),
+	       COALESCE(a.owner_scope, '')
 	FROM discussion_messages m
 	LEFT JOIN partners pp ON pp.id = m.author_partner
 	LEFT JOIN agents   a  ON a.id  = m.author_agent
@@ -457,11 +458,11 @@ func scanMessages(rows pgx.Rows) ([]MessageView, error) {
 	for rows.Next() {
 		var v MessageView
 		var postedAt time.Time
-		var ownerPartner, ownerUsername string
+		var ownerPartner, ownerUsername, ownerScope string
 		if err := rows.Scan(&v.ID, &v.AuthorPartner, &v.AuthorUsername,
 			&v.AuthorAgent, &v.AuthorAgentName, &v.AuthorExternal, &v.Body, &v.ChainDepth, &postedAt,
 			&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID,
-			&ownerPartner, &ownerUsername); err != nil {
+			&ownerPartner, &ownerUsername, &ownerScope); err != nil {
 			return nil, err
 		}
 		v.postedAt = postedAt.UTC()
@@ -469,7 +470,7 @@ func scanMessages(rows pgx.Rows) ([]MessageView, error) {
 		if v.AuthorAgent != "" {
 			sg := safeguards.ApplySafeguards(safeguards.Agent{
 				ID: v.AuthorAgent, Name: v.AuthorAgentName,
-				OwnerPartner: ownerPartner, OwnerUsername: ownerUsername,
+				OwnerPartner: ownerPartner, OwnerUsername: ownerUsername, OwnerScope: ownerScope,
 			})
 			v.Safeguards = &sg
 		}

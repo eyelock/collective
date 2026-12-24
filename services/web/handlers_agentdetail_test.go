@@ -93,6 +93,21 @@ func TestHandleAgentDetail_safeguardsAndOwnerRuntime(t *testing.T) {
 	}
 }
 
+func TestHandleAgentDetail_safeguardsNameTheCollective(t *testing.T) {
+	reg := agentDetailReg(`{"agent_id":"a1","name":"Bot","owner_scope":"collective"}`)
+	gw := newFake()
+	gw.on(http.MethodGet, "/v1/agents/a1/safeguards", http.StatusOK,
+		`{"ai_declaration":"d","source_attribution":{"agent":"Bot","owner_username":"","owner_scope":"collective"}}`)
+	s := newTestServer(t, reg, gw, nil)
+
+	rec := httptest.NewRecorder()
+	s.handleAgentDetail(rec, ctxReq(http.MethodGet, "/x", "", map[string]string{"slug": "acme", "id": "a1"}))
+
+	if !strings.Contains(rec.Body.String(), "run by <strong>the collective</strong>") {
+		t.Error("source attribution should say the collective runs the agent")
+	}
+}
+
 // Found missing during the S6 walkthrough: clicking "Designate" gave no
 // feedback since nothing on the page read the grant back.
 func TestHandleAgentDetail_ScheduleFrontDeskIndicator(t *testing.T) {

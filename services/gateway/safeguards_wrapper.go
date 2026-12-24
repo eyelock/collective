@@ -18,5 +18,6 @@ func applySafeguards(agent registryAgent) apitypes.Safeguards {
 		Name:          agent.Name,
 		OwnerPartner:  agent.OwnerPartner,
 		OwnerUsername: agent.OwnerUsername,
+		OwnerScope:    agent.OwnerScope,
 	})
 }

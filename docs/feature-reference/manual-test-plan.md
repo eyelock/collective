@@ -190,6 +190,9 @@ Script: [`tests/e2e/09-safety-wrapping.sh`](https://github.com/eyelock/collectiv
 | T9.12 | Outbox event for probe does NOT carry safeguards |
 | T9.13 | Repeated requests still wrapped (cannot be skipped per-request) |
 | T9.14 | Payload-injected safeguards are ignored (cannot be spoofed) |
+| T9.15 | A collective-owned agent's answer says the collective runs it |
+| T9.16 | …source_attribution says the collective owns it |
+| T9.17 | …no engagement is offered |
 
 ## Tutorial 10 — LLM-Driven Agents
 
