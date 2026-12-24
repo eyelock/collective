@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -84,7 +85,9 @@ func projectDiscussionsOnce(ctx context.Context, logger *slog.Logger, pool *pgxp
 			// is suppressed the same way — opt-out, so an absent/non-false row
 			// (unset, or any other value) still notifies.
 			prefKey := "forum." + r.forumID + ".notifications"
-			ct, err := tx.Exec(ctx, `
+			fresh := false
+			stored, err := storeRecord(ctx, logger, tx, n, func(tx pgx.Tx) error {
+				ct, err := tx.Exec(ctx, `
 				INSERT INTO notifications (collective_id, recipient_kind, recipient_id, notification_type, subject_id, preview)
 				SELECT $1, 'partner', $2, $3, $4, $5
 				WHERE NOT EXISTS (
@@ -97,14 +100,17 @@ func projectDiscussionsOnce(ctx context.Context, logger *slog.Logger, pool *pgxp
 				)
 				ON CONFLICT (recipient_kind, recipient_id, notification_type, subject_id) DO NOTHING
 			`, r.collectiveID, n.RecipientPartner, n.Type, n.SubjectID, n.Preview, prefKey)
+				if err != nil || ct.RowsAffected() == 0 {
+					return err
+				}
+				fresh = true
+				return fanOutChannelDeliveries(ctx, tx, r.collectiveID, "partner", n.RecipientPartner, n.Type, n.SubjectID)
+			})
 			if err != nil {
 				return 0, err
 			}
-			if ct.RowsAffected() > 0 {
+			if stored && fresh {
 				emitted++
-				if err := fanOutChannelDeliveries(ctx, tx, r.collectiveID, "partner", n.RecipientPartner, n.Type, n.SubjectID); err != nil {
-					return 0, err
-				}
 			}
 		}
 		if r.recordedAt.After(maxRecordedAt) {

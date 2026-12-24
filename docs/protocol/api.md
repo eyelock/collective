@@ -552,7 +552,7 @@ Every route but `/health` needs a token; a refused request is answered **401** `
 
 ### `POST /v1/concierge/chat`
 
-The orchestrated Concierge (ADR-0061/0078): sends the conversation to Claude with the platform's MCP tools (via the collective-mcp HTTP server) and lets the model drive discover → probe → broker. Body `{ messages: [{ role, content }], image?, conversation_id? }` → `{ result: { reply } }`; **502** on orchestration failure. `conversation_id` is stamped into `interact` payloads for ADR-0078 conversation stitching.
+The orchestrated Concierge (ADR-0061/0078): sends the conversation to Claude with the platform's MCP tools (via the collective-mcp HTTP server) and lets the model drive discover → probe → broker. Body `{ messages: [{ role, content }], image?, conversation_id? }` → `{ result: { reply } }`; **502** on orchestration failure. `conversation_id` is stamped into `interact` payloads for ADR-0078 conversation stitching; `POST /v1/interactions` and the Concierge confirmation routes answer **400** when `payload.conversation_id` is set and is not a UUID.
 
 ### Proxies (same shapes as the gateway)
 

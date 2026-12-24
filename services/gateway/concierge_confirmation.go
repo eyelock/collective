@@ -123,6 +123,13 @@ func (s *server) handleCheckConfirmation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// The payload is stored and later recorded as the interaction's input, so it
+	// meets the same rule as POST /v1/interactions.
+	if !validPayloadConversationID(req.Payload) {
+		httpx.RespondJSON(w, http.StatusBadRequest, ConfirmationDecisionResponse{Status: "denied", Reason: "conversation_id is not a valid UUID"})
+		return
+	}
+
 	ctx := r.Context()
 	ar, err := s.registry.ResolveAccess(ctx, collectiveSlug, req.AgentID, callerID)
 	if err != nil {
@@ -325,6 +332,12 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 	if err := json.Unmarshal(rec.AgentSnapshot, &agent); err != nil {
 		s.logger.Error("agent snapshot unmarshal failed", "err", err, "confirmation_id", rec.ID)
 		httpx.RespondJSON(w, http.StatusInternalServerError, ConfirmationDecisionResponse{Status: "error", Reason: "corrupt agent snapshot"})
+		return
+	}
+
+	// A row may have been parked before this rule; refuse it while still pending.
+	if !validPayloadConversationID(rec.RequestPayload) {
+		httpx.RespondJSON(w, http.StatusBadRequest, ConfirmationDecisionResponse{Status: "denied", Reason: "conversation_id is not a valid UUID"})
 		return
 	}
 
