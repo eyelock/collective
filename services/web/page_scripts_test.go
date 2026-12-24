@@ -82,6 +82,8 @@ func TestPagesLoadWithoutScriptErrors(t *testing.T) {
 	sess.Expires = time.Now().Add(time.Hour)
 	sess.TokenExpiry = sess.Expires
 	s.sessions["page-scripts"] = sess
+	// Answers the one question the drop check sends.
+	s.concierge = newFake().on(http.MethodPost, "/v1/concierge/chat", http.StatusOK, `{"result":{"reply":"Hello."}}`)
 	routes := withSecurityHeaders(s.routes("../../docs"))
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A healthy, quiet live-update stream: the fake gateway's would close at
@@ -127,6 +129,44 @@ func TestPagesLoadWithoutScriptErrors(t *testing.T) {
 		});
 		if (img.naturalWidth !== 1 || img.alt !== "dot.png") throw new Error("wrong preview: " + img.alt);
 	})()`
+	// Redraws the drawer by opening it, then drops a file on the new form,
+	// sends it, and drops another once the answer is in.
+	const dropAfterRedraw = `(async () => {
+		const until = async (what, done) => {
+			for (let i = 0; i < 100; i++) {
+				if (done()) return;
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			throw new Error("timed out waiting for " + what);
+		};
+		const find = (selector) => document.querySelector("#col-concierge " + selector);
+		const before = find(".col-concierge-form");
+		find(".col-concierge-tab").click();
+		await until("the drawer to be redrawn", () => find(".col-concierge-form") && find(".col-concierge-form") !== before);
+		const drop = (name) => {
+			const data = new DataTransfer();
+			data.items.add(new File(["x"], name, { type: "image/png" }));
+			for (const type of ["dragover", "drop"]) {
+				const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
+				find("textarea").dispatchEvent(event);
+				if (!event.defaultPrevented) throw new Error(type + " was left to the browser for " + name);
+			}
+			const attached = find('input[type="file"]').files;
+			if (attached.length !== 1 || attached[0].name !== name) throw new Error(name + " was not attached");
+			const label = find(".col-concierge-filename").textContent;
+			if (label !== name) throw new Error("the file name shown is " + JSON.stringify(label) + ", want " + name);
+		};
+		drop("first.png");
+		let answered = false;
+		document.addEventListener("htmx:afterSettle", () => (answered = true), { once: true });
+		find("textarea").value = "hello";
+		find(".col-concierge-form").requestSubmit();
+		await until("the answer", () => answered);
+		await until("the file name to clear", () => find(".col-concierge-filename").textContent === "");
+		const thread = find(".col-concierge-thread").textContent;
+		if (!thread.includes("first.png") || !thread.includes("Hello.")) throw new Error("the file was not sent: " + thread);
+		drop("second.png");
+	})()`
 	pages := []scriptPage{
 		{
 			Path: "/workspace/agents", landed: "/workspace/agents", Ready: whole,
@@ -148,9 +188,11 @@ func TestPagesLoadWithoutScriptErrors(t *testing.T) {
 		{Path: "/consent?flash=detail", landed: "/consent", Ready: "#toaster .toast p:not(:has(*))"},
 		// Ready once docsify has rendered the home page.
 		{Path: "/help/", landed: "/help/#/", Ready: ".markdown-section h1"},
+		// Last, because it leaves the session's drawer open.
+		{Path: "/profile", landed: "/profile", Ready: whole, Run: dropAfterRedraw},
 	}
 	if dir := os.Getenv("PAGE_SHOTS_DIR"); dir != "" {
-		for i, name := range []string{"agents", "analytics", "admin", "admin-collective", "admin-user", "attach", "message", "help"} {
+		for i, name := range []string{"agents", "analytics", "admin", "admin-collective", "admin-user", "attach", "message", "help", "drop"} {
 			pages[i].Shot = filepath.Join(dir, name+".png")
 		}
 	}
