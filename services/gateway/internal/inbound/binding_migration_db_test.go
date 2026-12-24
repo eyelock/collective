@@ -65,6 +65,8 @@ func TestBindingReferenceMigration_KeepsTheBindingThatCanDeliver(t *testing.T) {
 	exec(integration, shared, collectiveID, "collective", nil, nil, "slack", ref+"c")
 
 	// Oldest first: the other kind, then the personal one, then the collective's.
+	// Task bindings name one thread, so only one of them may stay.
+	thread := ref + ":1.2"
 	var tickets [3]string
 	for i, id := range []string{otherKind, personal, shared} {
 		exec(`INSERT INTO discussion_bindings (collective_id, scope_type, scope_id, adapter_type, external_ref, partner_integration_id, created_at)
@@ -73,16 +75,39 @@ func TestBindingReferenceMigration_KeepsTheBindingThatCanDeliver(t *testing.T) {
 		exec(`INSERT INTO tickets (id, collective_id, title, body, created_by, outbox_id)
 			VALUES ($1, $2, $3, 'b', $4, gen_random_uuid())`, tickets[i], collectiveID, ref, partnerID)
 		exec(`INSERT INTO task_bindings (collective_id, ticket_id, adapter_type, external_ref, partner_integration_id, created_at)
-			VALUES ($1, $2, 'slack', $3, $4, now() - make_interval(hours => $5))`, collectiveID, tickets[i], ref, id, 3-i)
+			VALUES ($1, $2, 'slack', $3, $4, now() - make_interval(hours => $5))`, collectiveID, tickets[i], thread, id, 3-i)
+	}
+
+	// Two records waiting on one container: both are kept.
+	container := "acme/" + uuid.NewString()
+	for i := range 2 {
+		exec(`INSERT INTO discussion_bindings (collective_id, scope_type, scope_id, adapter_type, external_ref, partner_integration_id)
+			VALUES ($1, 'discussion', gen_random_uuid(), 'github-issues', $2, $3)`, collectiveID, container, otherKind)
+		exec(`INSERT INTO task_bindings (collective_id, ticket_id, adapter_type, external_ref, partner_integration_id)
+			VALUES ($1, $2, 'github-issues', $3, $4)`, collectiveID, tickets[i], container, otherKind)
 	}
 
 	exec(up)
 
 	for _, table := range []string{"discussion_bindings", "task_bindings"} {
+		var waiting int
+		if err := tx.QueryRow(ctx, `SELECT count(partner_integration_id) FROM `+table+` WHERE external_ref = $1`, container).Scan(&waiting); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		if waiting != 2 {
+			t.Errorf("%s: %d bindings left waiting on the container, want 2", table, waiting)
+		}
+	}
+
+	for _, table := range []string{"discussion_bindings", "task_bindings"} {
 		var named, unnamed int
 		var winner string
+		want := ref
+		if table == "task_bindings" {
+			want = thread
+		}
 		if err := tx.QueryRow(ctx, `SELECT count(partner_integration_id), count(*) - count(partner_integration_id),
-			coalesce(max(partner_integration_id::text), '') FROM `+table+` WHERE external_ref = $1`, ref).
+			coalesce(max(partner_integration_id::text), '') FROM `+table+` WHERE external_ref = $1`, want).
 			Scan(&named, &unnamed, &winner); err != nil {
 			t.Fatalf("%s: %v", table, err)
 		}

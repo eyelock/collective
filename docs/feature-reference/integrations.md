@@ -218,7 +218,7 @@ Per-row authz throughout: someone else's instance — for PATCH, DELETE, test, a
 
 A binding wires a spine record (forum, discussion, or ticket) to a specific container in an external system, riding a specific instance's credentials (`partner_integration_id` carries the instance id).
 
-Every binding names its integration, and the integration's kind matches the adapter. Inbound deliveries reach only the bindings of the integration that delivered them. An external reference can be bound once per adapter and scope type within a collective.
+Every binding names its integration, and the integration's kind matches the adapter. Inbound deliveries reach only the bindings of the integration that delivered them. A forum binding's reference, or one naming a single thread or issue, is bound once per adapter and scope type within a collective; several tickets or discussions can wait on the same repository, project, channel or address.
 
 #### C1. Browse available containers
 
