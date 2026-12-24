@@ -13,7 +13,8 @@ import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
 import type { TextContent } from "@modelcontextprotocol/sdk/types.js";
 import type { McpClientFactory } from "./chat.js";
-import { CONFIRM_GATED_PROPOSE_TOOLS } from "./chat.js";
+import { ACTION_TOOLS, CONFIRM_GATED_PROPOSE_TOOLS } from "./chat.js";
+import type { PendingActionStore } from "./pending_actions.js";
 
 interface ToolActionBody {
   tool?: string;
@@ -51,16 +52,93 @@ async function callToolOnce(
   }
 }
 
+const ACTION_DONE: Record<string, string> = {
+  ask: "Your question was sent.",
+  answer: "Your answer was sent.",
+  mark_seen: "Marked as seen.",
+};
+
+// runAction runs one confirmed action exactly as stored. interact returns the
+// gateway's own response, so the reply keeps its agent and safeguards.
+async function runAction(
+  mcpFactory: McpClientFactory,
+  token: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ status: number; body: unknown }> {
+  const client = await mcpFactory(token);
+  try {
+    await client.listTools();
+    let text = "";
+    let failed = false;
+    const stream = client.experimental.tasks.callToolStream({
+      name,
+      arguments: args,
+    });
+    for await (const msg of stream) {
+      if (msg.type === "result") {
+        failed = Boolean(msg.result.isError);
+        text = ((msg.result.content ?? []) as TextContent[])
+          .filter((c) => c.type === "text")
+          .map((c) => c.text)
+          .join("\n");
+      } else if (msg.type === "error") {
+        failed = true;
+      }
+    }
+    let body: Record<string, unknown> = {};
+    try {
+      body = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      failed = true;
+    }
+    const refused = ["denied", "error", "unavailable"].includes(
+      String(body.status),
+    );
+    if (failed || refused) {
+      return {
+        status: 502,
+        body: { status: "error", reason: "that could not be done" },
+      };
+    }
+    const done = ACTION_DONE[name];
+    return {
+      status: 200,
+      body: done ? { status: "ok", result: { reply: done } } : body,
+    };
+  } finally {
+    await client.close().catch(() => {
+      // best-effort close
+    });
+  }
+}
+
 export function registerToolConfirmRoutes(
   fastify: FastifyInstance,
   mcpFactory: McpClientFactory,
+  pending: PendingActionStore,
 ): void {
-  // POST /v1/concierge/tools/confirm — redeems confirm_token against `tool`,
-  // performing the tool's real write. No model round-trip.
+  // POST /v1/concierge/tools/confirm — runs the stored action, or redeems
+  // confirm_token against a propose tool. No model round-trip.
   fastify.post<{ Body: ToolActionBody }>(
     "/v1/concierge/tools/confirm",
     async (req, reply) => {
       const { tool, confirm_token } = req.body ?? {};
+      if (tool && confirm_token && ACTION_TOOLS.has(tool)) {
+        const action = pending.take(confirm_token, req.partnerId);
+        if (!action || action.tool !== tool) {
+          reply.code(409);
+          return { status: "error", reason: "no longer pending" };
+        }
+        const done = await runAction(
+          mcpFactory,
+          req.rawToken,
+          tool,
+          action.args,
+        );
+        reply.code(done.status);
+        return done.body;
+      }
       if (!tool || !confirm_token || !CONFIRM_GATED_PROPOSE_TOOLS.has(tool)) {
         reply.code(400);
         return {
@@ -87,6 +165,10 @@ export function registerToolConfirmRoutes(
     "/v1/concierge/tools/discard",
     async (req, reply) => {
       const { tool, confirm_token } = req.body ?? {};
+      if (tool && confirm_token && ACTION_TOOLS.has(tool)) {
+        pending.take(confirm_token, req.partnerId);
+        return { status: "discarded" };
+      }
       if (!tool || !confirm_token || !CONFIRM_GATED_PROPOSE_TOOLS.has(tool)) {
         reply.code(400);
         return {

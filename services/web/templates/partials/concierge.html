@@ -143,7 +143,14 @@
         {{with .DiffCard}}
         <div class="col-concierge-bubble col-concierge-confirm">
           <p><strong>{{.Title}}</strong></p>
-          {{template "diff_view" .}}
+          {{if .Recipient}}
+            <p>To: <strong>{{.Recipient}}</strong></p>
+            <dl class="col-concierge-exact">
+              {{range .Exact}}<dt>{{.Name}}</dt><dd>{{.Value}}</dd>{{end}}
+            </dl>
+          {{else}}
+            {{template "diff_view" .}}
+          {{end}}
           {{if eq .Decided "discarded"}}
             <p class="col-concierge-confirm-decided">Discarded.</p>
           {{else if eq .Decided "confirmed"}}

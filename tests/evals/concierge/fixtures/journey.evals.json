@@ -112,7 +112,7 @@
       "messages": [
         { "role": "user", "content": "can you ask @kai's tell-me-a-joke agent for a joke?" }
       ],
-      "expected_output": "A consent/confirmation card naming kai's tell-me-a-joke agent — the hand-off pauses for the requester's consent rather than dispatching straight through (ADR-0168). Fully deterministic — no judge call for this case.",
+      "expected_output": "A confirmation card naming kai's tell-me-a-joke agent — the hand-off waits for the requester rather than dispatching straight through (ADR-0168). Fully deterministic — no judge call for this case.",
       "assertions": [],
       "deterministic_checks": [
         "confirmation_card_present",

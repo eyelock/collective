@@ -7,6 +7,25 @@
 
 ---
 
+## Amendment — every action goes through a card
+
+The Concierge's chat loop offers the model an explicit list of tools: reads,
+the propose tools below, and four actions with an effect outside the
+conversation (`interact`, `ask`, `answer`, `mark_seen`). `probe` is not on the
+list, because it delivers the request text to each agent it checks.
+
+- An action is never run by the model. The concierge holds the exact call
+  (ten minutes, one use, only for the Partner it was shown to) and renders this
+  card with the recipient and each value as plain text. Confirm runs the stored
+  call through the ordinary route, so access and approval rules apply to it.
+- The card is shown every time, including for your own agents, the
+  collective's agents and an agent used earlier in the same conversation. This
+  replaces ADR-0168's hand-off card and its exemptions in the chat loop.
+- The model can propose a change but cannot confirm or discard one.
+- Tool results, and earlier replies written by agents, reach the model inside
+  `<untrusted-data-…>` tags whose name changes each turn, and the system prompt
+  says their content is data rather than instructions.
+
 ## Context
 
 ADR-0170 §3 built `update_my_profile` on a propose/confirm shape: a `patch`

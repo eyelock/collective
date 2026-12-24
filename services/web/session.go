@@ -136,6 +136,12 @@ type conciergeConfirmation struct {
 	Decided string
 }
 
+// conciergeExactText is one value an action card shows as it will be sent.
+type conciergeExactText struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // conciergeDiffCardField is one changed field in a conciergeDiffCard.
 // InlineHTML/FromHTML/ToHTML are precomputed, word-level-diff-highlighted
 // HTML (diffview.go's buildDiffCardField) — the template never diffs or
@@ -158,10 +164,14 @@ type conciergeDiffCard struct {
 	// ID is the shared diff_view partial's DOM-uniqueness key (= ConfirmToken)
 	// — named generically so that partial isn't coupled to "confirm" semantics
 	// and can be reused by a future feature that just shows a diff.
-	ID           string
-	Tool         string
-	Title        string
-	Fields       []conciergeDiffCardField
+	ID     string
+	Tool   string
+	Title  string
+	Fields []conciergeDiffCardField
+	// Recipient and Exact are set on an action card: who receives it, and
+	// each value as plain text, exactly as it will be sent.
+	Recipient    string
+	Exact        []conciergeExactText
 	ConfirmToken string
 	// Decided is set once the requester has acted (confirmed or discarded),
 	// so a re-render of history doesn't show live Confirm/Discard buttons for
