@@ -469,12 +469,16 @@ async function prepareAction(
       if (level !== "assistant" || !nonEmpty(input.agent_id)) return undefined;
       const recipient = await agentRecipient(input.agent_id);
       if (!recipient) return undefined;
+      // The conversation key is the platform's to set. The card does not show
+      // it, so a value the model supplied is never sent.
+      const payload = { ...((input.payload as Record<string, unknown>) ?? {}) };
+      delete payload.conversation_id;
       const args = stampConversation(
         "interact",
         {
           agent_id: input.agent_id,
           engagement_level: level,
-          payload: input.payload ?? {},
+          payload,
         },
         conversationId,
         userQuestion,

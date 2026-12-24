@@ -697,6 +697,37 @@ describe("runChatLoop action cards", () => {
     }
   });
 
+  it("does not send a conversation key the model made up", async () => {
+    const store = new PendingActionStore();
+    const { client } = makeToolClient(ALL_TOOLS, { get_agent: AGENT });
+    const p = fakeProvider([
+      toolCompletion([
+        {
+          id: "tu_1",
+          name: "interact",
+          input: { agent_id: "a1", payload: { conversation_id: "made-up" } },
+        },
+      ]),
+    ]);
+    const outcome = await runChatLoop(
+      [{ role: "user", content: "hi" }],
+      "tok",
+      fakeFactory(client),
+      p.provider,
+      "test-model",
+      makeLog(),
+      undefined,
+      undefined,
+      undefined,
+      { store, partnerId: "partner-1" },
+    );
+    const token = (outcome as { diffCard: { confirmToken: string } }).diffCard
+      .confirmToken;
+    expect(store.take(token, "partner-1")?.args.payload).toEqual({
+      question: "hi",
+    });
+  });
+
   it("sends nothing when the recipient cannot be named", async () => {
     const { client, callToolStream } = makeToolClient(ALL_TOOLS);
     const { p, result } = run(

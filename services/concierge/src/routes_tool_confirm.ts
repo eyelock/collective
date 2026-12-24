@@ -58,8 +58,26 @@ const ACTION_DONE: Record<string, string> = {
   mark_seen: "Marked as seen.",
 };
 
+const AWAITING_APPROVAL_REPLY =
+  "Your request is waiting for the agent owner's approval. It has not run yet, so there is no need to send it again.";
+
+// refusalReason words why the platform did not accept a confirmed action.
+// "unavailable" is a denial, which must read exactly like no match (NFR10).
+function refusalReason(status: string, reason: unknown): string {
+  if (status === "unavailable") return "I couldn't find a match for that.";
+  if (typeof reason === "string" && reason.trim() !== "") return reason;
+  if (status === "rate_limited") {
+    return "Too many requests — try again shortly.";
+  }
+  if (status === "denied:partner_payment") {
+    return "That agent's runtime did not accept the request because payment is required.";
+  }
+  return "That could not be done.";
+}
+
 // runAction runs one confirmed action exactly as stored. interact returns the
-// gateway's own response, so the reply keeps its agent and safeguards.
+// gateway's own response, so the reply keeps its agent and safeguards. The
+// token is spent by now, so a refusal is a 200 carrying the outcome.
 async function runAction(
   mcpFactory: McpClientFactory,
   token: string,
@@ -92,13 +110,20 @@ async function runAction(
     } catch {
       failed = true;
     }
-    const refused = ["denied", "error", "unavailable"].includes(
-      String(body.status),
-    );
-    if (failed || refused) {
+    const status = typeof body.status === "string" ? body.status : "";
+    if (status === "pending_approval") {
       return {
-        status: 502,
-        body: { status: "error", reason: "that could not be done" },
+        status: 200,
+        body: { status: "ok", result: { reply: AWAITING_APPROVAL_REPLY } },
+      };
+    }
+    if (failed || (status !== "" && status !== "ok")) {
+      return {
+        status: 200,
+        body: {
+          status: "refused",
+          reason: refusalReason(status, body.reason),
+        },
       };
     }
     const done = ACTION_DONE[name];

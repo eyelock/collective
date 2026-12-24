@@ -1749,6 +1749,7 @@ section h2 {
 .col-turn-body {
   margin-top: 0.4rem;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Forms ----------------------------------------------------------- */
@@ -2999,11 +3000,4 @@ tr.col-group-row th {
 }
 .dialog .col-danger-zone {
   margin-top: 1.5rem;
-}
-
-/* Concierge action card: each value shown exactly as it will be sent. */
-.col-concierge-exact dd {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 0 0 0.5rem;
 }

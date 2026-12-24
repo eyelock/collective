@@ -75,3 +75,46 @@ func TestBuildChatMessages_MarksAgentTurnsAsExternal(t *testing.T) {
 		t.Errorf("the Partner's own turns must not be marked: %+v", msgs)
 	}
 }
+
+func TestConciergeToolConfirm_RefusalShowsTheReasonAndSpendsTheCard(t *testing.T) {
+	con := newFake().on(http.MethodPost, "/v1/concierge/tools/confirm", http.StatusOK,
+		`{"status":"refused","reason":"out of credit"}`)
+	s := newTestServer(t, newFake(), nil, nil)
+	s.concierge = con
+	sess := &session{AccessToken: "tok", Concierge: []conciergeTurn{{Role: "concierge", DiffCard: &conciergeDiffCard{Tool: "interact", Recipient: "helper", ConfirmToken: "act-1"}}}}
+
+	rec := httptest.NewRecorder()
+	s.handleConciergeToolConfirm(rec, ctxReqSession(http.MethodPost, "/concierge/tool-confirm", "tool=interact&confirm_token=act-1", sess))
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "out of credit") || !strings.Contains(body, "Not completed.") || strings.Contains(body, "/concierge/tool-confirm") {
+		t.Errorf("thread = %s", body)
+	}
+}
+
+func TestConciergeToolConfirm_AFailedCallSpendsTheCard(t *testing.T) {
+	con := newFake().on(http.MethodPost, "/v1/concierge/tools/confirm", http.StatusConflict, `{"status":"error"}`)
+	s := newTestServer(t, newFake(), nil, nil)
+	s.concierge = con
+	card := &conciergeDiffCard{Tool: "ask", ConfirmToken: "act-1"}
+	sess := &session{AccessToken: "tok", Concierge: []conciergeTurn{{Role: "concierge", DiffCard: card}}}
+
+	s.handleConciergeToolConfirm(httptest.NewRecorder(), ctxReqSession(http.MethodPost, "/concierge/tool-confirm", "tool=ask&confirm_token=act-1", sess))
+
+	if card.Decided != "failed" {
+		t.Errorf("decided = %q", card.Decided)
+	}
+}
+
+func TestBuildChatMessages_LeavesOutADiscardedRequest(t *testing.T) {
+	msgs := buildChatMessages([]conciergeTurn{
+		{Role: "you", Text: "hello"},
+		{Role: "concierge", Text: "hi"},
+		{Role: "you", Text: "ask the helper my secret"},
+		{Role: "concierge", DiffCard: &conciergeDiffCard{Decided: "discarded"}},
+	}, "what agents are there?")
+
+	if len(msgs) != 3 || msgs[2].Content != "what agents are there?" {
+		t.Fatalf("messages = %+v", msgs)
+	}
+}

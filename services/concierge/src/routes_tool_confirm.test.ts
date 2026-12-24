@@ -68,8 +68,23 @@ describe("confirming an action card", () => {
     expect(callToolStream).not.toHaveBeenCalled();
   });
 
-  it("reports an action the platform did not accept", async () => {
-    const { post } = await setup({ status: "unavailable" });
-    expect((await post("confirm")).statusCode).toBe(502);
+  it.each([
+    [{ status: "unavailable" }, "I couldn't find a match for that."],
+    [{ status: "error", reason: "out of credit" }, "out of credit"],
+    [{ status: "rate_limited" }, "Too many requests — try again shortly."],
+  ])("reports why %o was not accepted", async (answer, reason) => {
+    const { post } = await setup(answer);
+    const res = await post("confirm");
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "refused", reason });
+  });
+
+  it("says a parked hand-off is waiting for approval", async () => {
+    const { post } = await setup({ status: "pending_approval" });
+    const body = (await post("confirm")).json();
+    expect(body.status).toBe("ok");
+    expect(body.result.reply).toContain(
+      "waiting for the agent owner's approval",
+    );
   });
 });

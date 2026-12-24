@@ -420,12 +420,24 @@ func (s *server) decideConciergeToolAction(w http.ResponseWriter, r *http.Reques
 		s.renderFragment(w, "concierge_thread", s.conciergePage(sess, "Couldn't reach the Concierge — try again in a moment."))
 		return
 	case status != http.StatusOK:
+		// A confirm token is good once, so the card's buttons are spent.
+		if action == "confirm" {
+			s.markDiffCardDecided(sess, token, "failed")
+		}
 		s.renderFragment(w, "concierge_thread", s.conciergePage(sess, "That request can no longer be actioned — try asking again."))
 		return
 	}
 
 	if action == "discard" {
 		s.markDiffCardDecided(sess, token, "discarded")
+		s.renderFragment(w, "concierge_thread", s.conciergePage(sess, ""))
+		return
+	}
+
+	// The platform did not accept it: keep the reason in the thread.
+	if reason, refused := toolRefusal(respBody); refused {
+		s.markDiffCardDecided(sess, token, "failed")
+		s.appendConciergeTurn(sess, conciergeTurn{Role: "concierge", Text: reason})
 		s.renderFragment(w, "concierge_thread", s.conciergePage(sess, ""))
 		return
 	}
@@ -468,6 +480,21 @@ func (s *server) markDiffCardDecided(sess *session, confirmToken, decided string
 			return
 		}
 	}
+}
+
+// toolRefusal reports a confirmed action the concierge answered as refused.
+func toolRefusal(respBody []byte) (reason string, refused bool) {
+	var env struct {
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(respBody, &env) != nil || env.Status != "refused" {
+		return "", false
+	}
+	if env.Reason == "" {
+		env.Reason = "That didn't go through — try again."
+	}
+	return env.Reason, true
 }
 
 // diffConfirmReplyText renders the tool-confirm route's result body as a
@@ -700,6 +727,15 @@ func buildChatMessages(prior []conciergeTurn, question string) []chatMessage {
 	var lastRole string
 	for _, t := range prior {
 		if t.Text == "" {
+			// A request whose card was not carried out is left out, so it is
+			// not joined to the next message.
+			if dc := t.DiffCard; lastRole == "user" && dc != nil && (dc.Decided == "discarded" || dc.Decided == "failed") {
+				msgs = msgs[:len(msgs)-1]
+				lastRole = ""
+				if len(msgs) > 0 {
+					lastRole = msgs[len(msgs)-1].Role
+				}
+			}
 			continue // a card turn has no text, and must not hide the reply after it
 		}
 		role := "user"

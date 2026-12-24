@@ -20,6 +20,8 @@ The automated twin is [`tests/e2e/40-concierge-tool-use.sh`](https://github.com/
 
 A card means the response carries `result.diff_card` in place of `result.reply`. See ADR-0171.
 
+A confirm token is good once. If the platform does not accept a confirmed action, the thread shows why and the card reads *Not completed*. A hand-off that needs the agent owner's approval is reported as waiting for it. A discarded request is left out of the next turn.
+
 ## Setup
 
 ```bash
