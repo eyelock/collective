@@ -48,6 +48,7 @@
 // can only ever request 'workspace.co_admin' — a tool-level policy choice on
 // top of (not a replacement for) the registry's own authorization.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import { answersRefusal, throwIfRefused } from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 import { invalidValue, nameSegment } from "./upstream_path.js";
 
@@ -127,6 +128,7 @@ async function fetchCards(
   const res = await fetch(`${registryUrl}/v1/workspaces/${segment}/cards`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   // GET /v1/workspaces/{slug}/cards is a bare array (ADR-0139), not a
   // {cards: [...]} envelope.
@@ -143,6 +145,7 @@ async function fetchMembers(
   const res = await fetch(`${registryUrl}/v1/workspaces/${segment}/members`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   const body = (await res.json()) as { members: MemberView[] };
   return body.members;
@@ -174,6 +177,7 @@ export function registerInviteOrAssignRoleRoutes(
   // role change against the caller's own workspace. Never writes.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/invite-or-assign-role",
+    answersRefusal,
     async (req, reply) => {
       const raw = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(raw);
@@ -245,6 +249,7 @@ export function registerInviteOrAssignRoleRoutes(
     Body: { patch?: Record<string, unknown> & { card_id?: string } };
   }>(
     "/v1/concierge/proposals/invite-or-assign-role/confirm",
+    answersRefusal,
     async (req, reply) => {
       const raw = (req.body?.patch ?? {}) as Record<string, unknown> & {
         card_id?: string;

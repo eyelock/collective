@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CallerRefused, resolveLLMConfig } from "./llm_config.js";
+import { CallerRefused } from "./caller_refused.js";
+import { resolveLLMConfig } from "./llm_config.js";
 
 const log = { warn: vi.fn() };
 const resolve = () => resolveLLMConfig("http://gw", "floor", "tok", log);

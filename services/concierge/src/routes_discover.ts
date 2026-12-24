@@ -7,6 +7,7 @@ import {
   detectProbeGap,
   type DemandSignal,
 } from "./demand.js";
+import { refusalAnswer, refusalIn } from "./caller_refused.js";
 import { uuidSegment } from "./upstream_path.js";
 
 interface DiscoveredAgent {
@@ -49,18 +50,11 @@ async function emitDemandSignal(
   }
 }
 
-// Answers for registry calls that failed. A refused caller (401), then an
-// account check that could not be made (503), are passed on in the chat route's
-// words (CallerRefused in llm_config.ts). Anything else is a 502.
+// Answers for registry calls that failed. A refusal is passed on
+// (caller_refused.ts); anything else is a 502.
 function registryFailure(reply: FastifyReply, statuses: number[]) {
-  if (statuses.includes(401)) {
-    reply.code(401);
-    return { status: "denied", reason: "account not active" };
-  }
-  if (statuses.includes(503)) {
-    reply.code(503);
-    return { status: "denied", reason: "account check unavailable" };
-  }
+  const refused = refusalIn(statuses);
+  if (refused) return refusalAnswer(reply, refused);
   reply.code(502);
   return { status: "error", reason: `registry returned ${statuses[0]}` };
 }

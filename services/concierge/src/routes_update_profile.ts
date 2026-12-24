@@ -12,6 +12,7 @@
 // adapters/mcp-tools/src/profile_edit_tokens.ts) is responsible for only
 // invoking confirm after a Partner has explicitly approved the proposed diff.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import { answersRefusal, throwIfRefused } from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 import { invalidValue, nameSegment } from "./upstream_path.js";
 
@@ -50,6 +51,7 @@ async function fetchProfile(
   const res = await fetch(`${registryUrl}/v1/partners/${name}/profile`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   return (await res.json()) as ProfileView;
 }
@@ -66,7 +68,7 @@ export function registerUpdateProfileRoutes(
   // bio — services/registry/concierge_settings_store.go) and isn't framed as
   // an authoritative, quotable value even when present. This is a plain read,
   // scoped to the same bio/skills whitelist update_my_profile writes.
-  fastify.get("/v1/me/profile", async (req, reply) => {
+  fastify.get("/v1/me/profile", answersRefusal, async (req, reply) => {
     const current = await fetchProfile(registryUrl, req.username, req.rawToken);
     if (!current) {
       reply.code(502);
@@ -79,6 +81,7 @@ export function registerUpdateProfileRoutes(
   // current profile. Never writes.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/profile",
+    answersRefusal,
     async (req, reply) => {
       const patch = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(patch);
@@ -118,6 +121,7 @@ export function registerUpdateProfileRoutes(
   // current row untouched; only the whitelisted patch fields change.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/profile/confirm",
+    answersRefusal,
     async (req, reply) => {
       const patch = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(patch);
