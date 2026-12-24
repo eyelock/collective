@@ -136,6 +136,52 @@ rc=$?
 set -e
 check "split: missing INSTALLATION_DOMAIN aborts non-zero" "[ $rc -ne 0 ]"
 
+check "split: nothing opt-in appears without its parameters" \
+  "! grep -rqE '^(MIGRATE_DATABASE_URL|CHANNEL_NETWORKS?|KC_DB_|(PROD|EDGE|KEYCLOAK)_DB_)' \"$EDIR\""
+check "split: no edge PEM without its parameter" "[ ! -e \"$WORK/pem3.edge.pem\" ]"
+
+echo "== split layout, separate roles, networks and edge keys =="
+# The same mock plus the optional parameters.
+OPTBIN="$WORK/optbin"; mkdir -p "$OPTBIN"
+extra=""
+for kv in DB_ROLES=split CHANNEL_NETWORKS=split PROD_DB_PASSWORD=prod-app PROD_DB_OWNER_PASSWORD=prod-own \
+          EDGE_DB_PASSWORD=edge-app EDGE_DB_OWNER_PASSWORD=edge-own KEYCLOAK_DB_PASSWORD=kc-db \
+          EDGE_COLLECTIVE_ROOT_KEY=ffeeddcc EDGE_COLLECTIVE_SIGNING_KEY_PEM=edge-pem; do
+  extra+="  { \"Name\": \"/collective/prod/${kv%%=*}\", \"Value\": \"${kv#*=}\" },"$'\n'
+done
+EXTRA="$extra" awk '/"Parameters": \[/ { print; printf "%s", ENVIRON["EXTRA"]; next } { print }' \
+  "$MOCKBIN/aws" > "$OPTBIN/aws"
+chmod +x "$OPTBIN/aws"
+ODIR="$WORK/etc-opt"
+run_opt() {
+  PATH="$1:$PATH" SECRET_SOURCE=ssm ENV_LAYOUT=split AWS_REGION=us-east-1 \
+    ENV_DIR="$ODIR" PEM_FILE="$WORK/opt.pem" SSM_PREFIX="/collective/prod" \
+    INSTALLATION_DOMAIN=example.test CADDY_ACME_EMAIL=ops@example.test \
+    "$SHIM" >/dev/null 2>&1
+}
+set +e; run_opt "$OPTBIN"; rc=$?; set -e
+check "opt-in: exits 0" "[ $rc -eq 0 ]"
+for ch in prod edge; do
+  check "opt-in: $ch services log in as the app role" \
+    "grep -qx 'DATABASE_URL=postgres://collective_${ch}_app:$ch-app@postgres:5432/collective_$ch?sslmode=disable' \"$ODIR/$ch.env\""
+  check "opt-in: $ch migrate logs in as the owner role" \
+    "grep -qx 'MIGRATE_DATABASE_URL=postgres://collective_${ch}_owner:$ch-own@postgres:5432/collective_$ch?sslmode=disable' \"$ODIR/$ch.env\""
+  check "opt-in: $ch is on its own network" "grep -qx 'CHANNEL_NETWORK=collective-$ch-net' \"$ODIR/$ch.env\""
+done
+check "opt-in: Keycloak has its own role" \
+  "grep -qx 'KC_DB_USERNAME=keycloak_app' \"$ODIR/infra.env\" && grep -qx 'KC_DB_PASSWORD=kc-db' \"$ODIR/infra.env\""
+check "opt-in: infra.env turns the channel networks on" "grep -qx 'CHANNEL_NETWORKS=split' \"$ODIR/infra.env\""
+check "opt-in: edge has its own root key" "grep -qx 'COLLECTIVE_ROOT_KEY=ffeeddcc' \"$ODIR/edge.env\""
+check "opt-in: prod keeps the root key" "grep -q '^COLLECTIVE_ROOT_KEY=00112233' \"$ODIR/prod.env\""
+check "opt-in: edge PEM written beside the shared one" "[ -f \"$WORK/opt.edge.pem\" ]"
+set +e; run_opt "$MOCKBIN"; rc=$?; set -e
+check "opt-in removed: the edge PEM goes with its parameter" "[ $rc -eq 0 ] && [ ! -e \"$WORK/opt.edge.pem\" ]"
+# DB_ROLES without the passwords must not write anything.
+grep -v 'EDGE_DB_PASSWORD' "$OPTBIN/aws" > "$OPTBIN/aws.partial"; mv "$OPTBIN/aws.partial" "$OPTBIN/aws"; chmod +x "$OPTBIN/aws"
+ODIR="$WORK/etc-partial"
+set +e; run_opt "$OPTBIN"; rc=$?; set -e
+check "opt-in: DB_ROLES with a password missing aborts before writing" "[ $rc -ne 0 ] && [ ! -e \"$ODIR/prod.env\" ]"
+
 echo "== file mode, split layout =="
 set +e
 SECRET_SOURCE=file ENV_LAYOUT=split ENV_DIR="$WORK/etc3" PEM_FILE="$WORK/pem5" "$SHIM" >/dev/null 2>&1

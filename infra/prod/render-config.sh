@@ -283,11 +283,13 @@ db_name_from_url() {
 # render once the secret is present.
 assert_channel_db() {
   local channel="$1" file="$2"
-  local url; url="$(read_var DATABASE_URL "$file")"
-  [ -n "$url" ] || return 0
-  local want; want="$(channel_db_name "$channel")"
-  local got; got="$(db_name_from_url "$url")"
-  [ "$got" = "$want" ] || die "channel '$channel' env-file $file has DATABASE_URL pointing at database '$got', but channel '$channel' owns '$want' — refusing to render a channel file targeting another channel's database (ADR-0163 edge-DB isolation)."
+  local key url got want; want="$(channel_db_name "$channel")"
+  for key in DATABASE_URL MIGRATE_DATABASE_URL; do
+    url="$(read_var "$key" "$file")"
+    [ -n "$url" ] || continue
+    got="$(db_name_from_url "$url")"
+    [ "$got" = "$want" ] || die "channel '$channel' env-file $file has $key pointing at database '$got', but channel '$channel' owns '$want' — refusing to render a channel file targeting another channel's database (ADR-0163 edge-DB isolation)."
+  done
 }
 
 main() {

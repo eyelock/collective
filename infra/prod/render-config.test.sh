@@ -198,6 +198,51 @@ EDGEM="$WORK/env.edge.merged"
 check "edge channel's OIDC_ISSUER_URLS carries c0 but not c1 (#546)" \
   "grep -q '^OIDC_ISSUER_URLS=https://c0.collectives.eyelock.net/auth/realms/c0\$' '$EDGEM'"
 
+# The owner login migrate uses is held to the same rule.
+OWNERENV="$WORK/env.prod.owner-crossed"
+cat >"$OWNERENV" <<'EOF'
+INSTALLATION_DOMAIN=collectives.eyelock.net
+DATABASE_URL=postgres://a:b@postgres:5432/collective_prod
+MIGRATE_DATABASE_URL=postgres://c:d@postgres:5432/collective_edge
+EOF
+check "channel-merge FAILS CLOSED when migrate's login points at the other DB" \
+  "! '$GEN' --channel prod --merge '$OWNERENV' >/dev/null 2>&1"
+
+# compose.channel.yml hands each service only the settings it lists, so every
+# setting a service's source names must be on its list.
+ROOT="$(cd "$HERE/../.." && pwd)"
+# Every setting the installation can set: the env examples and the files that write them.
+KNOWN="$({ grep -ohE '^#? ?[A-Z][A-Z0-9_]+=' "$HERE"/env.example "$HERE"/env.prod-channel "$ROOT"/.env.example 2>/dev/null
+           grep -ohE '^[A-Z][A-Z0-9_]+=' "$HERE"/render-config.sh; } | tr -d '#= ' | sort -u)"
+# settings_named DIR... — the known settings the non-test source names.
+settings_named() {
+  grep -rhoE '"[A-Z][A-Z0-9_]+"|env\.[A-Z][A-Z0-9_]+' "$@" --include='*.go' --include='*.ts' \
+    --exclude='*_test.go' --exclude='*.test.ts' --exclude-dir=node_modules --exclude-dir=dist 2>/dev/null \
+    | sed -E 's/"//g; s/^env\.//' | sort -u | grep -Fxf <(printf '%s\n' "$KNOWN") || true
+}
+# listed SERVICE — the keys its environment block in compose.channel.yml has, anchors expanded.
+listed() {
+  awk -v svc="$1" '
+    /^x-env-/ { split($0, h, /[&]/); anchor=h[2]; next }
+    /^services:/ { anchor=""; inservices=1; next }
+    !inservices && anchor != "" && /^  [A-Z]/ { k=$1; sub(/:.*/,"",k); of[anchor]=of[anchor] " " k; next }
+    inservices && /^  [a-z]/ { cur=$1; sub(/:$/,"",cur) }
+    inservices && cur==svc && /<<: \[\*/ { n=split($0, a, /[*]/); for(i=2;i<=n;i++){ r=a[i]; sub(/[],].*/,"",r); m=split(of[r],ks," "); for(j=1;j<=m;j++) print ks[j] } }
+    inservices && cur==svc && /^      [A-Z][A-Z0-9_]*:/ { k=$1; sub(/:.*/,"",k); print k }
+  ' "$HERE/compose.channel.yml"
+}
+for pair in registry:services/registry gateway:services/gateway logger:services/logger \
+            meter:services/meter notifier:services/notifier web:services/web \
+            concierge:services/concierge/src collective-mcp:adapters/collective-mcp/src; do
+  svc="${pair%%:*}"; dir="$ROOT/${pair#*:}"
+  missing="$(comm -23 <(settings_named "$dir") <(listed "$svc" | sort -u) | xargs)"
+  check "$svc is given every setting its source names${missing:+ (missing: $missing)}" "[ -z '$missing' ]"
+done
+check "no channel service is handed a whole env-file" "! grep -qE '^\s+env_file:' '$HERE/compose.channel.yml'"
+for admin in POSTGRES_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do
+  check "no channel service is given $admin" "! grep -qE '^ +$admin:' '$HERE/compose.channel.yml'"
+done
+
 # An unknown channel name is rejected.
 check "an unknown --channel value is rejected" \
   "! '$GEN' --channel staging --merge '$PRODENV' >/dev/null 2>&1"

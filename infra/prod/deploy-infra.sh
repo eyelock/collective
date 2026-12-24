@@ -59,6 +59,11 @@ for _o in ${_overlays[@]+"${_overlays[@]}"}; do
   [ -f "$_o" ] || die "infra overlay not found: $_o"
   COMPOSE_ARGS+=(-f "$_o")
 done
+# CHANNEL_NETWORKS=split joins these services to each channel's own network.
+if [ "$(read_env CHANNEL_NETWORKS)" = split ]; then
+  OVERLAYS="$OVERLAYS $PROD_DIR/compose.infra.channel-networks.yml"
+  COMPOSE_ARGS+=(-f "$PROD_DIR/compose.infra.channel-networks.yml")
+fi
 COMPOSE_ARGS+=(-p collective-infra)
 dc() { docker compose "${COMPOSE_ARGS[@]}" --env-file "$INFRA_ENV_FILE" "$@"; }
 
