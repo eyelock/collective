@@ -71,6 +71,8 @@ The platform's main submission endpoint. Engagement level decides what happens d
 
 `engagement_level` defaults to `assistant` if omitted. `question`, `review`, and `consultancy` route to their engagement flows; `probe` returns a can-handle signal without invoking the agent; `assistant` (and `discussion`, the forum agent-reply level) execute the agent.
 
+A `bounded` grant allows `probe` only; any other level answers **403**. An agent that requires approval answers **202** `pending_approval` and runs once its owner approves, on its configured runtime. Concierge confirmations and forum mentions follow the same access, approval and runtime rules, and a confirmation checks access again when it is confirmed.
+
 **Response (assistant — 200):**
 ```json
 {

@@ -58,6 +58,12 @@ func (s *server) handleAgentEnabledSkills(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"status": "denied", "reason": "agent not found"})
 		return
 	}
+	// The listing serves a caller about to run the agent, so it takes the same
+	// level rule as a run.
+	if !levelAllows(ar.Access.Level, "assistant") {
+		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"status": "denied", "reason": reasonBoundedOnly})
+		return
+	}
 
 	if s.skillRuntime == nil {
 		httpx.RespondJSON(w, http.StatusOK, []skillSummaryResponse{})

@@ -44,7 +44,12 @@ func (f *fakeConfirmationStore) Decline(_ context.Context, _, _, _ string) (int6
 	return f.declineN, f.declineErr
 }
 
+// confirmationServer defaults to a full grant on another partner's agent when a
+// test does not care what the registry says.
 func confirmationServer(reg accessResolver, cs confirmationStore) *server {
+	if reg == nil {
+		reg = fakeAccessResolver{resp: ownedAccess("99999999-9999-9999-9999-999999999999", "partner")}
+	}
 	return &server{
 		logger:        discardLogger(),
 		collectives:   happyResolver(),

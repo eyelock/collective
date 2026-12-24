@@ -17,6 +17,7 @@
 //   - consultancy_wrapper.go   consultancy engagement handlers (internal/consultancy)
 //   - forums.go                discussion forum handlers
 //   - approval.go              interaction approval gate (FR31)
+//   - dispatch.go              access level, approval and runtime rules for every run
 package main
 
 import (
@@ -59,7 +60,6 @@ import (
 	"github.com/eyelock/collective/services/gateway/internal/interactions"
 	"github.com/eyelock/collective/services/gateway/internal/memberoffboard"
 	"github.com/eyelock/collective/services/gateway/internal/notifications"
-	"github.com/eyelock/collective/services/gateway/internal/onboarding"
 	"github.com/eyelock/collective/services/gateway/internal/outbox"
 	"github.com/eyelock/collective/services/gateway/internal/outboxemit"
 	"github.com/eyelock/collective/services/gateway/internal/partyclient"
@@ -1002,6 +1002,7 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 	if req.EngagementLevel == "" {
 		req.EngagementLevel = "assistant"
 	}
+	req.EngagementLevel = strings.ToLower(req.EngagementLevel)
 	if !validEngagementLevel(req.EngagementLevel) {
 		httpx.RespondJSON(w, http.StatusBadRequest, apitypes.InteractResponse{Status: "denied", Reason: "invalid engagement_level"})
 		return
@@ -1022,6 +1023,12 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 	if !ar.Access.Allowed {
 		_, _ = s.emitOutbox(ctx, collectiveID, "interaction.denied", ar.Agent, callerID, req, nil, "denied:"+ar.Access.Reason, nil, nil)
 		httpx.RespondJSON(w, http.StatusForbidden, apitypes.InteractResponse{Status: "denied", Reason: ar.Access.Reason, AgentName: ar.Agent.Name})
+		return
+	}
+
+	if !levelAllows(ar.Access.Level, req.EngagementLevel) {
+		_, _ = s.emitOutbox(ctx, collectiveID, "interaction.denied", ar.Agent, callerID, req, nil, "denied:"+reasonBoundedOnly, nil, nil)
+		httpx.RespondJSON(w, http.StatusForbidden, apitypes.InteractResponse{Status: "denied", Reason: reasonBoundedOnly, AgentName: ar.Agent.Name})
 		return
 	}
 
@@ -1050,57 +1057,17 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 	case "consultancy":
 		s.handleConsultancyInteraction(ctx, w, collectiveID, ar, callerID, req)
 	default:
-		// Approval exemption (ADR-0094): a collective-owned agent has no single
-		// owner to approve a parked interaction — it is the platform's own
-		// machinery (the front door, the builder), the agents you never want
-		// gated behind one person's click. The FR31 gate (ADR-0054) applies to
-		// partner-owned agents only.
-		if ar.Agent.RequiresApproval && ar.Agent.OwnerScope != "collective" {
+		// The FR31 gate (ADR-0054) applies to partner-owned agents only.
+		if needsOwnerApproval(ar.Agent) {
 			s.parkForApproval(ctx, w, collectiveID, ar, callerID, req)
 			return
 		}
-		if ar.Agent.RuntimeURL != "" {
-			s.handleRuntimeDispatch(ctx, w, collectiveID, collectiveSlug, ar, callerID, req)
-			return
-		}
-		var result json.RawMessage
-		var invocationStatus string
-		var llmResp *LLMResponse
-		var reason string
-		// One enabled-skills fetch serves injection, hint verification and the
-		// routing tier below (#529).
-		ctx = withEnabledSkillsMemo(ctx)
-		// ADR-0138: compose the agent's enabled Sovereign skills into a delimited
-		// system section, resolved live (collective cap, fail-closed). Empty when
-		// the agent has no injectable skills.
-		skillsContext := s.composeSkillsContext(ctx, ar.Agent.ID, collectiveSlug)
-		// ADR-0159 slice 2 (#504) — a caller-proposed primary-skill classifier
-		// hint (typically the concierge broker), VERIFIED against this agent's
-		// actual enabled skills before ever reaching the resolver. A missing,
-		// foreign, or stale hint degrades silently to slice 1's
-		// most-conservative-among-enabled-skills rule.
-		primarySkillID := s.verifyPrimarySkillHint(ctx, ar.Agent.ID, req.PrimarySkillID)
-		if ar.Agent.Name == "onboarding-guide" {
-			level := onboarding.Progress(ctx, s.db, collectiveID, callerID)
-			if s.llm.Available() && ar.Agent.SystemPrompt != "" {
-				augmented := ar.Agent
-				augmented.SystemPrompt = ar.Agent.SystemPrompt + onboarding.ProgressHint(level)
-				resolved := s.resolveLLM(ctx, augmented, collectiveID, callerID, primarySkillID)
-				result, invocationStatus, llmResp = invokeAgent(ctx, s.llm, s.logger, augmented, req.Payload, resolved, skillsContext)
-			} else {
-				result, invocationStatus = onboarding.InvokeCanned(level, ar.Agent.ResponseField)
-			}
-		} else {
-			resolved := s.resolveLLM(ctx, ar.Agent, collectiveID, callerID, primarySkillID)
-			result, invocationStatus, llmResp = invokeAgent(ctx, s.llm, s.logger, ar.Agent, req.Payload, resolved, skillsContext)
-			result, reason = s.explainSetupGap(ctx, ar.Agent, collectiveID, collectiveSlug, callerID, resolved, result, invocationStatus)
-		}
-
-		var safeguards *apitypes.Safeguards
-		if req.EngagementLevel == "assistant" && invocationStatus == "ok" {
-			sg := applySafeguards(ar.Agent)
-			safeguards = &sg
-		}
+		run := s.runAgent(ctx, agentRun{
+			CollectiveID: collectiveID, CollectiveSlug: collectiveSlug, CallerID: callerID,
+			Agent: ar.Agent, Req: req,
+		})
+		result, invocationStatus, reason := run.Result, run.Status, run.Reason
+		safeguards, llmResp := run.Safeguards, run.Usage
 
 		interactionID, err := s.emitOutbox(ctx, collectiveID, "interaction.executed", ar.Agent, callerID, req, result, invocationStatus, safeguards, llmResp)
 		if err != nil {
