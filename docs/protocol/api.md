@@ -243,12 +243,12 @@ Bindings mirror a Collective resource to an external container. **The lender rul
 
 | Route | Behaviour |
 |---|---|
-| `GET /v1/forums/{id}/bindings` | `{ bindings: [{ id, scope_type, scope_id, adapter_type, external_ref, is_primary, created_at, deep_link, partner_integration_id?, container_id?, container_provisioned }] }` — any member may read |
+| `GET /v1/forums/{id}/bindings` | `{ bindings: [{ id, scope_type, scope_id, adapter_type, external_ref, is_primary, created_at, deep_link, partner_integration_id?, container_id?, container_provisioned, paused }] }` — any member may read. `paused` is true while the binding uses a personal integration whose owner is deactivated: nothing is sent or received through it |
 | `POST /v1/forums/{id}/bindings` | Body `{ adapter_type, external_ref, is_primary?, partner_integration_id, container_id?, container_provisioned? }`. The integration's kind matches `adapter_type` (400 otherwise); a forum binding's `external_ref`, or one naming a single thread or issue, is bound once per adapter and scope type in a collective (409). Needs `channel:manage` at the forum or collective scope + lender rule. `is_primary` clears the flag on siblings |
 | `GET /v1/discussions/{id}/bindings` | Discussion-level + inherited forum-level bindings |
 | `POST /v1/discussions/{id}/bindings` | As forum bindings (permission resolves via the parent forum) |
 | `DELETE /v1/bindings/discussion/{id}` | `channel:manage` over the binding's scope |
-| `GET /v1/tickets/{id}/bindings` | Ticket-visibility gate (404 if invisible) |
+| `GET /v1/tickets/{id}/bindings` | Ticket-visibility gate (404 if invisible). Each binding carries `paused`, as on the forum list |
 | `POST /v1/tickets/{id}/bindings` | Ticket **write** gate + lender rule. Binding a draft **auto-promotes** it to `ticket` |
 | `DELETE /v1/bindings/ticket/{id}` | Unbinding is a write to the bound ticket |
 

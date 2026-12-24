@@ -97,5 +97,6 @@ own, which the web UI does not list. List it with
 | T67.33–T67.35 | Notification deliveries |
 | T67.36–T67.38 | A session token issued before deactivation |
 | T67.39–T67.42 | Personal integrations, with a collective-owned one as the control |
+| T67.43–T67.44 | The paused mark on forum and ticket connections, and replacing a paused forum connection with the collective's |
 
 T67.39 to T67.42 need a gateway started with `SCHEDULE_POLL_INTERVAL=2s`.
