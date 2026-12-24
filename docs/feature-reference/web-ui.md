@@ -101,7 +101,7 @@ Forums list.
 `/forums` lists the collective's discussion channels. Open one to see its threads and **Start a discussion** (topic + opening message); open a thread to read it and **Reply**. Two Phase 4 Track B Step 9 touches:
 
 - **@mention autocomplete.** Type `@` in any compose box and a dropdown suggests collective members *and* agents (e.g. `@tell-me-a-joke`). Pick one (click, or arrow-keys + Enter) and it inserts the handle. Mentioning a member notifies them; mentioning an agent pulls it into the thread to respond. The candidate list is the live members + agents read — purely a compose aid; the gateway still parses the `@handles` from the posted text.
-- **Create a forum.** The *Create a forum* disclosure on the index opens a new collective-wide channel. It needs forum-admin permission (`channel:create`, [ADR-0037](../architecture/adr/0037-services-check-rbac-via-registry-not-local-sql.md)); without it, the collective declines with an inline note.
+- **Create a forum.** **New forum** on the index opens a new collective-wide channel. Any member can (`channel:create`, [ADR-0037](../architecture/adr/0037-services-check-rbac-via-registry-not-local-sql.md)).
 
 ## 2a. The persistent Concierge
 
