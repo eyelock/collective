@@ -19,7 +19,8 @@
 import Fastify, { type FastifyBaseLogger } from "fastify";
 import { createRemoteJWKSet } from "jose";
 import { refusedLimitFrom, registerAuth } from "./auth.js";
-import { CallerRefused, resolveLLMConfig } from "./llm_config.js";
+import { CallerRefused, refusalAnswer } from "./caller_refused.js";
+import { resolveLLMConfig } from "./llm_config.js";
 import {
   runChatLoop,
   defaultMcpClientFactory,
@@ -367,8 +368,7 @@ fastify.post<{ Body: ChatRequest }>(
       );
     } catch (err) {
       if (!(err instanceof CallerRefused)) throw err;
-      reply.code(err.status);
-      return { status: "denied", reason: err.message };
+      return refusalAnswer(reply, err);
     }
     const { vendor, model } = llmConfig;
     const provider = makeProvider(vendor, {

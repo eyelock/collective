@@ -19,6 +19,7 @@
 // only invoking confirm after a Partner has explicitly approved the proposed
 // diff.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import { answersRefusal, throwIfRefused } from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 import { invalidValue, nameSegment } from "./upstream_path.js";
 
@@ -80,6 +81,7 @@ async function fetchWorkspace(
   const res = await fetch(`${registryUrl}/v1/workspaces/${slug}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   return (await res.json()) as WorkspaceView;
 }
@@ -93,26 +95,31 @@ export function registerWorkspaceDefaultsRoutes(
   // answer "what's my workspace timezone/default engagement level" (mirrors
   // ADR-0170's my_profile read tool, closing the same read/write asymmetry
   // for this feature before it ever ships).
-  fastify.get("/v1/me/workspace-defaults", async (req, reply) => {
-    const current = await fetchWorkspace(
-      registryUrl,
-      req.username,
-      req.rawToken,
-    );
-    if (!current) {
-      reply.code(502);
-      return { status: "error", reason: "could not load current workspace" };
-    }
-    return {
-      timezone: current.timezone ?? "",
-      default_engagement_level: current.default_engagement_level,
-    };
-  });
+  fastify.get(
+    "/v1/me/workspace-defaults",
+    answersRefusal,
+    async (req, reply) => {
+      const current = await fetchWorkspace(
+        registryUrl,
+        req.username,
+        req.rawToken,
+      );
+      if (!current) {
+        reply.code(502);
+        return { status: "error", reason: "could not load current workspace" };
+      }
+      return {
+        timezone: current.timezone ?? "",
+        default_engagement_level: current.default_engagement_level,
+      };
+    },
+  );
 
   // POST /v1/concierge/proposals/workspace-defaults — diffs a requested patch against
   // the caller's current workspace. Never writes.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/workspace-defaults",
+    answersRefusal,
     async (req, reply) => {
       const patch = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(patch);

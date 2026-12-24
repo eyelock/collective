@@ -25,6 +25,7 @@
 // confirm before the write" property ADR-0168 established, achieved with
 // the mechanism this epic already has rather than a second gate.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import { answersRefusal, throwIfRefused } from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 import { uuidSegment } from "./upstream_path.js";
 
@@ -107,6 +108,7 @@ async function fetchAgent(
   const res = await fetch(`${registryUrl}/v1/agents/${segment}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   return (await res.json()) as AgentView;
 }
@@ -122,6 +124,7 @@ export function registerEscalateEngagementRoutes(
   // writes, never dispatches.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/escalate-engagement",
+    answersRefusal,
     async (req, reply) => {
       const raw = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(raw);
