@@ -56,6 +56,7 @@ func stopWaitingApprovals(ctx context.Context, tx pgx.Tx, collectiveID, ownerPar
 		ev.ResponsePayload, err = json.Marshal(map[string]string{
 			"pending_id": pendingID,
 			"message":    "interaction stopped because the agent owner was deactivated",
+			"reason":     "owner_deactivated",
 		})
 		if err != nil {
 			return err

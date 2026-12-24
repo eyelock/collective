@@ -523,6 +523,8 @@ assert_eq "200 t|stopped|$KAI_ID" "$(deactivate_sam) $(approval_state)"
 step "T67.25a" "The person who asked is notified"
 assert_eq "True" "$(poll_until 20 "True" \
   notif_present "$NOOR_TOKEN" "$GATEWAY_URL/v1/notifications" "$PENDING_ID" "interaction_stopped")"
+step "T67.25r" "  …and told that the deactivation is why"
+assert_eq "1" "$(psql_count "notifications WHERE subject_id='$PENDING_ID' AND preview='your interaction was stopped because the agent owner was deactivated'")"
 step "T67.25b" "  …once, from one stopped interaction"
 assert_eq "1 1" "$(psql_count "notifications WHERE subject_id='$PENDING_ID' AND notification_type='interaction_stopped'") \
 $(psql_count "interactions WHERE status='stopped' AND response_payload->>'pending_id'='$PENDING_ID'")"
