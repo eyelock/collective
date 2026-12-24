@@ -827,9 +827,14 @@ step "T67.36d" "Before deactivation: read usage → 200"
 assert_eq "200" "$(read_usage)"
 
 assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
-# Parked after the deactivation, which stops the ones already waiting.
-SECOND_PENDING=$(park)
-assert_eq_setup "$SECOND_PENDING" "noor's second interaction was not parked"
+# A request waiting on a deactivated owner: the gateway queues none and the
+# deactivation stops the earlier ones, so it is a copy of the first made here.
+SECOND_PENDING=$(psql_exec -c \
+  "INSERT INTO pending_interactions (collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, agent_snapshot)
+   SELECT collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, agent_snapshot
+   FROM pending_interactions WHERE id='$FIRST_PENDING'
+   RETURNING id;" | head -1 | tr -d ' \n')
+assert_eq_setup "$SECOND_PENDING" "could not queue a second request"
 
 step "T67.37a" "Deactivated: approve → 401, the request still waits"
 assert_eq "401 pending_approval" "$(approve "$SECOND_PENDING") $(pending_status "$SECOND_PENDING")"
