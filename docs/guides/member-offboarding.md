@@ -27,7 +27,8 @@ Access stops as soon as you deactivate them, including in a browser or command l
 - Email replies from their linked address are refused.
 - Their personal integrations are not used: incoming webhooks are refused, nothing is sent out through them, their calendar is not fetched and their own model key is not used.
 - A store that reads from S3 or GitHub with their own credentials cannot be read or written by anyone. Exporting or installing a skill bundle that includes files from such a store fails as a whole, even when the skill belongs to someone else.
-- Approvals waiting on them are stopped, and the people who asked are notified. Invitations they sent that are still pending are revoked, and a pending nomination of them for full membership is declined.
+- Approvals waiting on them are stopped, and the people who asked are notified.
+- Their agents that need approval take no new requests. The person asking is told that the agent is not taking requests at the moment. A mention in a forum gets no reply. Invitations they sent that are still pending are revoked, and a pending nomination of them for full membership is declined.
 - They disappear from the member directory and from anyone building a new ACL rule or invite.
 
 Integrations and stores that use the collective's own credentials carry on as before.
@@ -35,8 +36,7 @@ Integrations and stores that use the collective's own credentials carry on as be
 ### What carries on
 
 - **Nothing they made is deleted.** Their past questions, reviews, tickets and forum posts stay where they were, and their name still shows on that history, marked as belonging to a deactivated member.
-- **Their agents keep answering** under the ACLs already set.
-- **A new request to one of their agents that needs approval waits.** Nobody else can approve it, so it stays undecided until you reactivate them.
+- **Their agents keep answering** under the ACLs already set, except those that need their approval.
 - **Skill evaluations they enrolled keep running**, without their own model key.
 - **Comments that arrive through a collective-owned integration** under their linked handle are still recorded as theirs.
 - A page they still have open may notice that something changed, but cannot load anything.
@@ -62,6 +62,8 @@ You can only do this for a forum or ticket you can open. A ticket you have no ac
 ### Reactivate
 
 Click **Reactivate** on their row. Their login works again, they reappear in the directory, and their tokens, integrations, stores and connections work again with nothing to set up. A session they still hold that has not expired works again too.
+
+Their agents that need approval take requests again.
 
 Some things do not come back:
 

@@ -40,6 +40,7 @@ import (
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
+	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
 // ConfirmationCheckRequest is the body of POST /v1/concierge/confirmations.
@@ -378,7 +379,15 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 
 	req := apitypes.InteractRequest{AgentID: agent.ID, EngagementLevel: rec.EngagementLevel, Payload: rec.RequestPayload}
 	if needsOwnerApproval(agent) {
-		if _, _, err := s.park(ctx, collectiveID, agent, rec.RequesterPartner, req); err != nil {
+		_, _, err := s.park(ctx, collectiveID, agent, rec.RequesterPartner, req)
+		if errors.Is(err, pending.ErrOwnerDeactivated) {
+			httpx.RespondJSON(w, http.StatusOK, ConfirmationDecisionResponse{
+				Status: "denied", Reason: reasonNotTakingRequests,
+				AgentName: agent.Name, OwnerUsername: agent.OwnerUsername,
+			})
+			return
+		}
+		if err != nil {
 			s.logger.Error("park for approval failed", "err", err)
 			httpx.RespondJSON(w, http.StatusInternalServerError, ConfirmationDecisionResponse{Status: "error", Reason: "park failed"})
 			return

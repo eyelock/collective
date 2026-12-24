@@ -116,6 +116,25 @@ func TestParkForApproval_Returns202AndParks(t *testing.T) {
 	}
 }
 
+func TestParkForApproval_DeactivatedOwnerIsRefused(t *testing.T) {
+	ob := &fakeOutboxStore{}
+	s := approvalServer(&fakePendingStore{parkErr: pending.ErrOwnerDeactivated})
+	s.outbox = ob
+	rec := httptest.NewRecorder()
+	ar := &registryAccessResponse{Agent: registryAgent{ID: vUUID, Name: "tell-me-a-joke", OwnerPartner: vCaller}}
+	req := apitypes.InteractRequest{AgentID: vUUID, EngagementLevel: "assistant", Payload: json.RawMessage(`{"message":"hi"}`)}
+
+	s.parkForApproval(context.Background(), rec, "c-uuid", ar, "33333333-3333-3333-3333-333333333333", req)
+
+	var resp apitypes.InteractResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || resp.Status != "denied" || resp.Reason != reasonNotTakingRequests || resp.InteractionID != "" {
+		t.Errorf("code = %d, resp = %+v", rec.Code, resp)
+	}
+}
+
 func approveReq(s *server, partnerID, id, verb string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/interactions/"+id+"/"+verb, "", partnerID, vSlug, map[string]string{"id": id})

@@ -12,12 +12,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
 	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/inbound"
 	"github.com/eyelock/collective/services/gateway/internal/outboxemit"
+	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
 // ---- AccessResolver -----------------------------------------------------
@@ -81,7 +83,11 @@ func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, coll
 	req := apitypes.InteractRequest{AgentID: ra.ID, EngagementLevel: "assistant", Payload: payload}
 	if needsOwnerApproval(ra) {
 		// Queued for the owner; forums posts no reply for a non-ok status.
-		if _, _, err := a.srv.park(ctx, collectiveID, ra, callerID, req); err != nil {
+		_, _, err := a.srv.park(ctx, collectiveID, ra, callerID, req)
+		if errors.Is(err, pending.ErrOwnerDeactivated) {
+			return nil, "not_taking_requests", nil
+		}
+		if err != nil {
 			a.srv.logger.Error("park for approval failed", "err", err, "agent", ra.Name)
 			return nil, "error", nil
 		}

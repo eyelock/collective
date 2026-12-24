@@ -37,7 +37,8 @@
 # Deactivation with an approval waiting on the member (ADR-0144):
 #   T67.23  A deactivation that fails part-way keeps none of its changes
 #   T67.24  Trying again → 200; member marked, approval stopped by the admin
-#   T67.25  The person who asked is notified once
+#   T67.25  The person who asked is notified once; asking again is refused and
+#           nothing is queued
 #
 # A deactivated admin whose access token has not expired (ADR-0015, ADR-0144):
 #   T67.26  Refused admin actions, the platform model admin role included
@@ -525,6 +526,14 @@ assert_eq "True" "$(poll_until 20 "True" \
 step "T67.25b" "  …once, from one stopped interaction"
 assert_eq "1 1" "$(psql_count "notifications WHERE subject_id='$PENDING_ID' AND notification_type='interaction_stopped'") \
 $(psql_count "interactions WHERE status='stopped' AND response_payload->>'pending_id'='$PENDING_ID'")"
+
+step "T67.25c" "Asking again: told the agent is not taking requests"
+REFUSED=$(post "$NOOR_TOKEN" "$GATEWAY_URL/v1/interactions" \
+  "{\"agent_id\":\"$GATED_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"message\":\"asked after\"}}")
+assert_eq "denied this agent is not taking requests at the moment" \
+  "$(jpath "$REFUSED" "['status']") $(jpath "$REFUSED" "['reason']")"
+step "T67.25d" "  …and nothing waits on sam"
+assert_eq "0" "$(psql_count "pending_interactions WHERE agent_id='$GATED_ID' AND status='pending_approval'")"
 
 # ---- T67.26-29 — a deactivated admin with an unexpired token ----------------
 step "T67.26setup" "  …sam is a collective and platform model admin, signs in, is deactivated"
