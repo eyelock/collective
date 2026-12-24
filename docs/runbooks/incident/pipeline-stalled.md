@@ -32,7 +32,7 @@ docker exec collective-prod-postgres-1 psql -U collective -d collective -tAc \
 
 # Are the three workers alive?
 for s in logger meter notifier; do
-  echo -n "$s: "; docker compose -f compose.yml ps "$s" --format '{{.Status}}'
+  echo "$s: $(docker ps -a --filter name=-$s- --format '{{.Status}}')"
 done
 ```
 

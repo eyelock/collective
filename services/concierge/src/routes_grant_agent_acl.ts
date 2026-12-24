@@ -42,6 +42,7 @@
 // grant can affect many partners at once, and this is where that blast
 // radius becomes visible before the write happens, not after.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import { answersRefusal, throwIfRefused } from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 import { invalidValue, nameSegment, uuidSegment } from "./upstream_path.js";
 
@@ -139,6 +140,7 @@ async function fetchOwnAgents(
   const res = await fetch(`${registryUrl}/v1/workspaces/${segment}/agents`, {
     headers: authHeaders(token),
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   const body = (await res.json()) as { agents: AgentView[] };
   return body.agents;
@@ -149,6 +151,7 @@ async function fetchMembers(
   token: string,
 ): Promise<MemberView[] | undefined> {
   const res = await fetch(conciergeMembersUrl, { headers: authHeaders(token) });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   // GET /v1/members is a bare array (ADR-0139) — not a {members: [...]} envelope.
   return (await res.json()) as MemberView[];
@@ -164,6 +167,7 @@ async function fetchCurrentAcls(
   const res = await fetch(`${registryUrl}/v1/agents/${segment}/acls`, {
     headers: authHeaders(token),
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   const body = (await res.json()) as { acls: AclRow[] };
   return body.acls;
@@ -217,6 +221,7 @@ export function registerGrantAgentAclRoutes(
   // of the caller's own agents. Never writes.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/grant-agent-acl",
+    answersRefusal,
     async (req, reply) => {
       const raw = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(raw);
@@ -341,94 +346,102 @@ export function registerGrantAgentAclRoutes(
     Body: {
       patch?: Record<string, unknown> & { agent_id?: string; subject?: string };
     };
-  }>("/v1/concierge/proposals/grant-agent-acl/confirm", async (req, reply) => {
-    const raw = (req.body?.patch ?? {}) as Record<string, unknown> & {
-      agent_id?: string;
-      subject?: string;
-    };
-    // agent_id/subject are round-tripped from propose (below) — allow them
-    // through without treating them as out-of-whitelist chat-supplied fields.
-    const { agent_id, subject: roundTrippedSubject, ...rest } = raw;
-    const bad = invalidField(rest);
-    if (bad) {
-      reply.code(400);
-      return {
-        status: "error",
-        reason: `"${bad}" isn't a recognized field — allowed: ${WHITELIST.join(", ")}`,
+  }>(
+    "/v1/concierge/proposals/grant-agent-acl/confirm",
+    answersRefusal,
+    async (req, reply) => {
+      const raw = (req.body?.patch ?? {}) as Record<string, unknown> & {
+        agent_id?: string;
+        subject?: string;
       };
-    }
-    const patch = rest as GrantAgentAclPatch;
-    const reason = validatePatch(patch);
-    if (reason) {
-      reply.code(400);
-      return { status: "error", reason };
-    }
-
-    const slug = req.username;
-    let agentId = agent_id;
-    if (!agentId) {
-      // Defensive re-resolve — a direct confirm call (bypassing propose, e.g.
-      // a stale/hand-crafted request) still needs an agent_id looked up by
-      // name, same as propose does.
-      const agents = await fetchOwnAgents(registryUrl, slug, req.rawToken);
-      const { agent, reason: agentReason } = findAgentByName(
-        agents ?? [],
-        patch.agent_name!,
-      );
-      if (!agent) {
-        reply.code(404);
-        return { status: "error", reason: agentReason };
+      // agent_id/subject are round-tripped from propose (below) — allow them
+      // through without treating them as out-of-whitelist chat-supplied fields.
+      const { agent_id, subject: roundTrippedSubject, ...rest } = raw;
+      const bad = invalidField(rest);
+      if (bad) {
+        reply.code(400);
+        return {
+          status: "error",
+          reason: `"${bad}" isn't a recognized field — allowed: ${WHITELIST.join(", ")}`,
+        };
       }
-      agentId = agent.agent_id;
-    }
-    const segment = uuidSegment(agentId);
-    if (segment === null) return invalidValue(reply, "agent_id");
+      const patch = rest as GrantAgentAclPatch;
+      const reason = validatePatch(patch);
+      if (reason) {
+        reply.code(400);
+        return { status: "error", reason };
+      }
 
-    let subject = roundTrippedSubject;
-    if (!subject) {
-      if (patch.subject_type === "open") {
-        subject = "open";
-      } else if (patch.subject_type === "collective") {
-        subject = "collective";
-      } else {
-        const members = await fetchMembers(
-          `${registryUrl}/v1/members`,
-          req.rawToken,
+      const slug = req.username;
+      let agentId = agent_id;
+      if (!agentId) {
+        // Defensive re-resolve — a direct confirm call (bypassing propose, e.g.
+        // a stale/hand-crafted request) still needs an agent_id looked up by
+        // name, same as propose does.
+        const agents = await fetchOwnAgents(registryUrl, slug, req.rawToken);
+        const { agent, reason: agentReason } = findAgentByName(
+          agents ?? [],
+          patch.agent_name!,
         );
-        const member = (members ?? []).find(
-          (m) =>
-            m.username.toLowerCase() ===
-            patch.partner_username!.trim().toLowerCase(),
-        );
-        if (!member) {
+        if (!agent) {
           reply.code(404);
-          return {
-            status: "error",
-            reason: `"${patch.partner_username}" isn't a partner visible to you in this collective`,
-          };
+          return { status: "error", reason: agentReason };
         }
-        subject = `partner:${member.partner_id}`;
+        agentId = agent.agent_id;
       }
-    }
+      const segment = uuidSegment(agentId);
+      if (segment === null) return invalidValue(reply, "agent_id");
 
-    // Re-fetch current ACLs fresh (not whatever propose saw) so a change
-    // made between propose and confirm isn't silently clobbered.
-    const current = await fetchCurrentAcls(registryUrl, agentId, req.rawToken);
-    if (!current) {
-      reply.code(502);
-      return {
-        status: "error",
-        reason: "could not load the agent's current ACLs",
-      };
-    }
-    const proposed = upsertSubject(current, subject, patch.level!);
+      let subject = roundTrippedSubject;
+      if (!subject) {
+        if (patch.subject_type === "open") {
+          subject = "open";
+        } else if (patch.subject_type === "collective") {
+          subject = "collective";
+        } else {
+          const members = await fetchMembers(
+            `${registryUrl}/v1/members`,
+            req.rawToken,
+          );
+          const member = (members ?? []).find(
+            (m) =>
+              m.username.toLowerCase() ===
+              patch.partner_username!.trim().toLowerCase(),
+          );
+          if (!member) {
+            reply.code(404);
+            return {
+              status: "error",
+              reason: `"${patch.partner_username}" isn't a partner visible to you in this collective`,
+            };
+          }
+          subject = `partner:${member.partner_id}`;
+        }
+      }
 
-    const res = await fetch(`${registryUrl}/v1/agents/${segment}/acls`, {
-      method: "PUT",
-      headers: jsonHeaders(req.rawToken),
-      body: JSON.stringify({ acls: proposed, reason: patch.reason }),
-    });
-    reply.code(res.status);
-    return await res.json();
-  });
+      // Re-fetch current ACLs fresh (not whatever propose saw) so a change
+      // made between propose and confirm isn't silently clobbered.
+      const current = await fetchCurrentAcls(
+        registryUrl,
+        agentId,
+        req.rawToken,
+      );
+      if (!current) {
+        reply.code(502);
+        return {
+          status: "error",
+          reason: "could not load the agent's current ACLs",
+        };
+      }
+      const proposed = upsertSubject(current, subject, patch.level!);
+
+      const res = await fetch(`${registryUrl}/v1/agents/${segment}/acls`, {
+        method: "PUT",
+        headers: jsonHeaders(req.rawToken),
+        body: JSON.stringify({ acls: proposed, reason: patch.reason }),
+      });
+      reply.code(res.status);
+      return await res.json();
+    },
+  );
 }

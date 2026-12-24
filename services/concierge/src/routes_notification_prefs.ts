@@ -23,6 +23,7 @@
 // extra "resolve my identity" lookup is needed beyond the caller's own
 // JWT-verified username.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import { answersRefusal, throwIfRefused } from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 
 export interface NotificationPrefsPatch {
@@ -77,6 +78,7 @@ async function fetchPreferences(
   const res = await fetch(`${registryUrl}/v1/me/preferences`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  throwIfRefused(res.status);
   if (!res.ok) return undefined;
   return (await res.json()) as PreferencesView;
 }
@@ -94,23 +96,31 @@ export function registerNotificationPrefsRoutes(
   // set_notification_prefs needs so the model has a deterministic way to
   // answer "what's my digest frequency" (mirrors my_workspace_defaults /
   // my_profile's read/write asymmetry closure for this feature).
-  fastify.get("/v1/me/notification-prefs", async (req, reply) => {
-    const current = await fetchPreferences(
-      registryUrl,
-      req.username,
-      req.rawToken,
-    );
-    if (!current) {
-      reply.code(502);
-      return { status: "error", reason: "could not load current preferences" };
-    }
-    return { digest_frequency: currentDigestFrequency(current) };
-  });
+  fastify.get(
+    "/v1/me/notification-prefs",
+    answersRefusal,
+    async (req, reply) => {
+      const current = await fetchPreferences(
+        registryUrl,
+        req.username,
+        req.rawToken,
+      );
+      if (!current) {
+        reply.code(502);
+        return {
+          status: "error",
+          reason: "could not load current preferences",
+        };
+      }
+      return { digest_frequency: currentDigestFrequency(current) };
+    },
+  );
 
   // POST /v1/concierge/proposals/notification-prefs — diffs a requested patch against
   // the caller's current preference. Never writes.
   fastify.post<{ Body: { patch?: Record<string, unknown> } }>(
     "/v1/concierge/proposals/notification-prefs",
+    answersRefusal,
     async (req, reply) => {
       const patch = (req.body?.patch ?? {}) as Record<string, unknown>;
       const bad = invalidField(patch);
