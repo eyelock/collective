@@ -10,7 +10,7 @@
 #   services/gateway/auth.go              JWT validation
 #   services/registry/agent_acls*.go      ACL writes, audit, preview
 #   services/registry/rbac*.go            HasPermission, role_assignments
-#   services/web/{main,auth_oidc,session}.go  OIDC + PKCE + sessions
+#   services/web/{main,auth_oidc,session,cookies}.go  OIDC + PKCE + sessions + cookies
 #   tools/migrate/migrations/*.sql        tenant scoping invariants (schema)
 set -uo pipefail
 
@@ -35,6 +35,7 @@ case "$rel" in
   | services/web/main.go \
   | services/web/auth_oidc.go \
   | services/web/session.go \
+  | services/web/cookies.go \
   | tools/migrate/migrations/*.sql)
     cat <<EOF
 HINT: \`$rel\` is on the security-sensitive list. Consider invoking the

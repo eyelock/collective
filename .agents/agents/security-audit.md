@@ -28,7 +28,7 @@ Pick the right check based on the file:
 - Permission checks use `HasPermission(slug)`, not `role.Name == "..."` (ADR-0015)
 - ACL writes go through the audit-snapshot helper (`acl_changes` insert), not directly (ADR-0019)
 
-### `services/web/main.go`, `auth_oidc.go`, `session.go` (OIDC + sessions)
+### `services/web/main.go`, `auth_oidc.go`, `session.go`, `cookies.go` (OIDC + sessions + cookies)
 - PKCE: `code_challenge` is `S256` of the verifier
 - Every cookie is `HttpOnly`, `Secure` (off only when the site is served over plain http) and `SameSite=Lax`, and is cleared with the same attributes
 - JWT never serialised into a cookie or rendered into HTML
