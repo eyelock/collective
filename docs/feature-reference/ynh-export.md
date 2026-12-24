@@ -73,7 +73,7 @@ Both endpoints are **unauthenticated** — by definition, anything in the market
 curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000001/bundle?collective_id=c0" | jq
 ```
 
-You'll see a YNH plugin manifest:
+You'll see the bundle as JSON, shaped like a ynh manifest with one extra block:
 
 ```json
 {
@@ -102,7 +102,7 @@ You'll see a YNH plugin manifest:
 }
 ```
 
-The `collective_agent` block is a Collective-specific extension. YNH harnesses that don't know about it ignore it; ones that do route invocations back to the original collective via the `origin.collective_url`.
+The `collective_agent` block is Collective's own. ynh refuses a manifest with a field it does not know, so this JSON is not a manifest you can install as it stands: `collective publish -out` (next step) splits it.
 
 ### 4. Materialise to disk
 
@@ -120,11 +120,24 @@ You get:
 ./bundles/tell-me-a-joke/
 ├── .agents/
 │   └── harness/
-│       └── plugin.json
+│       └── plugin.json      # ynh's manifest: name, version, description, author
+├── AGENTS.md                # the agent's system prompt, where ynh reads instructions
+├── collective-agent.json    # the collective_agent block: origin, behaviour, ACL contract
 └── README.md
 ```
 
-You can hand this directory to anyone, commit it to a YNH workspace, etc.
+Install it with released ynh:
+
+```bash
+ynh install ./bundles/tell-me-a-joke
+```
+
+An agent whose name ynh would refuse is written under a converted name (`My Agent` becomes
+`my-agent`). ynh does not read `collective-agent.json`; the file travels with the harness for
+tools that route back to the source collective.
+
+The signature that `collective bundle verify` checks covers the JSON the registry returns, not
+the files written here.
 
 ### 5. Tap an external collective
 
