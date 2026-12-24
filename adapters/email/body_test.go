@@ -54,6 +54,8 @@ func TestReplyText(t *testing.T) {
 func TestStripQuoted_MailAppShapes(t *testing.T) {
 	for name, quoted := range map[string]string{
 		"wrapped attribution": "On Thu, 24 Dec 2026 at 10:00, Collective <\nnoreply@collective.local> wrote:\nold",
+		"address, no time":    "On 24/12/2026, Collective <noreply@collective.local>\nwrote:\nold",
+		"time, no address":    "On 24/12/2026 10:00, Collective\nwrote:\nold",
 		"original message":    "-----Original Message-----\nFrom: x\nold",
 		"outlook rule":        strings.Repeat("_", 32) + "\n\nFrom: Collective\nold",
 	} {
@@ -63,6 +65,8 @@ func TestStripQuoted_MailAppShapes(t *testing.T) {
 	}
 	for _, own := range []string{
 		"On reflection\nshe wrote:",
+		"On 3 points I disagree with what Sam\npreviously wrote:\nfirst, the cost",
+		"On 2 of these @sam is right, whatever Kim\nfirst wrote:\nthe cost",
 		"On Monday 3 things happen",
 		strings.Repeat("_", 32) + "\nmore of my own",
 		strings.Repeat("_", 32),

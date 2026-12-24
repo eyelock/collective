@@ -171,7 +171,7 @@ echo "$GOT" | grep -q "T20 café $$\"" && ! echo "$GOT" | grep -qE "T20 quoted|T
 
 step "T20.14" "A reply to a discussion is posted as the member who sent it"
 FORUM_ID=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$GATEWAY_URL/v1/forums" |
-  python3 -c "import sys,json; print([f['id'] for f in json.load(sys.stdin)['forums'] if f['slug']=='general'][0])")
+  python3 -c "import sys,json; print([f['forum_id'] for f in json.load(sys.stdin)['forums'] if f['slug']=='general'][0])")
 DISC_RESP=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
   -d '{"topic":"T20 discussion","text":"@kai opening post"}' "$GATEWAY_URL/v1/forums/$FORUM_ID/discussions")
 DISC_ID=$(jpath "$DISC_RESP" "['discussion_id']")

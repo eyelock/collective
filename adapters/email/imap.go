@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
@@ -252,7 +253,9 @@ func StripQuoted(body string) string {
 
 // startsQuote reports whether a line, with the lines after it, introduces the
 // quoted original: an "On <date>, <name> wrote:" attribution, which mail apps
-// may wrap onto a second line, or an Outlook-style separator.
+// may wrap onto a second line, or an Outlook-style separator. Two lines are
+// read as one attribution only when they carry a date and an address or a time,
+// so that a member's own "On ... / ... wrote:" is kept.
 func startsQuote(line string, rest []string) bool {
 	if strings.HasPrefix(line, "-----Original Message-----") {
 		return true
@@ -275,5 +278,9 @@ func startsQuote(line string, rest []string) bool {
 		return false
 	}
 	next := strings.TrimSpace(rest[0])
-	return strings.HasSuffix(next, "wrote:") && strings.ContainsAny(line, "0123456789")
+	return strings.HasSuffix(next, "wrote:") && strings.ContainsAny(line, "0123456789") &&
+		addressOrTime.MatchString(line+"\n"+next)
 }
+
+// addressOrTime matches an email address or a clock time.
+var addressOrTime = regexp.MustCompile(`[^\s@]@[^\s@]|\d{1,2}:\d{2}`)
