@@ -950,9 +950,9 @@ func (s *server) handleCollectiveConfiguration(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// validConversationID reports whether the payload's conversation_id, the
+// validPayloadConversationID reports whether the payload's conversation_id, the
 // ADR-0078 grouping key, is absent, empty or a UUID in its 36-character form.
-func validConversationID(payload json.RawMessage) bool {
+func validPayloadConversationID(payload json.RawMessage) bool {
 	var m map[string]any
 	if json.Unmarshal(payload, &m) != nil {
 		return true // not an object: nothing to group by
@@ -1014,7 +1014,7 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, apitypes.InteractResponse{Status: "denied", Reason: "agent_id is not a valid UUID"})
 		return
 	}
-	if !validConversationID(req.Payload) {
+	if !validPayloadConversationID(req.Payload) {
 		httpx.RespondJSON(w, http.StatusBadRequest, apitypes.InteractResponse{Status: "denied", Reason: "conversation_id is not a valid UUID"})
 		return
 	}
