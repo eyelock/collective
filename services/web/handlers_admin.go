@@ -269,6 +269,8 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "", "Reactivation failed — try again."
 	case "member_last_platform_admin":
 		return "", "That member is the only active platform model admin — grant someone else first."
+	case "member_login_still_disabled":
+		return "", "Not deactivated: this is the only active platform model admin. Their login is still disabled — deactivate again to restore it."
 	case "member_has_history":
 		return "", "This member has activity history and can't be permanently removed — deactivate them instead."
 	case "member_remove_failed":
@@ -773,8 +775,12 @@ func (s *server) handleAdminDeactivateMember(w http.ResponseWriter, r *http.Requ
 		"reason_category": reasonCategory,
 		"reason_note":     r.FormValue("reason_note"),
 	})
-	_, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost,
+	body, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost,
 		"/v1/admin/members/"+url.PathEscape(partnerID)+"/deactivate", payload)
+	var refusal struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(body, &refusal) // only read for the reason below
 	switch {
 	case err != nil:
 		http.Redirect(w, r, "/admin?err=member_unreachable#members", http.StatusSeeOther)
@@ -784,6 +790,8 @@ func (s *server) handleAdminDeactivateMember(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/admin?err=member_last_platform_admin#members", http.StatusSeeOther)
 	case status == http.StatusConflict:
 		http.Redirect(w, r, "/admin?err=member_already_deactivated#members", http.StatusSeeOther)
+	case refusal.Reason == "login_still_disabled":
+		http.Redirect(w, r, "/admin?err=member_login_still_disabled#members", http.StatusSeeOther)
 	case status != http.StatusOK:
 		http.Redirect(w, r, "/admin?err=member_deactivate_failed#members", http.StatusSeeOther)
 	default:

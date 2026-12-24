@@ -5,6 +5,8 @@ This guide covers taking a member out of your collective from the web UI — pau
 
 You'll need `collective:admin` on the collective to do any of this.
 
+The only active platform model admin can be neither deactivated nor purged until someone else holds the role.
+
 ---
 
 ## Deactivate — the everyday case

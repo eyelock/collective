@@ -44,6 +44,8 @@ erasure requests where FR76 covers the audit obligation.
 |---|---|
 | `collective:admin` required | Gateway (`s.perms.HasPermission`) |
 | Cannot deactivate/purge self | Gateway (callerID == targetID → 403) |
+| Only active platform model admin cannot be deactivated or purged → 422 `last_platform_admin` | Registry (inside the change's transaction) |
+| Refused deactivate whose login cannot be re-enabled → 502 `login_still_disabled`; try again | Gateway |
 | Already deactivated → 409 | Registry sentinel error |
 | Purge blocked by history → 409 | Registry pre-check (interactions / discussions / role_assignments) |
 | KC not touched on a blocked purge | Registry check runs before KC call |

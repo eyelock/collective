@@ -90,10 +90,16 @@ func (d *Deps) HandleDeactivateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status == http.StatusUnprocessableEntity {
-		// The registry changed nothing, so give the login back. A retry repeats
-		// both calls if this fails.
+		// The registry changed nothing, so give the login back. If that fails
+		// the caller must hear of it: a retry repeats both calls.
 		if err := d.KC.EnableUser(r.Context(), slug, targetID); err != nil {
 			d.Logger.Error("keycloak re-enable failed after refused deactivate", "err", err, "partner", targetID)
+			httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{
+				"status":  "error",
+				"reason":  "login_still_disabled",
+				"message": "Not deactivated: this is the only active platform model admin. Their login is still disabled. Try again.",
+			})
+			return
 		}
 		respondLastPlatformAdmin(w)
 		return

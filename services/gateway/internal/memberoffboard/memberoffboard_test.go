@@ -370,3 +370,17 @@ func TestOffboard_LastPlatformAdminIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// A refusal whose login cannot be given back must not read as an ordinary
+// refusal: the only platform model admin is still unable to sign in.
+func TestHandleDeactivateMember_LastPlatformAdminLoginStaysDisabled(t *testing.T) {
+	kc := &fakeIdP{enableErr: errors.New("kc down")}
+	mo := &fakeOffboarder{deactivateStatus: http.StatusUnprocessableEntity}
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/x", `{"reason_category":"inactivity"}`, vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	offboardDeps(kc, mo, true).HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "login_still_disabled") {
+		t.Errorf("got %d %s, want 502 login_still_disabled", rec.Code, rec.Body.String())
+	}
+}
