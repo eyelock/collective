@@ -83,9 +83,9 @@ func (r PgxResolver) ResolveDiscussionBindingByExternalRef(ctx context.Context, 
 		WHERE collective_id = $1 AND adapter_type = $2
 		  AND (external_ref = $3 OR external_ref = $4)
 		  AND scope_type = 'discussion'
-		  AND ($5::boolean OR partner_integration_id = $6::uuid)
+		  AND partner_integration_id = $5::uuid
 		LIMIT 1
-	`, collectiveID, adapterType, externalRef, matchRef, via.CollectiveOwned, nullable(via.IntegrationID)).Scan(&scopeID)
+	`, collectiveID, adapterType, externalRef, matchRef, nullable(via.IntegrationID)).Scan(&scopeID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -114,9 +114,9 @@ func (r PgxResolver) ResolveForumBindingByExternalRef(ctx context.Context, colle
 		SELECT scope_id::text, partner_integration_id::text FROM discussion_bindings
 		WHERE collective_id = $1 AND adapter_type = $2 AND external_ref = $3
 		  AND scope_type = 'forum'
-		  AND ($4::boolean OR partner_integration_id = $5::uuid)
+		  AND partner_integration_id = $4::uuid
 		LIMIT 1
-	`, collectiveID, adapterType, matchRef, via.CollectiveOwned, nullable(via.IntegrationID)).Scan(&forumID, &partnerIntegrationID)
+	`, collectiveID, adapterType, matchRef, nullable(via.IntegrationID)).Scan(&forumID, &partnerIntegrationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, nil
 	}
@@ -133,9 +133,9 @@ func (r PgxResolver) ResolveTaskBindingByExternalRef(ctx context.Context, collec
 	err := r.Pool.QueryRow(ctx, `
 		SELECT ticket_id::text FROM task_bindings
 		WHERE collective_id = $1 AND adapter_type = $2 AND external_ref = $3
-		  AND ($4::boolean OR partner_integration_id = $5::uuid)
+		  AND partner_integration_id = $4::uuid
 		LIMIT 1
-	`, collectiveID, adapterType, externalRef, via.CollectiveOwned, nullable(via.IntegrationID)).Scan(&ticketID)
+	`, collectiveID, adapterType, externalRef, nullable(via.IntegrationID)).Scan(&ticketID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
