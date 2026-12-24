@@ -2,7 +2,7 @@
 
 The CLI is the **complete** surface — every endpoint reachable from `collective …` is also reachable from the web. But for the non-technical Partner persona ([Priya](./README.md#personas)), the web is where the platform actually feels like a product.
 
-This chapter walks the web UI end-to-end: login, the sidebar, the agent detail panels (where C2 lives), the engage modals (where C3 lives), inbox, reviews, notifications. Nothing here is new functionality — it's the htmx surface over everything tutorials 11–13 built on the CLI.
+This chapter walks the web UI end-to-end: login, the sidebar, the agent detail panels (where C2 lives), the engage modals (where C3 lives), the dashboard queue, reviews, notifications. Nothing here is new functionality — it's the htmx surface over everything tutorials 11–13 built on the CLI.
 
 ## Prerequisites
 
@@ -35,7 +35,7 @@ You won't see the app yet — instead the browser bounces through Keycloak. The 
 
 The session cookie is `HttpOnly` and short-lived. The JWT lives only in server memory — never in the browser. That's the security posture; the htmx in the page can't accidentally leak a token.
 
-> **Tutorial test:** open `http://localhost:7500/inbox` in a private window. You'll be redirected to `/login` and then Keycloak. That's the `requireAuth` middleware doing its job.
+> **Tutorial test:** open `http://localhost:7500/discover` in a private window. You'll be redirected to `/login` and then Keycloak. That's the `requireAuth` middleware doing its job.
 
 ## 1b. The dashboard (home)
 
@@ -47,47 +47,40 @@ Start something menu offering Task, Project, Question, Review, Consultancy and D
 
 ![Start something menu offering Task, Project, Question, Review, Consultancy and Discussion](images/web-ui-startmenu.png)
 
-After login you land on `/` — the **dashboard**, home from day one (there's no separate welcome page any more). It composes, in one view:
+After login you land on `/` — the **dashboard**, everything directed at you as one list. A question, review, consultancy, task, project, discussion and booking each appear as a row.
 
-- **Get set up** — an onboarding card that's prominent until you've published your first agent, then disappears. You can dismiss it with *Don't show this again*; that choice is stored per-Partner (ADR-0080), so it follows you across devices, and *Show it again* on your profile brings it back.
-- **Your agents have been working** — the questions your agents *answered* while you were away, shown as readable threads (the question + what your agent said in your name). This is the identity moment: "that's exactly what I would have said."
-- **Waiting for you** — your queue: open questions, reviews, consultancy.
-- **Your threads** — the forum discussions you started or posted in. Each has a **Mute** button: muting hides the thread from here *and* silences its notifications (including @mentions inside it). Unmute restores both.
-- **Around the collective** — a glimpse of published agents and the people behind them, linking into Discover.
-
-> Mute is per-Partner ([ADR-0059](../architecture/adr/0059-thread-participation-feed-and-mute.md)). It's about feeds and notifications, not access — you can still open a muted thread directly.
+- **Orientation card** — shown until you tick *Don't show this again*; that choice is stored per-Partner (ADR-0080), so it follows you across devices.
+- **Needs you / Waiting on others / Yours** — the list filtered by whose move it is.
+- **Filters** — by spine (Discuss, Tasks, Store, Schedule) and by depth.
+- **Start something** — a task, project, question, review, consultancy or discussion.
+- **Open a context** — links to the [Directory](#2-the-sidebar).
 
 ## 2. The sidebar
 
-After login as **Sam**, you'll see the left-hand nav, restructured around three buckets ([ADR-0058](../architecture/adr/0058-persistent-concierge-web-integration.md), Phase 4 Track B):
+After login as **Sam**, you'll see the left-hand nav:
 
 ```
 Your expertise
   Overview
+  Schedule
   Agents
-  Agent activity
-The collective
+  Skills
+  Spines
+Your collective
   Discover
+  Directory
   Forums
-  Projects
-  Network          (rolodex + durable Associates; §7a)
-Your engagement queue
-  Inbox
-  Reviews
-  Consultancy
-  Notifications
-Insights            (collapsed)
-  Analytics · Billing · Cost distribution
-  Recognition · Capability gaps · Suggestions
-Collective admin    (admins only)
-  Admin · Nominations
+  Network            (Associates and contacts; §7a)
+Collective admin     (admins only)
+  People · Agents · Governance · Comms · Spines
 ```
 
-The three buckets answer three questions: *what do I offer?* (your expertise), *what's around me?* (the collective), *what needs me?* (your engagement queue). Your profile, workspace settings, and log out moved into a **user menu** in the top-right (click your username). Every section reads from the same registry/gateway endpoints the CLI does — there is no separate web API.
+The bell in the top bar opens notifications, and **Help** opens these pages. The **user menu** (top-right, click your username) holds Profile, Data & privacy, Costs, Settings (workspace settings), About and Log out. There is no separate web API: every page reads the same registry and gateway endpoints the CLI does.
 
-> **My profile** (`/profile`, from the user menu) leads with a *how you appear to Partners* preview — your display name, availability, and skills as chips, exactly as the Partners who list you in their network see them (FR8) — above the edit form.
+> **My profile** (`/profile`) has tabs for your profile, API tokens, data and privacy, integration identities and the Concierge.
 
-> The previous 15-item, six-section feature index is gone, along with the standalone *Welcome / Onboarding* page — onboarding moves into the dashboard. **Discover** is the collective's browsable front door (see §1c).
+> Older addresses redirect: `/analytics` to Collective admin, `/gaps` to Discover's *Opportunities to fill*, and `/activity`, `/recognition` and `/suggestions` to tabs on `/me`.
+
 
 ## 1c. Discover
 
@@ -196,33 +189,21 @@ Below the C2 panels, three buttons:
 | **Start a review** | POSTs to `/v1/interactions` with `engagement_level=review` — opens a multi-turn thread. Tutorial 13. | `review` |
 | **Consider consultancy** | Captures intent. Currently a "coming soon" screen — full Partner-to-Partner consultancy is Phase 3. | (intent only) |
 
-## 5. Inbox
+## 5. Your work queue
 
-Path: `/inbox`
+Questions, reviews and consultancy no longer have separate pages: they are rows on the dashboard (`/`), filtered by *Needs you*, *Waiting on others* and *Yours*. Click a row to open it at `/collab/<kind>/<id>`.
 
-The single "everything involving me" view:
-- Open questions where you're the asker or the answerer
-- Open review threads where you're a participant
-- Consultancy proposals and active engagements
-- **Threads you're in** — the forum discussions you started or posted in (Phase 4 Track B Step 5). Each has a **Mute** button: muting hides the thread here and silences its notifications (htmx-swaps the section so it drops out instantly). This is the same `/v1/me/discussions` participation feed the dashboard surfaces ([ADR-0059](../architecture/adr/0059-thread-participation-feed-and-mute.md)) — the inbox just adds it alongside the engagement queue, and the feed already excludes muted threads.
-
-The questions + reviews are surfaced from the same `subject_id` rename ([ADR-0022](../architecture/adr/0022-subject-id-replaces-question-id-on-notifications.md)) — one inbox, two kinds of subject.
-
-> **CLI equivalent:** `collective inbox` (the threads section is web-only — it composes the dashboard's discussions read).
+> **CLI equivalent:** `collective inbox`.
 
 ## 6. Reviews
 
-Path: `/reviews`
-
-Lists every review thread you can see. Click in to a thread — you'll see the turn history and a reply box. Submitting the reply POSTs to `/reviews/{id}/reply`, which under the hood calls the gateway's `/v1/interactions` with `engagement_level=review` and `thread_id` set.
+Open a review row to see the turn history and a reply box. A reply calls the gateway's `/v1/interactions` with `engagement_level=review` and `thread_id` set.
 
 If you opened the thread or own the agent, you'll also see a **Resolve** button. Resolving emits an interaction with `status=resolved` (Tutorial 13.10–13.12).
 
 ## 6a. Consultancy
 
-Path: `/consultancy`
-
-Lists the formal, compensated engagements you're in, filterable by status. The **Propose consultancy terms** form is where a provider opens one — and as of Phase 4 Track B Step 8, it picks rather than types: the **Agent** field is a dropdown of *your* agents, and the **Client** field is a member picker (it sends the member's `partner_id`, the UUID the gateway requires, while showing you the username — and excludes yourself). No more pasting two UUIDs. See Tutorial 30 for the full consultancy lifecycle.
+Filter the dashboard by depth *consultancy* to see the formal, compensated engagements you're in. To open one, use **Start something → Consultancy**. See Tutorial 30 for the full lifecycle.
 
 ## 7. Members
 
@@ -282,9 +263,9 @@ Workspace settings, Danger zone with transfer and delete.
 
 `/workspaces/sam-ws/settings` — update the display name, transfer ownership ([ADR-0017](../architecture/adr/0017-one-workspace-per-partner-per-collective.md): one workspace per Partner per collective), delete (rejected if any agents exist).
 
-`/activity` — per-workspace activity feed. Reads from `interactions` + `acl_changes`. Useful for "what changed this week?".
+`/me#activity` — your activity (`/activity` redirects here).
 
-Both are kept deliberately thin — the deeper surfaces are the C2 panels and the inbox.
+Both are kept deliberately thin — the deeper surfaces are the C2 panels and the dashboard.
 
 ## 10. Logout
 
@@ -301,7 +282,7 @@ Walk these in order to confirm a clean Wave 1:
 5. Restore `open=full`. Kai's next ask works again.
 6. Still as Sam, scroll to **Consumer safeguards** — confirm the four disclosures name Sam as the operator. Then in **Runtime**, set a `runtime_url` (e.g. `https://runtime.example/x`), save, and confirm the section now reads *partner-hosted*; clear it to revert.
 7. Log in as Kai and open the same agent — the Runtime section is read-only ("Only the agent's owner can change where it runs").
-8. From Sam, click **Start a review** on `tell-me-a-joke` — write a topic + opening turn. Confirm `/reviews` lists it. As Kai, reply. As Sam, resolve.
+8. From Sam, click **Start a review** on `tell-me-a-joke` — write a topic + opening turn. Confirm the dashboard lists it. As Kai, reply. As Sam, resolve.
 9. Open `/notifications` as Kai — should see `review_opened` then `review_turn` then `review_resolved`.
 
 Every one of those flows has CLI parity in tutorials 11–13. The web just makes them clickable.

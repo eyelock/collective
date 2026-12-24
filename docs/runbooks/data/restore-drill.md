@@ -241,7 +241,7 @@ the drill overlay publishes those on loopback only):
 # Use a real collective's realm slug + a real member's username if you know one
 # from the source box; otherwise c0/kai (dev realm, always importable) proves
 # the mechanism end-to-end.
-curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+curl -s -X POST http://localhost:8080/auth/realms/c0/protocol/openid-connect/token \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'grant_type=password&client_id=collective-platform&username=kai&password=dev' \
   | python3 -m json.tool
@@ -249,7 +249,7 @@ curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
 #   (ADR-0123) survived the restore, and the realm's user store is intact.
 
 # Prove the platform accepts that token end to end.
-TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+TOKEN=$(curl -s -X POST http://localhost:8080/auth/realms/c0/protocol/openid-connect/token \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'grant_type=password&client_id=collective-platform&username=kai&password=dev' \
   | python3 -c "import json,sys;print(json.load(sys.stdin)['access_token'])")

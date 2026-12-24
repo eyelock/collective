@@ -12,8 +12,8 @@ row in the hub's per-service table.
 ## First commands
 
 ```bash
-# Is Keycloak serving its discovery doc?
-curl -fs localhost:8080/auth/realms/master/.well-known/openid-configuration | grep -q issuer && echo OK
+# Is Keycloak up and healthy? (It publishes no port, so ask compose.)
+docker compose -f /opt/collective/compose.yml ps keycloak
 
 # Does the public issuer URL resolve through Caddy (what gateway/registry validate against)?
 curl -fs https://<host>/auth/realms/<realm>/.well-known/openid-configuration | grep issuer
