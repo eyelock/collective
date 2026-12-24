@@ -17,7 +17,7 @@ import (
 // each unseen message through the processInbound pipeline, and returns the number
 // of messages processed.
 // Returns (0, nil) when IMAP is not configured (InboundMode != "imap_poll").
-func drainIMAPInbound(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool, cfg emailadapter.Config, gatewayURL string, signer *auth.Signer) (int, error) {
+func drainIMAPInbound(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool, cfg emailadapter.Config, gatewayURL string, signer *auth.Signer, mailbox inboundMailbox) (int, error) {
 	msgs, err := emailadapter.PollIMAP(ctx, cfg)
 	if err != nil {
 		return 0, err
@@ -30,12 +30,14 @@ func drainIMAPInbound(ctx context.Context, logger *slog.Logger, pool *pgxpool.Po
 			Source:     "email",
 			From:       m.From,
 			SubjectID:  m.SubjectID,
+			ReplyToken: m.ReplyToken,
+			Raw:        m.Raw,
 			Body:       m.Body,
 			InReplyTo:  m.InReplyTo,
 			References: m.References,
 			RawHeaders: m.RawHeaders,
 		}
-		status, reason := processInbound(ctx, logger, store, im, gatewayURL, signer)
+		status, reason := processInbound(ctx, logger, store, im, gatewayURL, signer, mailbox)
 		if status == "duplicate" {
 			continue
 		}

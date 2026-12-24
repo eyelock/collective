@@ -42,7 +42,7 @@ procs:
   notifier:
     # COLLECTIVE_SIGNING_KEY_PEM must match the gateway's value (ADR-0071).
     # NOTIFIER_POLL_INTERVAL tightens the inbox-projection cadence (matches CI).
-    shell: cd services/notifier && OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost NOTIFIER_POLL_INTERVAL=200ms COLLECTIVE_SIGNING_KEY_PEM="$(cat ../../infra/dev/collective-signing.pem)" air
+    shell: cd services/notifier && OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost NOTIFIER_POLL_INTERVAL=200ms INBOUND_DKIM_RECORDS_FILE="$(pwd)/../../infra/dev/dkim-records" COLLECTIVE_SIGNING_KEY_PEM="$(cat ../../infra/dev/collective-signing.pem)" air
   mock-runtime:
     # Stand-in Partner-hosted runtime (ADR-0026/0038). Verifies gateway-minted
     # call-tokens against the gateway's JWKS; listens on :7600.

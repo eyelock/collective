@@ -434,7 +434,7 @@ jobs:
           # notifier→inbox E2E poll windows (13/33) clear it with margin under CI load.
           # NOTIFIER_CREDS_REFRESH_INTERVAL=10s keeps T20 in sync with the E2E
           # sleep window (CREDS_REFRESH_INTERVAL=10 → sleep 14s in the script).
-          COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" EXPIRY_TICK_INTERVAL=2s NOTIFIER_POLL_INTERVAL=200ms NOTIFIER_CREDS_REFRESH_INTERVAL=10s OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/notifier > /tmp/notifier.log 2>&1 &
+          COLLECTIVE_SIGNING_KEY_PEM="$COLLECTIVE_SIGNING_KEY_PEM" EXPIRY_TICK_INTERVAL=2s NOTIFIER_POLL_INTERVAL=200ms NOTIFIER_CREDS_REFRESH_INTERVAL=10s INBOUND_DKIM_RECORDS_FILE="$PWD/infra/dev/dkim-records" OUTBOUND_ALLOWED_HOSTS=127.0.0.1,localhost /tmp/notifier > /tmp/notifier.log 2>&1 &
           # Run the Concierge from its tsc-built dist/, exactly as its image does
           # (Dockerfile: `pnpm --filter @collective/concierge run build`, then
           # `node dist/index.js`), so the suite exercises the JavaScript that

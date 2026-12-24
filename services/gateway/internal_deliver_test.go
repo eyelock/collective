@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -150,5 +151,32 @@ func TestInternalDeliver_SlackSuccess(t *testing.T) {
 	}
 	if pi.lastCredsID != vUUID {
 		t.Errorf("resolved creds for %q, want %q", pi.lastCredsID, vUUID)
+	}
+}
+
+// capturingAdapter records what the handler asks a channel to deliver.
+type capturingAdapter struct{ got *channels.DeliveryRequest }
+
+func (capturingAdapter) Type() string { return "capture" }
+
+func (c capturingAdapter) Deliver(_ context.Context, d channels.DeliveryRequest) (string, error) {
+	*c.got = d
+	return channels.StatusOK, nil
+}
+
+// A member is sent the reply token for that thread; anyone else is sent none.
+func TestInternalDeliver_ReplyToken(t *testing.T) {
+	s := deliverServer(&fakePartnerIntegrationStore{})
+	var got channels.DeliveryRequest
+	s.delivery.Register("capture", func(map[string]string) channels.ChannelAdapter { return capturingAdapter{&got} })
+
+	body := strings.TrimSuffix(deliverBody("capture", "k@x.io"), "}")
+	postDeliver(s, mintDeliverToken(s), body+`,"recipient_id":"`+vCaller+`"}`)
+	if !s.signer.VerifyReplyToken(got.ReplyToken, vUUID, vCaller, vUUID) {
+		t.Errorf("member's token %q does not verify", got.ReplyToken)
+	}
+	postDeliver(s, mintDeliverToken(s), body+`}`)
+	if got.ReplyToken != "" {
+		t.Errorf("a recipient who is not a member was sent token %q", got.ReplyToken)
 	}
 }

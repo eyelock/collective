@@ -109,3 +109,6 @@ __pycache__/
 # "The sensor baseline". Anything else ynh drops in here is machine-local.
 .ynh/*
 !.ynh/baseline/
+
+# Development DKIM key and records (tools/dev/sign-mail.sh)
+infra/dev/dkim-records*

@@ -1,0 +1,140 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/emersion/go-msgauth/dkim"
+
+	"github.com/eyelock/collective/libs/auth"
+)
+
+var testDKIMKey = sync.OnceValue(func() *rsa.PrivateKey {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return k
+})
+
+func testDKIMRecord() string {
+	der, err := x509.MarshalPKIXPublicKey(&testDKIMKey().PublicKey)
+	if err != nil {
+		panic(err)
+	}
+	return "v=DKIM1; k=rsa; p=" + base64.StdEncoding.EncodeToString(der)
+}
+
+// testMailbox is collective c0's mailbox, resolving every DKIM name to the test key.
+func testMailbox() inboundMailbox {
+	return inboundMailbox{CollectiveID: "c0", LookupTXT: func(string) ([]string, error) {
+		return []string{testDKIMRecord()}, nil
+	}}
+}
+
+// signedMail returns a message from the given From header, signed for domain.
+func signedMail(t *testing.T, from, domain string) []byte {
+	t.Helper()
+	msg := "From: " + from + "\r\nTo: noreply@collective.local\r\nSubject: re\r\n\r\nmy reply\r\n"
+	var out bytes.Buffer
+	if err := dkim.Sign(&out, strings.NewReader(msg), &dkim.SignOptions{
+		Domain: domain, Selector: "test", Signer: testDKIMKey(),
+	}); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	return out.Bytes()
+}
+
+// replyFrom makes msg the reply partner would send: signed by the sender's
+// domain and carrying the token issued to them for the thread.
+func replyFrom(t *testing.T, signer *auth.Signer, msg inboundMessage, partner string) inboundMessage {
+	t.Helper()
+	_, domain, _ := strings.Cut(msg.From, "@")
+	msg.Raw = signedMail(t, msg.From, domain)
+	msg.ReplyToken = signer.ReplyToken("c0", partner, msg.SubjectID)
+	return msg
+}
+
+func TestVerifySenderDomain(t *testing.T) {
+	const from = "sam@mail.example.com"
+	signed := signedMail(t, from, "example.com")
+	tests := []struct {
+		name string
+		raw  []byte
+		from string
+		ok   bool
+	}{
+		{"signed by the sending domain", signedMail(t, from, "mail.example.com"), from, true},
+		{"signed by its organisational domain", signed, from, true},
+		{"signed by another domain", signedMail(t, from, "example.net"), from, false},
+		{"unsigned", []byte("From: sam@mail.example.com\r\n\r\nmy reply\r\n"), from, false},
+		{"body changed after signing", bytes.Replace(signed, []byte("my reply"), []byte("another"), 1), from, false},
+		{"no single sender", signed, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := verifySenderDomain(tt.raw, tt.from, testMailbox().LookupTXT)
+			if (err == nil) != tt.ok {
+				t.Errorf("verifySenderDomain = %v, want ok=%v", err, tt.ok)
+			}
+		})
+	}
+}
+
+// A reply is posted only when its domain signed it and it carries the token
+// issued to that member for that thread.
+func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
+	signer, err := auth.GenerateSigner("http://localhost:7100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "t-1"}, "p-1")
+
+	unsigned := good
+	unsigned.Raw = []byte("From: sam@x.io\r\n\r\nmy reply\r\n")
+	noToken := good
+	noToken.ReplyToken = ""
+	otherMember := good
+	otherMember.ReplyToken = signer.ReplyToken("c0", "p-2", "t-1")
+	otherThread := good
+	otherThread.ReplyToken = signer.ReplyToken("c0", "p-1", "t-2")
+
+	for name, c := range map[string]struct {
+		msg  inboundMessage
+		want string
+	}{
+		"unsigned":               {unsigned, "sender not verified: no valid DKIM signature from x.io"},
+		"no token":               {noToken, "missing or invalid reply token"},
+		"another member's token": {otherMember, "missing or invalid reply token"},
+		"another thread's token": {otherThread, "missing or invalid reply token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeInboundStore{claimed: true, sender: "p-1", collective: "c0", kind: "review"}
+			// The unreachable gateway would turn a dispatch into "error".
+			status, reason := processInbound(context.Background(), discardLogger(), store, c.msg, "http://127.0.0.1:1", signer, testMailbox())
+			if status != "rejected" || reason != c.want {
+				t.Errorf("processInbound = (%q,%q), want rejected %q", status, reason, c.want)
+			}
+		})
+	}
+}
+
+func TestTXTLookup_RecordsFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "records")
+	if err := os.WriteFile(path, []byte("e2e._domainkey.example.com v=DKIM1; p=abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := txtLookup(path)("e2e._domainkey.example.com")
+	if err != nil || len(got) != 1 || got[0] != "v=DKIM1; p=abc" {
+		t.Errorf("lookup = (%q, %v)", got, err)
+	}
+}

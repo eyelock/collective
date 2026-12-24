@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/smtp"
+	"strings"
 	"testing"
 
 	emailadapter "github.com/eyelock/collective/adapters/email"
@@ -101,5 +102,26 @@ func TestEmailAdapter_Deliver_FromName(t *testing.T) {
 	}
 	if string(capturedMsg) == "" {
 		t.Error("expected message to be captured")
+	}
+}
+
+// A member's reply by email has to carry the token their notification brought.
+func TestEmailAdapter_CarriesTheReplyToken(t *testing.T) {
+	var sent string
+	a := newTestEmailAdapter(func(_ string, _ smtp.Auth, _ string, _ []string, msg []byte) error {
+		sent = string(msg)
+		return nil
+	})
+	for _, c := range []struct {
+		token string
+		want  bool
+	}{{"tok-123", true}, {"", false}} {
+		if _, err := a.Deliver(context.Background(), DeliveryRequest{Address: "k@x.io", ReplyToken: c.token}); err != nil {
+			t.Fatal(err)
+		}
+		headers, _, _ := strings.Cut(sent, "\r\n\r\n")
+		if got := strings.Contains(headers, "X-Collective-Reply-Token: "+c.token); got != c.want {
+			t.Errorf("token %q: header present = %v, want %v", c.token, got, c.want)
+		}
 	}
 }

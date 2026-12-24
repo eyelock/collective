@@ -171,6 +171,10 @@ services:
     environment:
       COLLECTIVE_SIGNING_KEY_PEM: ${COLLECTIVE_SIGNING_KEY_PEM:?export it from infra/dev/collective-signing.pem — see the runbook}
       HEALTHCHECK_URL: http://127.0.0.1:7400/health
+      # GreenMail has no DNS: the e2e signer writes its DKIM record here.
+      INBOUND_DKIM_RECORDS_FILE: /dkim/dkim-records
+    volumes:
+      - ../dev:/dkim:ro
     ports:
       - "7400:7400"
 
