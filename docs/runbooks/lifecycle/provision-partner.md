@@ -165,7 +165,9 @@ before the first Partner**. `ADMIN_EDIT` lets administrators write `partner_id`,
 
 ```bash
 export KEYCLOAK_ADMIN_PASSWORD=...        # the realm admin password (never defaulted)
-provision-partner realm-init --keycloak-base http://localhost:8080
+# The default base, http://localhost:8080, is for local development. On a production box run the
+# container on the compose network and pass the in-network base:
+provision-partner realm-init --keycloak-base http://keycloak:8080/auth
 ```
 
 ```
@@ -198,8 +200,9 @@ realm name.
 
 ```bash
 export KEYCLOAK_ADMIN_PASSWORD=...
-provision-partner check-identities --realm c0            # report only
-provision-partner check-identities --realm c0 --repair   # correct what it reports
+# On a production box, inside the compose network; in local development drop --keycloak-base.
+provision-partner check-identities --keycloak-base http://keycloak:8080/auth --realm c0            # report only
+provision-partner check-identities --keycloak-base http://keycloak:8080/auth --realm c0 --repair   # correct what it reports
 ```
 
 It lists every difference and every account with no `partners` row, and exits non-zero while any is

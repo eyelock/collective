@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-06-22
-**Relates:** closes #291; builds on ADR-0108 (verified backups, app-Postgres only) and ADR-0121 (invited members get a real Keycloak login); composes with ADR-0107/0112 (provisioning self-heal + persistent data) and ADR-0046/0076 (goose migrations, forward-only); scoped per-box by ADR-0103/0104 (installation model)
+**Relates:** closes #291; builds on ADR-0108 (verified backups, app-Postgres only) and ADR-0121 (invited members get a real Keycloak login); composes with ADR-0107/0112 (provisioning self-heal + persistent data) and ADR-0053/0076 (goose migrations, forward-only); scoped per-box by ADR-0103/0104 (installation model)
 **Trigger:** Keycloak holds member credentials in embedded H2, which nothing backs up
 
 ---
@@ -59,7 +59,7 @@ Keycloak/Liquibase populates tables in `KC_DB_SCHEMA` but does **not** create th
 CREATE SCHEMA IF NOT EXISTS keycloak AUTHORIZATION collective;
 ```
 
-The migrate one-shot is the **single mechanism this repo already uses** to provision Postgres in *every* environment — dev (`make dev-infra`), CI, e2e, and each prod deploy. So dev / CI / fresh boxes / the already-populated prod box all get the schema with **zero special-casing** and no shell bootstrap. The `Down` is a deliberate no-op: dropping the schema would destroy every member's login, and migrations are forward-only in prod (ADR-0046/0076).
+The migrate one-shot is the **single mechanism this repo already uses** to provision Postgres in *every* environment — dev (`make dev-infra`), CI, e2e, and each prod deploy. So dev / CI / fresh boxes / the already-populated prod box all get the schema with **zero special-casing** and no shell bootstrap. The `Down` is a deliberate no-op: dropping the schema would destroy every member's login, and migrations are forward-only in prod (ADR-0053/0076).
 
 ### 3. Keycloak is gated on the schema existing before it connects
 

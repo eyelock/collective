@@ -8,7 +8,9 @@ Issues, discussions and pull requests are welcome. Please read the
 
 1. Open an issue (or a discussion, for an idea or a question) before a large change, so the shape
    can be agreed first. Check the [ADR index](docs/architecture/adr/INDEX.md): much of what looks
-   arbitrary is a recorded decision.
+   arbitrary is a recorded decision. Issue and pull request numbers in docs, ADRs and code
+   comments that date from before this repository was public refer to an earlier tracker: they do
+   not resolve here, and the same number may now belong to something else.
 2. Fork the repository and branch off `develop` (see [Branching & commits](#branching--commits)).
 3. Run `make check` locally, then open a pull request **into `develop`** and fill in the template.
 4. CI must report **All Clear**, and every review conversation must be resolved, before it merges.

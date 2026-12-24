@@ -160,9 +160,10 @@ Send the printed activation link to the invitee yourself, or configure outbound 
 - **SES sandbox**: each recipient must be verified before the platform can email them —
   `aws sesv2 create-email-identity --email-identity person@example.com` (they click the
   verification mail). Production access removes this.
-- **Notification sender**: in the collective's web UI as the owner — Admin → Integrations →
-  Add Email (SES SMTP credentials from `ses_smtp_username`/`ses_smtp_password`), set From to
-  `noreply@<hostname>`, test, set as notification sender. Each collective designates its own
+- **Notification sender**: in the collective's web UI as the owner — Collective admin → Spines →
+  Credentials → add an **Email (SMTP)** credential (SES SMTP credentials from
+  `ses_smtp_username`/`ses_smtp_password`), set From to `noreply@<hostname>`, then **Validate**
+  and **Set as sender**. Each collective designates its own
   sender independently.
 - Re-running `invite` with the same `--card-name` reuses the active card and mints a fresh
   single-use token — that is how a lapsed invite is re-sent.

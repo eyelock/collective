@@ -202,6 +202,7 @@ export COLLECTIVE_SIGNING_KEY_PEM="$(cat /etc/collective/signing.pem)"
 export COLLECTIVE_COMPOSE_OVERLAY=/opt/collective/compose.drill.yml
 export COLLECTIVE_PROD_DIR=/opt/collective
 export COLLECTIVE_ENV_FILE=/etc/collective/env
+export RESTORE_SKIP_ARCHIVE_CHECK=1   # drill only: the box must not write to the repository
 
 cd /opt/collective
 sudo -E ./restore.sh <tag>          # <tag> = the release currently deployed to prod
@@ -217,8 +218,8 @@ Type `restore` at the confirmation prompt. `restore.sh`:
 5. runs the verification queries (schema version, `partners`/`interactions`
    counts, latest interaction timestamp) — **this output is the first half of
    your receipt**, copy it verbatim,
-6. re-checks `pgbackrest check` from the *restored, promoted* cluster — proves
-   the restored cluster can archive again (continuity of the PITR window).
+6. skips the post-restore `pgbackrest check` in a drill (`RESTORE_SKIP_ARCHIVE_CHECK=1`): the drill
+   box has read-only access to the repository and must not write to it. A real restore runs the check.
 
 For a point-in-time restore instead of "latest", add
 `--time "2026-06-07 14:00:00+00"`.
@@ -241,7 +242,7 @@ the drill overlay publishes those on loopback only):
 # Use a real collective's realm slug + a real member's username if you know one
 # from the source box; otherwise c0/kai (dev realm, always importable) proves
 # the mechanism end-to-end.
-curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+curl -s -X POST http://localhost:8080/auth/realms/c0/protocol/openid-connect/token \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'grant_type=password&client_id=collective-platform&username=kai&password=dev' \
   | python3 -m json.tool
@@ -249,7 +250,7 @@ curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
 #   (ADR-0123) survived the restore, and the realm's user store is intact.
 
 # Prove the platform accepts that token end to end.
-TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+TOKEN=$(curl -s -X POST http://localhost:8080/auth/realms/c0/protocol/openid-connect/token \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'grant_type=password&client_id=collective-platform&username=kai&password=dev' \
   | python3 -c "import json,sys;print(json.load(sys.stdin)['access_token'])")

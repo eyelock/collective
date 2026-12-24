@@ -32,7 +32,7 @@ Phase 1 is local-first (ADR-0007); we need something that runs in a dev Docker c
 - Standard protocols mean any OIDC-compatible IdP can replace Keycloak later (e.g. cloud-hosted IdP in Phase 3).
 - JWT carries identity end-to-end; no per-hop session lookup.
 - Custom claims (`partner_id`, `collective_id`) flow without extra DB hops.
-- Web auth (OIDC redirect with PKCE, see ADR-0023) reuses the same Keycloak client.
+- Web auth (OIDC redirect with PKCE, see ADR-0024) reuses the same Keycloak client.
 
 **Negative:**
 - Keycloak is heavyweight in Docker (~1 minute first-boot for realm import).
@@ -47,8 +47,8 @@ Phase 1 is local-first (ADR-0007); we need something that runs in a dev Docker c
 
 ## References
 
-- [`infra/keycloak/realm-collective.json`](../../../infra/keycloak/realm-collective.json)
+- [`infra/keycloak/realm-c0.json`](../../../infra/keycloak/realm-c0.json) and [`realm-c1.json`](../../../infra/keycloak/realm-c1.json)
 - [`services/gateway/auth.go`](../../../services/gateway/auth.go)
 - [`tutorial/access-control.md`](../../feature-reference/access-control.md)
-- ADR-0023 (OIDC redirect with PKCE for web)
+- ADR-0024 (OIDC redirect with PKCE for web)
 - PRD FR1, NFR8

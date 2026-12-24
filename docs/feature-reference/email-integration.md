@@ -20,7 +20,7 @@ all from the admin console or the API.
 
 ## How it works
 
-[ADR-0102](../architecture/adr/0102-email-instance-integration.md) defines four
+[ADR-0102](../architecture/adr/0102-email-instance-typed-integration.md) defines four
 moving parts:
 
 1. **Integration record** — a `collective`-scoped row in `integrations` with

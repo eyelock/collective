@@ -130,7 +130,7 @@ curl -s "$CONCIERGE_URL/v1/me/recognition" -H "Authorization: Bearer $KAI_TOKEN"
 
 ## T28.10–T28.11: The tenant boundary
 
-Both reads validate the forwarded JWT locally and fail closed ([ADR-0031](../architecture/adr/0031-service-to-service-auth-hardening.md)). An unauthenticated call to either is rejected with `401` — there is no `?collective_id=` back door.
+Both reads validate the forwarded JWT locally and fail closed ([ADR-0031](../architecture/adr/0031-service-trust-boundary-and-auth-model.md)). An unauthenticated call to either is rejected with `401` — there is no `?collective_id=` back door.
 
 ## From the CLI
 

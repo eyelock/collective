@@ -5,7 +5,7 @@
 **Date:** 2026-06-26
 **Builds on:** ADR-0066 (spine-and-adapter inbound path; `author_external` for unmapped authors), ADR-0122 (`identity_links` — the inbound external→member map), ADR-0114 (inbound discussion-open), ADR-0050 (forums)
 **Amends:** ADR-0066 (the Slack mirror contract gains author identity outbound), ADR-0122 (`identity_links` gains optional per-integration scope), ADR-0114 (its "preserve external authorship" claim becomes real instead of collapsing to the forum owner)
-**Relates:** ADR-0048 (collective-issued member identities), ADR-0072/0073 (unified tasks/collaboration — the render surface), ADR-0046/0053 (goose migrations)
+**Relates:** ADR-0048 (collective-issued member identities), ADR-0072/0073 (unified tasks/collaboration — the render surface), ADR-0053 (goose migrations)
 **Note:** An earlier "source-on-row" design is **dropped** — see §2.
 
 ---
@@ -77,7 +77,7 @@ Web render-consumers receive the already-resolved `author_username` and only add
 - `started_by` → **NULLABLE** (currently `NOT NULL`, baseline:848; composite FK `(collective_id, started_by)→partners` from `20260529123242` — a nullable composite FK is fine, NULLs don't enforce).
 - CHECK: exactly one of (`started_by`, `started_by_external`) is non-null — mirrors `discussion_messages_one_author`.
 - Write path: `spine_writers.go:135 openDiscussionFromInbound` — when `ResolvePartnerByChannel` returns `""`, write `started_by_external` (+ adapter `= w.channelType`) instead of `f.CreatedBy`.
-- goose migration (ADR-0046/0053; never edit baseline).
+- goose migration (ADR-0053; never edit baseline).
 - Blast radius (readers assuming non-null `started_by`): `collab.go`/`collab_context.go` `FromMe`, the "started by" renders, the `GetDiscussion` scan.
 
 ### 4. Outbound — per-integration identity + post-as-them

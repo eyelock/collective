@@ -4,6 +4,9 @@
 
 Accepted — 2026-05-22
 
+The manifest named `.ynh-plugin/plugin.json` below is now written as `.agents/harness/plugin.json`,
+by `collective publish` and by the bundle download.
+
 ## Context
 
 Phase 2 Wave 2's "Downloadable plugins" capability lets a Partner package an agent so it can run somewhere other than the Collective's own infrastructure — on a different Partner's compute, with the original publisher's ACL contract preserved.

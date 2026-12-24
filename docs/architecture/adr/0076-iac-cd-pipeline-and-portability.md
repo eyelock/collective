@@ -4,7 +4,7 @@
 **Implementation:** Partial — the pipeline is the deploy path: per-service Dockerfiles + GHCR push (#140/#141), OpenTofu module contract + AWS provider (#160, ADR-0083), pgBackRest fulls/WAL/PITR (#200). The cross-provider portability drill is outstanding.
 **Date:** 2026-06-04
 **Supersedes:** —
-**Builds on:** ADR-0075 (cloud target), ADR-0046 (goose migrations)
+**Builds on:** ADR-0075 (cloud target), ADR-0053 (goose migrations)
 
 ## Context
 

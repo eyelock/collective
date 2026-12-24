@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Implementation:** Implemented (builds on #249) — the dedicated `tfstate` bucket in `bootstrap/`, the `backend.tf` + per-box `prod.backend.hcl` (now git-ignored; see Amended by), the `terraform.tfvars`→`prod.tfvars` rename, and the docs. The `bootstrap` apply that creates the bucket and the `tofu init -migrate-state` that moves state are operator steps (see "Migration", "Human gate").
 **Date:** 2026-06-16
-**Amended by:** [collective #977](https://github.com/eyelock/collective/issues/977) (2026-12-13): the tfstate bucket name holds the AWS account id, so it moved out of `backend.tf` into a git-ignored `<installation>.backend.hcl`, copied from a tracked `.example`. One bucket per jurisdiction and one key per box stand.
+**Amended by:** collective #977 (2026-12-13): the tfstate bucket name holds the AWS account id, so it moved out of `backend.tf` into a git-ignored `<installation>.backend.hcl`, copied from a tracked `.example`. One bucket per jurisdiction and one key per box stand.
 **Amends:** ADR-0103 (installation model — "the unit of deployment is an *installation*"; this gives each installation/box its own first-class state) and ADR-0083 (two providers, jurisdiction chooses — extends the per-jurisdiction principle to where *state* lives).
 **Builds on:** ADR-0110 / #249 (secret values left Terraform state, so state is now infra-metadata only — which is what makes the residency call low-stakes), ADR-0076 (the S3 backend + bootstrap).
 
@@ -39,7 +39,7 @@ Many boxes are managed as **distinct state keys over one root**, not Terraform w
 
 ### Per-box config travels; nothing auto-loads
 
-- `backend.tf` hardcodes only the `region` (the state bucket's region). *Amended by [collective #977](https://github.com/eyelock/collective/issues/977): it originally hardcoded `bucket` too; the bucket name holds the AWS account id, so it now rides the git-ignored backend file below.*
+- `backend.tf` hardcodes only the `region` (the state bucket's region). *Amended by collective #977: it originally hardcoded `bucket` too; the bucket name holds the AWS account id, so it now rides the git-ignored backend file below.*
 - The per-box **`bucket`** and **`key`** live in a git-ignored `<installation>.backend.hcl` (`prod.backend.hcl` → `key = aws/prod/box.tfstate`), copied from the tracked `<installation>.backend.hcl.example`.
 - The per-box non-secret vars live in a committed `<installation>.tfvars` (`prod.tfvars`). The auto-loaded `terraform.tfvars` #249 introduced is **renamed to `prod.tfvars`** and always passed with `-var-file` — an auto-loaded file would merge into *every* box.
 - Each box's **secrets** live in its own SSM prefix/region (`gen-secrets.sh --prefix --region`; ADR-0110). `var.region` in the tfvars is the *box's* region and may differ from the state bucket's region.
