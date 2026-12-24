@@ -55,7 +55,9 @@ REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 SSM_PREFIX="/collective/prod"
 KMS_KEY="${COLLECTIVE_KMS_KEY:-alias/collective-secrets}"
 KEYCLOAK_BASE="${COLLECTIVE_KEYCLOAK_BASE:-http://keycloak:8080/auth}"
-PP_IMAGE="${COLLECTIVE_PP_IMAGE:-ghcr.io/eyelock/collective-provision-partner:$TAG}"
+# shellcheck source=release-lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/release-lib.sh"
+PP_IMAGE="${COLLECTIVE_PP_IMAGE:-$(release_image provision-partner "$TAG")}"
 if [ -n "$CHANNEL" ]; then
   ENV_FILE="${COLLECTIVE_ENV_FILE:-/etc/collective/$CHANNEL.env}"
   NETWORK="${COLLECTIVE_NETWORK:-collective-${CHANNEL}_default}"

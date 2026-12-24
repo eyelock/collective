@@ -55,8 +55,10 @@ Do this to validate a candidate on the real box before the stable release.
 git fetch origin
 git tag -a v0.6.0-rc.1 origin/develop -m "v0.6.0-rc.1 — release candidate for edge validation"
 git push origin v0.6.0-rc.1
-# release.yml builds+pushes images for any v* tag, including -rc. It does not
-# deploy; the box converges via SSM (below), not the tag push.
+# release.yml builds+pushes images for a vX.Y.Z or vX.Y.Z-rc.N tag on a release
+# branch (stable: main; rc: main, develop or hotfix/*) and publishes the signed
+# manifest the updater verifies (ADR-0188). It does not deploy; the box converges
+# via SSM (below), not the tag push. To re-run it, dispatch from main or the tag.
 
 # 2. Wait for the images (same as a stable release).
 gh run list --workflow=release.yml --limit=3   # all jobs: completed / success

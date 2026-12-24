@@ -38,8 +38,10 @@ fi
 # container fronts both channels now, not a per-channel one.
 CADDY_CONTAINER="${COLLECTIVE_CADDY_CONTAINER:-collective-infra-caddy-1}"
 MARKER_DIR="${COLLECTIVE_STATE_DIR:-/var/lib/collective}"
-DS_IMAGE="${COLLECTIVE_DEMO_SEED_IMAGE:-ghcr.io/eyelock/collective-demo-seed:$TAG}"
-PG_IMAGE="${COLLECTIVE_POSTGRES_IMAGE:-ghcr.io/eyelock/collective-postgres:$TAG}"
+# shellcheck source=release-lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/release-lib.sh"
+DS_IMAGE="${COLLECTIVE_DEMO_SEED_IMAGE:-$(release_image demo-seed "$TAG")}"
+PG_IMAGE="${COLLECTIVE_POSTGRES_IMAGE:-$(release_image postgres "$TAG")}"
 DSN="$(grep -m1 '^DATABASE_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
 
 log()  { printf '  %s\n' "$*"; }
