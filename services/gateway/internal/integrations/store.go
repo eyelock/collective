@@ -25,11 +25,11 @@ import (
 // integration whose owner is deactivated.
 var ErrOwnerDeactivated = errors.New("owner deactivated")
 
-// usableOwner is true of an integrations row whose credentials may be used:
+// UsableOwner is the SQL that is true of an integrations row whose credentials may be used:
 // collective-owned, or personal with an owner who is not deactivated
 // (ADR-0144). It is read on every load, so nothing is switched off at
 // deactivation or restored at reactivation.
-const usableOwner = `(integrations.owner_scope = 'collective' OR EXISTS (
+const UsableOwner = `(integrations.owner_scope = 'collective' OR EXISTS (
 	SELECT 1 FROM partners p
 	WHERE p.id = integrations.partner_id AND p.deactivated_at IS NULL))`
 
@@ -386,7 +386,7 @@ func (s PgxStore) GetPartnerIntegrationCreds(ctx context.Context, integrationID 
 	var usable bool
 	err := s.Pool.QueryRow(ctx, `
 		SELECT owner_scope, collective_id::text, workspace_id, credentials_encrypted, credentials_iv,
-		       `+usableOwner+`
+		       `+UsableOwner+`
 		FROM integrations
 		WHERE id = $1::uuid
 	`, integrationID).Scan(&ownerScope, &collectiveID, &workspaceID, &ct, &iv, &usable)
@@ -412,7 +412,7 @@ func (s PgxStore) ListCredentialsForKindSpine(ctx context.Context, collectiveID,
 		       credentials_encrypted, credentials_iv
 		FROM integrations
 		WHERE collective_id = $1 AND kind = $2 AND $3 = ANY(enabled_spines)
-		  AND `+usableOwner+`
+		  AND `+UsableOwner+`
 		ORDER BY display_name LIMIT 500
 	`, collectiveID, kind, spine)
 	if err != nil {
@@ -584,7 +584,7 @@ func (s PgxStore) ListCalendarIntegrationsForPolling(ctx context.Context) ([]Cal
 		       consecutive_poll_failures, credentials_encrypted, credentials_iv
 		FROM integrations
 		WHERE kind IN ('ical', 'caldav') AND owner_scope = 'partner'
-		  AND `+usableOwner+`
+		  AND `+UsableOwner+`
 		LIMIT 2000
 	`)
 	if err != nil {
@@ -636,7 +636,7 @@ func (s PgxStore) HasLiveCalendarIntegration(ctx context.Context, collectiveID, 
 			SELECT 1 FROM integrations
 			WHERE collective_id = $1 AND partner_id = $2 AND owner_scope = 'partner'
 			  AND kind IN ('ical', 'caldav')
-			  AND `+usableOwner+`
+			  AND `+UsableOwner+`
 		)
 	`, collectiveID, partnerID).Scan(&found)
 	return found, err

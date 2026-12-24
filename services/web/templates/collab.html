@@ -371,6 +371,7 @@
       "Integrations" $d.Integrations
       "Spine"        "tasks"
       "CanManage"    true
+      "CanReplace"   (and $.Me $.Me.IsCollectiveAdmin)
       "CreateAction" (printf "/tickets/%s/bindings" $d.TaskUUID)
       "DeleteBase"   "/bindings/task"
       "Return"       (printf "/collab/task/%s" $d.TaskUUID))}}

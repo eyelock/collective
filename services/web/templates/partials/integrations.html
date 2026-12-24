@@ -14,6 +14,8 @@
        CreateAction — POST URL to add a binding (e.g. /forums/{id}/bindings)
        DeleteBase   — DELETE endpoint base (e.g. /bindings/discussion)
        Return       — URL to return to after a delete (this page)
+       CanReplace   — viewer may connect a collective-owned credential here
+                      (collective admin); shows the hint on a paused binding
      The binding picker JS in base.html (data-binding-* hooks) drives the form. */}}
 {{define "external_integrations"}}
 <details class="col-panel" style="margin-top:1.5rem" open>
@@ -35,6 +37,10 @@
             {{$u := index . "deep_link"}}
             {{if $u}}<a href="{{$u}}" target="_blank" rel="noopener"><code>{{index . "external_ref"}}</code></a>
             {{else}}<code>{{index . "external_ref"}}</code>{{end}}
+            {{if index . "paused"}}
+            <div><span class="badge-destructive">Paused: its owner is deactivated</span></div>
+            {{if $ctx.CanReplace}}<div><small>Connect a collective-owned credential to replace it</small></div>{{end}}
+            {{end}}
           </td>
           <td>{{if index . "is_primary"}}<span class="col-pill">primary</span>{{else}}<small>—</small>{{end}}</td>
           <td>
