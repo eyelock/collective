@@ -63,6 +63,8 @@ An agent invocation succeeded (local LLM, canned fallback, or Partner runtime).
 }
 ```
 
+For an agent the collective owns, `source_attribution.owner_partner` and `owner_username` are empty, `source_attribution.owner_scope` is `"collective"` (the field is omitted otherwise) and `escalation_path.method` is `"none"`.
+
 `response_payload` is whatever the invocation returned (LLM result wrapped under `agents.response_field`; Partner runtimes add `model`, `tokens`, `cost_usd`, `duration_ms`, `runtime_safeguards`). The `safeguards` block is a peer of `response_payload`, present **only** for `engagement_level=assistant, status=ok` (PRD FR35/36/37). A multi-turn ask carries `conversation_id` inside `request_payload` (ADR-0078).
 
 Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed) or `stopped`.

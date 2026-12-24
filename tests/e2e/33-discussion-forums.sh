@@ -74,6 +74,9 @@ step "T33.5" "The agent participated — a message authored by tell-me-a-joke ap
 RESP=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/discussions/$DISCUSSION_ID")
 assert_eq "True" "$(jpython "$RESP" "'tell-me-a-joke' in [m.get('author_agent_name','') for m in d['messages']]")"
 
+step "T33.5a" "  …and, read back, its safeguards say the collective owns it"
+assert_eq "True" "$(jpython "$RESP" "any(m.get('author_agent_name')=='tell-me-a-joke' and m.get('safeguards',{}).get('source_attribution',{}).get('owner_scope')=='collective' for m in d['messages'])")"
+
 step "T33.5b" "@mentioning a Partner notifies them — Kai posts '@sam …' → sam gets a discussion_mention"
 status=$(http_status -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
   -d '{"text":"@sam what do you reach for?"}' \

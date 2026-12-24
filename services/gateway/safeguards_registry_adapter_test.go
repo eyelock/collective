@@ -33,6 +33,22 @@ func TestSafeguardsRegistryAdapter(t *testing.T) {
 		}
 	})
 
+	t.Run("projects the owner scope of a collective-owned agent", func(t *testing.T) {
+		fake := fakeAccessResolver{resp: &registryAccessResponse{
+			Agent:  registryAgent{ID: "agent-1", Name: "tell-me-a-joke", OwnerScope: "collective"},
+			Access: registryAccessDecision{Allowed: true, Level: "open"},
+		}}
+		a := safeguardsRegistryAdapter{resolver: fake}
+		agent, _, err := a.ResolveAccess(context.Background(), "c0", "agent-1", "partner-1")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := safeguards.Agent{ID: "agent-1", Name: "tell-me-a-joke", OwnerScope: "collective"}
+		if agent != want {
+			t.Errorf("agent = %+v, want %+v", agent, want)
+		}
+	})
+
 	t.Run("access denied is projected, not an error", func(t *testing.T) {
 		fake := fakeAccessResolver{resp: &registryAccessResponse{
 			Agent:  registryAgent{ID: "agent-1", Name: "secret"},
