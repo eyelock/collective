@@ -1,7 +1,7 @@
 // routes_discover.ts — GET /v1/concierge/discover (search the registry) and
 // POST /v1/concierge/probe (capability-probe agents in parallel).
 import "./fastify-types.js";
-import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import {
   detectDiscoverGap,
   detectProbeGap,
@@ -49,6 +49,22 @@ async function emitDemandSignal(
   }
 }
 
+// Answers for registry calls that failed. A refused caller (401), then an
+// account check that could not be made (503), are passed on in the chat route's
+// words (CallerRefused in llm_config.ts). Anything else is a 502.
+function registryFailure(reply: FastifyReply, statuses: number[]) {
+  if (statuses.includes(401)) {
+    reply.code(401);
+    return { status: "denied", reason: "account not active" };
+  }
+  if (statuses.includes(503)) {
+    reply.code(503);
+    return { status: "denied", reason: "account check unavailable" };
+  }
+  reply.code(502);
+  return { status: "error", reason: `registry returned ${statuses[0]}` };
+}
+
 interface ProbeRequest {
   query?: string;
   agent_ids?: string[];
@@ -82,13 +98,7 @@ export function registerDiscoverRoutes(
     const upstream = await fetch(`${registryUrl}/v1/agents?${params}`, {
       headers: { Authorization: `Bearer ${req.rawToken}` },
     });
-    if (!upstream.ok) {
-      reply.code(502);
-      return {
-        status: "error",
-        reason: `registry returned ${upstream.status}`,
-      };
-    }
+    if (!upstream.ok) return registryFailure(reply, [upstream.status]);
     const body = await upstream.json();
     // ADR-0139: registry /v1/agents now returns a bare JSON array.
     const agentList: DiscoveredAgent[] = Array.isArray(body)
@@ -118,6 +128,7 @@ export function registerDiscoverRoutes(
 
       let candidates: DiscoveredAgent[] = [];
       if (agent_ids && agent_ids.length > 0) {
+        const failed: number[] = [];
         const fetched = await Promise.all(
           agent_ids.map(async (id) => {
             const segment = uuidSegment(id);
@@ -125,21 +136,19 @@ export function registerDiscoverRoutes(
             const r = await fetch(`${registryUrl}/v1/agents/${segment}`, {
               headers: authHeaders,
             });
-            return r.ok ? ((await r.json()) as DiscoveredAgent) : null;
+            if (r.ok) return (await r.json()) as DiscoveredAgent;
+            // An agent that is not there, or not visible, is no candidate.
+            if (r.status !== 404 && r.status !== 403) failed.push(r.status);
+            return null;
           }),
         );
+        if (failed.length > 0) return registryFailure(reply, failed);
         candidates = fetched.filter((a): a is DiscoveredAgent => a !== null);
       } else {
         const upstream = await fetch(`${registryUrl}/v1/agents`, {
           headers: authHeaders,
         });
-        if (!upstream.ok) {
-          reply.code(502);
-          return {
-            status: "error",
-            reason: `registry returned ${upstream.status}`,
-          };
-        }
+        if (!upstream.ok) return registryFailure(reply, [upstream.status]);
         // ADR-0139: registry /v1/agents now returns a bare JSON array.
         const body = await upstream.json();
         candidates = Array.isArray(body)
