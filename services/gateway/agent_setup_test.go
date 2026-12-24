@@ -163,7 +163,7 @@ func TestConfirmHandoff_AgentNotSetUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := confirmationServer(fakeAccessResolver{}, &fakeConfirmationStore{confirmN: 1})
+	s := confirmationServer(fakeAccessResolver{resp: setupAgent("", "")}, &fakeConfirmationStore{confirmN: 1})
 	s.outbox = &fakeOutboxStore{}
 	rec := httptest.NewRecorder()
 	s.confirmHandoff(context.Background(), rec, "c-uuid", vSlug, confirmationRecord{

@@ -32,6 +32,34 @@ WHERE c.contype = 'f'
                 AND column_name = 'collective_id')
 ORDER BY 1;")
 
+# A link table (its primary key is two or more foreign keys, at least two of them
+# to tenant-scoped tables) with no collective_id of its own cannot carry those
+# composite keys. channel_deliveries and skill_gold_targets are not yet moved
+# over (ADR-0067 deferrals) and are listed by name.
+unscoped=$($PSQL -tA -c "
+SELECT c.conrelid::regclass
+FROM pg_constraint c
+JOIN pg_constraint pk ON pk.conrelid = c.conrelid AND pk.contype = 'p'
+  AND c.conkey <@ pk.conkey
+WHERE c.contype = 'f'
+  AND c.confrelid::regclass::text NOT IN ('collectives', 'roles')
+  AND EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = c.confrelid::regclass::text
+                AND column_name = 'collective_id')
+  AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = c.conrelid::regclass::text
+                AND column_name = 'collective_id')
+  AND c.conrelid::regclass::text NOT IN ('channel_deliveries', 'skill_gold_targets')
+GROUP BY c.conrelid
+HAVING count(*) >= 2
+ORDER BY 1;")
+
+if [ -n "$unscoped" ]; then
+  echo "✗ link tables between tenant-scoped tables with no collective_id (ADR-0067):"
+  while IFS= read -r v; do echo "    $v"; done <<<"$unscoped"
+  exit 1
+fi
+
 if [ -n "$violations" ]; then
   echo "✗ single-column FKs between tenant-scoped tables (ADR-0067 wants (collective_id, col)):"
   while IFS= read -r v; do echo "    $v"; done <<<"$violations"

@@ -43,6 +43,9 @@ type Agent struct {
 	SystemPrompt    string
 	PreferredVendor string
 	PreferredModel  string
+	RuntimeURL      string
+
+	RequiresApproval bool
 }
 
 // agentToOutboxAgent narrows Agent to the outboxemit.Agent shape the metering

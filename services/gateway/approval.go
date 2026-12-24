@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -36,9 +37,8 @@ import (
 	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
-// parkForApproval defers a gated interaction. Called from handleInteract's
-// default arm (assistant / runtime) when ar.Agent.RequiresApproval is set,
-// after resolveAccess passes and before any invocation.
+// parkForApproval defers a gated interaction and answers 202. Called from
+// handleInteract's default arm after the access checks and before any run.
 func (s *server) parkForApproval(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -47,47 +47,12 @@ func (s *server) parkForApproval(
 	callerID string,
 	req apitypes.InteractRequest,
 ) {
-	pendingID := uuid.New().String()
-	occurredAt := time.Now().UTC().Format(time.RFC3339Nano)
-
-	reqPayload := req.Payload
-	if len(reqPayload) == 0 {
-		reqPayload = json.RawMessage(`{}`)
-	}
-	snapshot, err := json.Marshal(ar.Agent)
+	pendingID, resultBody, err := s.park(ctx, collectiveID, ar.Agent, callerID, req)
 	if err != nil {
-		s.logger.Error("agent snapshot marshal failed", "err", err)
-		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "snapshot failed"})
-		return
-	}
-
-	// response_payload carries pending_id so the notifier (which routes off
-	// interactions.response_payload) can address the owner without a DB lookup.
-	resultBody, _ := json.Marshal(map[string]any{
-		"pending_id": pendingID,
-		"message":    "interaction pending the agent owner's approval",
-	})
-	payload := s.gateEvent(pendingID, collectiveID, callerID, ar.Agent, ar.Agent.OwnerPartner,
-		req.EngagementLevel, "pending_approval", reqPayload, resultBody, occurredAt)
-
-	ins := pending.InteractionInsert{
-		ID:              pendingID,
-		CollectiveID:    collectiveID,
-		AgentID:         ar.Agent.ID,
-		AgentName:       ar.Agent.Name,
-		CallerPartner:   callerID,
-		OwnerPartner:    ar.Agent.OwnerPartner,
-		EngagementLevel: req.EngagementLevel,
-		RequestPayload:  reqPayload,
-		AgentSnapshot:   snapshot,
-	}
-	if err := s.pending.Park(ctx, ins, payload); err != nil {
 		s.logger.Error("park for approval failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "park failed"})
 		return
 	}
-	s.logger.Info("interaction parked for approval", "pending_id", pendingID, "caller", callerID, "owner", ar.Agent.OwnerPartner, "agent", ar.Agent.Name)
-
 	// 202 Accepted — the agent has not run; the owner must approve first.
 	httpx.RespondJSON(w, http.StatusAccepted, apitypes.InteractResponse{
 		Status:          "pending_approval",
@@ -97,6 +62,47 @@ func (s *server) parkForApproval(
 		OwnerPartner:    ar.Agent.OwnerPartner,
 		Result:          resultBody,
 	})
+}
+
+// park puts a run in the agent owner's approval queue.
+func (s *server) park(ctx context.Context, collectiveID string, agent registryAgent, callerID string, req apitypes.InteractRequest) (string, json.RawMessage, error) {
+	pendingID := uuid.New().String()
+	occurredAt := time.Now().UTC().Format(time.RFC3339Nano)
+
+	reqPayload := req.Payload
+	if len(reqPayload) == 0 {
+		reqPayload = json.RawMessage(`{}`)
+	}
+	snapshot, err := json.Marshal(agent)
+	if err != nil {
+		return "", nil, fmt.Errorf("agent snapshot: %w", err)
+	}
+
+	// response_payload carries pending_id so the notifier (which routes off
+	// interactions.response_payload) can address the owner without a DB lookup.
+	resultBody, _ := json.Marshal(map[string]any{
+		"pending_id": pendingID,
+		"message":    "interaction pending the agent owner's approval",
+	})
+	payload := s.gateEvent(pendingID, collectiveID, callerID, agent, agent.OwnerPartner,
+		req.EngagementLevel, "pending_approval", reqPayload, resultBody, occurredAt)
+
+	ins := pending.InteractionInsert{
+		ID:              pendingID,
+		CollectiveID:    collectiveID,
+		AgentID:         agent.ID,
+		AgentName:       agent.Name,
+		CallerPartner:   callerID,
+		OwnerPartner:    agent.OwnerPartner,
+		EngagementLevel: req.EngagementLevel,
+		RequestPayload:  reqPayload,
+		AgentSnapshot:   snapshot,
+	}
+	if err := s.pending.Park(ctx, ins, payload); err != nil {
+		return "", nil, err
+	}
+	s.logger.Info("interaction parked for approval", "pending_id", pendingID, "caller", callerID, "owner", agent.OwnerPartner, "agent", agent.Name)
+	return pendingID, resultBody, nil
 }
 
 // handleApproveInteraction — owner approves a pending interaction; the gateway
@@ -258,41 +264,16 @@ func (s *server) stopPending(ctx context.Context, w http.ResponseWriter, rec pen
 	})
 }
 
-// invokeForApproval runs the resolved agent down the same fork handleInteract
-// would have taken (Partner-runtime vs local), returning the result payload,
-// the interaction status, and the assistant safeguards envelope (if any).
+// invokeForApproval runs an approved interaction the same way an ungated one
+// runs, returning the result payload, the interaction status, the assistant
+// safeguards envelope (if any) and the usage to meter.
 func (s *server) invokeForApproval(ctx context.Context, collectiveID, collectiveSlug string, rec pending.Record, agent registryAgent, resultOutboxID string) (json.RawMessage, string, *apitypes.Safeguards, *LLMResponse) {
-	ireq := apitypes.InteractRequest{AgentID: agent.ID, EngagementLevel: rec.EngagementLevel, Payload: rec.RequestPayload}
-
-	var result json.RawMessage
-	var status string
-	var llmResp *LLMResponse
-	if agent.RuntimeURL != "" {
-		inv := buildInvokeRequest(collectiveID, collectiveSlug, rec.CallerPartner, "", resultOutboxID, agent, ireq)
-		ir, st, err := s.runtime.Invoke(ctx, agent.RuntimeURL, inv, 0)
-		if err != nil {
-			s.logger.Warn("partner runtime invoke non-ok (approve)", "agent", agent.Name, "status", st, "err", err)
-		}
-		status = st
-		if status == "ok" {
-			result = runtimeResponsePayload(ir, agent.ResponseField)
-		} else {
-			result, _ = json.Marshal(map[string]any{"error": "partner runtime unavailable", "runtime_status": status})
-		}
-	} else {
-		resolved := s.resolveLLM(ctx, agent, collectiveID, rec.CallerPartner, "")
-		skillsContext := s.composeSkillsContext(ctx, agent.ID, collectiveSlug)
-		result, status, llmResp = invokeAgent(ctx, s.llm, s.logger, agent, rec.RequestPayload, resolved, skillsContext)
-		// The result goes to the caller, so it is worded for them.
-		result, _ = s.explainSetupGap(ctx, agent, collectiveID, collectiveSlug, rec.CallerPartner, resolved, result, status)
-	}
-
-	var safeguards *apitypes.Safeguards
-	if rec.EngagementLevel == "assistant" && status == "ok" {
-		sg := applySafeguards(agent)
-		safeguards = &sg
-	}
-	return result, status, safeguards, llmResp
+	run := s.runAgent(ctx, agentRun{
+		CollectiveID: collectiveID, CollectiveSlug: collectiveSlug, CallerID: rec.CallerPartner, RunID: resultOutboxID,
+		Agent: agent,
+		Req:   apitypes.InteractRequest{AgentID: agent.ID, EngagementLevel: rec.EngagementLevel, Payload: rec.RequestPayload},
+	})
+	return run.Result, run.Status, run.Safeguards, run.Usage
 }
 
 // handleListPendingInteractions lists interactions awaiting the caller's approval (as agent owner).

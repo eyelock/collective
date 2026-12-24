@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/eyelock/collective/services/gateway/internal/apitypes"
+	"github.com/eyelock/collective/services/gateway/internal/authctx"
 	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/inbound"
 	"github.com/eyelock/collective/services/gateway/internal/outboxemit"
@@ -32,7 +34,8 @@ func (a forumsRegistryAdapter) ResolveAccess(ctx context.Context, collectiveSlug
 	if err != nil {
 		return forums.Agent{}, false, err
 	}
-	return registryAgentToForums(ar.Agent), ar.Access.Allowed, nil
+	// A mention asks for a reply, so it takes the level rule of a run.
+	return registryAgentToForums(ar.Agent), ar.Access.Allowed && levelAllows(ar.Access.Level, "assistant"), nil
 }
 
 func registryAgentToForums(a registryAgent) forums.Agent {
@@ -46,14 +49,16 @@ func registryAgentToForums(a registryAgent) forums.Agent {
 		SystemPrompt:    a.SystemPrompt,
 		PreferredVendor: a.PreferredVendor,
 		PreferredModel:  a.PreferredModel,
+		RuntimeURL:      a.RuntimeURL,
+
+		RequiresApproval: a.RequiresApproval,
 	}
 }
 
 // ---- AgentInvoker ---------------------------------------------------------
 
-// forumsAgentInvoker adapts package main's resolveLLM + invokeAgent dispatch
-// pipeline (llm_resolve.go/agent_invoke.go) to forums.AgentInvoker — forums
-// doesn't care how the vendor/key/skills-context resolve, only the raw
+// forumsAgentInvoker runs a mentioned agent under the same approval and runtime
+// rules as POST /v1/interactions — forums doesn't care how, only the raw
 // result/status/usage a forum-mention reply needs.
 type forumsAgentInvoker struct {
 	srv *server
@@ -61,19 +66,32 @@ type forumsAgentInvoker struct {
 
 func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, collectiveID, callerID string, payload json.RawMessage, skillsContext string) (json.RawMessage, string, *outboxemit.Usage) {
 	ra := registryAgent{
-		ID:              agent.ID,
-		Name:            agent.Name,
-		OwnerUsername:   agent.OwnerUsername,
-		OwnerPartner:    agent.OwnerPartner,
-		OwnerScope:      agent.OwnerScope,
-		ResponseField:   agent.ResponseField,
-		SystemPrompt:    agent.SystemPrompt,
-		PreferredVendor: agent.PreferredVendor,
-		PreferredModel:  agent.PreferredModel,
+		ID:               agent.ID,
+		Name:             agent.Name,
+		OwnerUsername:    agent.OwnerUsername,
+		OwnerPartner:     agent.OwnerPartner,
+		OwnerScope:       agent.OwnerScope,
+		ResponseField:    agent.ResponseField,
+		SystemPrompt:     agent.SystemPrompt,
+		PreferredVendor:  agent.PreferredVendor,
+		PreferredModel:   agent.PreferredModel,
+		RuntimeURL:       agent.RuntimeURL,
+		RequiresApproval: agent.RequiresApproval,
 	}
-	resolved := a.srv.resolveLLM(ctx, ra, collectiveID, callerID, "")
-	result, status, resp := invokeAgent(ctx, a.srv.llm, a.srv.logger, ra, payload, resolved, skillsContext)
-	return result, status, emitUsage(resp)
+	req := apitypes.InteractRequest{AgentID: ra.ID, EngagementLevel: "assistant", Payload: payload}
+	if needsOwnerApproval(ra) {
+		// Queued for the owner; forums posts no reply for a non-ok status.
+		if _, _, err := a.srv.park(ctx, collectiveID, ra, callerID, req); err != nil {
+			a.srv.logger.Error("park for approval failed", "err", err, "agent", ra.Name)
+			return nil, "error", nil
+		}
+		return nil, "pending_approval", nil
+	}
+	run := a.srv.runAgent(ctx, agentRun{
+		CollectiveID: collectiveID, CollectiveSlug: authctx.CollectiveSlug(ctx), CallerID: callerID,
+		Agent: ra, Req: req, SkillsContext: &skillsContext,
+	})
+	return run.Result, run.Status, emitUsage(run.Usage)
 }
 
 // ---- SkillContextComposer -------------------------------------------------

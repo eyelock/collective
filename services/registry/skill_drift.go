@@ -293,6 +293,10 @@ func (s *server) handleCheckSkillUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if !s.requireSkillInWorkspace(w, r, skillID, wsID) {
+		return
+	}
+
 	imp, ok, err := s.plugins.GetExternalImport(r.Context(), skillID)
 	if err != nil {
 		s.logger.Error("check-update: load provenance failed", "err", err)

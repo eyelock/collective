@@ -30,7 +30,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -108,6 +111,17 @@ func (s *server) handleCheckConfirmation(w http.ResponseWriter, r *http.Request)
 	if req.EngagementLevel == "" {
 		req.EngagementLevel = "assistant"
 	}
+	// A confirmed hand-off is answered synchronously: assistant is the only
+	// level the Concierge gates (ADR-0168).
+	req.EngagementLevel = strings.ToLower(req.EngagementLevel)
+	if req.EngagementLevel != "assistant" {
+		httpx.RespondJSON(w, http.StatusBadRequest, ConfirmationDecisionResponse{Status: "denied", Reason: "invalid engagement_level"})
+		return
+	}
+	if !validConversationID(req.ConversationID) {
+		httpx.RespondJSON(w, http.StatusBadRequest, ConfirmationDecisionResponse{Status: "denied", Reason: "invalid conversation_id"})
+		return
+	}
 
 	ctx := r.Context()
 	ar, err := s.registry.ResolveAccess(ctx, collectiveSlug, req.AgentID, callerID)
@@ -116,7 +130,7 @@ func (s *server) handleCheckConfirmation(w http.ResponseWriter, r *http.Request)
 		httpx.RespondJSON(w, http.StatusBadGateway, ConfirmationDecisionResponse{Status: "error", Reason: "registry unreachable"})
 		return
 	}
-	if !ar.Access.Allowed {
+	if !ar.Access.Allowed || !levelAllows(ar.Access.Level, req.EngagementLevel) {
 		// Not this gate's concern — let the real /v1/interactions call 403 as
 		// normal; no pending row, no card, nothing to confirm.
 		httpx.RespondJSON(w, http.StatusOK, ConfirmationCheckResponse{NeedsConfirmation: false})
@@ -190,6 +204,13 @@ func (s *server) handleCheckConfirmation(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// maxConversationIDLen bounds the caller-supplied ADR-0078 grouping key.
+const maxConversationIDLen = 128
+
+func validConversationID(id string) bool {
+	return len(id) <= maxConversationIDLen && strings.IndexFunc(id, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
 // agentTeaser builds the one-line capability blurb the confirm card shows.
 // Deliberately just the agent's own published description, not a live probe
 // result — ADR-0168 open question 3 leans toward this simplicity; a stale
@@ -202,8 +223,9 @@ func agentTeaser(agent registryAgent) string {
 	return agent.Description
 }
 
-// handleConfirmHandoff — the requester confirms; the gateway invokes the
-// agent synchronously with the stored payload and returns the real result.
+// handleConfirmHandoff — the requester confirms; the gateway runs the agent
+// with the stored payload, under the same access, approval and runtime rules as
+// POST /v1/interactions, and returns the real result.
 //
 //	@Summary      Confirm a discovery hand-off (ADR-0168)
 //	@Tags         concierge
@@ -211,6 +233,7 @@ func agentTeaser(agent registryAgent) string {
 //	@Security     BearerAuth
 //	@Param        id   path      string  true  "Pending confirmation UUID"
 //	@Success      200  {object}  ConfirmationDecisionResponse
+//	@Failure      403  {object}  ConfirmationDecisionResponse  "access denied"
 //	@Failure      404  {object}  ConfirmationDecisionResponse
 //	@Failure      409  {object}  ConfirmationDecisionResponse  "no longer pending or expired"
 //	@Router       /v1/concierge/confirmations/{id}/confirm [post]
@@ -305,6 +328,30 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 		return
 	}
 
+	// Access is checked again now: a grant may have changed since the proposal.
+	ar, err := s.registry.ResolveAccess(ctx, collectiveSlug, rec.AgentID, rec.RequesterPartner)
+	if errors.Is(err, errAgentNotFound) {
+		httpx.RespondJSON(w, http.StatusNotFound, ConfirmationDecisionResponse{Status: "denied", Reason: "agent not found"})
+		return
+	}
+	if err != nil {
+		s.logger.Error("confirm: registry resolve failed", "err", err)
+		httpx.RespondJSON(w, http.StatusBadGateway, ConfirmationDecisionResponse{Status: "error", Reason: "registry unreachable"})
+		return
+	}
+	if !ar.Access.Allowed {
+		httpx.RespondJSON(w, http.StatusForbidden, ConfirmationDecisionResponse{Status: "denied", Reason: ar.Access.Reason})
+		return
+	}
+	if !levelAllows(ar.Access.Level, rec.EngagementLevel) {
+		httpx.RespondJSON(w, http.StatusForbidden, ConfirmationDecisionResponse{Status: "denied", Reason: reasonBoundedOnly})
+		return
+	}
+	// The snapshot pins what was proposed; who owns the agent, whether it waits
+	// for them and where it runs are as they stand now.
+	agent.OwnerScope, agent.OwnerPartner = ar.Agent.OwnerScope, ar.Agent.OwnerPartner
+	agent.RequiresApproval, agent.RuntimeURL = ar.Agent.RequiresApproval, ar.Agent.RuntimeURL
+
 	affected, err := s.confirmations.Confirm(ctx, collectiveID, rec.ID, rec.RequesterPartner)
 	if err != nil {
 		s.logger.Error("confirm transition failed", "err", err)
@@ -316,18 +363,29 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 		return
 	}
 
-	skillsContext := s.composeSkillsContext(ctx, agent.ID, collectiveSlug)
-	resolved := s.resolveLLM(ctx, agent, collectiveID, rec.RequesterPartner, "")
-	result, invocationStatus, llmResp := invokeAgent(ctx, s.llm, s.logger, agent, rec.RequestPayload, resolved, skillsContext)
-	result, reason := s.explainSetupGap(ctx, agent, collectiveID, collectiveSlug, rec.RequesterPartner, resolved, result, invocationStatus)
-
-	var safeguards *apitypes.Safeguards
-	if invocationStatus == "ok" {
-		sg := applySafeguards(agent)
-		safeguards = &sg
-	}
-
 	req := apitypes.InteractRequest{AgentID: agent.ID, EngagementLevel: rec.EngagementLevel, Payload: rec.RequestPayload}
+	if needsOwnerApproval(agent) {
+		if _, _, err := s.park(ctx, collectiveID, agent, rec.RequesterPartner, req); err != nil {
+			s.logger.Error("park for approval failed", "err", err)
+			httpx.RespondJSON(w, http.StatusInternalServerError, ConfirmationDecisionResponse{Status: "error", Reason: "park failed"})
+			return
+		}
+		// No result: there is no reply until the owner approves.
+		httpx.RespondJSON(w, http.StatusOK, ConfirmationDecisionResponse{
+			Status:        "pending_approval",
+			Reason:        "waiting for the agent owner's approval",
+			AgentName:     agent.Name,
+			OwnerUsername: agent.OwnerUsername,
+		})
+		return
+	}
+	run := s.runAgent(ctx, agentRun{
+		CollectiveID: collectiveID, CollectiveSlug: collectiveSlug, CallerID: rec.RequesterPartner,
+		Agent: agent, Req: req,
+	})
+	result, invocationStatus, reason := run.Result, run.Status, run.Reason
+	safeguards, llmResp := run.Safeguards, run.Usage
+
 	// emitOutbox also records the model usage (one llm.usage event per call).
 	_, err = s.emitOutbox(ctx, collectiveID, "interaction.executed", agent, rec.RequesterPartner, req, result, invocationStatus, safeguards, llmResp)
 	if err != nil {
