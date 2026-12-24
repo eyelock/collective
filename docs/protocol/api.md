@@ -91,6 +91,8 @@ A `bounded` grant allows `probe` only; any other level answers **403**. An agent
 }
 ```
 
+For an agent the collective owns, `source_attribution.owner_partner` and `owner_username` are empty, `source_attribution.owner_scope` is `"collective"` (the field is omitted otherwise) and `escalation_path.method` is `"none"`.
+
 The `safeguards` block is **only** populated when `engagement_level=assistant` and `status=ok`. It is platform-attached at the gateway — no agent can disable or override it (PRD FR35/36/37, "Safety is a Gateway Behaviour").
 
 **Level-specific response fields** (peers of `result`):

@@ -335,7 +335,7 @@
         <dt>Guidance disclaimer</dt>
         <dd>{{index .Safeguards "guidance_disclaimer"}}</dd>
         <dt>Source attribution</dt>
-        <dd>{{with index .Safeguards "source_attribution"}}<code>{{index . "agent"}}</code>, operated by <strong>{{index . "owner_username"}}</strong>{{end}}</dd>
+        <dd>{{with index .Safeguards "source_attribution"}}<code>{{index . "agent"}}</code>, {{if index . "owner_scope"}}run by <strong>the collective</strong>{{else}}operated by <strong>{{index . "owner_username"}}</strong>{{end}}{{end}}</dd>
         <dt>Escalation path</dt>
         <dd>{{with index .Safeguards "escalation_path"}}{{index . "description"}}{{end}}</dd>
       </dl>

@@ -43,8 +43,9 @@ func (r *messageRows) Scan(dest ...any) error {
 func TestScanMessagesAddsSafeguardsToAgentReplies(t *testing.T) {
 	now := time.Now()
 	msgs, err := scanMessages(&messageRows{rows: [][]any{
-		{"m1", vCaller, "sam", "", "", "", "@bot help", 0, now, false, "", "", ""},
-		{"m2", "", "", "agent-1", "bot", "", "here you go", 1, now, false, "", "owner-id", "kai"},
+		{"m1", vCaller, "sam", "", "", "", "@bot help", 0, now, false, "", "", "", ""},
+		{"m2", "", "", "agent-1", "bot", "", "here you go", 1, now, false, "", "owner-id", "kai", "partner"},
+		{"m3", "", "", "agent-2", "joker", "", "a joke", 1, now, false, "", "", "", "collective"},
 	}})
 	if err != nil {
 		t.Fatalf("scanMessages: %v", err)
@@ -64,6 +65,11 @@ func TestScanMessagesAddsSafeguardsToAgentReplies(t *testing.T) {
 	}
 	if sg.SourceAttribution.Agent != "bot" || sg.SourceAttribution.OwnerPartner != "owner-id" || sg.SourceAttribution.OwnerUsername != "kai" {
 		t.Errorf("source_attribution = %+v", sg.SourceAttribution)
+	}
+	own := msgs[2].Safeguards
+	if own == nil || own.SourceAttribution.OwnerScope != "collective" ||
+		own.AIDeclaration != "This response is from an AI agent run by the collective, not by a person." {
+		t.Errorf("collective-owned agent's reply safeguards = %+v", own)
 	}
 }
 
@@ -90,6 +96,21 @@ func TestForumAgentReplyRecordsSafeguards(t *testing.T) {
 	}
 	if sg.SourceAttribution.Agent != "bot" || sg.SourceAttribution.OwnerUsername != "kai" {
 		t.Errorf("source_attribution = %+v", sg.SourceAttribution)
+	}
+}
+
+func TestForumCollectiveAgentReplyRecordsSafeguards(t *testing.T) {
+	ob := &safeguardsOutbox{}
+	d := depsFor(&fakeStore{agents: []ForumAgentMember{{AgentID: "agent-1", AgentName: "bot", TriggerMode: "mention"}}})
+	d.Registry = fakeAccessResolver{agent: Agent{ID: "agent-1", Name: "bot", OwnerScope: "collective", ResponseField: "answer"}, allowed: true}
+	d.LLM = &fakeAgentInvoker{result: json.RawMessage(`{"answer":"here you go"}`), status: "ok"}
+	d.Outbox = ob
+
+	d.reactToMessage(context.Background(), "c", "slug", vUUID, vUUID, vCaller, "@bot help", 0, true)
+
+	sg, ok := ob.got.(apitypes.Safeguards)
+	if !ok || sg.SourceAttribution.OwnerScope != "collective" {
+		t.Errorf("audit event safeguards = %#v, want the collective's", ob.got)
 	}
 }
 

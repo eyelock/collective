@@ -38,7 +38,7 @@ assert_eq "True" "$HAS_SAFEGUARDS"
 
 step "T9.3" "  …ai_declaration is non-empty and mentions 'AI'"
 DECL=$(jpath "$RESP" "['safeguards']['ai_declaration']")
-echo "$DECL" | grep -qi "AI" && pass || fail "got: $DECL"
+echo "$DECL" | grep -qi "AI" && grep -q "operated by kai, not from kai directly" <<<"$DECL" && pass || fail "got: $DECL"
 
 step "T9.4" "  …guidance_disclaimer is non-empty and mentions 'professional advice'"
 DISC=$(jpath "$RESP" "['safeguards']['guidance_disclaimer']")
@@ -53,6 +53,23 @@ step "T9.6" "  …escalation_path.method is 'consultancy' and points at the same
 METHOD=$(jpath "$RESP" "['safeguards']['escalation_path']['method']")
 ESC_AGENT=$(jpath "$RESP" "['safeguards']['escalation_path']['agent_id']")
 [ "$METHOD" = "consultancy" ] && [ "$ESC_AGENT" = "$JOKE_ID" ] && pass || fail "method='$METHOD' agent_id='$ESC_AGENT'"
+
+# The fixed-UUID template is owned by the collective: there is no owner name,
+# and no sentence may be left with a blank where one would go.
+step "T9.15" "A collective-owned agent's answer says the collective runs it"
+COLLECTIVE_JOKE_ID="10000000-0000-0000-0000-000000000001"
+RESP=$(curl -s -X POST "$CONCIERGE_URL/v1/concierge/broker" \
+  -H "Authorization: Bearer $SAM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"agent_id\":\"$COLLECTIVE_JOKE_ID\"}")
+DECL=$(jpath "$RESP" "['safeguards']['ai_declaration']")
+assert_eq "This response is from an AI agent run by the collective, not by a person." "$DECL"
+
+step "T9.16" "  …source_attribution says the collective owns it"
+assert_eq "collective" "$(jpath "$RESP" "['safeguards']['source_attribution']['owner_scope']")"
+
+step "T9.17" "  …no engagement is offered"
+assert_eq "none" "$(jpath "$RESP" "['safeguards']['escalation_path']['method']")"
 
 # ---------------------------------------------------------------------------
 # 9B — Other engagement levels are NOT wrapped
