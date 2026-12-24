@@ -129,7 +129,7 @@ func (d *Deps) ResolveScopeAuthors(ctx context.Context, collectiveID string, ada
 			if addr == "" {
 				continue
 			}
-			refs = append(refs, inbound.ExternalAuthorRef{Adapter: ad, Address: addr})
+			refs = append(refs, inbound.ExternalAuthorRef{Adapter: inbound.IdentityAdapter(ad), Address: addr})
 		}
 	}
 	hits, err := d.InboundResolver.ResolveExternalAuthors(ctx, collectiveID, refs)
@@ -158,7 +158,7 @@ func (d *Deps) ResolveExternalStarters(ctx context.Context, collectiveID string,
 	refs := []inbound.ExternalAuthorRef{}
 	for _, row := range ds {
 		if row.StartedByExternal != "" && row.StartedByExternalAdapter != "" {
-			refs = append(refs, inbound.ExternalAuthorRef{Adapter: row.StartedByExternalAdapter, Address: row.StartedByExternal})
+			refs = append(refs, inbound.ExternalAuthorRef{Adapter: inbound.IdentityAdapter(row.StartedByExternalAdapter), Address: row.StartedByExternal})
 		}
 	}
 	if len(refs) == 0 {
@@ -174,7 +174,7 @@ func (d *Deps) ResolveExternalStarters(ctx context.Context, collectiveID string,
 		if row.StartedByExternal == "" {
 			continue
 		}
-		ref := inbound.ExternalAuthorRef{Adapter: row.StartedByExternalAdapter, Address: row.StartedByExternal}
+		ref := inbound.ExternalAuthorRef{Adapter: inbound.IdentityAdapter(row.StartedByExternalAdapter), Address: row.StartedByExternal}
 		if ra, ok := hits[ref]; ok && row.ExternalOrigin.MayMap(ra.PartnerID) {
 			row.StartedBy = ra.PartnerID
 			row.StartedByUsername = ra.Username

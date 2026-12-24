@@ -44,6 +44,17 @@ type PgxResolver struct {
 	Pool *pgxpool.Pool
 }
 
+// IdentityAdapter is the identity_links adapter for a binding or delivery
+// adapter. Members link a handle under the integration's kind, so both GitHub
+// adapters share "github".
+func IdentityAdapter(adapter string) string {
+	switch adapter {
+	case "github-issues", "github-discussions":
+		return "github"
+	}
+	return adapter
+}
+
 // ResolvePartnerByChannel looks up an enrolled inbound identity link (ADR-0122).
 // Returns "" (no error) when no mapping exists — callers treat that as
 // author_status='unmapped'. (channelType is the adapter slug.)

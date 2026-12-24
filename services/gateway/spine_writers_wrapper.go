@@ -70,8 +70,8 @@ func (w *discussionSpineWriter) MarkStubDeleted(ctx context.Context, ref contrac
 	return w.inner().MarkStubDeleted(ctx, ref, deletedAt, deletedBy)
 }
 
-func (w *discussionSpineWriter) ArchiveSpineThread(ctx context.Context, spineID string, archivedAt time.Time, archivedBy contract.PartnerRef) error {
-	return w.inner().ArchiveSpineThread(ctx, spineID, archivedAt, archivedBy)
+func (w *discussionSpineWriter) ArchiveSpineThread(ctx context.Context, threadRef string, archivedAt time.Time, archivedBy contract.PartnerRef) error {
+	return w.inner().ArchiveSpineThread(ctx, threadRef, archivedAt, archivedBy)
 }
 
 // taskSpineWriter implements domain/task.SpineWriter by delegating to

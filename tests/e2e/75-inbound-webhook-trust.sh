@@ -166,8 +166,8 @@ assert_eq "|" "$(jpython "$RESP" "d.get('started_by_username','')+'|'+d['message
 step "T75.12" "Through a collective-owned integration, a handle linked afterwards still resolves"
 psql_exec -c "UPDATE task_bindings SET partner_integration_id='$COLL_PI' WHERE ticket_id='$T_NONE';" >/dev/null
 gh_deliver "$COLL_SECRET" issue_comment "$(comment_event created 3 7507 "$LATE_LOGIN" late-linked)" >/dev/null
-# The read derives a ticket's adapter from its binding (github-issues).
-link "$SAM_TOKEN" sam github-issues "$LATE_LOGIN"
+# GitHub handles are linked under github, whichever GitHub adapter the binding names.
+link "$SAM_TOKEN" sam github "$LATE_LOGIN"
 assert_eq "sam" "$(author_of "$T_NONE" late-linked)"
 
 # Cleanup

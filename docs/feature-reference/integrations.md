@@ -310,7 +310,7 @@ Events: jira:issue_created, jira:issue_updated, jira:issue_deleted,
         comment_created, comment_updated, comment_deleted
 ```
 
-The gateway tries the inbound secret of every registered instance in the collective, and a delivery acts as the instance that verified it (ADR-0093); when a personal and a collective-owned instance both verify, the collective-owned one is used. A delivery no secret verifies is refused with 401, including JIRA when no secret is set. The list projection's `inbound_ready` flag tells you whether an instance carries its inbound secret yet.
+The gateway tries the inbound secret of every registered instance in the collective, and a delivery acts as the instance that verified it (ADR-0093); when a personal and a collective-owned instance both verify, the collective-owned one is used. When several personal instances verify and no collective-owned one does (they share a secret), each receives the delivery and reaches its own bindings. A delivery no secret verifies is refused with 401, including JIRA when no secret is set. The list projection's `inbound_ready` flag tells you whether an instance carries its inbound secret yet.
 
 | Verified by | Bindings it reaches | Handles it maps to members |
 |---|---|---|
