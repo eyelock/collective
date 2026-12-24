@@ -305,49 +305,6 @@
 // The workspace description textarea[data-rich] is upgraded to a markdown
 // editor by the global initializer in base.html; it refreshes itself when the
 // Details tab becomes visible, so no per-template EasyMDE init is needed here.
-
-// Live-fill the Slack manifest's app name from the Display name field, so the
-// pasted manifest matches the integration the partner is naming. Quotes are
-// stripped to keep the YAML (name: "...") valid; empty falls back to Collective.
-(function () {
-  var input = document.querySelector('form[action="/workspace/integrations"] input[name="display_name"]');
-  var nameSpan = document.getElementById('slack-manifest-name');
-  if (!input || !nameSpan) return;
-  function sync() {
-    var v = (input.value || '').replace(/"/g, '').trim();
-    nameSpan.textContent = v || 'Collective';
-  }
-  input.addEventListener('input', sync);
-  sync();
-})();
-
-// Copy the Slack manifest to the clipboard (textContent captures the live app name).
-(function () {
-  var btn = document.getElementById('copy-manifest-btn');
-  var pre = document.getElementById('slack-manifest');
-  if (!btn || !pre) return;
-  function flash() {
-    var prev = btn.textContent;
-    btn.textContent = 'Copied!';
-    setTimeout(function () { btn.textContent = prev; }, 1500);
-  }
-  function selectPre() {
-    var range = document.createRange();
-    range.selectNodeContents(pre);
-    var sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-  }
-  btn.addEventListener('click', function () {
-    var text = pre.textContent;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(flash, selectPre);
-    } else {
-      selectPre();
-      try { document.execCommand('copy'); flash(); } catch (e) { /* manual copy */ }
-    }
-  });
-})();
 </script>
 {{end}}
 {{define "settings.html"}}{{template "base" .}}{{end}}

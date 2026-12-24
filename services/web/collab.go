@@ -374,7 +374,12 @@ func bookingCollab(b map[string]any, myPartner string, handles map[string]string
 	if iAmBookee {
 		with = handles[bookerID]
 	}
+	asker := firstNonEmpty(handles[bookerID], "a member")
+	if bookerID == myPartner {
+		asker = "you"
+	}
 	return Collab{
+		Asker:   asker,
 		ID:      "booking:" + str(b["booking_id"]),
 		Kind:    "booking",
 		Title:   truncateTitle(firstNonEmpty(str(b["purpose"]), "Booking hold"), 80),

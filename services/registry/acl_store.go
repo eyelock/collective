@@ -191,16 +191,25 @@ func (s pgxACLStore) ListCollectivePartners(ctx context.Context, collectiveID st
 	return out, rows.Err()
 }
 
+// associateTierSQL is true for the partner idExpr names when they stand below
+// Partner: a live associate edge, or a past one with no approved nomination.
+// It is the same rule as the member list's (memberVisibilityCTE), so promotion
+// reads the same on every surface.
+func associateTierSQL(idExpr string) string {
+	return `EXISTS (
+		SELECT 1 FROM network_membership nm
+		WHERE nm.collective_id = $1 AND nm.member_partner_id = ` + idExpr + ` AND nm.tier = 'associate'
+		  AND (nm.status = 'active' OR NOT EXISTS (
+		        SELECT 1 FROM nominations n
+		        WHERE n.collective_id = $1 AND n.associate_partner_id = ` + idExpr + ` AND n.status = 'approved'))
+	)`
+}
+
 // IsAssociateTier reports whether a partner's membership is associate-tier
 // (ADR-0077) — collective-scoped privileged roles are Partner-only.
 func (s pgxACLStore) IsAssociateTier(ctx context.Context, collectiveID, partnerID string) (bool, error) {
 	var is bool
-	err := s.pool.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM network_membership
-			WHERE collective_id = $1 AND member_partner_id = $2 AND tier = 'associate'
-		)
-	`, collectiveID, partnerID).Scan(&is)
+	err := s.pool.QueryRow(ctx, `SELECT `+associateTierSQL("$2::uuid"), collectiveID, partnerID).Scan(&is)
 	return is, err
 }
 
@@ -215,10 +224,7 @@ func (s pgxACLStore) ListCollectiveMembers(ctx context.Context, collectiveID str
 		         array_agg(DISTINCT r.name ORDER BY r.name) FILTER (WHERE r.name IS NOT NULL),
 		         '{}'
 		       ) AS role_names,
-		       EXISTS (
-		         SELECT 1 FROM network_membership nm
-		         WHERE nm.collective_id = $1 AND nm.member_partner_id = p.id AND nm.tier = 'associate'
-		       ) AS is_associate,
+		       `+associateTierSQL("p.id")+` AS is_associate,
 		       p.deactivated_at
 		FROM partners p
 		LEFT JOIN role_assignments ra

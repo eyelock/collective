@@ -80,7 +80,13 @@
       </div>
       <div class="field">
         <label class="label" for="window-timezone">Timezone</label>
-        <input class="input" type="text" id="window-timezone" name="timezone" list="iana-timezones" required placeholder="Europe/London">
+        <input class="input" type="text" id="window-timezone" name="timezone" list="iana-timezones" required placeholder="Europe/London" value="{{if $windows}}{{index (index $windows 0) "timezone"}}{{end}}">
+        <script>
+          (function () {
+            var el = document.getElementById('window-timezone');
+            if (!el.value) el.value = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+          })();
+        </script>
         <datalist id="iana-timezones">
           {{range .IANAZones}}<option value="{{.}}">{{end}}
         </datalist>

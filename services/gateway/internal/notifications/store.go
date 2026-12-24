@@ -69,6 +69,8 @@ type PgxStore struct {
 //     LATERAL joins pull the latest child row's author. discussion_messages'
 //     author is XOR'd between a partner and an agent (ADR-0051), so actor_name
 //     resolves through whichever of partners/agents actually matches.
+//   - a booking has no topic: its title is the first line of its purpose, and
+//     its actor is the other party to it (the recipient is never the sender).
 //
 // Every join is gated on notification_type so only the relevant source table
 // contributes a non-NULL row; a type with no titled source (question_received,
@@ -77,7 +79,7 @@ const listNotificationsSQL = `
 	SELECT
 		n.id::text, n.recipient_id::text, n.notification_type, n.subject_id::text,
 		n.preview, n.created_at, n.seen_at,
-		COALESCE(rt.topic, ce.topic, d.topic),
+		COALESCE(rt.topic, ce.topic, d.topic, left(split_part(bk.purpose, E'\n', 1), 80)),
 		COALESCE(p.display_name, ag.name),
 		(ag.id IS NOT NULL)
 	FROM notifications n
@@ -90,6 +92,9 @@ const listNotificationsSQL = `
 	LEFT JOIN discussions d
 		ON n.notification_type IN ('discussion_message', 'discussion_mention')
 		AND d.id = n.subject_id
+	LEFT JOIN bookings bk
+		ON n.notification_type IN ('booking_hold', 'booking_confirmed', 'booking_declined', 'booking_cancelled', 'booking_escalated')
+		AND bk.id = n.subject_id AND bk.collective_id = n.collective_id
 	LEFT JOIN LATERAL (
 		SELECT author_partner FROM review_turns
 		WHERE thread_id = rt.id ORDER BY posted_at DESC LIMIT 1
@@ -113,6 +118,7 @@ const listNotificationsSQL = `
 		WHEN 'consultancy_turn' THEN clt.author_partner
 		WHEN 'discussion_message' THEN dlt.author_partner
 		WHEN 'discussion_mention' THEN dlt.author_partner
+		ELSE CASE WHEN n.recipient_id = bk.booker_partner_id THEN bk.bookee_partner_id ELSE bk.booker_partner_id END
 	END
 	LEFT JOIN agents ag ON ag.id = dlt.author_agent
 	WHERE n.collective_id = $1 AND n.recipient_kind = 'partner' AND n.recipient_id = $2`

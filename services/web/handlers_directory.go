@@ -185,18 +185,29 @@ func (s *server) directoryTierCounts(ctx context.Context, sess *session) (partne
 	return partner, associate, ""
 }
 
-// directoryAgentsTotal cheaply reads /v1/agents' X-Total-Count (a 1-row fetch)
-// for the Agents chip when the current filter isn't already fetching a real
-// agents page (which would carry the same header for free).
+// directoryAgentsTotal counts the agents the Directory lists, for the Agents
+// chip. The registry's X-Total-Count also counts templates and hidden copies,
+// which have no row here, so every page is read and filtered.
 func (s *server) directoryAgentsTotal(ctx context.Context, sess *session) (int, string) {
-	_, hdr, err := s.registryGetArray(ctx, sess, "/v1/agents?limit=1")
+	rows, err := s.registryListAll(ctx, sess, "/v1/agents")
 	if err != nil {
 		return 0, "Couldn't load agents right now — the agent list may be incomplete."
 	}
-	if total := svcclient.TotalCount(hdr); total >= 0 {
-		return total, ""
+	n := 0
+	for _, a := range rows {
+		if listedInDirectory(a) {
+			n++
+		}
 	}
-	return 0, ""
+	return n, ""
+}
+
+// listedInDirectory reports whether an agent row has a Directory entry.
+// ADR-0095: templates are copy sources, not openable contexts (they render in
+// admin only); a partner-hidden copy drops from the directory.
+func listedInDirectory(a map[string]any) bool {
+	isTemplate, _ := a["is_template"].(bool)
+	return str(a["name"]) != "" && !isTemplate && str(a["hidden_at"]) == ""
 }
 
 // directoryMembersPage fetches ONE page of the visibility-scoped member list
@@ -272,18 +283,10 @@ func (s *server) directoryAgentsPage(r *http.Request, sess *session) ([]director
 	}
 	var out []directoryEntry
 	for _, a := range rows {
+		if !listedInDirectory(a) {
+			continue
+		}
 		name := str(a["name"])
-		if name == "" {
-			continue
-		}
-		// ADR-0095: templates are copy sources, not openable contexts (they
-		// render in admin only); a partner-hidden copy drops from the directory.
-		if isTemplate, _ := a["is_template"].(bool); isTemplate {
-			continue
-		}
-		if str(a["hidden_at"]) != "" {
-			continue
-		}
 		e := directoryEntry{
 			Handle:  name,
 			Display: name,

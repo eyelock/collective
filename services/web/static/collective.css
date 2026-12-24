@@ -1457,6 +1457,20 @@ mark.diff-add {
 .toast .toast-content :is(h2, p) {
   margin: 0;
 }
+/* Basecoat hides the disclosure triangle, so a closed section reads as a
+   heading with nothing under it. Put an arrow back. */
+.col-disclosure summary::before {
+  content: "▸\00a0";
+}
+.col-disclosure [open] summary::before {
+  content: "▾\00a0";
+}
+/* The vendored toast sets word-break: break-all, which splits ordinary words.
+   Break only a word too long for the line. */
+.toaster .toast .toast-content section p {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
 /* Live-validation findings list (Skills IDE S1). A compact bullet list inside an
    .alert — tighten the default list margins/padding so it reads as part of the
    alert body, not a stray page list. The findings panel itself just needs top

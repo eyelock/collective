@@ -141,7 +141,7 @@
                   <a href="/collab/conversation/{{$sid}}" role="button" class="btn-sm-outline">Open conversation →</a>
                 {{else if or (eq $type "question_received") (eq $type "question_answered")}}
                   <a href="/" role="button" class="btn-sm-outline">{{icon "eye"}} View on Home →</a>
-                {{else if or (eq $type "booking_hold") (eq $type "booking_confirmed") (eq $type "booking_declined") (eq $type "booking_cancelled")}}
+                {{else if or (eq $type "booking_hold") (eq $type "booking_confirmed") (eq $type "booking_declined") (eq $type "booking_cancelled") (eq $type "booking_escalated")}}
                   {{/* ADR-0162 — the schedule spine's hold/lifecycle notifications. */}}
                   <a href="/bookings/{{$sid}}" role="button" class="btn-sm-outline">Open booking →</a>
                 {{end}}

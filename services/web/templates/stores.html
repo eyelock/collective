@@ -89,7 +89,7 @@
         <input class="input" id="col-gh-repo-manual" type="text" name="repo" maxlength="200" placeholder="octocat/hello-world" disabled>
       </div>
       {{else}}
-      <p class="col-muted">You have no personal GitHub integration. Stores use your own GitHub credentials — add one in <a href="/workspace/settings?tab=integrations">Settings → Integrations</a>, then come back to reference a repo.</p>
+      <p class="col-muted">You have no personal GitHub integration. Stores use your own GitHub credentials — add one in <a href="/workspace/spines#credentials">Spines → Credentials</a>, then come back to reference a repo.</p>
       {{end}}
     </div>
     <div id="col-s3-fields" style="display:none">
@@ -110,7 +110,7 @@
       </div>
       <p class="col-muted">Your files are stored in <strong>your</strong> bucket — Collective brokers access, it never keeps a copy. The endpoint and keys come from the integration you pick above.</p>
       {{else}}
-      <p class="col-muted">You have no S3 integration yet. Add one in <a href="/workspace/settings?tab=integrations">Settings → Integrations</a> (endpoint URL, access key, secret key), then come back to connect a bucket.</p>
+      <p class="col-muted">You have no S3 integration yet. Add one in <a href="/workspace/spines#credentials">Spines → Credentials</a> (endpoint URL, access key, secret key), then come back to connect a bucket.</p>
       {{end}}
     </div>
     <button type="submit" class="btn">{{icon "plus"}} Create store</button>
