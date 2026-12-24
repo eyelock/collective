@@ -235,7 +235,10 @@ describe("runChatLoop", () => {
           experimental: { tasks: { callToolStream: ReturnType<typeof vi.fn> } };
         }
       ).experimental.tasks.callToolStream,
-    ).toHaveBeenCalledWith({ name: "discover", arguments: { q: "joke" } });
+    ).toHaveBeenCalledWith({
+      name: "discover",
+      arguments: { q: "joke", record_demand: false },
+    });
     // The result the provider was handed back carries the tool's id + content.
     const round = p.rounds()[0];
     expect(round.results[0].id).toBe("tu_1");
@@ -249,6 +252,41 @@ describe("runChatLoop", () => {
     ).toMatchObject([
       { name: "discover", input: { q: "joke" }, isError: false },
     ]);
+  });
+
+  it("keeps a chat search out of the unmatched-demand report, whatever the model asks", async () => {
+    const p = fakeProvider([
+      toolCompletion([
+        {
+          id: "tu_1",
+          name: "discover",
+          input: { q: "private words", record_demand: true },
+        },
+      ]),
+      textCompletion("Nothing is published for that."),
+    ]);
+    const client = makeMcpClient(
+      [{ name: "discover" }],
+      JSON.stringify({ results: [] }),
+    );
+    await runChatLoop(
+      [{ role: "user", content: "anyone for this?" }],
+      "tok",
+      fakeFactory(client),
+      p.provider,
+      "test-model",
+      makeLog(),
+    );
+    expect(
+      (
+        client as unknown as {
+          experimental: { tasks: { callToolStream: ReturnType<typeof vi.fn> } };
+        }
+      ).experimental.tasks.callToolStream,
+    ).toHaveBeenCalledWith({
+      name: "discover",
+      arguments: { q: "private words", record_demand: false },
+    });
   });
 
   it("multi-tool turn handles both tool calls before text", async () => {

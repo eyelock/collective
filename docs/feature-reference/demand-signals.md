@@ -38,6 +38,8 @@ Two flavours of no-match:
 - **`probe-all-declined`** — the strong signal. A `/v1/concierge/probe` slate where no candidate says `can_handle: true` (a denied probe counts as a decline).
 - **`discover-empty`** — the weak signal. A `/v1/concierge/discover` text search that matched zero agents. A keyword miss isn't always a true gap, so reports weight it lower.
 
+A search made from the Concierge chat that matches nothing is not recorded: the chat passes `record_demand=false`, because other members can read the report.
+
 ## Setup
 
 ```bash

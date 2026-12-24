@@ -157,44 +157,46 @@ async function emitDemandSignal(
   }
 }
 
-fastify.get<{ Querystring: { q?: string; owner?: string } }>(
-  "/v1/concierge/discover",
-  async (req, reply) => {
-    const q = (req.query.q ?? "").trim();
-    // ADR-0127: owner narrows discovery to one Partner's agents by username, so
-    // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
-    // registry ANDs it onto the visibility filter — it can only narrow.
-    const owner = (req.query.owner ?? "").trim();
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (owner) params.set("owner", owner);
-    const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
-      headers: { Authorization: `Bearer ${req.rawToken}` },
-    });
-    if (!upstream.ok) {
-      reply.code(502);
-      return {
-        status: "error",
-        reason: `registry returned ${upstream.status}`,
-      };
-    }
-    const body = await upstream.json();
-    // ADR-0139: registry /v1/agents now returns a bare JSON array.
-    const agentList: DiscoveredAgent[] = Array.isArray(body)
-      ? (body as DiscoveredAgent[])
-      : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ??
-        []);
+fastify.get<{
+  Querystring: { q?: string; owner?: string; record_demand?: string };
+}>("/v1/concierge/discover", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  // ADR-0127: owner narrows discovery to one Partner's agents by username, so
+  // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
+  // registry ANDs it onto the visibility filter — it can only narrow.
+  const owner = (req.query.owner ?? "").trim();
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (owner) params.set("owner", owner);
+  const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
+    headers: { Authorization: `Bearer ${req.rawToken}` },
+  });
+  if (!upstream.ok) {
+    reply.code(502);
+    return {
+      status: "error",
+      reason: `registry returned ${upstream.status}`,
+    };
+  }
+  const body = await upstream.json();
+  // ADR-0139: registry /v1/agents now returns a bare JSON array.
+  const agentList: DiscoveredAgent[] = Array.isArray(body)
+    ? (body as DiscoveredAgent[])
+    : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ?? []);
 
-    // ADR-0095: templates are copy sources, not browsable agents (they render
-    // in the admin console only), and a partner-hidden copy drops from every
-    // discovery surface. Both still resolve by id — this is visibility only.
-    const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
-    const gap = detectDiscoverGap(q, results.length);
-    if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
+  // ADR-0095: templates are copy sources, not browsable agents (they render
+  // in the admin console only), and a partner-hidden copy drops from every
+  // discovery surface. Both still resolve by id — this is visibility only.
+  const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
+  const gap = detectDiscoverGap(
+    q,
+    results.length,
+    req.query.record_demand !== "false",
+  );
+  if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
 
-    return { results, caller: req.partnerId };
-  },
-);
+  return { results, caller: req.partnerId };
+});
 
 // Collective-wide unmatched-demand report (FR24). ?since=YYYY-MM-DD and ?limit=N pass through.
 fastify.get<{ Querystring: { since?: string; limit?: string } }>(

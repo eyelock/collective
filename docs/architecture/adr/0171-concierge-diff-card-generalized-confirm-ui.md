@@ -22,6 +22,8 @@ list, because it delivers the request text to each agent it checks.
   collective's agents and an agent used earlier in the same conversation. This
   replaces ADR-0168's hand-off card and its exemptions in the chat loop.
 - The model can propose a change but cannot confirm or discard one.
+- A chat search that matches nothing is not recorded in the unmatched-demand
+  report, which other members can read.
 - Tool results, and earlier replies written by agents, reach the model inside
   `<untrusted-data-…>` tags whose name changes each turn, and the system prompt
   says their content is data rather than instructions.

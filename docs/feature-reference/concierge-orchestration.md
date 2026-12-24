@@ -148,5 +148,5 @@ A reply has the shape `{ "result": { "reply": "..." } }`, identical to the broke
 
 - The concierge owns no database connection (ADR-0034). Every tool call goes through an existing HTTP service endpoint.
 - RBAC and JWT forwarding happen in those endpoint handlers — the tool layer just passes the token through.
-- Demand-signal emission (`detect_probe_gap`, `detect_discover_gap`) still fires inside `POST /v1/concierge/probe` and `GET /v1/concierge/discover` — the tool loop triggers it automatically.
+- Demand-signal emission (`detect_probe_gap`, `detect_discover_gap`) still fires inside `POST /v1/concierge/probe` and `GET /v1/concierge/discover` — a chat search passes `record_demand=false`, so its misses are not recorded.
 - The seeded concierge agent (`…0004`) is kept for TermQ/CLI callers. The web front door no longer talks to it.

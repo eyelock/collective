@@ -728,7 +728,15 @@ export async function runChatLoop(
               isError: true,
             };
           }
-          return executeToolCall(mcpClient!, call, log);
+          // A chat search's words are the model's, so a miss is not recorded
+          // in the unmatched-demand report other members can read.
+          return executeToolCall(
+            mcpClient!,
+            call.name === "discover"
+              ? { ...call, input: { ...input, record_demand: false } }
+              : call,
+            log,
+          );
         }),
       );
 
