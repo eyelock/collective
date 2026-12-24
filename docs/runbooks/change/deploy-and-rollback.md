@@ -147,7 +147,7 @@ channel's `DESIRED_VERSION` at the prior tag; `autoupdate.sh` detects the versio
 workflow rather than reaching for AWS credentials directly:
 
 ```bash
-gh workflow run release.yml -f tag=v0.5.0          # sets DESIRED_VERSION=v0.5.0; the box pulls it
+gh workflow run release.yml --ref main -f tag=v0.5.0          # sets DESIRED_VERSION=v0.5.0; the box pulls it
 ```
 
 or set it directly with the release capability (no workflow, e.g. the role isn't wired up yet):

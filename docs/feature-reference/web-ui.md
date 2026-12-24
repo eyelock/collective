@@ -187,7 +187,7 @@ Below the C2 panels, three buttons:
 |---|---|---|
 | **Ask a question** | POSTs to `/v1/interactions` with `engagement_level=question`. Tutorial 7. | `question` |
 | **Start a review** | POSTs to `/v1/interactions` with `engagement_level=review` — opens a multi-turn thread. Tutorial 13. | `review` |
-| **Consider consultancy** | Captures intent. Currently a "coming soon" screen — full Partner-to-Partner consultancy is Phase 3. | (intent only) |
+| **Consider consultancy** | Records your interest only. The full consultancy lifecycle is in Tutorial 30. | (intent only) |
 
 ## 5. Your work queue
 
@@ -261,7 +261,7 @@ Workspace settings, Danger zone with transfer and delete.
 
 ![Workspace settings, Danger zone with transfer and delete](images/web-ui-settings-danger.png)
 
-`/workspaces/sam-ws/settings` — update the display name, transfer ownership ([ADR-0017](../architecture/adr/0017-one-workspace-per-partner-per-collective.md): one workspace per Partner per collective), delete (rejected if any agents exist).
+`/workspaces/sam-ws/settings` — update the display name, transfer ownership ([ADR-0017](../architecture/adr/0017-one-workspace-per-partner-per-collective.md): one workspace per Partner per collective), delete (fails while the workspace still has agents).
 
 `/me#activity` — your activity (`/activity` redirects here).
 

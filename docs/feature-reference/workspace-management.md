@@ -230,7 +230,7 @@ curl -s -X DELETE \
   "http://localhost:7101/v1/workspaces/$SAM_WS?collective_id=c0&caller=$NOOR_ID&force=true" | python3 -m json.tool
 ```
 
-After delete: every `role_assignments` row scoped to this workspace is removed, and the workspace's agents go with it (ON DELETE CASCADE via `agents.workspace_id`).
+After delete: every `role_assignments` row scoped to this workspace is removed. Agents are not removed with it: the database refuses to delete a workspace that still has agents, and `force=true` does not override that.
 
 ## What you've now seen end-to-end
 

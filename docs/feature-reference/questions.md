@@ -229,9 +229,9 @@ The full Q→A cycle is durably recorded across both the dedicated `questions` t
 | probe | gateway's `probeAgent()` (in-process) | interactions |
 | assistant | gateway's `invokeAgent()` (in-process Phase 1, agent runtime later) | interactions |
 | **question** | the target Partner answers manually | `questions` + interactions |
-| consultancy | formal engagement with terms (post-MVP per PRD) | — |
+| consultancy | formal engagement with terms ([Tutorial 30](./consultancy-level.md)) | `consultancy_engagements` |
 
-The first three are now operational. Consultancy is documented for later — it needs negotiated terms, billing fields, and a different fulfilment path.
+All four are operational.
 
 ## What you learned
 
@@ -262,9 +262,8 @@ collective login -user sam -password dev
 collective question <question_id>
 ```
 
-The MCP stdio adapter (`adapters/mcp-stdio`) exposes the same four operations as tools, so any MCP-aware client (TermQ, Claude Code stdio, Cursor) can drive them through `tools/call`:
+The MCP stdio adapter (`adapters/mcp-stdio`) exposes the inbox side as tools, so any MCP-aware client (TermQ, Claude Code stdio, Cursor) can drive them through `tools/call`:
 
-- `ask`: submit a question (args: `agent_id`, `question`)
 - `inbox`: list pending questions (no args)
 - `read_question`: fetch one (args: `question_id`)
 - `answer`: reply (args: `question_id`, `answer`)
@@ -280,9 +279,7 @@ agent: Sam asked "Got time to debug a CSS issue with me?" — let me answer.
 
 ## What's NOT here yet
 
-- **Notifications when a question arrives** — Phase 1 has no out-of-band channel. The target Partner has to poll `/v1/inbox`. A push channel (email, MCP server-sent event, TermQ card alert) is the next commit.
 - Question expiry / SLA tracking
-- The fourth engagement level: consultancy (formal paid engagement) — post-MVP per PRD
 
 ## Next
 

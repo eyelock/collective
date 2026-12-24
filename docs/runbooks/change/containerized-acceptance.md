@@ -98,11 +98,10 @@ unset COMPOSE_FILE COLLECTIVE_SIGNING_KEY_PEM
 
 - **HTTP mode only locally.** Prod uses `CADDY_SITE_ADDRESS=<domain>` for
   auto-TLS; the real domain + certs land in B3.
-- **Public API ingress map.** Caddy fronts the web UI at the site root for slice
-  1. The single-domain routing for the gateway/registry/concierge/meter `/v1`
-  APIs (they share prefixes, so they need subdomains or sub-paths) is finalized
-  in B3 when DNS lands; the e2e reaches them on published ports here.
-- **pgBackRest is a stub** (`backup` profile, inert) until slice 4.
+- **Public API ingress.** In production Caddy sends `/v1/*` and `/health` to the gateway, `/git/*`
+  to the registry, the sign-in paths under `/auth` to Keycloak and everything else to the web UI
+  (`infra/prod/caddy/`). The acceptance run reaches services on published ports instead.
+- **pgBackRest.** The acceptance stack does not exercise backups; see the restore drill.
 - **The realm.** `KEYCLOAK_REALM_IMPORT=false` by default in `compose.yml` —
   prod does not import the dev realm JSON. The acceptance overlay
   (`compose.acceptance.yml`) turns import ON and mounts `infra/keycloak` so the
