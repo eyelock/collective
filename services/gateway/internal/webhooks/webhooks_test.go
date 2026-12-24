@@ -677,3 +677,30 @@ func TestHandleInboundWebhook_CollectiveConnectionStillWinsAlone(t *testing.T) {
 		t.Errorf("status = %d, reached = %v; want 200 and c", code, reached)
 	}
 }
+
+func TestServeEach_ReplyIsNeverRenderable(t *testing.T) {
+	for name, tc := range map[string]struct{ set, want string }{
+		"json":    {"application/json", "application/json"},
+		"html":    {"text/html; charset=utf-8", "text/plain; charset=utf-8"},
+		"untyped": {"", "text/plain; charset=utf-8"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			serveEach(rec, r, nil, []verified{{}}, func(verified) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					if tc.set != "" {
+						w.Header().Set("Content-Type", tc.set)
+					}
+					_, _ = io.WriteString(w, "<script>alert(1)</script>")
+				})
+			})
+			if got := rec.Header().Get("Content-Type"); got != tc.want {
+				t.Errorf("Content-Type = %q, want %q", got, tc.want)
+			}
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+		})
+	}
+}

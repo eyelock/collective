@@ -29,7 +29,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"time"
 
@@ -275,7 +274,14 @@ func serveEach(w http.ResponseWriter, r *http.Request, body []byte, matched []ve
 			reply = res
 		}
 	}
-	maps.Copy(w.Header(), reply.header)
+	// A reply can echo the caller's input (Slack's URL challenge), so it is only
+	// ever served as JSON or plain text, never as something a browser renders.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if reply.header.Get("Content-Type") == "application/json" {
+		w.Header().Set("Content-Type", "application/json")
+	} else {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	}
 	w.WriteHeader(reply.status)
 	_, _ = w.Write(reply.body.Bytes())
 }
