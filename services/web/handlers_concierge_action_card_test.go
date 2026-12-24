@@ -54,7 +54,7 @@ func TestConciergeToolConfirm_HandOffShowsTheAgentsReply(t *testing.T) {
 }
 
 func TestDiffConfirmReplyText_UsesTheReplyGiven(t *testing.T) {
-	if got := diffConfirmReplyText([]byte(`{"status":"ok","result":{"reply":"Your question was sent."}}`)); got != "Your question was sent." {
+	if got, ok := diffConfirmReplyText([]byte(`{"status":"ok","result":{"reply":"Your question was sent."}}`)); !ok || got != "Your question was sent." {
 		t.Errorf("reply = %q", got)
 	}
 }
@@ -128,5 +128,73 @@ func TestBuildChatMessages_KeepsARefusedRequestWithItsReason(t *testing.T) {
 
 	if len(msgs) != 3 || msgs[0].Content != "ask the helper" || msgs[1].Content != "out of credit" {
 		t.Fatalf("messages = %+v", msgs)
+	}
+}
+
+// The six tools that change something, confirmed from a diff card.
+var confirmGatedTools = []string{
+	"update_my_profile", "set_workspace_defaults", "set_notification_prefs",
+	"escalate_engagement", "invite_or_assign_role", "grant_agent_acl",
+}
+
+// confirmChange confirms a card for tool against the answer given, and returns
+// the session and the rendered thread.
+func confirmChange(t *testing.T, tool, answer string) (*session, string) {
+	t.Helper()
+	s := newTestServer(t, newFake(), nil, nil)
+	s.concierge = newFake().on(http.MethodPost, "/v1/concierge/tools/confirm", http.StatusOK, answer)
+	sess := &session{AccessToken: "tok", Concierge: []conciergeTurn{
+		{Role: "you", Text: "change it"},
+		{Role: "concierge", DiffCard: &conciergeDiffCard{Tool: tool, ConfirmToken: "tok-1"}},
+	}}
+	rec := httptest.NewRecorder()
+	s.handleConciergeToolConfirm(rec, ctxReqSession(http.MethodPost, "/concierge/tool-confirm", "tool="+tool+"&confirm_token=tok-1", sess))
+	return sess, rec.Body.String()
+}
+
+func TestConciergeToolConfirm_SuccessReadsConfirmed(t *testing.T) {
+	for _, tool := range confirmGatedTools {
+		t.Run(tool, func(t *testing.T) {
+			sess, body := confirmChange(t, tool, `{"status":"ok"}`)
+
+			if !strings.Contains(body, "Confirmed.") || strings.Contains(body, "Not completed.") {
+				t.Errorf("thread = %s", body)
+			}
+			if got := sess.Concierge[len(sess.Concierge)-1].Text; got != "Done — that change has been saved." {
+				t.Errorf("reply = %q", got)
+			}
+		})
+	}
+}
+
+func TestConciergeToolConfirm_AFailedChangeIsNeverShownAsSaved(t *testing.T) {
+	const noReason = "That didn't go through — try again."
+	for _, tc := range []struct{ name, answer, want string }{
+		{"refusal", `{"status":"refused","reason":"out of credit"}`, "out of credit"},
+		{"error status", `{"status":"error","reason":"forbidden"}`, "That didn't go through: forbidden"},
+		{"denied", `{"status":"denied","reason":"account not active"}`, "That didn't go through: account not active"},
+		{"error body with no status", `{"statusCode":500,"error":"Internal Server Error","message":"boom"}`, noReason},
+		{"reason with no status", `{"reason":"forbidden"}`, "That didn't go through: forbidden"},
+		{"unknown status", `{"status":"queued"}`, noReason},
+		{"status of another type", `{"status":500}`, noReason},
+		{"not JSON", `<html>oops</html>`, noReason},
+		{"empty", ``, noReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, body := confirmChange(t, "update_my_profile", tc.answer)
+
+			if !strings.Contains(body, "Not completed.") || strings.Contains(body, "Confirmed.") || strings.Contains(body, "/concierge/tool-confirm") {
+				t.Errorf("thread = %s", body)
+			}
+			reply := sess.Concierge[len(sess.Concierge)-1].Text
+			if reply != tc.want {
+				t.Errorf("reply = %q, want %q", reply, tc.want)
+			}
+			// The next question still carries what happened.
+			msgs := buildChatMessages(sess.Concierge, "why?")
+			if len(msgs) != 3 || msgs[1].Content != tc.want {
+				t.Errorf("messages = %+v", msgs)
+			}
+		})
 	}
 }
