@@ -958,7 +958,18 @@ step "T67.40c" "Deactivated: sam's calendar is not fetched over two poll interva
 sleep 5
 assert_eq "$FETCHED" "$(fetches)"
 
+# paused <path> <integration-id>: the list's paused flag for that integration.
+paused() {
+  get "$KAI_TOKEN" "$GATEWAY_URL/v1/$1/bindings" |
+    python3 -c 'import sys,json; print(next((b["paused"] for b in json.load(sys.stdin)["bindings"] if b.get("partner_integration_id") == sys.argv[1]), "none"))' "$2"
+}
+step "T67.43a" "Deactivated: sam's forum and ticket connections are listed as paused"
+assert_eq "True True False False" \
+  "$(paused "forums/$OWN_FORUM" "$OWN_SLACK") $(paused "tickets/$OWN_TICKET" "$OWN_GH") $(paused "forums/$SHARED_FORUM" "$SHARED_SLACK") $(paused "tickets/$SHARED_TICKET" "$SHARED_GH")"
+
 assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
+step "T67.43b" "Reactivated: they are no longer paused"
+assert_eq "False False" "$(paused "forums/$OWN_FORUM" "$OWN_SLACK") $(paused "tickets/$OWN_TICKET" "$OWN_GH")"
 step "T67.42a" "Reactivated: sam's GitHub webhook adds a comment again"
 assert_eq "200 2" "$(webhook "$OWN_SECRET" 1 6704) $(comments "$OWN_TICKET")"
 step "T67.42b" "Reactivated: a message leaves through sam's connection again"
@@ -966,5 +977,16 @@ say "$OWN_FORUM"
 assert_eq "2" "$(poll_until 20 "2" sent_by "$OWN_BOT")"
 step "T67.42c" "Reactivated: sam's calendar is fetched again"
 assert_eq "yes" "$(poll_until 30 "yes" more_fetches "$FETCHED")"
+
+assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
+step "T67.44a" "An admin replaces sam's paused forum connection with the collective's"
+post "$KAI_TOKEN" "$GATEWAY_URL/v1/forums/$OWN_FORUM/bindings" \
+  "{\"adapter_type\":\"slack\",\"external_ref\":\"C-replaced-$$\",\"partner_integration_id\":\"$SHARED_SLACK\"}" >/dev/null
+assert_eq "False none" "$(paused "forums/$OWN_FORUM" "$SHARED_SLACK") $(paused "forums/$OWN_FORUM" "$OWN_SLACK")"
+step "T67.44b" "…and the next new discussion reaches Slack through it"
+BEFORE=$(sent_by "$SHARED_BOT")
+say "$OWN_FORUM"
+assert_eq "$((BEFORE + 1))" "$(poll_until 20 "$((BEFORE + 1))" sent_by "$SHARED_BOT")"
+assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
 
 print_summary

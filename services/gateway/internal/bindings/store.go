@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eyelock/collective/services/gateway/internal/integrations"
 )
 
 // PgxStore is the Postgres-backed Store.
@@ -18,10 +20,19 @@ type PgxStore struct {
 	Pool *pgxpool.Pool
 }
 
+// pausedColumn selects DiscussionBinding.Paused / TaskBinding.Paused: the
+// binding's integration is one whose credentials may not be used. It is the
+// same condition the credential reads apply.
+func pausedColumn(table string) string {
+	return `EXISTS (SELECT 1 FROM integrations
+		WHERE integrations.id = ` + table + `.partner_integration_id AND NOT ` + integrations.UsableOwner + `)`
+}
+
 func (s PgxStore) ListDiscussionBindings(ctx context.Context, collectiveID, scopeType, scopeID string) ([]DiscussionBinding, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id::text, scope_type, scope_id::text, adapter_type, external_ref, is_primary, created_at,
-		       partner_integration_id::text, container_id, container_provisioned
+		       partner_integration_id::text, container_id, container_provisioned,
+		       `+pausedColumn("discussion_bindings")+`
 		FROM discussion_bindings
 		WHERE collective_id = $1 AND scope_type = $2 AND scope_id = $3::uuid
 		ORDER BY is_primary DESC, created_at
@@ -36,7 +47,7 @@ func (s PgxStore) ListDiscussionBindings(ctx context.Context, collectiveID, scop
 		var b DiscussionBinding
 		var createdAt time.Time
 		if err := rows.Scan(&b.ID, &b.ScopeType, &b.ScopeID, &b.AdapterType, &b.ExternalRef, &b.IsPrimary, &createdAt,
-			&b.PartnerIntegrationID, &b.ContainerID, &b.ContainerProvisioned); err != nil {
+			&b.PartnerIntegrationID, &b.ContainerID, &b.ContainerProvisioned, &b.Paused); err != nil {
 			return nil, err
 		}
 		b.CreatedAt = createdAt.UTC().Format(time.RFC3339)
@@ -153,7 +164,8 @@ func (s PgxStore) DeleteDiscussionBinding(ctx context.Context, collectiveID, bin
 func (s PgxStore) ListTaskBindings(ctx context.Context, collectiveID, ticketID string) ([]TaskBinding, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id::text, ticket_id::text, adapter_type, external_ref, is_primary, created_at,
-		       partner_integration_id::text, container_id, container_provisioned
+		       partner_integration_id::text, container_id, container_provisioned,
+		       `+pausedColumn("task_bindings")+`
 		FROM task_bindings
 		WHERE collective_id = $1 AND ticket_id = $2::uuid
 		ORDER BY is_primary DESC, created_at
@@ -168,7 +180,7 @@ func (s PgxStore) ListTaskBindings(ctx context.Context, collectiveID, ticketID s
 		var b TaskBinding
 		var createdAt time.Time
 		if err := rows.Scan(&b.ID, &b.TicketID, &b.AdapterType, &b.ExternalRef, &b.IsPrimary, &createdAt,
-			&b.PartnerIntegrationID, &b.ContainerID, &b.ContainerProvisioned); err != nil {
+			&b.PartnerIntegrationID, &b.ContainerID, &b.ContainerProvisioned, &b.Paused); err != nil {
 			return nil, err
 		}
 		b.CreatedAt = createdAt.UTC().Format(time.RFC3339)

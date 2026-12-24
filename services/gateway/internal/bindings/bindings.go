@@ -110,6 +110,10 @@ type DiscussionBinding struct {
 	// GitHub {owner}/{repo}#{category}). Used when provisioning new threads.
 	ContainerID          *string `json:"container_id,omitempty"`
 	ContainerProvisioned bool    `json:"container_provisioned,omitempty"`
+	// Paused is true while the binding uses a personal integration whose owner
+	// is deactivated: nothing is sent or received through it (ADR-0144). Set
+	// by the list reads.
+	Paused bool `json:"paused"`
 }
 
 // TaskBinding is the read projection of one task_bindings row.
@@ -125,6 +129,7 @@ type TaskBinding struct {
 	PartnerIntegrationID *string `json:"partner_integration_id,omitempty"`
 	ContainerID          *string `json:"container_id,omitempty"`
 	ContainerProvisioned bool    `json:"container_provisioned,omitempty"`
+	Paused               bool    `json:"paused"`
 }
 
 // SlackHandleResolver is the narrow seam onto forums' own member→Slack-handle

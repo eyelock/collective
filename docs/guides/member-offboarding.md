@@ -46,7 +46,7 @@ Deactivating someone does not hand their agents to anyone else. Changing an agen
 
 ### Reconnect a forum or ticket that used their connection
 
-A forum or ticket connected to Slack, GitHub or email through the member's personal integration keeps working in Collective, but its link to the outside service pauses in both directions. The page does not mark the connection as paused.
+A forum or ticket connected to Slack, GitHub or email through the member's personal integration keeps working in Collective, but its link to the outside service pauses in both directions. On the forum's **Spines** tab and on the ticket, the connection is marked **Paused: its owner is deactivated**. A collective admin also sees **Connect a collective-owned credential to replace it** under it.
 
 To replace it with a connection the collective owns:
 
