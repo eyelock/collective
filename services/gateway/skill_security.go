@@ -281,6 +281,9 @@ func (s *server) handleSecurityScanRun(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 	adapters := s.securityAdapters()
 	if len(adapters) == 0 {
 		httpx.RespondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "no security scanners are configured"})
@@ -324,6 +327,9 @@ func (s *server) handleListSecurityScans(w http.ResponseWriter, r *http.Request)
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
+		return
+	}
 	scans, err := s.securityScans.ListScans(r.Context(), skillID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not list scans"})
@@ -343,12 +349,16 @@ func (s *server) handleGetSecurityScan(w http.ResponseWriter, r *http.Request) {
 	if collectiveID == "" {
 		return
 	}
+	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
+		return
+	}
 	scanID := r.PathValue("scan_id")
 	if _, err := uuid.Parse(scanID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scan id"})
 		return
 	}
-	scan, ok, err := s.securityScans.GetScan(r.Context(), scanID, collectiveID)
+	scan, ok, err := s.securityScans.GetScan(r.Context(), skillID, scanID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load scan"})
 		return
