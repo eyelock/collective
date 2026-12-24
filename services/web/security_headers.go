@@ -8,8 +8,8 @@ import (
 // contentSecurityPolicy keeps scripts, styles, frames and requests to the
 // service's own origin. The templates still use inline scripts, handlers and
 // styles, hence 'unsafe-inline'. Images may come from any https host because
-// member-written markdown can embed them, and from blob: URLs for the preview
-// of an image attached in the concierge.
+// member-written markdown can embed them, and from data: URLs, which the
+// preview of an image attached in the concierge uses.
 var contentSecurityPolicy = securityPolicy("")
 
 // helpSecurityPolicy also admits the CDN the Help site loads docsify from.

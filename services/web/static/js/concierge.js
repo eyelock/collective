@@ -25,9 +25,9 @@ function conciergeOnSubmit(form) {
       if (hasFile) {
         var img = document.createElement("img");
         img.className = "col-concierge-thumb";
-        img.src = URL.createObjectURL(fileInput.files[0]);
         img.alt = fileInput.files[0].name;
         wrap.appendChild(img);
+        conciergeShowPreview(img, fileInput.files[0]);
       }
       if (q) {
         var p = document.createElement("p");
@@ -48,6 +48,15 @@ function conciergeOnSubmit(form) {
       if (fname) fname.textContent = "";
     }
   }, 0);
+}
+// Reads the attached file into the preview. The File is held by the reader, so
+// clearing the form afterwards does not affect it.
+function conciergeShowPreview(img, file) {
+  var reader = new FileReader();
+  reader.onload = function () {
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
 }
 // Pin the thread to the latest turn. requestAnimationFrame waits for layout
 // of the new content; the timeout re-pins after the drawer's 0.18s width

@@ -119,7 +119,13 @@ func TestPagesLoadWithoutScriptErrors(t *testing.T) {
 		form.innerHTML = '<textarea name="question"></textarea><input type="file">';
 		form.querySelector("input").files = files.files;
 		conciergeOnSubmit(form);
-		await document.querySelector("img.col-concierge-thumb").decode();
+		const img = document.querySelector("img.col-concierge-thumb");
+		await new Promise((resolve, reject) => {
+			img.onload = resolve;
+			img.onerror = () => reject(new Error("the preview did not load"));
+			setTimeout(() => reject(new Error("the preview got no picture")), 5000);
+		});
+		if (img.naturalWidth !== 1 || img.alt !== "dot.png") throw new Error("wrong preview: " + img.alt);
 	})()`
 	pages := []scriptPage{
 		{
