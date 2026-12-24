@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"time"
 
@@ -150,55 +151,54 @@ func (d *Deps) HandleInboundWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "read error", http.StatusBadRequest)
 		return
 	}
-	restoreBody := func() { r.Body = io.NopCloser(bytes.NewReader(body)) }
-	restoreBody()
 
-	// pickSecret returns an instance whose secret verifies the request. A
-	// collective-owned one wins over a personal one.
-	pickSecret := func(key string, verify func(secret string) error) (secret string, via inbound.Via, ok bool) {
+	// pickSecrets returns the instances whose secret verifies the request: a
+	// collective-owned one alone, else every personal one. Personal connections
+	// can share a secret, and each reaches only its own bindings.
+	pickSecrets := func(key string, verify func(secret string) error) []verified {
+		var personal []verified
 		for _, inst := range instances {
 			sec := inst.Creds[key]
-			if sec == "" || (ok && !inst.Via.CollectiveOwned) || verify(sec) != nil {
+			if sec == "" || verify(sec) != nil {
 				continue
 			}
-			secret, via, ok = sec, inst.Via, true
-			if via.CollectiveOwned {
-				break
+			if inst.Via.CollectiveOwned {
+				return []verified{{sec, inst.Via}}
 			}
+			personal = append(personal, verified{sec, inst.Via})
 		}
-		return secret, via, ok
+		return personal
 	}
 
 	switch adapter {
 	case "slack":
-		secret, via, ok := pickSecret("signing_secret", func(sec string) error {
+		matched := pickSecrets("signing_secret", func(sec string) error {
 			return slackadapter.VerifyRequest(sec, r, body)
 		})
-		if !ok {
+		if len(matched) == 0 {
 			http.Error(w, "no registered slack instance verifies this delivery", http.StatusUnauthorized)
 			return
 		}
 		// Archive the verified raw payload (replay/backfill insurance).
 		d.EventLog.LogInboundEvent(r.Context(), collectiveID, adapter, "", body)
-		restoreBody()
-		sw := &slackDispatcher{
-			writer:       d.NewDiscussionWriter(collectiveID, "slack", via),
-			collectiveID: collectiveID,
-			echos:        d.Echos,
-			logger:       d.Logger,
-		}
-		slackadapter.NewWebhook(secret, sw).ServeHTTP(w, r)
+		serveEach(w, r, body, matched, func(m verified) http.Handler {
+			return slackadapter.NewWebhook(m.secret, &slackDispatcher{
+				writer:       d.NewDiscussionWriter(collectiveID, "slack", m.via),
+				collectiveID: collectiveID,
+				echos:        d.Echos,
+				logger:       d.Logger,
+			})
+		})
 	case "github-issues":
-		secret, via, ok := pickSecret("webhook_secret", func(sec string) error {
+		matched := pickSecrets("webhook_secret", func(sec string) error {
 			return githubissues.VerifyRequest(sec, r, body)
 		})
-		if !ok {
+		if len(matched) == 0 {
 			http.Error(w, "no registered github instance verifies this delivery", http.StatusUnauthorized)
 			return
 		}
 		// Archive the verified raw payload (replay/backfill insurance).
 		d.EventLog.LogInboundEvent(r.Context(), collectiveID, adapter, r.Header.Get("X-GitHub-Delivery"), body)
-		restoreBody()
 		// Replay protection: GitHub signs only the body (no timestamp), so a
 		// captured signed payload can be re-sent. Claim the unique delivery
 		// id; if we've seen it, drop silently with 200 (GitHub will stop
@@ -212,19 +212,19 @@ func (d *Deps) HandleInboundWebhook(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		sw := d.NewTaskWriter(collectiveID, adapter, via)
-		githubissues.NewWebhook(secret, sw).ServeHTTP(w, r)
+		serveEach(w, r, body, matched, func(m verified) http.Handler {
+			return githubissues.NewWebhook(m.secret, d.NewTaskWriter(collectiveID, adapter, m.via))
+		})
 	case "github-discussions":
-		secret, via, ok := pickSecret("webhook_secret", func(sec string) error {
+		matched := pickSecrets("webhook_secret", func(sec string) error {
 			return githubissues.VerifyRequest(sec, r, body) // same X-Hub-Signature-256 scheme
 		})
-		if !ok {
+		if len(matched) == 0 {
 			http.Error(w, "no registered github-discussions instance verifies this delivery", http.StatusUnauthorized)
 			return
 		}
 		// Archive the verified raw payload (replay/backfill insurance).
 		d.EventLog.LogInboundEvent(r.Context(), collectiveID, adapter, r.Header.Get("X-GitHub-Delivery"), body)
-		restoreBody()
 		if deliveryID := r.Header.Get("X-GitHub-Delivery"); deliveryID != "" && d.Dedup != nil {
 			fresh, err := d.Dedup.ClaimDelivery(r.Context(), "github-discussions", deliveryID)
 			if err != nil {
@@ -234,25 +234,62 @@ func (d *Deps) HandleInboundWebhook(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		sw := d.NewDiscussionWriter(collectiveID, "github-discussions", via)
-		githubdiscussions.NewWebhook(secret, sw).ServeHTTP(w, r)
+		serveEach(w, r, body, matched, func(m verified) http.Handler {
+			return githubdiscussions.NewWebhook(m.secret, d.NewDiscussionWriter(collectiveID, "github-discussions", m.via))
+		})
 	case "jira":
-		secret, via, ok := pickSecret("webhook_secret", func(sec string) error {
+		matched := pickSecrets("webhook_secret", func(sec string) error {
 			return jiraadapter.VerifyRequest(sec, r, body)
 		})
-		if !ok {
+		if len(matched) == 0 {
 			http.Error(w, "no registered jira instance verifies this delivery", http.StatusUnauthorized)
 			return
 		}
 		// Archive the verified raw payload (replay/backfill insurance).
 		d.EventLog.LogInboundEvent(r.Context(), collectiveID, adapter, "", body)
-		restoreBody()
-		sw := d.NewTaskWriter(collectiveID, adapter, via)
-		jiraadapter.NewWebhook(secret, sw).ServeHTTP(w, r)
+		serveEach(w, r, body, matched, func(m verified) http.Handler {
+			return jiraadapter.NewWebhook(m.secret, d.NewTaskWriter(collectiveID, adapter, m.via))
+		})
 	default:
 		http.Error(w, "unsupported adapter", http.StatusBadRequest)
 	}
 }
+
+// verified is one instance whose secret verified a delivery.
+type verified struct {
+	secret string
+	via    inbound.Via
+}
+
+// serveEach runs the delivery through every matched instance's handler and
+// answers with the first failure, else the first response. One instance failing
+// does not stop the others.
+func serveEach(w http.ResponseWriter, r *http.Request, body []byte, matched []verified, handler func(verified) http.Handler) {
+	var reply *bufferedResponse
+	for _, m := range matched {
+		res := &bufferedResponse{header: http.Header{}, status: http.StatusOK}
+		req := r.Clone(r.Context())
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		handler(m).ServeHTTP(res, req)
+		if reply == nil || (reply.status < http.StatusMultipleChoices && res.status >= http.StatusMultipleChoices) {
+			reply = res
+		}
+	}
+	maps.Copy(w.Header(), reply.header)
+	w.WriteHeader(reply.status)
+	_, _ = w.Write(reply.body.Bytes())
+}
+
+// bufferedResponse holds one handler's response until serveEach picks one.
+type bufferedResponse struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (b *bufferedResponse) Header() http.Header         { return b.header }
+func (b *bufferedResponse) WriteHeader(status int)      { b.status = status }
+func (b *bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }
 
 // slackDispatcher bridges adapters/slack.EventHandler into a
 // discussion.SpineWriter. We dispatch only the "message" event into AppendStub.

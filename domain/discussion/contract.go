@@ -59,7 +59,7 @@ type SpineWriter interface {
 	AppendStub(ctx context.Context, stub SpineStub) error
 	AmendStub(ctx context.Context, ref contract.ExternalRef, newSnippet string, editedAt time.Time, meta *contract.Metadata) error
 	MarkStubDeleted(ctx context.Context, ref contract.ExternalRef, deletedAt time.Time, deletedBy contract.PartnerRef) error
-	ArchiveSpineThread(ctx context.Context, spineID string, archivedAt time.Time, archivedBy contract.PartnerRef) error
+	ArchiveSpineThread(ctx context.Context, threadRef string, archivedAt time.Time, archivedBy contract.PartnerRef) error
 }
 
 // SpineStub is the record appended when an external message arrives.

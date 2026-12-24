@@ -613,3 +613,67 @@ func TestHandleInboundWebhook_PassesVerifyingIntegrationToWriter(t *testing.T) {
 		}
 	}
 }
+
+// --- one delivery, several personal connections ---------------------------------
+
+// viaDiscussionWriter hands each append to onAppend.
+type viaDiscussionWriter struct {
+	fakeDiscussionWriter
+	onAppend func() error
+}
+
+func (w *viaDiscussionWriter) AppendStub(context.Context, disc.SpineStub) error { return w.onAppend() }
+
+func deliverDiscussionComment(t *testing.T, instances []InstanceCreds, fail string) (int, []string) {
+	t.Helper()
+	body := `{"action":"created","discussion":{"number":1},"comment":{"node_id":"C1","body":"hi"},"repository":{"full_name":"o/r"}}`
+	mac := hmac.New(sha256.New, []byte("shared"))
+	mac.Write([]byte(body))
+	var reached []string
+	d := testDeps(fakeCredsLister{creds: instances}, fakeCollectives{id: "c-uuid"})
+	d.NewDiscussionWriter = func(_, _ string, via inbound.Via) disc.SpineWriter {
+		return &viaDiscussionWriter{onAppend: func() error {
+			reached = append(reached, via.IntegrationID)
+			if via.IntegrationID == fail {
+				return errors.New("write failed")
+			}
+			return nil
+		}}
+	}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/v1/inbound/github-discussions/events?collective_id=c0", strings.NewReader(body))
+	r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	r.Header.Set("X-GitHub-Event", "discussion_comment")
+	r.SetPathValue("adapter", "github-discussions")
+	d.HandleInboundWebhook(rec, r)
+	return rec.Code, reached
+}
+
+func sharedSecretInstance(id string, collectiveOwned bool) InstanceCreds {
+	return InstanceCreds{
+		Via:   inbound.Via{IntegrationID: id, CollectiveOwned: collectiveOwned},
+		Creds: map[string]string{"webhook_secret": "shared"},
+	}
+}
+
+func TestHandleInboundWebhook_EveryVerifyingPersonalConnectionReceives(t *testing.T) {
+	other := InstanceCreds{Via: inbound.Via{IntegrationID: "other"}, Creds: map[string]string{"webhook_secret": "different"}}
+	code, reached := deliverDiscussionComment(t, []InstanceCreds{sharedSecretInstance("a", false), other, sharedSecretInstance("b", false)}, "")
+	if code != http.StatusOK || strings.Join(reached, ",") != "a,b" {
+		t.Errorf("status = %d, reached = %v; want 200 and a,b", code, reached)
+	}
+}
+
+func TestHandleInboundWebhook_OneConnectionFailingDoesNotStopTheNext(t *testing.T) {
+	code, reached := deliverDiscussionComment(t, []InstanceCreds{sharedSecretInstance("a", false), sharedSecretInstance("b", false)}, "a")
+	if code != http.StatusInternalServerError || strings.Join(reached, ",") != "a,b" {
+		t.Errorf("status = %d, reached = %v; want 500 and a,b", code, reached)
+	}
+}
+
+func TestHandleInboundWebhook_CollectiveConnectionStillWinsAlone(t *testing.T) {
+	code, reached := deliverDiscussionComment(t, []InstanceCreds{sharedSecretInstance("a", false), sharedSecretInstance("c", true), sharedSecretInstance("b", false)}, "")
+	if code != http.StatusOK || strings.Join(reached, ",") != "c" {
+		t.Errorf("status = %d, reached = %v; want 200 and c", code, reached)
+	}
+}
