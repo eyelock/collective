@@ -31,9 +31,13 @@ Before you start, the Partner needs:
 
 3. **Log in.** The Partner needs a JWT to talk to the gateway:
    ```bash
-   collective login -user <username>
+   collective login -user <username> -password <password>
    ```
-   This opens a browser for OIDC; on success, the token is cached in `~/.collective/token`.
+   There is no browser step: the CLI sends the username and password to Keycloak and caches the token in
+   `~/.collective/token`. Without flags it logs in as the local development user (`kai`, `dev`). The CLI reads
+   no config file. For anything but a local stack, set `KEYCLOAK_URL`, `REALM` and `CLIENT_ID` (defaults
+   `http://localhost:8080`, `collective`, `collective-platform`) and `GATEWAY_URL` (default `http://localhost:7100`).
+   Ask the Partner to run this command themselves, so their password does not enter the conversation.
 
 4. **Smoke test.** Walk one quick flow:
    ```bash
@@ -54,12 +58,12 @@ Before you start, the Partner needs:
 ## What to do if things go wrong
 
 - **`collective` not found** → walk them through `make install-cli` from a checkout, or point at the manual install if there's one.
-- **OIDC login fails** → confirm Keycloak is reachable, the realm is right, and the user exists. Common issue: wrong realm URL in `~/.collective/config`.
+- **Login fails** → confirm Keycloak is reachable at `KEYCLOAK_URL`, `REALM` is right, and the user exists.
 - **`/plugin install` fails** → marketplace might not be reachable. Confirm the GitHub repo URL, fall back to local marketplace by cloning and pointing at the local path.
 - **Sub-agent invocation doesn't find the agent** → the plugin install probably didn't complete. Re-run; check `claude plugin list` shows it.
 
 ## What NOT to do
 
 - Don't walk the platform setup (creating agents, granting ACLs) — that's `setup-agents`. This agent is about *consuming* Collective, not building on it.
-- Don't bypass the OIDC login by issuing tokens directly. Even in dev, go through the proper flow so the Partner learns the right pattern.
+- Don't bypass `collective login` by issuing tokens directly. Even in dev, go through it so the Partner learns the right pattern.
 - Don't install plugins the Partner didn't ask for. Each plugin has its own concerns; let them pick.
