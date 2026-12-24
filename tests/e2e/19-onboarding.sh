@@ -57,19 +57,19 @@ step "T19.3" "  …response is non-empty (canned guidance or LLM)"
 GUIDANCE=$(jpath "$RESP" "['result']['guidance']")
 [ -n "$GUIDANCE" ] && pass || fail "no guidance in response: $RESP"
 
-step "T19.4" "Sam (has workspace, no agent of his own) gets progress_level=1"
-# Sam's seed has a workspace but no agents owned by him
+step "T19.4" "Sam (has workspace + seeded agent, no publish) gets progress_level=2"
+# Sam's agents stay: the migration-seeded project-management agent is one of
+# them and nothing restores it (make demo-seed needs it). Level 1 is T19.7.
 SAM_TOKEN=$(acquire_token sam dev)
-# Make sure sam owns nothing yet (he might have created some via earlier e2e runs)
-psql_exec -c "DELETE FROM agents WHERE owner_partner = '$SAM_ID';" >/dev/null
+psql_exec -c "DELETE FROM agent_publications WHERE owner_partner = '$SAM_ID';" >/dev/null
 RESP=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" \
   -H 'Content-Type: application/json' \
   -d "{\"agent_id\":\"$ONBOARDING_AGENT\",\"payload\":{\"query\":\"hi\"}}" \
   "$GATEWAY_URL/v1/interactions")
 LEVEL=$(jpython "$RESP" "d['result'].get('progress_level', -1)")
 case "$LEVEL" in
-  1|-1) pass ;;
-  *)    fail "expected 1 or -1, got $LEVEL" ;;
+  2|-1) pass ;;
+  *)    fail "expected 2 or -1, got $LEVEL" ;;
 esac
 
 step "T19.5" "Kai publishes the joke agent → progress_level=3"
@@ -96,8 +96,8 @@ fi
 step "T19.7" "Noor (has workspace, no agent) also picks up the right level"
 NOOR_TOKEN=$(acquire_token noor dev)
 psql_exec -c "DELETE FROM agents WHERE owner_partner = '$NOOR_ID';" >/dev/null
-# The wipes above also removed Sam's and Noor's ADR-0095 template copies —
-# restore them at the end via the admin seed escape hatch (see cleanup below).
+# The wipe above also removed Noor's ADR-0095 template copies — restored at the
+# end via the admin seed escape hatch (see cleanup below).
 RESP=$(curl -s -X POST -H "Authorization: Bearer $NOOR_TOKEN" \
   -H 'Content-Type: application/json' \
   -d "{\"agent_id\":\"$ONBOARDING_AGENT\",\"payload\":{\"query\":\"first agent\"}}" \
@@ -151,9 +151,8 @@ assert_eq "False" "$ALLOWED"
 curl -s -o /dev/null -X POST -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$JOKE_ID/unpublish"
 # Reset sam's onboarding track
 psql_exec -c "UPDATE partners SET onboarding_track = NULL WHERE id = '$SAM_ID';" >/dev/null
-# Restore the ADR-0095 template copies the progress-level wipes deleted —
+# Restore the ADR-0095 template copies the progress-level wipe deleted —
 # the admin seed escape hatch exists for exactly this (idempotent).
-curl -s -o /dev/null -X POST -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/partners/sam/seed-templates"
 curl -s -o /dev/null -X POST -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/partners/noor/seed-templates"
 
 print_summary
