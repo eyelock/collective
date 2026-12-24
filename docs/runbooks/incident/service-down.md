@@ -20,14 +20,17 @@ the project name; there are no `container_name:` pins). Everything runs from
 ## Step 0 — triage in one screen
 
 ```bash
-docker ps -a --filter name=collective-prod- --format '{{.Names}}\t{{.Status}}'   # who's up / restarting / exited
+docker ps -a --filter name=collective- --format '{{.Names}}\t{{.Status}}'   # who's up / restarting / exited
 df -h /                                           # disk — a common cause of outages
 docker stats --no-stream                          # runaway mem / CPU
-docker ps -a --filter name=collective-prod- \
+docker ps -a --filter name=collective- \
   --format '{{.Names}}\t{{.Status}}' | grep -v '(healthy)'   # just the suspects
 ```
 
-The `docker ps` checks don't read `compose.yml`, so they need no environment.
+The `docker ps` checks don't read a compose file, so they need no environment.
+`name=collective-` covers both box layouts: the single stack, and the three-layer
+box (ADR-0163) with its `collective-prod`, `collective-edge` and
+`collective-infra` projects.
 `logger` has no healthcheck, so it is always in the suspects list: `Up` is healthy
 for it.
 
@@ -74,9 +77,23 @@ with their fix. Generic log read is
 
 ### Running compose by hand
 
-Compose reads the whole of `compose.yml` before it does anything, and stops if a
+Compose reads the whole compose file before it does anything, and stops if a
 required variable is missing. It needs the env-file, the signing PEM (which is not
 in the env-file) and the image name and tag that `deploy.sh` normally sets.
+
+Which commands to use depends on the box. A single-stack box has
+`/etc/collective/env`. A three-layer box has `/etc/collective/infra.env` and one
+env-file for each channel, `prod.env` and `edge.env`.
+
+**Which tag to use for the migrate commands.** After a failed migration, use the
+tag of the release that failed, not the one in the `VERSION` file. `deploy.sh`
+writes that file only when a whole deploy succeeds, so it still names the old
+release, whose image does not hold the new migration and reports nothing pending.
+The failed tag is the one you gave `deploy.sh`. For an automatic deploy, find the
+`deploy.sh ... failed` line in `/var/log/collective/autoupdate.log`. Put the tag in
+place of `<failed-tag>`.
+
+#### Single-stack box
 
 Check the schema's migrations:
 
@@ -84,7 +101,7 @@ Check the schema's migrations:
 sudo bash -c 'cd /opt/collective &&
   export COLLECTIVE_SIGNING_KEY_PEM="$(cat /etc/collective/collective-signing.pem)" \
          COLLECTIVE_IMAGE_PREFIX=ghcr.io/eyelock/collective- \
-         COLLECTIVE_IMAGE_TAG="$(cat VERSION)" &&
+         COLLECTIVE_IMAGE_TAG=<failed-tag> &&
   docker compose -f compose.yml --env-file /etc/collective/env run --rm --no-deps migrate status'
 ```
 
@@ -94,7 +111,7 @@ Run the pending migrations again:
 sudo bash -c 'cd /opt/collective &&
   export COLLECTIVE_SIGNING_KEY_PEM="$(cat /etc/collective/collective-signing.pem)" \
          COLLECTIVE_IMAGE_PREFIX=ghcr.io/eyelock/collective- \
-         COLLECTIVE_IMAGE_TAG="$(cat VERSION)" &&
+         COLLECTIVE_IMAGE_TAG=<failed-tag> &&
   docker compose -f compose.yml --env-file /etc/collective/env run --rm --no-deps migrate up'
 ```
 
@@ -109,6 +126,39 @@ sudo bash -c 'cd /opt/collective &&
 ```
 
 `--no-deps` leaves Postgres and the other running containers as they are.
+
+#### Three-layer box
+
+Each channel has its own database, so run these for the channel that failed.
+Put `prod` or `edge` in place of `<channel>`, in both places.
+
+Check the channel's migrations:
+
+```bash
+sudo bash -c 'cd /opt/collective &&
+  export COLLECTIVE_SIGNING_KEY_PEM="$(cat /etc/collective/collective-signing.pem)" \
+         COLLECTIVE_IMAGE_PREFIX=ghcr.io/eyelock/collective- \
+         COLLECTIVE_IMAGE_TAG=<failed-tag> &&
+  docker compose -f compose.channel.yml -p collective-<channel> --env-file /etc/collective/<channel>.env run --rm --no-deps migrate status'
+```
+
+Run the channel's pending migrations again:
+
+```bash
+sudo bash -c 'cd /opt/collective &&
+  export COLLECTIVE_SIGNING_KEY_PEM="$(cat /etc/collective/collective-signing.pem)" \
+         COLLECTIVE_IMAGE_PREFIX=ghcr.io/eyelock/collective- \
+         COLLECTIVE_IMAGE_TAG=<failed-tag> &&
+  docker compose -f compose.channel.yml -p collective-<channel> --env-file /etc/collective/<channel>.env run --rm --no-deps migrate up'
+```
+
+The security scanner belongs to the infra layer, not to a channel. Recreate it by
+converging that layer, which takes its image tag from `infra.env` and starts
+whatever is missing or has changed:
+
+```bash
+sudo /opt/collective/deploy-infra.sh
+```
 
 ## Step 3 — branch out when the fix is deep
 
