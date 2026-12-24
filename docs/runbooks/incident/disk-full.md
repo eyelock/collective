@@ -130,6 +130,7 @@ docker exec "$infra-postgres-1" sh -c \
 
 ```bash
 df -h /                                                 # healthy, and FLAT over 20-30 min
+df -h /mnt/collective-data                              # box with a data volume: the same
 docker ps --format '{{.Names}}\t{{.Status}}' | grep -c healthy
 docker exec -u postgres "$infra-postgres-1" pgbackrest --stanza=collective check   # green once backups are wired
 ```
