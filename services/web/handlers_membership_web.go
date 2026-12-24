@@ -167,7 +167,7 @@ func (s *server) handleNominate(w http.ResponseWriter, r *http.Request) {
 		"rationale": r.FormValue("rationale"),
 	})
 	s.proxyAndRedirect(w, r, http.MethodPost,
-		"/v1/workspaces/"+url.PathEscape(sess.Username)+"/nominations", body, returnTo(r, "/network?notice=Nomination+filed."))
+		"/v1/workspaces/"+url.PathEscape(sess.Username)+"/nominations", body, returnTo(r, "/network?notice=nomination_filed"))
 }
 
 func (s *server) handleNominationApprove(w http.ResponseWriter, r *http.Request) {

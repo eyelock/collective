@@ -44,7 +44,7 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		basePage: basePage{Title: "agent detail", Me: sess, Section: "agents"},
 		Slug:     slug,
 		AgentID:  agentID,
-		Notice:   r.URL.Query().Get("notice"),
+		Notice:   s.pageMessage(w, r, "notice"),
 	}
 
 	agents, _ := s.registryGetJSON(r.Context(), sess, "/v1/workspaces/"+url.PathEscape(slug)+"/agents")

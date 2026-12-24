@@ -69,7 +69,7 @@ func TestHandleConciergeSettingsUpdate_RegistryUnreachable(t *testing.T) {
 		t.Fatalf("code = %d, want 303 (a registry outage still redirects, with a failure notice)", rec.Code)
 	}
 	loc := rec.Header().Get("Location")
-	if !strings.Contains(loc, "save+failed") {
+	if !strings.Contains(loc, "notice=save_failed") {
 		t.Errorf("redirect should carry a failure notice, got %q", loc)
 	}
 }

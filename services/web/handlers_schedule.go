@@ -80,8 +80,8 @@ func (s *server) handleSchedule(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	page := SchedulePage{
 		basePage:   basePage{Title: "Schedule", Me: sess, Section: "schedule"},
-		Error:      r.URL.Query().Get("error"),
-		Notice:     r.URL.Query().Get("notice"),
+		Error:      s.pageMessage(w, r, "error"),
+		Notice:     s.pageMessage(w, r, "notice"),
 		IANAZones:  commonIANAZones,
 		NewFeedURL: s.takeSecret(w, &sess.NewFeedURL),
 	}
@@ -167,7 +167,7 @@ func (s *server) scheduleFeedTokenAction(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if status != http.StatusOK {
-		http.Redirect(w, r, back+"&error="+url.QueryEscape(aclErrorReason(resp, "the collective refused that change")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "the collective refused that change")), http.StatusSeeOther)
 		return
 	}
 	var out struct {
@@ -190,12 +190,12 @@ func (s *server) handleScheduleAgentGrantSet(w http.ResponseWriter, r *http.Requ
 	sess := sessionFrom(r.Context())
 	back := "/schedule?tab=agent-policy"
 	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, back+"&error="+url.QueryEscape("bad form"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "bad form"), http.StatusSeeOther)
 		return
 	}
 	agentID := strings.TrimSpace(r.FormValue("agent_id"))
 	if agentID == "" {
-		http.Redirect(w, r, back+"&error="+url.QueryEscape("pick an agent first"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "pick an agent first"), http.StatusSeeOther)
 		return
 	}
 	body, _ := json.Marshal(map[string]bool{"granted": true})
@@ -205,7 +205,7 @@ func (s *server) handleScheduleAgentGrantSet(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if status != http.StatusOK {
-		http.Redirect(w, r, back+"&error="+url.QueryEscape(aclErrorReason(resp, "that agent couldn't be designated")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "that agent couldn't be designated")), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"&notice=saved", http.StatusSeeOther)
@@ -230,7 +230,7 @@ func (s *server) handleScheduleAgentGrantUnset(w http.ResponseWriter, r *http.Re
 	}
 	body, _ := json.Marshal(map[string]bool{"granted": false})
 	if _, status, err := s.gatewayCall(r.Context(), sess, http.MethodPut, "/v1/agents/"+url.PathEscape(agentID)+"/schedule-grant", body); err != nil || status != http.StatusOK {
-		http.Redirect(w, r, back+"&error="+url.QueryEscape("couldn't remove the designation"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "couldn't remove the designation"), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"&notice=saved", http.StatusSeeOther)
@@ -436,8 +436,8 @@ func (s *server) scheduleProxyRedirect(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if status != http.StatusOK {
-		reason := url.QueryEscape(aclErrorReason(resp, "the collective refused that change"))
-		http.Redirect(w, r, back+"&error="+reason, http.StatusSeeOther)
+		reason := aclErrorReason(resp, "the collective refused that change")
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", reason), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"&notice=saved", http.StatusSeeOther)
@@ -530,7 +530,7 @@ func (s *server) handleBookingNew(w http.ResponseWriter, r *http.Request) {
 	page := BookingNewPage{
 		basePage:    basePage{Title: "Book time with " + displayName, Me: sess, Section: "network"},
 		Handle:      handle,
-		Error:       r.URL.Query().Get("error"),
+		Error:       s.pageMessage(w, r, "error"),
 		BookeeID:    bookeeID,
 		DisplayName: displayName,
 	}
@@ -650,11 +650,11 @@ func (s *server) handleBookingCreate(w http.ResponseWriter, r *http.Request) {
 	resp, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/bookings", body)
 	back := "/people/" + url.PathEscape(r.FormValue("handle")) + "/book"
 	if err != nil {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape("couldn't reach the collective"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "couldn't reach the collective"), http.StatusSeeOther)
 		return
 	}
 	if status != http.StatusOK {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape(aclErrorReason(resp, "that time couldn't be held")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "that time couldn't be held")), http.StatusSeeOther)
 		return
 	}
 	var created map[string]any
@@ -691,8 +691,8 @@ func (s *server) handleBookingDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	page := BookingDetailPage{
 		basePage: basePage{Title: "Booking", Me: sess, Section: "home"},
-		Notice:   r.URL.Query().Get("notice"),
-		Error:    r.URL.Query().Get("error"),
+		Notice:   s.pageMessage(w, r, "notice"),
+		Error:    s.pageMessage(w, r, "error"),
 	}
 	resp, err := s.gatewayGetJSON(r.Context(), sess, "/v1/bookings/"+url.PathEscape(id))
 	if err != nil {
@@ -797,25 +797,25 @@ func (s *server) handleBookingCancel(w http.ResponseWriter, r *http.Request) {
 	back := "/bookings/" + url.PathEscape(id)
 	reason := strings.TrimSpace(r.FormValue("reason"))
 	if reason == "" {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape("say a word about why you're cancelling — the other party will see it"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "say a word about why you're cancelling — the other party will see it"), http.StatusSeeOther)
 		return
 	}
 	msgBody, _ := json.Marshal(map[string]string{"body": reason})
 	if resp, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/bookings/"+url.PathEscape(id)+"/messages", msgBody); err != nil || status != http.StatusOK {
 		if err != nil {
-			http.Redirect(w, r, back+"?error="+url.QueryEscape("couldn't reach the collective — the booking wasn't cancelled"), http.StatusSeeOther)
+			http.Redirect(w, r, s.messageURL(w, r, back, "error", "couldn't reach the collective — the booking wasn't cancelled"), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, back+"?error="+url.QueryEscape(aclErrorReason(resp, "your reason couldn't be posted — the booking wasn't cancelled")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "your reason couldn't be posted — the booking wasn't cancelled")), http.StatusSeeOther)
 		return
 	}
 	resp, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/bookings/"+url.PathEscape(id)+"/cancel", nil)
 	if err != nil {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape("couldn't reach the collective"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "couldn't reach the collective"), http.StatusSeeOther)
 		return
 	}
 	if status != http.StatusOK {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape(aclErrorReason(resp, "that action was refused")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "that action was refused")), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"?notice=cancelled", http.StatusSeeOther)
@@ -827,11 +827,11 @@ func (s *server) bookingTransition(w http.ResponseWriter, r *http.Request, verb 
 	resp, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/bookings/"+url.PathEscape(id)+"/"+verb, nil)
 	back := "/bookings/" + url.PathEscape(id)
 	if err != nil {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape("couldn't reach the collective"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "couldn't reach the collective"), http.StatusSeeOther)
 		return
 	}
 	if status != http.StatusOK {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape(aclErrorReason(resp, "that action was refused")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "that action was refused")), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"?notice="+verb+"ed", http.StatusSeeOther)
@@ -853,11 +853,11 @@ func (s *server) handleBookingMessageCreate(w http.ResponseWriter, r *http.Reque
 	back := "/bookings/" + url.PathEscape(id)
 	resp, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/bookings/"+url.PathEscape(id)+"/messages", body)
 	if err != nil {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape("couldn't reach the collective"), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", "couldn't reach the collective"), http.StatusSeeOther)
 		return
 	}
 	if status != http.StatusOK {
-		http.Redirect(w, r, back+"?error="+url.QueryEscape(aclErrorReason(resp, "that message wasn't sent")), http.StatusSeeOther)
+		http.Redirect(w, r, s.messageURL(w, r, back, "error", aclErrorReason(resp, "that message wasn't sent")), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"?notice=messaged", http.StatusSeeOther)

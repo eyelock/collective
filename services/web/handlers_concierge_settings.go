@@ -24,7 +24,7 @@ func (s *server) handleConciergeSettingsUpdate(w http.ResponseWriter, r *http.Re
 	})
 	resp, status, err := s.registryCall(r.Context(), sess, http.MethodPut, "/v1/me/concierge-settings", body)
 	if err != nil {
-		http.Redirect(w, r, "/profile?tab=concierge&notice=save+failed", http.StatusSeeOther)
+		http.Redirect(w, r, "/profile?tab=concierge&notice=save_failed", http.StatusSeeOther)
 		return
 	}
 	if status != http.StatusOK {

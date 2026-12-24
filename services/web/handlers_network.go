@@ -67,7 +67,7 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, sess *ses
 	page := NetworkPage{
 		basePage: basePage{Title: "Network", Me: sess, Section: "network"},
 		Slug:     slug,
-		Notice:   r.URL.Query().Get("notice"),
+		Notice:   s.pageMessage(w, r, "notice"),
 		Error:    errMsg,
 		NewToken: newToken,
 		JoinURL:  joinURL,
@@ -239,7 +239,7 @@ func (s *server) handleCardCreate(w http.ResponseWriter, r *http.Request) {
 		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the card."), "", "")
 		return
 	}
-	http.Redirect(w, r, "/network?notice=card+added", http.StatusSeeOther)
+	http.Redirect(w, r, "/network?notice=card_added", http.StatusSeeOther)
 }
 
 func (s *server) handleCardUpdate(w http.ResponseWriter, r *http.Request) {
@@ -255,7 +255,7 @@ func (s *server) handleCardUpdate(w http.ResponseWriter, r *http.Request) {
 		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the change."), "", "")
 		return
 	}
-	http.Redirect(w, r, "/network?notice=card+updated", http.StatusSeeOther)
+	http.Redirect(w, r, "/network?notice=card_updated", http.StatusSeeOther)
 }
 
 // handleCardArchive deletes the card from the rolodex (DELETE /v1/cards/{id}).
@@ -263,7 +263,7 @@ func (s *server) handleCardUpdate(w http.ResponseWriter, r *http.Request) {
 // frees nothing; it just tidies the rolodex.
 func (s *server) handleCardArchive(w http.ResponseWriter, r *http.Request) {
 	s.proxyAndRedirect(w, r, http.MethodDelete,
-		"/v1/cards/"+url.PathEscape(r.PathValue("id")), nil, "/network?notice=card+removed")
+		"/v1/cards/"+url.PathEscape(r.PathValue("id")), nil, "/network?notice=card_removed")
 }
 
 // cardBody marshals the rolodex form into the registry's card shape. Skills are
@@ -360,8 +360,8 @@ func (s *server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	page := ProfilePage{
 		basePage:            basePage{Title: "My profile", Me: sess, Section: "profile"},
-		Notice:              r.URL.Query().Get("notice"),
-		Error:               r.URL.Query().Get("error"),
+		Notice:              s.pageMessage(w, r, "notice"),
+		Error:               s.pageMessage(w, r, "error"),
 		Slug:                sess.Username,
 		Tab:                 r.URL.Query().Get("tab"),
 		NewToken:            s.takeSecret(w, &sess.NewToken),

@@ -13,6 +13,13 @@
   "use strict";
   var done = false;
 
+  // Basecoat's toaster builds HTML from the description; a message is text.
+  function asText(s) {
+    var el = document.createElement("div");
+    el.textContent = s;
+    return el.innerHTML;
+  }
+
   function popFlashes() {
     if (done) return;
     var box = document.getElementById("col-flashes");
@@ -23,7 +30,7 @@
     box.querySelectorAll(".col-flash").forEach(function (el) {
       var cfg = {
         category: el.dataset.category || "info",
-        description: el.dataset.description || "",
+        description: asText(el.dataset.description || ""),
       };
       // data-duration=-1 means "no auto-dismiss" (errors require a click).
       if (el.dataset.duration) cfg.duration = parseInt(el.dataset.duration, 10);

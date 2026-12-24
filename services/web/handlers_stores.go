@@ -69,7 +69,7 @@ func (s *server) handleStoreList(w http.ResponseWriter, r *http.Request) {
 	page := StoreLibraryPage{
 		basePage:         basePage{Title: slug + " — stores", Me: sess, Section: "stores"},
 		Slug:             slug,
-		Flash:            flashFromQuery(r),
+		Flash:            s.pageMessage(w, r, "ok"),
 		IntegrationRepos: template.JS("[]"), // valid JS even on the early error return
 	}
 	resp, err := s.registryGetJSON(r.Context(), sess, "/v1/workspaces/"+url.PathEscape(slug)+"/stores")
@@ -129,7 +129,7 @@ func (s *server) handleStoreCreate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "stores.html", page)
 		return
 	}
-	http.Redirect(w, r, storeBase(slug)+"?ok=Store+created", http.StatusSeeOther)
+	http.Redirect(w, r, storeBase(slug)+"?ok=store_created", http.StatusSeeOther)
 }
 
 // GET /workspaces/{slug}/stores/{id} — one store + its items.
@@ -141,7 +141,7 @@ func (s *server) handleStoreDetail(w http.ResponseWriter, r *http.Request) {
 		basePage: basePage{Title: slug + " — store", Me: sess, Section: "stores"},
 		Slug:     slug,
 		StoreID:  storeID,
-		Flash:    flashFromQuery(r),
+		Flash:    s.pageMessage(w, r, "ok"),
 	}
 	// The store header comes from the list (the registry has no single-store GET);
 	// find it by id among my stores so the page shows name/backend/default.
@@ -216,7 +216,7 @@ func (s *server) handleStoreRename(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, storeDetailBase(slug, storeID)+"?err="+url.QueryEscape(registryError(respBody, status, err, "rename failed")), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok=Renamed", http.StatusSeeOther)
+	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok=store_renamed", http.StatusSeeOther)
 }
 
 // POST /workspaces/{slug}/stores/{id}/delete — delete a store. The registry has
@@ -232,7 +232,7 @@ func (s *server) handleStoreDelete(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, storeBase(slug)+"?err="+url.QueryEscape(registryError(respBody, status, err, "delete failed")), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, storeBase(slug)+"?ok=Store+deleted", http.StatusSeeOther)
+	http.Redirect(w, r, storeBase(slug)+"?ok=store_deleted", http.StatusSeeOther)
 }
 
 // POST /workspaces/{slug}/stores/{id}/items — upload a file (multipart) or add a
@@ -262,7 +262,7 @@ func (s *server) createStoreLink(w http.ResponseWriter, r *http.Request, sess *s
 		http.Redirect(w, r, storeDetailBase(slug, storeID)+"?err="+url.QueryEscape(registryError(respBody, status, err, "add link failed")), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok=Link+added", http.StatusSeeOther)
+	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok=link_added", http.StatusSeeOther)
 }
 
 // uploadStoreFile re-encodes the browser's multipart upload into a fresh
@@ -303,7 +303,7 @@ func (s *server) uploadStoreFile(w http.ResponseWriter, r *http.Request, sess *s
 		http.Redirect(w, r, storeDetailBase(slug, storeID)+"?err="+url.QueryEscape(registryError(respBody, status, err, "upload failed")), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok=File+uploaded", http.StatusSeeOther)
+	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok=file_uploaded", http.StatusSeeOther)
 }
 
 // POST /workspaces/{slug}/stores/{id}/items/{item}/delete — remove an item. The
@@ -327,7 +327,7 @@ func (s *server) handleStoreItemDelete(w http.ResponseWriter, r *http.Request) {
 			msg = "Item deleted — " + plural(int64(n), "reference") + " removed"
 		}
 	}
-	http.Redirect(w, r, storeDetailBase(slug, storeID)+"?ok="+url.QueryEscape(msg), http.StatusSeeOther)
+	http.Redirect(w, r, s.messageURL(w, r, storeDetailBase(slug, storeID), "ok", msg), http.StatusSeeOther)
 }
 
 // GET /workspaces/{slug}/stores/{id}/items/{item}/download — stream a file item's
@@ -379,14 +379,6 @@ func storeBase(slug string) string {
 
 func storeDetailBase(slug, storeID string) string {
 	return storeBase(slug) + "/" + url.PathEscape(storeID)
-}
-
-// flashFromQuery lifts a one-shot ?ok= success message (or ?err=) into the page.
-func flashFromQuery(r *http.Request) string {
-	if v := r.URL.Query().Get("ok"); v != "" {
-		return v
-	}
-	return ""
 }
 
 // githubIntegrationOptions lists the caller's own github integration instances by NAME

@@ -3,7 +3,7 @@
 // DevTools protocol directly.
 //
 // stdin:  {chrome, noSandbox, base, cookie: {name, value},
-//          pages: [{path, ready, search: [{input, rows, query}], shot}]}
+//          pages: [{path, ready, search: [{input, rows, query}], run, shot}]}
 // stdout: [{path, url, errors, ready, searches: [{input, visible}]}]
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -115,8 +115,13 @@ async function visit({ send, listeners }, page) {
         p.args.map((a) => a.description ?? String(a.value)).join(" "),
       );
     }
+    // The browser reports what a content security policy blocks here only.
+    if (method === "Log.entryAdded" && p.entry.source === "security") {
+      errors.push(p.entry.text);
+    }
   });
   await tab("Runtime.enable");
+  await tab("Log.enable");
   await tab("Page.enable");
   await tab("Network.enable");
   await tab("Network.setCookie", { ...spec.cookie, url: spec.base });
@@ -128,6 +133,14 @@ async function visit({ send, listeners }, page) {
   while (Date.now() < deadline) {
     await sleep(100);
     if (loaded && inflight.size === 0 && Date.now() - lastActivity > 500) break;
+  }
+
+  if (page.run) {
+    const { exceptionDetails: d } = await tab("Runtime.evaluate", {
+      expression: page.run,
+      awaitPromise: true,
+    });
+    if (d) errors.push(d.exception?.description ?? d.text);
   }
 
   const result = {

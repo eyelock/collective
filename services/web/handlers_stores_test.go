@@ -223,7 +223,7 @@ func TestStoreItemDelete_SurfacesRemovedReferences(t *testing.T) {
 		t.Fatalf("code=%d", rec.Code)
 	}
 	loc := rec.Header().Get("Location")
-	if !strings.Contains(loc, "2+reference") && !strings.Contains(loc, "2%20reference") {
+	if !strings.Contains(shown(t, s, rec, "ok"), "2 reference") {
 		t.Errorf("delete redirect should surface the removed-reference count, got %q", loc)
 	}
 }
