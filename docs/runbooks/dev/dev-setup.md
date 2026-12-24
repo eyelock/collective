@@ -5,30 +5,47 @@ launches every service under `mprocs`. For running services **individually** (st
 or one at a time) and the full secret inventory, see
 [secrets-setup.md](/runbooks/lifecycle/secrets-setup.md).
 
-## One-time steps after cloning
+## Prerequisites
 
-### 1. Install tooling
+- Docker with Docker Compose, running
+- Go 1.26 or later, with `$(go env GOPATH)/bin` on your `PATH`
+- Node.js 24 or later
+- On macOS, [Homebrew](https://brew.sh) (`make install` uses it for `mprocs`); elsewhere, install `mprocs` first
+
+## Setting up after cloning
+
+### 1. Install tooling (one time)
 
 ```bash
 make install
 ```
 
-Installs the Go tooling (`air` for hot-reload), `mprocs`, and the node deps (`pnpm install`).
+Installs the Go tooling (`air` for hot-reload), `mprocs`, pnpm and the node deps (`pnpm install`).
 
-### 2. Vendor frontend assets
-
-```bash
-make vendor-assets
-```
-
-### 3. Boot the stack
+### 2. Boot the stack
 
 ```bash
 make dev
 ```
 
-This runs `make dev-infra` (Postgres, Keycloak, GreenMail + migrations) and then launches all services
-via `mprocs`.
+This runs `make dev-infra` (Postgres, Keycloak, GreenMail, the security scanner and migrations) and then
+launches all services via `mprocs`. It first stops whatever is listening on ports 3000, 7100, 7101,
+7200, 7201, 7300, 7400 and 7500.
+
+### 3. Add demo data
+
+In a second terminal, once every process but `seed` shows `UP`:
+
+```bash
+make demo-seed
+```
+
+### 4. Sign in
+
+Open <http://localhost:7500> and sign in as `kai` with the password `dev` (a local demo account).
+
+The frontend assets under `services/web/static/vendor/` are committed. Run `make vendor-assets` only
+when you change a version in `scripts/vendor-assets.sh`.
 
 ---
 
