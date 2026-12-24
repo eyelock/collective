@@ -66,6 +66,7 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		s.renderStatus(w, "agent_detail.html", http.StatusNotFound, page)
 		return
 	}
+	page.CollectiveOwned = str(page.Agent["owner_scope"]) == "collective"
 	if model, _ := page.Agent["preferred_model"].(string); model != "" {
 		vendor, _ := page.Agent["preferred_vendor"].(string)
 		page.PreferredModelDisplay, page.PreferredModelRetired, page.PreferredModelReplacement =
@@ -328,6 +329,10 @@ func (s *server) handleStartReview(w http.ResponseWriter, r *http.Request) {
 		"payload":          map[string]any{"topic": topic, "text": text},
 	})
 	respBody, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body)
+	if status == http.StatusConflict {
+		http.Error(w, aclErrorReason(respBody, "The review wasn't opened."), status)
+		return
+	}
 	if err != nil || status != http.StatusOK {
 		http.Error(w, fmt.Sprintf("start review failed (status %d): %v", status, err), http.StatusBadGateway)
 		return
@@ -388,7 +393,12 @@ func (s *server) handleAskQuestion(w http.ResponseWriter, r *http.Request) {
 		"engagement_level": "question",
 		"payload":          map[string]any{"question": question},
 	})
-	if _, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body); err != nil || status != http.StatusOK {
+	respBody, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body)
+	if status == http.StatusConflict {
+		http.Error(w, aclErrorReason(respBody, "The question wasn't sent."), status)
+		return
+	}
+	if err != nil || status != http.StatusOK {
 		http.Error(w, fmt.Sprintf("ask failed (status %d): %v", status, err), http.StatusBadGateway)
 		return
 	}

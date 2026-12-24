@@ -2293,6 +2293,11 @@ paths:
           description: agent not found
           schema:
             $ref: '#/definitions/apitypes.InteractResponse'
+        "409":
+          description: question or review on an agent the collective owns, or a superseded
+            thread
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
         "502":
           description: registry unreachable
           schema:

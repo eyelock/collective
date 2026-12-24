@@ -391,7 +391,8 @@ func (s pgxWorkspaceStore) ListWorkspaceAgents(ctx context.Context, workspaceID 
 		       a.requires_approval,
 		       COALESCE(a.plugin_id::text, '') AS plugin_id,
 		       COALESCE(a.frontmatter, '{}') AS frontmatter,
-		       COALESCE(a.risk_level,''), COALESCE(a.preferred_model,''), COALESCE(a.preferred_vendor,'')
+		       COALESCE(a.risk_level,''), COALESCE(a.preferred_model,''), COALESCE(a.preferred_vendor,''),
+		       a.owner_scope
 		FROM agents a
 		LEFT JOIN partners p ON p.id = a.owner_partner
 		WHERE a.workspace_id = $1
@@ -405,7 +406,7 @@ func (s pgxWorkspaceStore) ListWorkspaceAgents(ctx context.Context, workspaceID 
 	out := []Agent{}
 	for rows.Next() {
 		var a Agent
-		if err := rows.Scan(&a.ID, &a.Name, &a.Description, &a.Classification, &a.OwnerPartner, &a.OwnerUsername, &a.SystemPrompt, &a.ResponseField, &a.RuntimeURL, &a.WithdrawnAt, &a.HiddenAt, &a.RequiresApproval, &a.PluginID, &a.Frontmatter, &a.RiskLevel, &a.PreferredModel, &a.PreferredVendor); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Description, &a.Classification, &a.OwnerPartner, &a.OwnerUsername, &a.SystemPrompt, &a.ResponseField, &a.RuntimeURL, &a.WithdrawnAt, &a.HiddenAt, &a.RequiresApproval, &a.PluginID, &a.Frontmatter, &a.RiskLevel, &a.PreferredModel, &a.PreferredVendor, &a.OwnerScope); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
