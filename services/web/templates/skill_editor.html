@@ -237,11 +237,6 @@
       bundle down the git endpoint, so a script does whatever your local environment
       allows.
     </p>
-    <p class="col-panel-help">
-      Author scripts through the workspace git endpoint — clone it and push:
-    </p>
-    <pre><code>git clone http://&lt;username&gt;:&lt;pat&gt;@&lt;registry&gt;/git/&lt;collective&gt;/&lt;workspace&gt;
-# add scripts/myscript.sh, chmod +x, commit, push</code></pre>
   </section>
   </div>
 </div>
@@ -604,19 +599,22 @@
       document.getElementById('eval-mode-wizard').className = 'btn-sm' + (m === 'wizard' ? '' : ' btn-secondary');
       document.getElementById('eval-mode-json').className = 'btn-sm' + (m === 'json' ? '' : ' btn-secondary');
     };
-    // Before save: pull the current fields into the model, then drop blank
-    // assertions and value-less contains/exact_match checks so we never persist
-    // a meaningless grader. An empty case surfaces as a per-case error from the
-    // gateway (handled by the save fragment).
+    // Before save: pull the current fields into the model, then submit a tidied
+    // copy without blank assertions. Checks are all sent, so a contains or
+    // exact_match check with no value is refused by name instead of vanishing.
+    // The model and the rows stay as typed, ready to be fixed after a refusal.
     window.evalSyncBeforeSave = function () {
       if (mode === 'wizard') {
         evalFieldChange();
-        cases.forEach(function (c) {
-          c.assertions = (c.assertions || []).map(function (s) { return (s || '').trim(); }).filter(Boolean);
-          c.checks = (c.checks || []).filter(function (k) { return !needsValue(k.type) || (k.claim || '').trim() !== ''; });
-          c.checks.forEach(function (k) { if (k.claim) { k.claim = k.claim.trim(); } });
+        var out = cases.map(function (c) {
+          return Object.assign({}, c, {
+            assertions: (c.assertions || []).map(function (s) { return (s || '').trim(); }).filter(Boolean),
+            checks: (c.checks || []).map(function (k) {
+              return k.claim ? Object.assign({}, k, { claim: k.claim.trim() }) : k;
+            })
+          });
         });
-        writeJSON();
+        ta().value = JSON.stringify({ evals: out }, null, 2);
       }
       return true;
     };

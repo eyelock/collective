@@ -22,7 +22,8 @@
 <section>
   <h3>Install this plugin</h3>
   <p class="col-panel-help">
-    Use <code>ynh</code> to install this plugin on your machine. All agents and skills are included.
+    Use <code>ynh</code> to install this plugin on your machine. It holds the plugin's agents, their enabled
+    skills and any additional skills. Withdrawn and hidden agents are left out, and so are skills only they use, unless added as additional skills.
   </p>
   <label class="label">Install command</label>
   <div class="col-copyrow">
@@ -31,6 +32,10 @@
             onclick="navigator.clipboard.writeText('ynh install &quot;{{.GitURL}}&quot;').then(function(){var b=this;b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1500)}.bind(this))"
             aria-label="Copy install command">{{icon "copy"}} Copy</button>
   </div>
+  <p class="col-panel-help">
+    The endpoint uses HTTP Basic auth — your Collective username and a Personal Access Token as the password.
+  </p>
+  {{template "cred_hint" .GitURL}}
   <p>
     <a href="{{.PatURL}}">Create or manage Personal Access Tokens →</a>
   </p>
@@ -209,7 +214,13 @@
   <h3>Get this agent locally</h3>
   <p class="col-panel-help">
     Use <code>ynh</code> to install this agent's bundle on your machine.
-    The bundle contains the agent definition and all its enabled skills, ready to use with Claude Code.
+    {{if .Hidden}}This agent is hidden, so the bundle does not hold it until you unhide it.
+    {{else}}The bundle contains the agent definition and all its enabled skills, ready to use with Claude Code.{{end}}
+  </p>
+  <p class="col-panel-help">
+    This installs the plugin
+    <a href="/workspaces/{{.Slug}}/plugins/{{.PluginID}}">{{or .PluginName "this agent is in"}}</a>,
+    with any other agents in it.
   </p>
 
   <label class="label">Install command</label>
@@ -246,7 +257,7 @@
   <h3>Bundle</h3>
   <p class="col-panel-help">
     Other agents bundled with this one. They share the same plugin configuration
-    and will be installed together via <code>ynh install</code>.
+    and are installed together via <code>ynh install</code>, except any marked hidden.
   </p>
 
   {{if .BundleAgents}}
@@ -256,7 +267,10 @@
     <tbody>
       {{range .BundleAgents}}
       <tr>
-        <td><a href="/workspaces/{{$.Slug}}/agents/{{index . "id"}}">{{index . "name"}}</a></td>
+        <td>
+          <a href="/workspaces/{{$.Slug}}/agents/{{index . "id"}}">{{index . "name"}}</a>
+          {{if index . "hidden_at"}}&nbsp;<mark class="col-withdrawn">hidden, not in the bundle</mark>{{end}}
+        </td>
         <td>
           <form class="form" action="/workspaces/{{$.Slug}}/agents/{{$.AgentID}}/bundle/remove/{{index . "id"}}"
                 method="post"

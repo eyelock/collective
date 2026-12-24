@@ -3,8 +3,8 @@
 #
 # Detects the language of the touched file from the tool input and runs the
 # appropriate fast build/typecheck for just that surface. Keeps the agent
-# from producing a non-compiling change between turns. Used by the `strict`
-# and `coverage` profiles.
+# from producing a non-compiling change between turns. Used by the `strict`,
+# `coverage`, `factory` and `security` profiles.
 #
 # Exit 0 = continue. Exit 2 = reject with stderr shown to the agent.
 set -uo pipefail

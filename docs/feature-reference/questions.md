@@ -7,6 +7,10 @@ The automated twin is [`tests/e2e/07-questions.sh`](https://github.com/eyelock/c
 > **When to pick `question` vs `review`:**
 > Use `question` for **one-shot** asks where you expect a single reply. Use `review` (see [Tutorial 13](./review-level.md)) for **back-and-forth** where the conversation may need multiple turns before it's resolved. Both are goodwill levels with no SLA; the difference is the conversation shape.
 
+New task form with title, details, assignee and project fields.
+
+![New task form with title, details, assignee and project fields](images/questions-start-task.png)
+
 ## Setup
 
 Three tokens — [Sam](./README.md#personas) will ask, [Kai](./README.md#personas) will answer, [Noor](./README.md#personas) will be the unrelated third party we use to verify visibility rules.
@@ -131,6 +135,10 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $NOOR_TOKEN" 
 Expected for Noor: `404`. We don't return 403 because that would *confirm* the question exists. PRD NFR10 silent-denial semantics: an outsider can't tell whether they're being denied or whether the resource simply doesn't exist.
 
 ## T7.13–T7.16: Answering
+
+Question view waiting for your answer.
+
+![Question view waiting for your answer](images/questions-collabq.png)
 
 Only the target Partner can answer:
 

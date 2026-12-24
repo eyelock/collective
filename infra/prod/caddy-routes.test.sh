@@ -159,6 +159,11 @@ for pair in c0.acceptance.local:edge other.local:prod; do
   reaches "$host" GET "/git/c0/kai/info/refs?service=git-upload-pack" "$channel"
   reaches "$host" POST /git/c0/kai/git-upload-pack "$channel"
   reaches "$host" GET "/git/c0/kai?format=zip" "$channel"
+  # The address that names a plugin, as the web UI shows it.
+  plugin=6f1c2b9e-0000-4000-8000-000000000002
+  reaches "$host" GET "/git/c0/kai/$plugin/info/refs?service=git-upload-pack" "$channel"
+  reaches "$host" POST "/git/c0/kai/$plugin/git-upload-pack" "$channel"
+  reaches "$host" GET "/git/c0/kai/$plugin?format=zip" "$channel"
   reaches "$host" GET "/git/6f1c2b9e-0000-4000-8000-000000000001/a_b-c.d?format=zip" "$channel"
   # Everything else stays where it was.
   for path in / /login /git /git/ /gitea/x "/login?next=/git/c0/kai"; do

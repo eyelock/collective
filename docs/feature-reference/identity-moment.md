@@ -136,6 +136,14 @@ interaction id — so a re-poll never double-notifies.
 
 ## In the web stream
 
+Dashboard showing the asks your agents answered recently.
+
+![Dashboard showing the asks your agents answered recently](images/identity-moment-identity.png)
+
+Question view waiting for your answer.
+
+![Question view waiting for your answer](images/identity-moment-collabq.png)
+
 In the [unified home stream](./web-ui.md) the ask is one more row, with the depth label **`ask`** and the
 💬 talk medium. Opening it (`/collab/ask/{id}`) shows the **Q → A as a readable thread** — the asker's
 question, then the agent's answer attributed to the **agent by name** — followed by the same FR35–37

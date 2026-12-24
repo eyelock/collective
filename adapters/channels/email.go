@@ -38,9 +38,13 @@ func (e *EmailAdapter) Deliver(_ context.Context, d DeliveryRequest) (string, er
 	if e.cfg.FromName != "" {
 		from = fmt.Sprintf("%q <%s>", e.cfg.FromName, e.cfg.FromAddress)
 	}
+	var token string
+	if d.ReplyToken != "" {
+		token = "X-Collective-Reply-Token: " + d.ReplyToken + "\r\n"
+	}
 	msg := fmt.Sprintf(
-		"From: %s\r\nTo: %s\r\nSubject: %s\r\nAuto-Submitted: auto-generated\r\nPrecedence: bulk\r\nX-Collective-Subject-ID: %s\r\nX-Collective-Notification-Type: %s\r\n\r\n%s",
-		from, d.Address, subject, d.SubjectID, d.Type, body,
+		"From: %s\r\nTo: %s\r\nSubject: %s\r\nAuto-Submitted: auto-generated\r\nPrecedence: bulk\r\nX-Collective-Subject-ID: %s\r\nX-Collective-Notification-Type: %s\r\n%s\r\n%s",
+		from, d.Address, subject, d.SubjectID, d.Type, token, body,
 	)
 	addr := e.cfg.SMTPHost + ":" + e.cfg.SMTPPort
 	var auth smtp.Auth

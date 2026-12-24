@@ -3,11 +3,12 @@
 
 Email is configured once, by whoever runs the platform. You create a collective email integration,
 test the credentials, and designate it as the notification sender. After that, all outbound
-notifications route through it and (optionally) replies route back in.
+notifications route through it. Replying to a notification from a mail app is not supported yet:
+members answer in the web UI.
 
 ## Step 1 — Add the integration
 
-Go to **Admin → Integrations → Add** and choose **Email**.
+Go to **Collective admin → Spines** (the **Credentials** tab). Under **Add a credential**, choose the type **Email (SMTP)**.
 
 Fill in the SMTP details:
 
@@ -21,38 +22,46 @@ Fill in the SMTP details:
 | **Password** | Your SMTP password or app password |
 | **From address** | The address notifications are sent from |
 | **From name** | Display name — e.g. `Collective` (optional) |
-| **Reply-to** | Set this to the IMAP address if you want replies to route back in (see below) |
+| **Reply-to** | Optional — can be left empty |
 
-Save. The credentials are encrypted at rest and never shown again.
+![The collective Add a credential form filled in for Email (SMTP) with the Inbound IMAP section open](images/email-setup-add-credential.png)
+
+Click **Add credential**. The credentials are encrypted at rest and never shown again.
+
+![The collective credential list with a saved email credential and its Validate and Set as sender buttons](images/integrations-admin-collective.png)
 
 ## Step 2 — Test the credentials
 
-Click **Test** on the row. The platform dials your SMTP server and checks auth. You'll see
+Click **Validate** on the row. The platform dials your SMTP server and checks auth. You'll see
 `Connected` or an error message from the server — fix any credential issues before proceeding.
 
 ## Step 3 — Designate as notification sender
 
-Click **Set as notification sender** on the row. The row badge changes to
+Click **Set as sender** on the row. The row badge changes to
 **📧 Notification sender**. Only one integration can hold this designation — setting a new one
 clears the previous.
 
 The notifier picks up the credentials within a minute and begins sending from that address.
 
-## Receiving replies (optional)
+## Inbound mail (optional)
 
-To route Partner replies back into the platform, expand the **Inbound** section when creating or
-editing the integration and set **Inbound mode** to **IMAP poll**, then fill in the IMAP server
-details:
+Replying to a notification from a mail app is **not supported yet**. Members answer in the web UI.
+
+The integration has an **Inbound** section with an **IMAP poll** mode. It reads a mailbox, but only
+accepts a message that carries the `X-Collective-Subject-ID` header naming a review thread or a
+question and the `X-Collective-Reply-Token` header from that member's notification, and that the
+sender's domain signed with DKIM. A mail app's reply does not carry those headers, so leave the mode off unless something of
+yours sends messages that do (see [Inbound Channels](/feature-reference/inbound-channels.md)).
+
+To turn it on, set **Inbound mode** to **IMAP poll** when creating or editing the integration, then
+fill in:
 
 | Field | What to enter |
 |---|---|
 | **IMAP host** | Your IMAP server hostname (often the same as SMTP) |
 | **IMAP port** | Usually `993` |
-| **IMAP username** | The mailbox to poll — set Reply-to to this address |
+| **IMAP username** | The mailbox to poll |
 | **IMAP password** | IMAP password (may differ from SMTP) |
-
-When a Partner replies to a notification email, the platform picks up the reply within a few
-seconds, attributes it to the right Partner and thread, and records it as an inbound message.
 
 ## Common providers
 
@@ -70,7 +79,7 @@ seconds, attributes it to the right Partner and thread, and records it as an inb
 ## Gmail / Google Workspace
 
 Gmail (both consumer `@gmail.com` and Google Workspace accounts) connects over standard SMTP for
-sending and IMAP for receiving replies. The only Gmail-specific work is on the Google side: with
+sending and IMAP for the optional inbound mailbox. The only Gmail-specific work is on the Google side: with
 2-Step Verification on — which it should be — Gmail rejects your normal account password for SMTP and
 IMAP and requires an **App Password** instead.
 
@@ -101,11 +110,12 @@ Fill in the integration's SMTP fields (Step 1 above) with:
 | **Password** | The 16-character App Password |
 | **From address** | The same Gmail address |
 
-Then **Test** and **Set as notification sender** as described in Steps 2 and 3.
+Then **Validate** and **Set as sender** as described in Steps 2 and 3.
 
-### Step C — Receiving replies (IMAP, optional)
+### Step C — Inbound mail (IMAP, optional)
 
-To route Partner replies back in, first enable IMAP in Gmail: **Gmail → Settings (gear) → See all
+Replying from a mail app is not supported yet (see [Inbound mail](#inbound-mail-optional)). To turn
+on the inbound mailbox anyway, first enable IMAP in Gmail: **Gmail → Settings (gear) → See all
 settings → Forwarding and POP/IMAP → Enable IMAP → Save**. (Workspace admins can enable it
 org-wide under Admin console → Apps → Google Workspace → Gmail → End User Access.)
 
@@ -118,8 +128,6 @@ Then expand the integration's **Inbound** section, set **Inbound mode** to **IMA
 | **IMAP username** | Your full Gmail address |
 | **IMAP password** | The same App Password |
 
-Set the integration's **Reply-to** to this Gmail address so replies land in the polled mailbox.
-
 ## What email deliberately doesn't do
 
 - **Edit or recall** — once a notification email is sent, it cannot be changed or withdrawn.
@@ -129,5 +137,5 @@ Set the integration's **Reply-to** to this Gmail address so replies land in the 
 
 - [Channels & notifications](/guides/channels.md) — the channel model and managing your channels
 - [Channel Adapters](/feature-reference/channels.md) — delivery, retries, and the adapter contract
-- [Inbound Channels](/feature-reference/inbound-channels.md) — how replies route back into the platform, step by step
+- [Inbound Channels](/feature-reference/inbound-channels.md) — what inbound email accepts, step by step
 - [Email Integration](../feature-reference/email-integration.md) — email integration lifecycle (create, test, designate)

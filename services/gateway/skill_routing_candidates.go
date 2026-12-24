@@ -274,6 +274,9 @@ type routingCandidateStore interface {
 	// authz) and current routing state (fidelity/accepted vendor+model/eval
 	// id) in one read.
 	SkillRoutingState(ctx context.Context, skillID, collectiveID string) (workspaceID, fidelity, acceptedVendor, acceptedModel, acceptedEvalID string, found bool, err error)
+	// WorkspaceOwnerScope says whether the workspace belongs to a partner or to
+	// the collective.
+	WorkspaceOwnerScope(ctx context.Context, workspaceID, collectiveID string) (string, error)
 	// WorkspaceOwnerPartner resolves the workspace.owner role assignment —
 	// the notify-target for a routing suggestion (no other "skill owner"
 	// column exists; ownership is workspace-scoped, ADR-0015).
@@ -321,38 +324,6 @@ func candidateToResponse(row routingCandidateRow) routingCandidateResponse {
 	}
 }
 
-// requireSkillWriteOrAdmin authorizes "skill owner or collective admin"
-// (ADR-0159 §4's consent gate): skill:write on the skill's workspace, or
-// collective:admin on the collective. Writes the response and returns
-// ("", false) on denial/error — callers just check ok.
-func (s *server) requireSkillWriteOrAdmin(w http.ResponseWriter, r *http.Request, skillID, collectiveID string) (workspaceID string, ok bool) {
-	callerID := authctx.PartnerID(r.Context())
-	slug := authctx.CollectiveSlug(r.Context())
-	workspaceID, _, _, _, _, found, err := s.routingCandidates.SkillRoutingState(r.Context(), skillID, collectiveID)
-	if err != nil || !found {
-		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})
-		return "", false
-	}
-	writeOK, err := s.perms.HasPermission(r.Context(), slug, callerID, "skill:write", "workspace", workspaceID)
-	if err != nil {
-		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "permission check failed"})
-		return "", false
-	}
-	if writeOK {
-		return workspaceID, true
-	}
-	adminOK, err := s.perms.HasPermission(r.Context(), slug, callerID, "collective:admin", "collective", collectiveID)
-	if err != nil {
-		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "permission check failed"})
-		return "", false
-	}
-	if !adminOK {
-		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "requires skill:write on this skill's workspace, or collective:admin"})
-		return "", false
-	}
-	return workspaceID, true
-}
-
 // handleGetRoutingCandidate returns the live candidate row for a skill, if
 // any — the suggestion surface's read (web + concierge poll this).
 //
@@ -365,6 +336,9 @@ func (s *server) handleGetRoutingCandidate(w http.ResponseWriter, r *http.Reques
 	skillID := r.PathValue("id")
 	if _, err := uuid.Parse(skillID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
+		return
+	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
 		return
 	}
 	row, ok, err := s.routingCandidates.GetCandidate(r.Context(), skillID, collectiveID)
@@ -398,7 +372,7 @@ func (s *server) handleAcceptSweep(w http.ResponseWriter, r *http.Request) {
 	}
 	// §5's cost-bearer knob decides WHO approves the sweep's real spend —
 	// distinct from §4's dial-accept authz (always skill owner/collective
-	// admin, requireSkillWriteOrAdmin). 'platform' routes to the operator
+	// admin, requireSkillAccess). 'platform' routes to the operator
 	// batch-approval surface (platform model admin, ADR-0149's existing
 	// role — the natural fit for "the platform bears + approves this");
 	// 'collective'/'partner_confirm' both route to the skill owner/collective
@@ -417,10 +391,10 @@ func (s *server) handleAcceptSweep(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !ok {
-			httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "this collective's sweeps are platform-approved — requires platform model admin"})
+			httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})
 			return
 		}
-	} else if _, ok := s.requireSkillWriteOrAdmin(w, r, skillID, collectiveID); !ok {
+	} else if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 	row, ok, err := s.routingCandidates.GetCandidate(r.Context(), skillID, collectiveID)
@@ -510,7 +484,7 @@ func (s *server) handleAcceptDial(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
-	if _, ok := s.requireSkillWriteOrAdmin(w, r, skillID, collectiveID); !ok {
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 	row, ok, err := s.routingCandidates.GetCandidate(r.Context(), skillID, collectiveID)
@@ -544,7 +518,7 @@ func (s *server) handleDismissRoutingCandidate(w http.ResponseWriter, r *http.Re
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
 		return
 	}
-	if _, ok := s.requireSkillWriteOrAdmin(w, r, skillID, collectiveID); !ok {
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 	row, ok, err := s.routingCandidates.GetCandidate(r.Context(), skillID, collectiveID)

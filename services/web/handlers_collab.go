@@ -120,8 +120,8 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 }
 
 // agentAnswerCount returns how many recent asks the caller's OWN agents answered —
-// the rows on GET /v1/me/interactions whose owner_partner is the caller (D5, the
-// identity moment). Best-effort: a read failure or no session returns 0, which
+// the successful rows on GET /v1/me/interactions whose owner_partner is the
+// caller (D5, the identity moment). Best-effort: a read failure or no session returns 0, which
 // omits the strip rather than erroring the page.
 func (s *server) agentAnswerCount(ctx context.Context, sess *session) int {
 	if sess == nil || sess.PartnerID == "" {
@@ -133,7 +133,7 @@ func (s *server) agentAnswerCount(ctx context.Context, sess *session) int {
 	}
 	n := 0
 	for _, in := range rows {
-		if str(in["owner_partner"]) == sess.PartnerID {
+		if str(in["owner_partner"]) == sess.PartnerID && str(in["status"]) == "ok" {
 			n++
 		}
 	}
@@ -165,22 +165,15 @@ const onboardDismissCookie = "col_onboard_done"
 
 // clearOnboardCookie removes the retired per-browser dismiss cookie (remove,
 // don't retire — the store is now the source of truth).
-func clearOnboardCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     onboardDismissCookie,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+func (s *server) clearOnboardCookie(w http.ResponseWriter, r *http.Request) {
+	s.clearCookie(w, r, onboardDismissCookie)
 }
 
 // handleOnboardingDismiss — POST /onboarding/dismiss (the card's checkbox).
 // Writes the cross-device preference and clears the legacy cookie.
 func (s *server) handleOnboardingDismiss(w http.ResponseWriter, r *http.Request) {
 	s.writePref(r.Context(), sessionFrom(r.Context()), prefOnboardingDismissed, true)
-	clearOnboardCookie(w)
+	s.clearOnboardCookie(w, r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -188,7 +181,7 @@ func (s *server) handleOnboardingDismiss(w http.ResponseWriter, r *http.Request)
 // it again"). Writes false to the preference and lands back on the dashboard.
 func (s *server) handleOnboardingRestore(w http.ResponseWriter, r *http.Request) {
 	s.writePref(r.Context(), sessionFrom(r.Context()), prefOnboardingDismissed, false)
-	clearOnboardCookie(w)
+	s.clearOnboardCookie(w, r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -236,7 +229,7 @@ func (s *server) handleSetListPageSize(w http.ResponseWriter, r *http.Request) {
 
 // matchesMine applies the primary "mine" filter:
 //   - needs:   the ball is in my court (NeedsMe).
-//   - waiting:  I originated it and it's now on someone else (FromMe && !NeedsMe).
+//   - waiting:  I originated it, or replied to it, and it's now on someone else.
 //   - yours:    self / standalone (no counterparty), my own drafts, or an
 //     agent-handled ask (ADR-0074) — my agent's activity / my own asking.
 //
@@ -247,7 +240,7 @@ func (s *server) handleSetListPageSize(w http.ResponseWriter, r *http.Request) {
 func matchesMine(c Collab, show string) bool {
 	switch show {
 	case "waiting":
-		return c.FromMe && !c.NeedsMe
+		return (c.FromMe || c.Replied) && !c.NeedsMe
 	case "yours":
 		return c.Kind == "ask" || c.With == "" || c.State == "draft" || c.Summary == "draft"
 	default: // needs

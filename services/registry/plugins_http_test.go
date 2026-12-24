@@ -25,7 +25,10 @@ type fakePluginStore struct {
 	createSkillFn  func(ctx context.Context, workspaceID, collectiveID, name string, fm json.RawMessage, ct, iv []byte) (skillRow, error)
 	listSkillsFn   func(ctx context.Context, pluginID string) ([]skillRow, error)
 	attachSkillFn  func(ctx context.Context, agentID, skillID string) error
-	detachSkillFn  func(ctx context.Context, agentID, skillID string) (int64, error)
+	attachRefused  bool
+
+	detachAgentFromBundleFn func(ctx context.Context, agentID, otherID string) (bool, error)
+	detachSkillFn           func(ctx context.Context, agentID, skillID string) (int64, error)
 	// Slice 6 (plugin/skill detail, agent skills)
 	getPluginFn                  func(ctx context.Context, pluginID string) (pluginRow, error)
 	updatePluginFn               func(ctx context.Context, pluginID, name, desc, ver string) error
@@ -60,7 +63,7 @@ type fakePluginStore struct {
 	setSkillEvalsJSONIfEmptyFn func(ctx context.Context, skillID string, evalsJSON json.RawMessage) error
 }
 
-func (f *fakePluginStore) ResolvePluginForWorkspace(_ context.Context, _, _, _ string) (pluginRow, error) {
+func (f *fakePluginStore) GetWorkspacePlugin(_ context.Context, _, _ string) (pluginRow, error) {
 	panic("not implemented in fakePluginStore")
 }
 func (f *fakePluginStore) ListPluginAgents(_ context.Context, _ string) ([]agentRow, error) {
@@ -120,8 +123,11 @@ func (f *fakePluginStore) ListAgentSkillsForPlugin(ctx context.Context, pluginID
 	}
 	return f.listAgentSkillsForPluginFn(ctx, pluginID)
 }
-func (f *fakePluginStore) AttachSkillToAgent(ctx context.Context, agentID, skillID string) error {
-	return f.attachSkillFn(ctx, agentID, skillID)
+func (f *fakePluginStore) AttachSkillToAgent(ctx context.Context, agentID, skillID string) (bool, error) {
+	return !f.attachRefused, f.attachSkillFn(ctx, agentID, skillID)
+}
+func (f *fakePluginStore) DetachAgentFromBundle(ctx context.Context, agentID, otherID string) (bool, error) {
+	return f.detachAgentFromBundleFn(ctx, agentID, otherID)
 }
 func (f *fakePluginStore) DetachSkillFromAgent(ctx context.Context, agentID, skillID string) (int64, error) {
 	return f.detachSkillFn(ctx, agentID, skillID)
@@ -265,9 +271,9 @@ func (f *fakePluginStore) GetAgentBundleAgents(ctx context.Context, agentID stri
 	}
 	panic("GetAgentBundleAgents not implemented in fakePluginStore")
 }
-func (f *fakePluginStore) SetAgentPlugin(ctx context.Context, agentID, pluginID string) error {
+func (f *fakePluginStore) SetAgentPlugin(ctx context.Context, agentID, pluginID string) (bool, error) {
 	if f.setAgentPluginFn != nil {
-		return f.setAgentPluginFn(ctx, agentID, pluginID)
+		return true, f.setAgentPluginFn(ctx, agentID, pluginID)
 	}
 	panic("SetAgentPlugin not implemented in fakePluginStore")
 }
@@ -1962,11 +1968,9 @@ func TestHandleAgentBundleAdd_AgentNotFound(t *testing.T) {
 
 func TestHandleAgentBundleRemove_Success(t *testing.T) {
 	ps := &fakePluginStore{
-		ensureAgentPluginFn: func(_ context.Context, _, _, _ string) (string, error) {
-			return "pl-new", nil
-		},
+		detachAgentFromBundleFn: func(_ context.Context, _, _ string) (bool, error) { return true, nil },
 	}
-	r := pluginRequest("DELETE", "/v1/agents/ag-1/bundle/ag-2", "")
+	r := pluginRequest("DELETE", "/v1/agents/ag-1/bundle/members/ag-2", "")
 	r.SetPathValue("id", "ag-1")
 	r.SetPathValue("other_id", "ag-2")
 	w := httptest.NewRecorder()
@@ -1977,7 +1981,7 @@ func TestHandleAgentBundleRemove_Success(t *testing.T) {
 }
 
 func TestHandleAgentBundleRemove_NoCaller_Returns401(t *testing.T) {
-	r := httptest.NewRequest("DELETE", "/v1/agents/ag-1/bundle/ag-2", nil)
+	r := httptest.NewRequest("DELETE", "/v1/agents/ag-1/bundle/members/ag-2", nil)
 	r.SetPathValue("id", "ag-1")
 	r.SetPathValue("other_id", "ag-2")
 	w := httptest.NewRecorder()
@@ -2003,11 +2007,9 @@ func TestHandleAgentBundleRemove_PrimaryAgentNotFound(t *testing.T) {
 
 func TestHandleAgentBundleRemove_StoreError(t *testing.T) {
 	ps := &fakePluginStore{
-		ensureAgentPluginFn: func(_ context.Context, _, _, _ string) (string, error) {
-			return "", errors.New("db error")
-		},
+		detachAgentFromBundleFn: func(_ context.Context, _, _ string) (bool, error) { return false, errors.New("db error") },
 	}
-	r := pluginRequest("DELETE", "/v1/agents/ag-1/bundle/ag-2", "")
+	r := pluginRequest("DELETE", "/v1/agents/ag-1/bundle/members/ag-2", "")
 	r.SetPathValue("id", "ag-1")
 	r.SetPathValue("other_id", "ag-2")
 	w := httptest.NewRecorder()

@@ -8,7 +8,13 @@
 #     warnings are surfaced, non-conformant export is blocked with 422
 #   collective workspace token create / list / revoke
 #   git clone via HTTP Basic + PAT
-#   bundle content: plugin.json, AGENTS.md, SKILL.md, CHECKSUMS.sha256, .sig
+#   bundle content: plugin.json, .agents/harness/plugin.json, AGENTS.md, SKILL.md,
+#     CHECKSUMS.sha256, .sig
+#   `ynh install` itself, over TLS, with the two ynh versions that
+#     tools/dev/install-ynh.sh puts under $E2E_YNH_DIR
+#
+# Outside CI the ynh and signing steps skip when ynh or the signing key is not
+# set up. In CI (CI=true) both are required.
 #   runtime stores (ADR-0082 binding, narrowed by ADR-0085): a store bound to the agent
 #     is the RUNTIME grain — it does NOT travel in the bundle (no agents/<slug>/references/);
 #     packaging moved to the skill grain (asserted in ch47); the binding still unbinds
@@ -33,7 +39,13 @@ echo "=== Tutorial 41 — Skills + YNH Integration ========================="
 #   2. Multiple `trap ... EXIT` statements clobber each other (only the last
 #      survives), so earlier temp paths leaked and accumulated across runs.
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-41-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+TLS_PID=""
+trap '[ -n "$TLS_PID" ] && kill "$TLS_PID" 2>/dev/null; rm -rf "$WORK_DIR"' EXIT
+
+# For what a developer's machine may lack and CI must not.
+required_in_ci() {
+  if [ -n "${CI:-}" ]; then fail "$1"; else skip "$1"; fi
+}
 
 # Build the CLI once.
 BIN_DIR="$WORK_DIR/bin"
@@ -80,7 +92,20 @@ if [ -n "$KAI_WS_ID" ]; then
   # Conformance-test skills (ADR-0081) are workspace-scoped too; clear any that a
   # failed prior run left behind so name-unique inserts below stay deterministic.
   psql_exec -c "DELETE FROM skills WHERE workspace_id='$KAI_WS_ID' AND name IN ('property-law','property-notes','warns-skill','legacy-broken');" >/dev/null
-  psql_exec -c "DELETE FROM plugins WHERE name='property-advisor' AND workspace_id='$KAI_WS_ID';" >/dev/null
+  psql_exec -c "DELETE FROM plugins WHERE name IN ('property-advisor','e2e41-renamed','e2e41-newer') AND workspace_id='$KAI_WS_ID';" >/dev/null
+fi
+psql_exec -c "DELETE FROM plugins WHERE name='e2e41-elsewhere';" >/dev/null
+
+# The agents, skills and plugin of the T41.19c steps.
+wd_cleanup() {
+  psql_exec -c "UPDATE agents SET plugin_id=NULL WHERE name LIKE 'e2e41-wd-%';" >/dev/null
+  psql_exec -c "DELETE FROM notifications WHERE notification_type='agent_withdrawn' AND subject_id IN (SELECT id FROM agents WHERE name LIKE 'e2e41-wd-%');" >/dev/null
+  psql_exec -c "DELETE FROM agents WHERE name LIKE 'e2e41-wd-%';" >/dev/null
+  psql_exec -c "DELETE FROM skills WHERE name LIKE 'e2e41-wd-%';" >/dev/null
+  psql_exec -c "DELETE FROM plugins WHERE name='e2e41-wd';" >/dev/null
+}
+wd_cleanup
+if [ -n "$KAI_WS_ID" ]; then
   # ADR-0082 grounding store (+ its items/bindings cascade): clear so a re-run binds fresh.
   psql_exec -c "DELETE FROM stores WHERE name='Grounding Store' AND workspace_id='$KAI_WS_ID';" >/dev/null
 fi
@@ -107,6 +132,12 @@ assert_nonempty "$PLUGIN_ID"
 step "T41.2" "Plugin list shows the new plugin"
 LIST=$(cli_as kai plugin list)
 assert_eq "property-advisor" "$(jpython "$LIST" "next(p['name'] for p in d['plugins'] if p['id']=='$PLUGIN_ID')")"
+
+# A second, newer plugin in the same workspace. Every address below names the
+# first, older one, and has to give that one.
+NEWER=$(cli_as kai plugin create -name "e2e41-newer" -description "The newer plugin")
+NEWER_ID=$(jpath "$NEWER" "['id']")
+assert_nonempty "$NEWER_ID"
 
 # ---- Create skill -----------------------------------------------------------
 
@@ -280,6 +311,8 @@ assert_nonempty "$(jpython "$TLIST" "next(t['id'] for t in d['tokens'] if t['id'
 # Collective slug is fixed in seed data; workspace slug matches Kai's username.
 COLLECTIVE_SLUG="c0"
 KAI_WS_SLUG="kai"
+# The path under the registry of kai's older plugin.
+BUNDLE_PATH="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$PLUGIN_ID"
 
 step "T41.12" "Expired PAT is rejected with 401"
 PAST="2020-01-01T00:00:00Z"
@@ -287,7 +320,7 @@ EXP_RESP=$(cli_as kai workspace token create -name "expired-token" -expires "$PA
 EXP_VALUE=$(jpath "$EXP_RESP" "['token']")
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$EXP_VALUE" \
-  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/info/refs?service=git-upload-pack")
+  "$REGISTRY_URL/$BUNDLE_PATH/info/refs?service=git-upload-pack")
 assert_eq "401" "$HTTP_CODE"
 
 # ---- Export conformance gate (ADR-0081) -------------------------------------
@@ -303,14 +336,14 @@ step "T41.12a" "Export is blocked (422) when a skill is non-conformant"
 # -tA capture), then read the id back by its unique name.
 psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, 'legacy-broken', '{}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
 BAD_SKILL_ID=$(psql_exec -c "SELECT id FROM skills WHERE name='legacy-broken' AND workspace_id='$KAI_WS_ID';" | tr -d '[:space:]')
-psql_exec -c "INSERT INTO agent_skills (agent_id, skill_id, enabled) VALUES ('$AGENT_ID', '$BAD_SKILL_ID', true);" >/dev/null
+psql_exec -c "INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) SELECT collective_id, '$AGENT_ID', id, true FROM skills WHERE id='$BAD_SKILL_ID';" >/dev/null
 EXPORT_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$PAT_VALUE" \
-  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG?format=zip")
+  "$REGISTRY_URL/$BUNDLE_PATH?format=zip")
 assert_eq "422" "$EXPORT_CODE"
 
 step "T41.12b" "The block names the offending skill and field"
-EXPORT_BODY=$(curl -s -u "kai:$PAT_VALUE" "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG?format=zip")
+EXPORT_BODY=$(curl -s -u "kai:$PAT_VALUE" "$REGISTRY_URL/$BUNDLE_PATH?format=zip")
 if echo "$EXPORT_BODY" | grep -qi "legacy-broken" && echo "$EXPORT_BODY" | grep -qi "description"; then
   pass
 else
@@ -331,7 +364,7 @@ GIT_B64=$(printf 'kai:%s' "$PAT_VALUE" | base64 | tr -d '\n')
 GIT_OUT=$(GIT_TERMINAL_PROMPT=0 git \
   -c credential.helper="" \
   -c "http.extraHeader=Authorization: Basic $GIT_B64" \
-  clone "http://${REGISTRY_URL#http://}/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG" "$CLONE_DIR/bundle" 2>&1)
+  clone "http://${REGISTRY_URL#http://}/$BUNDLE_PATH" "$CLONE_DIR/bundle" 2>&1)
 if [ -d "$CLONE_DIR/bundle" ] && [ -n "$(ls -A "$CLONE_DIR/bundle" 2>/dev/null)" ]; then
   pass
 else
@@ -343,11 +376,68 @@ step "T41.13b" "A shallow clone works too (ynh installs with --depth 1)"
 if GIT_OUT=$(GIT_TERMINAL_PROMPT=0 git \
   -c credential.helper="" \
   -c "http.extraHeader=Authorization: Basic $GIT_B64" \
-  clone --depth 1 "http://${REGISTRY_URL#http://}/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG" "$CLONE_DIR/shallow" 2>&1) \
+  clone --depth 1 "http://${REGISTRY_URL#http://}/$BUNDLE_PATH" "$CLONE_DIR/shallow" 2>&1) \
   && [ -f "$CLONE_DIR/shallow/plugin.json" ]; then
   pass
 else
   fail "git clone --depth 1 failed: $GIT_OUT"
+fi
+
+# ---- The address names the plugin -------------------------------------------
+
+# zip_name <path> — the plugin name in the manifest of the ZIP at that address.
+zip_name() {
+  curl -s -u "kai:$PAT_VALUE" -o "$WORK_DIR/named.zip" "$REGISTRY_URL/$1?format=zip"
+  unzip -p "$WORK_DIR/named.zip" .agents/harness/plugin.json 2>/dev/null |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])' 2>/dev/null
+}
+
+# clone_name <path> <dir> [git clone args] — the same, from a clone.
+clone_name() {
+  local path="$1" dir="$2"; shift 2
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper="" -c "http.extraHeader=Authorization: Basic $GIT_B64" \
+    clone -q "$@" "http://${REGISTRY_URL#http://}/$path" "$dir" >/dev/null 2>&1 &&
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$dir/.agents/harness/plugin.json"
+}
+
+for pair in "older $PLUGIN_ID property-advisor" "newer $NEWER_ID e2e41-newer"; do
+  read -r which id name <<<"$pair"
+  path="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$id"
+  step "T41.13c-$which" "Clone, shallow clone and ZIP at the $which plugin's address give it"
+  assert_eq "$name $name $name" \
+    "$(clone_name "$path" "$CLONE_DIR/$which") $(clone_name "$path" "$CLONE_DIR/$which-shallow" --depth 1) $(zip_name "$path")"
+done
+
+step "T41.13d" "The same address serves the plugin after a rename"
+psql_exec -c "UPDATE plugins SET name='e2e41-renamed' WHERE id='$PLUGIN_ID';" >/dev/null
+assert_eq "e2e41-renamed" "$(zip_name "$BUNDLE_PATH")"
+psql_exec -c "UPDATE plugins SET name='property-advisor' WHERE id='$PLUGIN_ID';" >/dev/null
+
+step "T41.13e" "Another workspace's plugin is not found under a workspace the caller can read"
+OTHER_ID=$(psql_exec -c "INSERT INTO plugins (collective_id, workspace_id, name, description, version) SELECT collective_id, id, 'e2e41-elsewhere', '', '0.1.0' FROM workspaces WHERE id <> '$KAI_WS_ID' AND collective_id = (SELECT collective_id FROM workspaces WHERE id = '$KAI_WS_ID') LIMIT 1 RETURNING id;" | head -1 | tr -d '[:space:]')
+if [ -z "$OTHER_ID" ]; then
+  fail "no second workspace to plant a plugin in"
+else
+  assert_eq "404 404" "$(for s in "?format=zip" "/info/refs?service=git-upload-pack"; do
+    curl -s -o /dev/null -w '%{http_code} ' -u "kai:$PAT_VALUE" "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$OTHER_ID$s"
+  done | sed 's/ $//')"
+fi
+psql_exec -c "DELETE FROM plugins WHERE name='e2e41-elsewhere';" >/dev/null
+
+step "T41.13f" "A wrong collective in the address is not found"
+assert_eq "404" "$(curl -s -o /dev/null -w '%{http_code}' -u "kai:$PAT_VALUE" \
+  "$REGISTRY_URL/git/not-$COLLECTIVE_SLUG/$KAI_WS_SLUG/$PLUGIN_ID?format=zip")"
+
+step "T41.13g" "The former address, which names no plugin, says where to get the new one"
+OLD="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG"
+OLD_ZIP=$(curl -s -w ' %{http_code}' -u "kai:$PAT_VALUE" "$REGISTRY_URL/$OLD?format=zip" | tr -d '\n')
+OLD_CLONE=$(clone_name "$OLD" "$CLONE_DIR/old" 2>&1; GIT_TERMINAL_PROMPT=0 git -c credential.helper="" \
+  -c "http.extraHeader=Authorization: Basic $GIT_B64" clone "http://${REGISTRY_URL#http://}/$OLD" "$CLONE_DIR/old" 2>&1)
+MESSAGE="copy the install address from the plugin's page"
+if [[ "$OLD_ZIP" == *"$MESSAGE"*404 && "$OLD_CLONE" == *"$MESSAGE"* ]]; then
+  pass
+else
+  fail "ZIP: $OLD_ZIP / clone: $OLD_CLONE"
 fi
 
 # ---- Bundle content ---------------------------------------------------------
@@ -359,6 +449,9 @@ if [ -f "$CLONE_DIR/bundle/plugin.json" ]; then
 else
   fail "plugin.json missing from bundle"
 fi
+
+step "T41.14b" ".agents/harness/plugin.json names the plugin for ynh"
+assert_eq "property-advisor" "$(jpath "$(cat "$CLONE_DIR/bundle/.agents/harness/plugin.json" 2>/dev/null)" "['name']" 2>/dev/null)"
 
 step "T41.15" "AGENTS.md names an agent"
 if [ -f "$CLONE_DIR/bundle/AGENTS.md" ]; then
@@ -397,6 +490,9 @@ if grep -q "x-custom-key: round-tripped" "$SKILL_MD"; then
 else
   fail "unknown frontmatter key not round-tripped in SKILL.md"
 fi
+
+step "T41.15b" "The agent is one file directly in agents/, where ynh reads it"
+assert_eq "1 0" "$(find "$CLONE_DIR/bundle/agents" -mindepth 1 -maxdepth 1 -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ') $(find "$CLONE_DIR/bundle/agents" -mindepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
 
 # ---- The agent bundle no longer carries agents/<slug>/references/ (ADR-0085) -
 # The store→agent binding is the RUNTIME grain now: nothing travels in the agent's bundle.
@@ -442,11 +538,25 @@ else
   fail "CHECKSUMS.sha256 missing from bundle"
 fi
 
+step "T41.19b" "Every file matches its checksum"
+if OUT=$(cd "$CLONE_DIR/bundle" && python3 - <<'PYEOF' 2>&1
+import hashlib, pathlib, sys
+lines = pathlib.Path("CHECKSUMS.sha256").read_text().splitlines()
+bad = [p for d, p in (l.split("  ", 1) for l in lines) if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() != d]
+sys.exit(f"mismatch: {bad}" if bad or not lines else 0)
+PYEOF
+); then
+  pass
+else
+  fail "$OUT"
+fi
+
 step "T41.20" "CHECKSUMS.sha256.sig is present (bundle signing, NFR12)"
-# Signing key is optional — skip when COLLECTIVE_SIGNING_PRIVATE_KEY is not set.
+# Signing is optional for the registry; CI starts it with a throwaway key pair.
 PUB_B64=$(curl -sf "$REGISTRY_URL/git/.well-known/signing-key" 2>/dev/null || echo "")
+NO_KEY="signing key not configured"
 if [ -z "$PUB_B64" ]; then
-  skip "signing key not configured — bundle signing skipped"
+  required_in_ci "$NO_KEY"
 elif [ -f "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" ]; then
   pass
 else
@@ -455,45 +565,256 @@ fi
 
 step "T41.21" "Signature verifies against /git/.well-known/signing-key"
 if [ -z "$PUB_B64" ]; then
-  skip "signing key not configured"
+  required_in_ci "$NO_KEY"
 else
-  python3 - "$CLONE_DIR/bundle/CHECKSUMS.sha256" "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" "$PUB_B64" <<'PYEOF'
-import sys, base64
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-checksum_path, sig_path, pub_b64 = sys.argv[1], sys.argv[2], sys.argv[3]
-pub_bytes = base64.b64decode(pub_b64)
-pub = Ed25519PublicKey.from_public_bytes(pub_bytes)
-sig = base64.b64decode(open(sig_path).read().strip())
-data = open(checksum_path, 'rb').read()
-try:
-    pub.verify(sig, data)
-    print("signature ok")
-except Exception as e:
-    print(f"FAIL: {e}", file=sys.stderr)
-    sys.exit(1)
-PYEOF
-  if [ $? -eq 0 ]; then pass; else fail "signature verification failed"; fi
+  cat > "$WORK_DIR/verify.go" <<'GOEOF'
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"os"
+	"strings"
+)
+
+func main() {
+	data, err1 := os.ReadFile(os.Args[1])
+	sigB64, err2 := os.ReadFile(os.Args[2])
+	sig, err3 := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sigB64)))
+	pub, err4 := base64.StdEncoding.DecodeString(os.Args[3])
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || !ed25519.Verify(pub, data, sig) {
+		os.Exit(1)
+	}
+}
+GOEOF
+  if GOWORK=off go run "$WORK_DIR/verify.go" "$CLONE_DIR/bundle/CHECKSUMS.sha256" \
+    "$CLONE_DIR/bundle/CHECKSUMS.sha256.sig" "$PUB_B64"; then
+    pass
+  else
+    fail "signature verification failed"
+  fi
 fi
 
+# ---- Withdrawn and hidden agents are not in the bundle ----------------------
+# Three agents in a plugin of their own. The one withdrawn is the primary. Each
+# has a skill only it uses; one skill is shared with the kept agent, and one is
+# attached to the plugin itself.
+
+KAI_TOKEN=$(acquire_token kai)
+WD_PLUGIN_ID=$(jpath "$(cli_as kai plugin create -name "e2e41-wd" -description "Bundle members")" "['id']")
+WD_PATH="git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/$WD_PLUGIN_ID"
+
+# wd_agent <name> [<description, escaped for JSON>] — create an agent in kai's
+# workspace, in the plugin; print its id.
+wd_agent() {
+  local id
+  id=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
+    -d "{\"name\":\"$1\",\"system_prompt\":\"You are $1.\",\"description\":\"${2:-}\"}" \
+    "$REGISTRY_URL/v1/workspaces/$KAI_WS_SLUG/agents?collective_id=$COLLECTIVE_SLUG")" "['agent_id']")
+  cli_as kai plugin set-agent -plugin "$WD_PLUGIN_ID" -agent "$id" >/dev/null
+  echo "$id"
+}
+
+# wd_skill <name> <agent-id>... — a copy of property-law under a new name, attached to those agents.
+wd_skill() {
+  local name="$1" agent; shift
+  psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, '$name', '{\"description\":\"Bundle member test\"}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
+  for agent in "$@"; do
+    psql_exec -c "INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) SELECT collective_id, '$agent', id, true FROM skills WHERE name='$name' AND workspace_id='$KAI_WS_ID';" >/dev/null
+  done
+}
+
+# wd_list <dir> — "agents: ...; skills: ..." of an unpacked bundle.
+wd_list() {
+  (cd "$1" 2>/dev/null && python3 -c 'import pathlib
+names = lambda paths: " ".join(sorted(n.removeprefix("e2e41-wd-") for n in paths))
+print("agents:", names(p.stem for p in pathlib.Path("agents").glob("*.md")) + ";",
+      "skills:", names(p.parent.name for p in pathlib.Path("skills").glob("*/SKILL.md")))')
+}
+
+# wd_check <T-id> <label> <expected> — a new ZIP and a new clone both hold exactly that.
+wd_check() {
+  local dir="$WORK_DIR/wd-$1"
+  step "$1-zip" "A new ZIP $2"
+  curl -s -u "kai:$PAT_VALUE" -o "$dir.zip" "$REGISTRY_URL/$WD_PATH?format=zip"
+  unzip -q "$dir.zip" -d "$dir-zip"
+  assert_eq "$3" "$(wd_list "$dir-zip")"
+  step "$1-clone" "A new clone $2"
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper="" -c "http.extraHeader=Authorization: Basic $GIT_B64" \
+    clone -q "http://${REGISTRY_URL#http://}/$WD_PATH" "$dir-clone" >/dev/null 2>&1
+  assert_eq "$3" "$(wd_list "$dir-clone")"
+}
+
+# wd_post <agent-id> <withdraw|hide|unhide>
+wd_post() {
+  curl -s -o /dev/null -X POST -H "Authorization: Bearer $KAI_TOKEN" \
+    "$REGISTRY_URL/v1/agents/$1/$2?collective_id=$COLLECTIVE_SLUG"
+}
+
+WD_GONE=$(wd_agent e2e41-wd-gone)
+WD_HIDDEN=$(wd_agent e2e41-wd-hidden)
+WD_KEPT=$(wd_agent e2e41-wd-kept 'Says \"no\": then\n---\nstops')
+psql_exec -c "UPDATE plugins SET primary_agent_id='$WD_GONE' WHERE id='$WD_PLUGIN_ID';" >/dev/null
+wd_skill e2e41-wd-only-gone "$WD_GONE"
+wd_skill e2e41-wd-only-hidden "$WD_HIDDEN"
+wd_skill e2e41-wd-shared "$WD_GONE" "$WD_HIDDEN" "$WD_KEPT"
+wd_skill e2e41-wd-packaged "$WD_GONE"
+psql_exec -c "INSERT INTO plugin_skills (collective_id, plugin_id, skill_id) SELECT collective_id, '$WD_PLUGIN_ID', id FROM skills WHERE name='e2e41-wd-packaged' AND workspace_id='$KAI_WS_ID';" >/dev/null
+
+wd_check T41.19c "holds all three agents and their skills" \
+  "agents: gone hidden kept; skills: only-gone only-hidden packaged shared"
+
+wd_post "$WD_GONE" withdraw
+wd_post "$WD_HIDDEN" hide
+wd_check T41.19d "leaves out the withdrawn and hidden agents, and the skills only they used" \
+  "agents: kept; skills: packaged shared"
+
+step "T41.19e" "AGENTS.md names the remaining agent and neither of the others"
+AGENTS_MD=$(cat "$WORK_DIR/wd-T41.19d-clone/AGENTS.md")
+if [[ "$AGENTS_MD" == *"Primary agent: e2e41-wd-kept"* && "$AGENTS_MD" != *e2e41-wd-gone* && "$AGENTS_MD" != *e2e41-wd-hidden* ]]; then
+  pass
+else
+  fail "AGENTS.md: $AGENTS_MD"
+fi
+
+step "T41.19h" "The agent's description is in its file's frontmatter and in AGENTS.md"
+AGENT_FILE=$(cat "$WORK_DIR/wd-T41.19d-clone/agents/e2e41-wd-kept.md")
+if [[ "$AGENT_FILE" == *'description: "Says \"no\": then\n-\x2D-\nstops"'* && "$AGENTS_MD" == *'Says "no": then --- stops'* ]]; then
+  pass
+else
+  fail "agent file: $AGENT_FILE / AGENTS.md: $AGENTS_MD"
+fi
+
+step "T41.19f" "The plugin page's list of agent skills matches the bundle"
+AGENT_SKILLS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "$REGISTRY_URL/v1/plugins/$WD_PLUGIN_ID/agent-skills?collective_id=$COLLECTIVE_SLUG")
+assert_eq "e2e41-wd-shared" "$(jpython "$AGENT_SKILLS" "' '.join(s['skill_name'] for s in d['skills'])")"
+
+step "T41.19h" "The agent page's list of bundled agents drops the withdrawn one and marks the hidden one"
+MEMBERS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "$REGISTRY_URL/v1/agents/$WD_KEPT/bundle/members?collective_id=$COLLECTIVE_SLUG")
+assert_eq "e2e41-wd-hidden:hidden" "$(jpython "$MEMBERS" "' '.join(a['name'] + (':hidden' if a.get('hidden_at') else '') for a in (d['agents'] or []))")"
+
+wd_post "$WD_HIDDEN" unhide
+wd_check T41.19g "holds the unhidden agent and its skill again" \
+  "agents: hidden kept; skills: only-hidden packaged shared"
+wd_cleanup
+
 # ---- API bundle signature (NFR12 — X-Collective-Signature header) -----------
+# Only a published agent has an API bundle.
+[ -n "$PUB_B64" ] && cli_as kai publish "$JOKE_ID" >/dev/null
 
 step "T41.22" "GET /v1/agents/{id}/bundle returns X-Collective-Signature when key configured"
-SIG_HEADER=$(curl -s -D - "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
-  | grep -i "^x-collective-signature:" | tr -d '\r\n' | cut -d: -f2- | xargs)
-if [ -n "$PUB_B64" ] && [ -n "$SIG_HEADER" ]; then
-  pass
-elif [ -z "$PUB_B64" ]; then
-  skip "signing key not configured — API bundle signing skipped"
+if [ -z "$PUB_B64" ]; then
+  required_in_ci "$NO_KEY"
 else
-  fail "X-Collective-Signature header missing from bundle API response"
+  SIG_HEADER=$(curl -s -D - -o /dev/null "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
+    | grep -i "^x-collective-signature:" | tr -d '\r\n' | cut -d: -f2- | xargs)
+  if [ -n "$SIG_HEADER" ]; then
+    pass
+  else
+    fail "X-Collective-Signature header missing from bundle API response"
+  fi
 fi
 
 step "T41.23" "collective bundle verify CLI reports OK for signed bundle"
 if [ -z "$PUB_B64" ]; then
-  skip "signing key not configured"
+  required_in_ci "$NO_KEY"
+elif VERIFY=$(cli_as kai bundle verify "$JOKE_ID" 2>&1) && [[ "$VERIFY" == "OK "* ]]; then
+  pass
 else
-  VERIFY=$(cli_as kai bundle verify "$JOKE_ID" 2>&1 || true)
-  echo "$VERIFY" | grep -qi "OK\|verified\|UNSIGNED" && pass || fail "bundle verify: $VERIFY"
+  fail "bundle verify: $VERIFY"
+fi
+
+# ---- ynh install ------------------------------------------------------------
+# What the web UI tells a user to run, with the real binaries. ynh refuses
+# http://, so a TLS proxy stands in front of the registry. Each install gets its
+# own home and ynh home: nothing of the runner's is read or written.
+
+# run_ynh <binary> <home> <args...>
+run_ynh() {
+  local bin="$1" home="$2"; shift 2
+  (
+    # A ynh session this suite may itself run inside must not leak in.
+    for v in ${!YNH_@}; do unset "$v"; done
+    HOME="$home" YNH_HOME="$home/ynh" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+      GIT_TERMINAL_PROMPT=0 GIT_SSL_CAINFO="$WORK_DIR/tls.crt" "$bin" "$@"
+  )
+}
+
+# The one installed harness as "name version skills agents", or "none".
+installed() {
+  jpython "$(run_ynh "$1" "$2" ls --format json)" \
+    "' '.join(f\"{h['name']} {h['version_installed']} {h['artifacts']['skills']} {h['artifacts']['agents']}\" for h in d['harnesses']) or 'none'"
+}
+
+# ynh_install_steps <T-id> <label> <binary>
+ynh_install_steps() {
+  local id="$1" label="$2" bin="$3" home out sha path
+
+  step "$id" "ynh ($label) installs the bundle by its git URL"
+  home="$WORK_DIR/$label"
+  mkdir -p "$home"
+  if ! out=$(run_ynh "$bin" "$home" install "$INSTALL_URL" 2>&1); then
+    fail "$out"
+    return
+  fi
+  pass
+
+  step "${id}a" "  …as the plugin's name and version, with its skill and its agent"
+  assert_eq "property-advisor 0.1.0 1 1" "$(installed "$bin" "$home")"
+  path=$(jpython "$(run_ynh "$bin" "$home" ls --format json)" "d['harnesses'][0]['path']")
+
+  step "${id}b" "  …and the skill is property-law"
+  if [ -f "$path/skills/property-law/SKILL.md" ]; then
+    pass
+  else
+    fail "skills/property-law/SKILL.md not in the installed harness at $path"
+  fi
+
+  step "${id}e" "  …and the skill's stored reference travels with it"
+  if [ -f "$path/skills/property-law/references/grounding-ref.md" ]; then
+    pass
+  else
+    fail "skills/property-law/references/grounding-ref.md not in the installed harness at $path"
+  fi
+
+  step "${id}c" "ynh ($label) install --ref <full commit SHA> installs that commit"
+  home="$WORK_DIR/$label-ref"
+  mkdir -p "$home"
+  sha=$(git -C "$CLONE_DIR/bundle" rev-parse HEAD)
+  if out=$(run_ynh "$bin" "$home" install "$INSTALL_URL" --ref "$sha" 2>&1); then
+    assert_eq "$sha" "$(jpython "$(run_ynh "$bin" "$home" ls --format json)" "d['harnesses'][0]['ref_installed']")"
+  else
+    fail "$out"
+  fi
+
+  step "${id}d" "ynh ($label) refuses a SHA the bundle does not have"
+  home="$WORK_DIR/$label-wrong-ref"
+  mkdir -p "$home"
+  if out=$(run_ynh "$bin" "$home" install "$INSTALL_URL" --ref "$(printf '1%.0s' {1..40})" 2>&1); then
+    fail "install succeeded: $out"
+  else
+    assert_eq "none" "$(installed "$bin" "$home")"
+  fi
+}
+
+YNH_DIR="${E2E_YNH_DIR:-}"
+step "T41.26" "Both ynh versions are installed (tools/dev/install-ynh.sh)"
+if [ -x "$YNH_DIR/0.18.2/ynh" ] && [ -x "$YNH_DIR/0.19.0/ynh" ]; then
+  pass
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+    -addext "subjectAltName=IP:127.0.0.1" \
+    -keyout "$WORK_DIR/tls.key" -out "$WORK_DIR/tls.crt" 2>/dev/null
+  python3 "$HERE/tls-proxy.py" "$WORK_DIR/tls.crt" "$WORK_DIR/tls.key" \
+    "${REGISTRY_URL#http://}" "$WORK_DIR/tls.port" >/dev/null 2>&1 &
+  TLS_PID=$!
+  for _ in $(seq 1 50); do [ -s "$WORK_DIR/tls.port" ] && break; sleep 0.1; done
+  INSTALL_URL="https://kai:$PAT_VALUE@127.0.0.1:$(cat "$WORK_DIR/tls.port")/$BUNDLE_PATH"
+  ynh_install_steps "T41.27" "0.18.2" "$YNH_DIR/0.18.2/ynh"
+  ynh_install_steps "T41.28" "0.19.0" "$YNH_DIR/0.19.0/ynh"
+else
+  required_in_ci "ynh not found: set E2E_YNH_DIR to the folder install-ynh.sh filled"
 fi
 
 # ---- The runtime binding is listable + unbindable (ADR-0082, narrowed) -------
@@ -512,7 +833,7 @@ assert_eq "ok" "$(jpath "$REV" "['status']")"
 step "T41.25" "Revoked PAT returns 401 on git clone"
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
   -u "kai:$PAT_VALUE" \
-  "$REGISTRY_URL/git/$COLLECTIVE_SLUG/$KAI_WS_SLUG/info/refs?service=git-upload-pack")
+  "$REGISTRY_URL/$BUNDLE_PATH/info/refs?service=git-upload-pack")
 assert_eq "401" "$HTTP_CODE"
 
 print_summary

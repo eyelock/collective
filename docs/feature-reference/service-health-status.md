@@ -28,6 +28,14 @@ This makes a missing sidecar visible before a feature that needs it fails (#554)
 
 ## Where it surfaces
 
+About page, Live status tab listing service health.
+
+![About page, Live status tab listing service health](images/service-health-status-about.png)
+
+About page, Code and endpoints tab.
+
+![About page, Code and endpoints tab](images/service-health-status-about-identity.png)
+
 `/about` (`services/web`) combines the existing code-identity block
 (version/commit/branch/URLs, admin-only registry/concierge/security-scanner
 mesh addresses) with a live status panel driven by this API. The panel polls

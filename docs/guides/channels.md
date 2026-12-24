@@ -3,14 +3,16 @@
 
 Collective always notifies you inside the web UI — the bell at the top right. That bell is the home for everything that involves you, and it needs no setup.
 
+![The Notifications page reached from the bell, listing unseen events](images/channels-notifications.png)
+
 If you'd rather also be reached **outside** the browser — by email or in Slack — you add a **delivery route**. And if you take part in connected external systems (a GitHub issue, a Slack channel the collective has wired up), you can add an **identity** so those posts are recognised as yours.
 
-These are two separate things, on two tabs of **Workspace settings**:
+These are two separate things, set up on two different pages:
 
-| | Tab | Direction | Question it answers |
+| | Where | Direction | Question it answers |
 |---|---|---|---|
-| **Delivery routes** | Delivery | Outbound | "Where else should the platform reach me?" |
-| **Identities** | External identities | Inbound | "When I post over there, who am I here?" |
+| **Delivery routes** | Workspace settings → Delivery | Outbound | "Where else should the platform reach me?" |
+| **Identities** | My profile → Integration identities | Inbound | "When I post over there, who am I here?" |
 
 ---
 
@@ -22,11 +24,13 @@ A delivery route has three parts:
 - **Carrier** — the integration that actually carries the message. This is the honest dependency: the platform doesn't have its own mailbox or Slack bot — it sends *through* an integration. The carrier is either **one you registered yourself** (on the Integrations tab) or **one your collective offers** to everyone.
 - **Address** — where the message lands: your email address, or a Slack channel id like `C0123456789`.
 
+![Spines, Credentials tab, with one personal email credential that can carry a delivery route](images/channels-credential.png)
+
 ### Add a route
 
 Open your avatar menu → **Workspace settings** → the **Delivery** tab. Choose a **carrier** (the dropdown lists the integrations available to you, by name), enter the **address**, and click **Add route**. Use **Send test** to confirm it works.
 
-> 📷 **[Screenshot: Workspace settings showing the Delivery tab with an existing route row (channel, carrier, address) and the "Add route" form below it]**
+![Workspace settings, Delivery tab, with one email route showing address, carrier and status, and the Add a delivery route form below](images/channels-delivery-routes.png)
 
 From then on, every notification you'd see in the bell is also delivered there.
 
@@ -42,19 +46,19 @@ From then on, every notification you'd see in the bell is also delivered there.
 
 ## Replying by email
 
-If a notification reaches you by email, you can just reply — and your reply routes back into the platform as a turn, attributed to you, exactly as if you'd typed it in the web UI. Each email carries a hidden thread marker so the platform knows which thread your reply belongs to.
-
-This works for question replies and review turns. One condition: **reply from an address the platform recognises as you** — that's what identities (below) are for.
+Replying to a notification from your mail app is **not supported yet**: it does not reach its thread. Answer in the web UI instead. The **View in Collective** link in a notification email takes you there.
 
 ---
 
 ## Identities — being recognised on inbound
 
-When you post in a connected external system — a comment on a bound GitHub issue, a reply in a bound Slack channel, an email back into a thread — the platform needs to know that "alice over there" is *you* here. An **identity** is that mapping.
+When you post in a connected external system — a comment on a bound GitHub issue, a reply in a bound Slack channel — the platform needs to know that "alice over there" is *you* here. An **identity** is that mapping.
 
-Open **Workspace settings** → the **External identities** tab, choose the type (email, Slack user id, or GitHub login), enter the value, and click **Link identity**. With no identity, your inbound posts are attributed to an unknown outside participant instead of to you.
+Open **My profile** → the **Integration identities** tab, pick the integration, enter your id in that system, and click **Link identity**. With no identity, your inbound posts are attributed to an unknown outside participant instead of to you.
 
-> An identity is *not* a delivery route. The Slack **channel** a route posts to is a place; your Slack **user id** is who you are. They're different values, which is exactly why they live on different tabs.
+![My profile, Integration identities tab, with the Link an identity form](images/channels-identities.png)
+
+> An identity is *not* a delivery route. The Slack **channel** a route posts to is a place; your Slack **user id** is who you are. They're different values, which is exactly why they live on different pages.
 
 ---
 
@@ -79,5 +83,5 @@ collective channels unlink <identity_id>
 ## Going deeper
 
 - [Channel Adapters](/feature-reference/channels.md) — delivery, retries, and the adapter contract
-- [Inbound Channels](/feature-reference/inbound-channels.md) — how email/Slack replies route back into the platform
+- [Inbound Channels](/feature-reference/inbound-channels.md) — what inbound email accepts today
 - [Notifications](/feature-reference/notifications.md) — what triggers a notification and the notifier lifecycle

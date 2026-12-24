@@ -108,7 +108,8 @@ USAGE:
   provision-partner invite [flags]    cohort/product path: strike an invite from a
                                        contractor card, print the activation link
   provision-partner direct [flags]    dev/ops path: create a full Keycloak Partner +
-                                       workspace in one shot, password printed once
+                                       workspace in one shot; a generated password goes to
+                                       --password-file, never to the output
   provision-partner converge [flags]  reconcile ALL tenants to a manifest (ADR-0112):
                                        birth + harden + first-owner for each collective,
                                        idempotently. Drives the modes above; safe to

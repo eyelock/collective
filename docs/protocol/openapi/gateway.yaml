@@ -509,6 +509,11 @@ definitions:
         type: string
       last_activity_at:
         type: string
+      last_turn_author:
+        description: |-
+          LastTurnAuthor is the partner who posted the newest turn: the other
+          participant has the next move.
+        type: string
       opened_at:
         type: string
       resolved_at:
@@ -1301,6 +1306,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/main.ConfirmationDecisionResponse'
+        "403":
+          description: access denied
+          schema:
+            $ref: '#/definitions/main.ConfirmationDecisionResponse'
         "404":
           description: Not Found
           schema:
@@ -1953,7 +1962,7 @@ paths:
       description: Returns open questions (caller as target), open review threads,
         and consultancy proposals awaiting action.
       parameters:
-      - description: Pass 'all' to include resolved/declined items
+      - description: Pass 'all' to add open items the caller opened
         in: query
         name: include
         type: string

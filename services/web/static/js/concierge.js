@@ -1,4 +1,4 @@
-// Called via hx-on:submit on the concierge form. Fires on the native submit
+// Called from the concierge form's onsubmit attribute. Fires on the native submit
 // event, which is reliable regardless of htmx swap ancestry. Reads the
 // textarea value (htmx captures it during the same event), appends the
 // optimistic "you" bubble to the thread, then defers the textarea clear so
@@ -195,7 +195,11 @@ document.addEventListener("htmx:afterSwap", function (e) {
     else open();
   };
 
-  function toast(description) {
+  function toast(text) {
+    // Basecoat's toaster builds HTML from the description; a message is text.
+    var el = document.createElement("div");
+    el.textContent = text;
+    var description = el.innerHTML;
     document.dispatchEvent(
       new CustomEvent("basecoat:toast", {
         detail: { config: { category: "success", description: description } },

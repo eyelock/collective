@@ -36,7 +36,7 @@ unless noted as coming from `mprocs.yaml`.
 | Variable | Secret | Dev default | Used by | What it is |
 |---|---|---|---|---|
 | `COLLECTIVE_ROOT_KEY` | **✓** | `0000…0000` *(mprocs.yaml)* | registry, gateway | AES-256 root key wrapping per-workspace keys — encrypts skill bodies (ADR-0062) **and** partner integration credentials (ADR-0070). 64 hex chars. **Required on registry (panics if unset). 🔴 Lose or change this and every encrypted value at rest is permanently unreadable — see [Blast radius](#blast-radius--what-loss-actually-costs).** |
-| `COLLECTIVE_SIGNING_KEY_PEM` | **✓** | unset → ephemeral key | gateway, notifier | Collective signing key; mints/verifies the call-tokens that authenticate the notifier→gateway dispatch hop + partner-runtime (ADR-0028/0031/0038). PEM. |
+| `COLLECTIVE_SIGNING_KEY_PEM` | **✓** | made by `make dev-keys` *(mprocs.yaml)* | gateway, notifier | Collective signing key; mints/verifies the call-tokens that authenticate the notifier→gateway dispatch hop + partner-runtime (ADR-0028/0031/0038). RSA private key, PEM: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`. **Required: gateway and notifier do not start if it is unset.** |
 | `COLLECTIVE_SIGNING_PRIVATE_KEY` | **✓** | unset | registry | Ed25519 bundle-signing private key (NFR12): 64 bytes (seed + public key), hex. Bundles served unsigned if absent. See [the bundle-signing keypair](#the-bundle-signing-keypair). |
 | `COLLECTIVE_SIGNING_PUBLIC_KEY` | — | unset | registry | Ed25519 bundle-signing public key (NFR12): 32 bytes, hex, derived from the private key. Public — safe to expose. |
 
@@ -286,6 +286,8 @@ In production `*_URL` (internal mesh) and `*_PUBLIC_URL` (public ingress) legiti
 | `WEB_PORT` | `7500` | web | Listen port. |
 | `WEB_PUBLIC_URL` | `http://localhost:7500` | notifier, web | Used in notification deep-links. |
 | `CONCIERGE_PORT` | `7200` | concierge | Listen port. |
+| `CONCIERGE_REFUSED_LIMIT` | `60` | concierge | Refused requests one address may make in a window before it is answered `429`. A value that is not a positive whole number is ignored. |
+| `CONCIERGE_REFUSED_WINDOW_SECONDS` | `60` | concierge | Length of that window, in seconds. |
 | `CONCIERGE_URL` | `http://localhost:7200` | web | Concierge base URL (internal peer calls). |
 | `CONCIERGE_PUBLIC_URL` | `http://localhost:7200` | mcp-stdio, collective-mcp | Externally-reachable concierge base (MCP adapter tool calls). Defaults to `CONCIERGE_URL` when unset. |
 | `COLLECTIVE_MCP_URL` / `COLLECTIVE_MCP_PORT` | localhost defaults | concierge | MCP adapter location. |
@@ -358,8 +360,8 @@ JWT validation + ACL resolution + agent invocation + outbox writes + the interna
 (`REVIEW_EXPIRY`, `CONSULTANCY_PROPOSAL_EXPIRY`, `EXPIRY_TICK_INTERVAL`).
 Email delivery and IMAP inbound are configured via the collective's designated
 notification sender integration (ADR-0102 §6) — no env-var SMTP/IMAP credentials.
-Projects interactions → notifications; sends to external channels; routes inbound replies back to the
-gateway.
+Projects interactions → notifications; sends to external channels; sends inbound email that carries the
+`X-Collective-Subject-ID` header to the gateway.
 
 ### meter (:7300)
 **Reads:** `DATABASE_URL`, `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `METER_PORT`.
@@ -377,7 +379,8 @@ Server-rendered UI proxy. Holds no secrets beyond the optional probe token.
 
 ### concierge (:7200, TypeScript)
 **Reads:** `DATABASE_URL`, `GATEWAY_URL`, `REGISTRY_URL`, `OIDC_ISSUER_URL`,
-`OIDC_AUDIENCE`, `ANTHROPIC_API_KEY`, `CONCIERGE_PORT`, `COLLECTIVE_MCP_URL`, `COLLECTIVE_MCP_PORT`.
+`OIDC_AUDIENCE`, `ANTHROPIC_API_KEY`, `CONCIERGE_PORT`, `COLLECTIVE_MCP_URL`, `COLLECTIVE_MCP_PORT`,
+`CONCIERGE_REFUSED_LIMIT` and `CONCIERGE_REFUSED_WINDOW_SECONDS` *(both optional)*.
 MCP discovery + brokerage; validates JWTs independently (defence in depth).
 
 ### collective-mcp (:7201, TypeScript)

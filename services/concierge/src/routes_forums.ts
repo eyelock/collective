@@ -4,6 +4,7 @@
 // not proxied here — those calls go directly to the registry from the web UI.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { invalidValue, uuidSegment } from "./upstream_path.js";
 
 interface StartDiscussionBody {
   topic: string;
@@ -29,10 +30,11 @@ export function registerForumRoutes(
   fastify.get<{ Params: { id: string } }>(
     "/v1/forums/:id",
     async (req, reply) => {
-      const upstream = await fetch(
-        `${gatewayUrl}/v1/forums/${encodeURIComponent(req.params.id)}`,
-        { headers: { Authorization: `Bearer ${req.rawToken}` } },
-      );
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "forum_id");
+      const upstream = await fetch(`${gatewayUrl}/v1/forums/${id}`, {
+        headers: { Authorization: `Bearer ${req.rawToken}` },
+      });
       reply.code(upstream.status);
       return await upstream.json();
     },
@@ -41,8 +43,10 @@ export function registerForumRoutes(
   fastify.post<{ Params: { id: string }; Body: StartDiscussionBody }>(
     "/v1/forums/:id/discussions",
     async (req, reply) => {
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "forum_id");
       const upstream = await fetch(
-        `${gatewayUrl}/v1/forums/${encodeURIComponent(req.params.id)}/discussions`,
+        `${gatewayUrl}/v1/forums/${id}/discussions`,
         {
           method: "POST",
           headers: {
@@ -63,10 +67,11 @@ export function registerForumRoutes(
   fastify.get<{ Params: { id: string } }>(
     "/v1/discussions/:id",
     async (req, reply) => {
-      const upstream = await fetch(
-        `${gatewayUrl}/v1/discussions/${encodeURIComponent(req.params.id)}`,
-        { headers: { Authorization: `Bearer ${req.rawToken}` } },
-      );
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "discussion_id");
+      const upstream = await fetch(`${gatewayUrl}/v1/discussions/${id}`, {
+        headers: { Authorization: `Bearer ${req.rawToken}` },
+      });
       reply.code(upstream.status);
       return await upstream.json();
     },
@@ -75,8 +80,10 @@ export function registerForumRoutes(
   fastify.post<{ Params: { id: string }; Body: PostMessageBody }>(
     "/v1/discussions/:id/messages",
     async (req, reply) => {
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "discussion_id");
       const upstream = await fetch(
-        `${gatewayUrl}/v1/discussions/${encodeURIComponent(req.params.id)}/messages`,
+        `${gatewayUrl}/v1/discussions/${id}/messages`,
         {
           method: "POST",
           headers: {

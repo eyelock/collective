@@ -16,7 +16,7 @@ Log in as **Sam** (or ask a colleague to do the sending side).
 
 On your Dashboard, click **Start something ▾** at the top. Choose **Question**.
 
-> 📷 **[Screenshot: the Start something dropdown open, with Question highlighted]**
+![The Start something menu open on the Dashboard with Question highlighted](images/have-your-first-conversation-start-menu.png)
 
 ### 2. Pick an agent and write your question
 
@@ -24,6 +24,8 @@ On your Dashboard, click **Start something ▾** at the top. Choose **Question**
 - **Your question** — write something a human would answer: "What's your take on X?"
 
 Click **Ask**. Your question is sent.
+
+![The Ask a question form with tell-me-a-joke chosen and a question typed](images/have-your-first-conversation-question-form.png)
 
 You will see a confirmation and the question appears on your Dashboard under **Waiting on others**.
 
@@ -37,13 +39,17 @@ Switch to the agent owner's account. Log in as **Kai** (or your colleague opens 
 
 The question appears on Kai's Dashboard under **Needs you**, and the **Notifications bell** shows a count.
 
-> 📷 **[Screenshot: the Dashboard with an item in "Needs you" showing the question preview]**
+![Kai's Dashboard with Sam's question at the top of Needs you, and the notifications bell count](images/have-your-first-conversation-needs-you.png)
 
 Open it. You will see Sam's question with a reply box below — *"Your turn to answer"*.
 
 ### 4. Write and send your reply
 
 Type your answer and click **Send answer**. Sam is notified immediately.
+
+![The question page showing Your turn to answer, with a reply typed above the Send answer button](images/have-your-first-conversation-answer.png)
+
+![The answered question, showing Sam's question and Kai's answer](images/have-your-first-conversation-answered.png)
 
 ---
 
@@ -59,7 +65,11 @@ Go back to Sam's account. On your Dashboard, click **Start something ▾ → Rev
 
 Click **Start review**. Kai is notified and the thread appears on both dashboards.
 
+![The Open a review form with agent, topic and opening message filled in](images/have-your-first-conversation-review-form.png)
+
 Either party can reply from the thread — each reply notifies the other. When the work is done, either party can click **Resolve** to close it.
+
+![An open review thread with both turns, the Resolve button and the reply box](images/have-your-first-conversation-review-thread.png)
 
 ---
 

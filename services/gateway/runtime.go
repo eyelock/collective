@@ -19,10 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/eyelock/collective/libs/auth"
-	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/libs/outbound"
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 )
@@ -217,6 +214,9 @@ func runtimeResponsePayload(ir invokeResponse, responseField string) json.RawMes
 			out[responseField] = v
 		}
 	}
+	// pending_id belongs to the approval gate, which adds it itself
+	// (mergePendingID); a runtime's result does not carry it.
+	delete(out, "pending_id")
 	out["model"] = ir.Usage.Model
 	out["tokens"] = map[string]int{
 		"input_tokens":  ir.Usage.InputTokens,
@@ -233,78 +233,4 @@ func runtimeResponsePayload(ir invokeResponse, responseField string) json.RawMes
 	}
 	b, _ := json.Marshal(out)
 	return b
-}
-
-// handleRuntimeDispatch routes an assistant/consultancy interaction to a
-// Partner-hosted runtime (ADR-0026/0038) instead of the local path. It mints a
-// call-token (inside Invoke), records usage from the runtime's response the
-// same way the local path does, and attaches the gateway's authoritative
-// safeguards envelope — Partner runtimes can't disable platform safety.
-func (s *server) handleRuntimeDispatch(
-	ctx context.Context,
-	w http.ResponseWriter,
-	collectiveID, collectiveSlug string,
-	ar *registryAccessResponse,
-	callerID string,
-	req apitypes.InteractRequest,
-) {
-	requestID := uuid.New().String()
-	ireq := buildInvokeRequest(collectiveID, collectiveSlug, callerID, "", requestID, ar.Agent, req)
-
-	ir, status, err := s.runtime.Invoke(ctx, ar.Agent.RuntimeURL, ireq, 0)
-	if err != nil {
-		// Non-2xx outcomes return (status, err) so we record the status; the
-		// error is for operator visibility, not the caller.
-		s.logger.Warn("partner runtime invoke non-ok", "agent", ar.Agent.Name, "status", status, "err", err)
-	}
-
-	var result json.RawMessage
-	var safeguards *apitypes.Safeguards
-	var usage *LLMResponse
-	if status == "ok" {
-		result = runtimeResponsePayload(ir, ar.Agent.ResponseField)
-		// Safety is a Gateway Behaviour — attach the authoritative envelope for
-		// assistant level exactly as the local path does (FR35/36/37).
-		if req.EngagementLevel == "assistant" {
-			sg := applySafeguards(ar.Agent)
-			safeguards = &sg
-		}
-		// Meter the invocation so partner-runtime usage reaches the ledger (it
-		// was a blind spot — this path emitted no llm.usage row at all). Tokens
-		// and model come from the runtime's reported usage; key_source=partner
-		// because a partner-hosted runtime is partner-borne (ADR-0118 BYOK
-		// exclusion). We deliberately do NOT trust the runtime's self-reported
-		// cost_usd as authoritative spend: the ledger's computed_cost comes from
-		// our own price-book join (which won't price a partner model, so it
-		// stays $0/unpriced — honest), and cost_usd rides in response_payload
-		// for transparency only.
-		usage = &LLMResponse{
-			Vendor:    "partner-runtime",
-			Model:     ir.Usage.Model,
-			KeySource: keySourcePartner,
-			Tokens: LLMTokenUsage{
-				Input:  ir.Usage.InputTokens,
-				Output: ir.Usage.OutputTokens,
-				Total:  ir.Usage.InputTokens + ir.Usage.OutputTokens,
-			},
-		}
-	} else {
-		result, _ = json.Marshal(map[string]any{"error": "partner runtime unavailable", "runtime_status": status})
-	}
-
-	interactionID, oerr := s.emitOutbox(ctx, collectiveID, "interaction.executed", ar.Agent, callerID, req, result, status, safeguards, usage)
-	if oerr != nil {
-		s.logger.Error("outbox emit failed", "err", oerr)
-		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "outbox write failed"})
-		return
-	}
-	httpx.RespondJSON(w, http.StatusOK, apitypes.InteractResponse{
-		Status:          status,
-		InteractionID:   interactionID,
-		EngagementLevel: req.EngagementLevel,
-		AgentName:       ar.Agent.Name,
-		OwnerPartner:    ar.Agent.OwnerPartner,
-		Result:          result,
-		Safeguards:      safeguards,
-	})
 }

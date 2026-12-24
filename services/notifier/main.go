@@ -175,6 +175,11 @@ func main() {
 	credsRefreshTicker := time.NewTicker(credsRefreshInterval)
 	defer credsRefreshTicker.Stop()
 
+	mailbox := inboundMailbox{CollectiveID: collectiveID, LookupTXT: txtLookup(os.Getenv("INBOUND_DKIM_RECORDS_FILE"))}
+	if os.Getenv("INBOUND_DKIM_RECORDS_FILE") != "" {
+		logger.Warn("INBOUND_DKIM_RECORDS_FILE is set — DKIM keys are read from it; for development stacks only")
+	}
+
 	inboundTicker := time.NewTicker(2 * time.Second)
 	defer inboundTicker.Stop()
 
@@ -243,7 +248,7 @@ func main() {
 				logger.Info("email notification sender cleared (no sender designated)")
 			}
 		case <-inboundTicker.C:
-			if n, err := drainIMAPInbound(ctx, logger, pool, imapCfg, gatewayURL, inboundSigner); err != nil {
+			if n, err := drainIMAPInbound(ctx, logger, pool, imapCfg, gatewayURL, inboundSigner, mailbox); err != nil {
 				logger.Error("inbound drain failed", "err", err)
 			} else if n > 0 {
 				logger.Info("processed inbound messages", "count", n)

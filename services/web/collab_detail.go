@@ -23,6 +23,8 @@ type ConvLine struct {
 	Author string
 	Body   string
 	When   string
+	// Safeguards is set on an agent's reply in a discussion (FR35–37).
+	Safeguards *conciergeSafeguards
 }
 
 // TaskLine is one task in the ☑ Tasks payload.
@@ -192,9 +194,11 @@ func (d CollabDetail) Path() string {
 
 // CanStatus / CanResolve / CanAccept report which header dials apply, so the
 // template can branch without re-deriving the kind. Exported for html/template.
-func (d CollabDetail) CanStatus() bool  { return d.Kind == "task" }
-func (d CollabDetail) CanResolve() bool { return d.Kind == "review" || d.Kind == "consultancy" }
-func (d CollabDetail) CanAccept() bool  { return d.Kind == "consultancy" && d.ConPending }
+func (d CollabDetail) CanStatus() bool { return d.Kind == "task" }
+func (d CollabDetail) CanResolve() bool {
+	return !d.Superseded && ((d.Kind == "review" && d.State == "open") || (d.Kind == "consultancy" && d.State == "accepted"))
+}
+func (d CollabDetail) CanAccept() bool { return d.Kind == "consultancy" && d.ConPending }
 
 // HasConversation/HasTasks/HasSync let the template branch on payload
 // presence without a non-nil-vs-empty dance (html/template can't call len on a
@@ -419,8 +423,10 @@ func (s *server) discussionDetail(ctx context.Context, sess *session, res *nameR
 	// external handle for an unmapped inbound starter (ADR-0135).
 	d.Parties = handleParty(firstNonEmpty(str(resp["started_by_username"]), str(resp["started_by_external"])))
 	d.CanReply = true
-	for _, m := range listFromMap(resp, "messages") {
+	for _, m := range discussionMessages(resp) {
+		sg, _ := m["safeguards"].(*conciergeSafeguards)
 		d.Conversation = append(d.Conversation, ConvLine{
+			Safeguards: sg,
 			// Unmapped external authors fall back to their handle (ADR-0066).
 			Author: firstNonEmpty(str(m["author_username"]), str(m["author_agent_name"]), str(m["author_external"])),
 			Body:   str(m["body"]),

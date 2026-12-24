@@ -6,6 +6,10 @@ This tutorial covers the **substrate**: how an unmatched request becomes a durab
 
 The automated twin is [`tests/e2e/21-demand-signals.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/21-demand-signals.sh).
 
+Discover search with no matches and the Opportunities to fill section.
+
+![Discover search with no matches and the Opportunities to fill section](images/demand-signals-discover-gaps.png)
+
 ## The problem this solves
 
 Before this, an unmatched request left **no trace**:
@@ -33,6 +37,8 @@ Two flavours of no-match:
 
 - **`probe-all-declined`** — the strong signal. A `/v1/concierge/probe` slate where no candidate says `can_handle: true` (a denied probe counts as a decline).
 - **`discover-empty`** — the weak signal. A `/v1/concierge/discover` text search that matched zero agents. A keyword miss isn't always a true gap, so reports weight it lower.
+
+A search made from the Concierge chat that matches nothing is not recorded: the chat passes `record_demand=false`, because other members can read the report.
 
 ## Setup
 

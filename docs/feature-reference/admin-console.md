@@ -10,6 +10,38 @@ This console doesn't reinvent anything — it **aggregates** existing surfaces a
 **links out** to the ones that already have a home (billing, analytics). The one
 new thing it needs is a way to list *everyone* in the collective.
 
+Collective admin, Partner invitations tab.
+
+![Collective admin, Partner invitations tab](images/admin-console-admin-invitations.png)
+
+Invite a Partner form.
+
+![Invite a Partner form](images/admin-console-invite.png)
+
+Collective admin, Platform tab listing platform model admins.
+
+![Collective admin, Platform tab listing platform model admins](images/admin-console-admin-platform.png)
+
+Collective admin list of user agents across the collective.
+
+![Collective admin list of user agents across the collective](images/admin-console-admin-agents-user.png)
+
+Collective admin model catalogue with rates and retire controls.
+
+![Collective admin model catalogue with rates and retire controls](images/admin-console-admin-models.png)
+
+Collective admin audit of recent ACL changes.
+
+![Collective admin audit of recent ACL changes](images/admin-console-admin-audit.png)
+
+Collective admin oversight of notification delivery routes.
+
+![Collective admin oversight of notification delivery routes](images/admin-console-admin-channels.png)
+
+Collective admin credentials tab under Spines.
+
+![Collective admin credentials tab under Spines](images/admin-console-admin-credentials.png)
+
 ## The shape
 
 - **Web page** at `/admin` — six sections:
@@ -51,6 +83,10 @@ On a fresh stack **kai** is the seeded founding admin; **noor** and **sam** are
 plain Partners.
 
 ## Walkthrough
+
+Collective admin, Members tab with tier, admin and status controls.
+
+![Collective admin, Members tab with tier, admin and status controls](images/admin-console-admin.png)
 
 Boot the stack (`make dev`) and grab tokens for an admin and a non-admin:
 

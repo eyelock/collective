@@ -767,7 +767,7 @@ func main() {
 
 	httpSrv := &http.Server{
 		Addr:    ":" + port,
-		Handler: withLogging(logger, srv.resolveCollective(mux)),
+		Handler: withLogging(logger, srv.handler(mux)),
 		// Sane global defaults; the slow concierge ask handler extends its own
 		// write deadline per-request via http.NewResponseController (which now
 		// reaches the conn because statusWriter implements Unwrap).
@@ -1040,33 +1040,33 @@ func newConversationID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// localPath reports whether a redirect target taken from a request stays on
+// isLocalURL reports whether a redirect target taken from a request stays on
 // this site: an absolute path with a single leading "/", holding no backslash
 // and no control character. Every such target goes through this check.
-func localPath(p string) bool {
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+func isLocalURL(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, `/\`) {
 		return false
 	}
 	return !strings.ContainsFunc(p, func(c rune) bool { return c == '\\' || unicode.IsControl(c) })
 }
 
-// localPathOr returns p when localPath accepts it, otherwise fallback.
+// localPathOr returns p when isLocalURL accepts it, otherwise fallback.
 func localPathOr(p, fallback string) string {
-	if localPath(p) {
+	if isLocalURL(p) {
 		return p
 	}
 	return fallback
 }
 
-// signInPath reports whether sign-in may finish at p. It must be a localPath with
-// no space, which net/http trims off the end of a Location header (tab, CR and LF,
-// the other bytes it trims, are control characters localPath refuses), and
-// not a stored-item download: that route redirects a link item to its stored URL,
+// signInPath reports whether sign-in may finish at p. It must pass isLocalURL
+// and hold no space, which net/http trims off the end of a Location header (tab,
+// CR and LF, the other bytes it trims, are control characters isLocalURL
+// refuses), and not a stored-item download: that route redirects a link item to its stored URL,
 // so a sign-in link naming one would end off-site. Segments are unescaped one at a
 // time, as the router matches them, and required anywhere in the value, because
 // dot segments and doubled slashes can only remove segments before it gets there.
 func signInPath(p string) bool {
-	if !localPath(p) || strings.Contains(p, " ") {
+	if !isLocalURL(p) || strings.Contains(p, " ") {
 		return false
 	}
 	seen := map[string]bool{}
@@ -1264,7 +1264,6 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	// ADR-0095 — the reversible soft-hide on a partner's own copy (hide ≠ delete).
 	mux.HandleFunc("POST /workspaces/{slug}/agents/{id}/hide", srv.requireAuth(srv.handleHideAgent))
 	mux.HandleFunc("POST /workspaces/{slug}/agents/{id}/unhide", srv.requireAuth(srv.handleUnhideAgent))
-	mux.HandleFunc("GET /workspaces/{slug}/plugins/{plugin_id}/bundle", srv.requireAuth(srv.handleBundleFragment))
 	// Phase 4 Track D — plugin + skill + token web UI (ADR-0062, Slice 6).
 	mux.HandleFunc("GET /workspaces/{slug}/plugins", srv.requireAuth(srv.handlePluginList))
 	mux.HandleFunc("POST /workspaces/{slug}/plugins", srv.requireAuth(srv.handlePluginCreate))
@@ -1422,7 +1421,6 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /workspace/identity-links/{identity_id}/delete", withSlug(srv.handleDeleteIdentity))
 	mux.HandleFunc("POST /workspace/llm-default", withSlug(srv.handlePartnerLLMDefaultSave))
 	mux.HandleFunc("POST /workspace/llm-keys", withSlug(srv.handlePartnerLLMKeyCreate))
-	mux.HandleFunc("GET /workspace/plugins/{plugin_id}/bundle", withSlug(srv.handleBundleFragment))
 	mux.HandleFunc("GET /workspace/plugins", withSlug(srv.handlePluginList))
 	mux.HandleFunc("POST /workspace/plugins", withSlug(srv.handlePluginCreate))
 	mux.HandleFunc("GET /workspace/plugins/{plugin_id}", withSlug(srv.handlePluginDetail))

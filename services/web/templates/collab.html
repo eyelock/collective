@@ -132,6 +132,7 @@
              every rich-text input produce it — so render them like the Concierge
              drawer does, not as escaped plain text. */}}
         <div class="col-turn-body">{{.Body | markdown}}</div>
+        {{with .Safeguards}}{{template "ai_safeguards" .}}{{end}}
       </article>
     {{end}}
   {{else}}
@@ -146,13 +147,7 @@
        answered (ADR-0074 ask detail). Reuses the .col-concierge-safeguards block
        shipped in PR #125 so the owner sees exactly what their agent disclosed. */}}
   {{if $d.HasSafeguards}}
-    {{with $d.Safeguards}}
-    <aside class="col-concierge-safeguards" aria-label="AI safeguards" style="margin-top:0.8rem">
-      {{if .AIDeclaration}}<p class="col-concierge-ai-decl">⚠️ {{.AIDeclaration}}</p>{{end}}
-      {{if .GuidanceDisclaimer}}<p>{{.GuidanceDisclaimer}}</p>{{end}}
-      {{if .Escalation}}<p>{{.Escalation}}</p>{{end}}
-    </aside>
-    {{end}}
+    <div style="margin-top:0.8rem">{{with $d.Safeguards}}{{template "ai_safeguards" .}}{{end}}</div>
   {{end}}
   {{if $d.HasAnswerBox}}
   {{/* D1 — the question answer box. This question was asked of an agent at the

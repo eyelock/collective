@@ -89,6 +89,10 @@ collective suggestions -min 3        # only patterns seen ≥ 3 times
 
 ## In the web UI
 
+Looking for tab of your own page.
+
+![Looking for tab of your own page](images/agent-suggestions-me-looking-for.png)
+
 `/suggestions` ("Suggestions for you", under **Insights**) lists each prompt as a card with a **Build an agent for this** button that drops you into the agent builder — the optional action, one click away, never taken for you.
 
 ## What you learned

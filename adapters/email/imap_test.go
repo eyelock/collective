@@ -106,16 +106,21 @@ func TestFirstRef(t *testing.T) {
 	}
 }
 
-func TestExtractAddr(t *testing.T) {
-	cases := [][2]string{
-		{"Sender Name <sender@example.com>", "sender@example.com"},
-		{"sender@example.com", "sender@example.com"},
-		{"  sender@example.com  ", "sender@example.com"},
-		{"Name <addr@host>", "addr@host"},
+func TestSenderAddr(t *testing.T) {
+	cases := []struct{ name, headers, want string }{
+		{"display name", "From: Sender Name <sender@example.com>", "sender@example.com"},
+		{"bare", "From:   sender@example.com  ", "sender@example.com"},
+		{"folded", "From: Sender\r\n <sender@example.com>", "sender@example.com"},
+		{"unknown charset in the name", "From: =?x-unknown?q?S?= <sender@example.com>", "sender@example.com"},
+		{"angle brackets inside the name", `From: "Sam <team>" <sender@example.com>`, "sender@example.com"},
+		{"two addresses", "From: a@example.com, b@example.com", ""},
+		{"two From headers", "From: a@example.com\r\nFrom: b@example.com", ""},
+		{"not an address", "From: nobody", ""},
+		{"no From", "Subject: x", ""},
 	}
 	for _, c := range cases {
-		if got := extractAddr(c[0]); got != c[1] {
-			t.Errorf("extractAddr(%q) = %q, want %q", c[0], got, c[1])
+		if got := senderAddr(c.headers + "\r\n\r\n"); got != c.want {
+			t.Errorf("%s: senderAddr = %q, want %q", c.name, got, c.want)
 		}
 	}
 }
@@ -154,5 +159,14 @@ func TestStripQuoted_Exported(t *testing.T) {
 				t.Errorf("StripQuoted(%q) = %q, want %q", c.body, got, c.want)
 			}
 		})
+	}
+}
+
+func TestJoinMessage(t *testing.T) {
+	const want = "Subject: x\r\n\r\nbody"
+	for _, header := range []string{"Subject: x\r\n\r\n", "Subject: x\r\n", "Subject: x"} {
+		if got := string(joinMessage(header, "body")); got != want {
+			t.Errorf("joinMessage(%q) = %q, want %q", header, got, want)
+		}
 	}
 }

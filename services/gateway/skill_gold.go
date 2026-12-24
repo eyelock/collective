@@ -126,6 +126,8 @@ type goldStore interface {
 	// COMPLETES (not at enqueue time) — a crashed job leaves next_check_at
 	// due, so the next sweep retries rather than silently marking it caught up.
 	MarkTargetRun(ctx context.Context, targetID string, newHash string, cadenceDays int) error
+	// RetryTargetLater moves a target's next check without stamping a hash.
+	RetryTargetLater(ctx context.Context, targetID string, after time.Duration) error
 	// GoldSpendCents sums this skill's trailing 30-day eval_kind='gold' spend
 	// in cents (ADR-0146 §6 — the cap can't be enforced without skill_id/
 	// eval_kind on llm_usage, see the ADR-0117/0118 amendment).
@@ -134,7 +136,8 @@ type goldStore interface {
 	// row's with-skill pass rate for this exact (skill,vendor,model), falling
 	// back to the skill's last passing kind='silver' row (any model) for a
 	// target's first real run (ADR-0146 §5).
-	PreviousGoldPassRate(ctx context.Context, skillID, vendor, model string) (rate float64, status string, found bool, err error)
+	// currentRunID is left out: that run is already stored when this is read.
+	PreviousGoldPassRate(ctx context.Context, skillID, vendor, model, currentRunID string) (rate float64, status string, found bool, err error)
 	// HasPassingSilver reports whether the skill has ever passed Silver —
 	// enrollment's prerequisite (ADR-0146 §1).
 	HasPassingSilver(ctx context.Context, skillID, collectiveID string) (bool, error)
@@ -190,6 +193,9 @@ func (s *server) handleGoldEnroll(w http.ResponseWriter, r *http.Request) {
 	skillID := r.PathValue("id")
 	if _, err := uuid.Parse(skillID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill id"})
+		return
+	}
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
 		return
 	}
 
@@ -253,6 +259,9 @@ func (s *server) handleGoldPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 	var req goldPatchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -276,6 +285,9 @@ func (s *server) handleGoldUnenroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 	if err := s.gold.Unenroll(r.Context(), skillID, collectiveID); err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not un-enroll"})
 		return
@@ -293,6 +305,9 @@ func (s *server) handleGoldAddTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 	var t goldTargetInput
 	if err := json.NewDecoder(r.Body).Decode(&t); err != nil || t.Vendor == "" || t.Model == "" {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "vendor and model are required"})
@@ -325,6 +340,9 @@ func (s *server) handleGoldRemoveTarget(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 	targetID := r.PathValue("target_id")
 	if err := s.gold.RemoveTarget(r.Context(), skillID, collectiveID, targetID); err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not remove target"})
@@ -343,6 +361,9 @@ func (s *server) handleGoldStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
+		return
+	}
 	enr, targets, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load Gold status"})
@@ -370,6 +391,9 @@ func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	skillID := r.PathValue("id")
+	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+		return
+	}
 	targetID := r.PathValue("target_id")
 
 	t, ok, err := s.gold.GetTarget(r.Context(), skillID, collectiveID, targetID)

@@ -26,7 +26,7 @@ func TestShortDate(t *testing.T) {
 	}
 }
 
-func TestLocalPath(t *testing.T) {
+func TestIsLocalURL(t *testing.T) {
 	cases := []struct {
 		in   string
 		want bool
@@ -49,10 +49,14 @@ func TestLocalPath(t *testing.T) {
 		{"javascript:alert(1)", false},
 		{"/a/../profile?tab=data", true},
 		{"/search?q=a%20b#top", true},
+		{`\\evil.example`, false},
+		{" //evil.example", false},
+		{"https:evil.example", false},
+		{"/%2F%2Fevil.example", true}, // stays encoded, so still a path here
 	}
 	for _, c := range cases {
-		if got := localPath(c.in); got != c.want {
-			t.Errorf("localPath(%q) = %v, want %v", c.in, got, c.want)
+		if got := isLocalURL(c.in); got != c.want {
+			t.Errorf("isLocalURL(%q) = %v, want %v", c.in, got, c.want)
 		}
 	}
 }

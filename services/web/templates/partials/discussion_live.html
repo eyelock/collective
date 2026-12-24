@@ -26,6 +26,7 @@
       <span class="col-turn-time">{{index . "posted_at"}}</span>
     </div>
     <div class="col-turn-body">{{markdown (index . "body")}}</div>
+    {{with index . "safeguards"}}{{template "ai_safeguards" .}}{{end}}
   </article>
 {{end}}
 

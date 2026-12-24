@@ -64,7 +64,7 @@ type securityScanStore interface {
 	PendingResultCount(ctx context.Context, scanID string) (int, error)
 	FinalizeScan(ctx context.Context, scanID string) error
 	ListScans(ctx context.Context, skillID, collectiveID string) ([]securityScanListItem, error)
-	GetScan(ctx context.Context, scanID, collectiveID string) (securityScanDetail, bool, error)
+	GetScan(ctx context.Context, skillID, scanID, collectiveID string) (securityScanDetail, bool, error)
 }
 
 // pgxSecurityScanStore is the Postgres-backed securityScanStore.
@@ -320,14 +320,14 @@ func (s pgxSecurityScanStore) ListScans(ctx context.Context, skillID, collective
 	return out, rows.Err()
 }
 
-func (s pgxSecurityScanStore) GetScan(ctx context.Context, scanID, collectiveID string) (securityScanDetail, bool, error) {
+func (s pgxSecurityScanStore) GetScan(ctx context.Context, skillID, scanID, collectiveID string) (securityScanDetail, bool, error) {
 	var d securityScanDetail
 	var createdAt time.Time
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, status, severity, created_at
 		FROM skill_security_scans
-		WHERE id = $1 AND collective_id = $2`,
-		scanID, collectiveID,
+		WHERE id = $1 AND collective_id = $2 AND skill_id = $3`,
+		scanID, collectiveID, skillID,
 	).Scan(&d.ScanID, &d.Status, &d.Severity, &createdAt)
 	if err != nil {
 		return securityScanDetail{}, false, nil

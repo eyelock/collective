@@ -343,6 +343,12 @@ export function registerTools(
           .max(100)
           .optional()
           .describe("max results per page (1–100, default 50)"),
+        record_demand: z
+          .boolean()
+          .optional()
+          .describe(
+            "false keeps a search with no match out of the unmatched-demand report",
+          ),
       },
     },
     async (
@@ -351,7 +357,14 @@ export function registerTools(
         owner,
         cursor,
         limit,
-      }: { q?: string; owner?: string; cursor?: string; limit?: number },
+        record_demand,
+      }: {
+        q?: string;
+        owner?: string;
+        cursor?: string;
+        limit?: number;
+        record_demand?: boolean;
+      },
       extra: ToolExtra,
     ) => {
       try {
@@ -360,6 +373,7 @@ export function registerTools(
         if (q) qs.set("q", q);
         if (owner) qs.set("owner", owner);
         if (limit) qs.set("limit", String(limit));
+        if (record_demand === false) qs.set("record_demand", "false");
         if (offset > 0) qs.set("offset", String(offset));
         log("debug", { tool: "discover", q, owner, limit, offset });
         const qstr = qs.toString();

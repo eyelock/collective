@@ -5,12 +5,14 @@
 // frontmatter is serialised to YAML, and a checksum file is signed with the
 // collective Ed25519 key.
 //
-// Routes:
+// Routes (registerGitRoutes):
 //
 //	GET  /git/.well-known/signing-key                       (public)
-//	GET  /git/{username}/{slug}/info/refs?service=git-upload-pack
-//	POST /git/{username}/{slug}/git-upload-pack
-//	GET  /git/{username}/{slug}?format=zip                  (ZIP download)
+//	GET  /git/{collective}/{slug}/{plugin_id}/info/refs?service=git-upload-pack
+//	POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack
+//	GET  /git/{collective}/{slug}/{plugin_id}?format=zip    (ZIP download)
+//
+// The address without a plugin id, used before, answers 404 with what to do.
 package main
 
 import (
@@ -27,10 +29,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"gopkg.in/yaml.v3"
 
 	"github.com/eyelock/collective/libs/skills"
@@ -60,7 +64,8 @@ func (e *bundleConformanceError) Error() string { return e.msg }
 
 // assembleBundle builds all files for the plugin's synthetic git tree.
 // It decrypts skill bodies, generates frontmatter YAML, and produces
-// plugin.json, AGENTS.md, per-agent agent.md, and per-skill SKILL.md.
+// plugin.json, .agents/harness/plugin.json (the manifest ynh reads), AGENTS.md,
+// one file per agent under agents/, and per-skill SKILL.md.
 // Per-skill packaging stores (ADR-0085) are materialised flat under
 // skills/<name>/references/. Checksums and signature are appended last.
 func (s *server) assembleBundle(ctx context.Context, collectiveID string, workspaceID uuid.UUID, plugin pluginRow, agents []agentRow, agentSkills map[string][]skillRow, pluginSkills []skillRow) ([]bundleFile, error) {
@@ -88,9 +93,13 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	}
 
 	// plugin.json
+	agentNames, err := agentFileNames(agents)
+	if err != nil {
+		return nil, err
+	}
 	agentPaths := make([]string, 0, len(agents))
-	for _, a := range agents {
-		agentPaths = append(agentPaths, fmt.Sprintf("agents/%s/agent.md", a.Slug))
+	for _, name := range agentNames {
+		agentPaths = append(agentPaths, agentPath(name))
 	}
 	skillPaths := make([]string, 0, len(distinctSkills))
 	for _, sk := range distinctSkills {
@@ -105,38 +114,46 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	}, "", "  ")
 	files = append(files, bundleFile{"plugin.json", pluginJSON})
 
+	// .agents/harness/plugin.json: ynh takes the bundle's name and version from
+	// here and refuses any field it does not know, so only its own go in.
+	harnessJSON, _ := json.MarshalIndent(map[string]any{
+		"$schema":     ynhPluginSchema,
+		"name":        harnessName(plugin),
+		"version":     plugin.Version,
+		"description": plugin.Description,
+	}, "", "  ")
+	files = append(files, bundleFile{".agents/harness/plugin.json", harnessJSON})
+
 	// AGENTS.md
 	var agentsMD strings.Builder
 	agentsMD.WriteString("# Agents in this plugin\n\n")
 	if len(agents) > 0 {
 		primary := agents[0]
-		var desc string
-		var fm map[string]any
-		if json.Unmarshal(primary.Frontmatter, &fm) == nil {
-			if d, ok := fm["description"].(string); ok {
-				desc = d
-			}
-		}
 		fmt.Fprintf(&agentsMD, "Primary agent: %s\n", primary.Name)
-		if desc != "" {
+		if desc := agentSummary(primary); desc != "" {
 			agentsMD.WriteString(desc + "\n")
 		}
 		if len(agents) > 1 {
 			agentsMD.WriteString("\nAdditional agents:\n")
 			for _, a := range agents[1:] {
-				fmt.Fprintf(&agentsMD, "- %s\n", a.Name)
+				if desc := agentSummary(a); desc != "" {
+					fmt.Fprintf(&agentsMD, "- %s: %s\n", a.Name, desc)
+				} else {
+					fmt.Fprintf(&agentsMD, "- %s\n", a.Name)
+				}
 			}
 		}
 	}
 	files = append(files, bundleFile{"AGENTS.md", []byte(agentsMD.String())})
 
-	// Per-agent agent.md
-	for _, a := range agents {
+	// One file per agent, directly in agents/: ynh reads them nowhere else.
+	for i, a := range agents {
+		a.Slug = agentNames[i] // an unnamed agent is called by its file's name
 		md, err := renderAgentMD(a)
 		if err != nil {
 			return nil, fmt.Errorf("agent %s: %w", a.Name, err)
 		}
-		files = append(files, bundleFile{fmt.Sprintf("agents/%s/agent.md", a.Slug), md})
+		files = append(files, bundleFile{agentPaths[i], md})
 	}
 
 	// Per-skill SKILL.md, over the unified ship set computed above.
@@ -191,6 +208,58 @@ func (s *server) assembleBundle(ctx context.Context, collectiveID string, worksp
 	return files, nil
 }
 
+// ynh's rule for a harness name, and the runs of characters outside letters and
+// digits that become one hyphen, as in an agent slug.
+var (
+	harnessNameValid = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+	harnessNameGap   = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+)
+
+// harnessName is the plugin's name as ynh accepts it. A plugin may be called
+// anything, so a name ynh refuses is slugged the way an agent's is. When nothing
+// is left, the plugin's id goes into the name, so two such plugins do not get the
+// same ynh command. Two plugins that convert to the same name do share one.
+func harnessName(p pluginRow) string {
+	if harnessNameValid.MatchString(p.Name) {
+		return p.Name
+	}
+	if slug := strings.Trim(strings.ToLower(harnessNameGap.ReplaceAllString(p.Name, "-")), "-"); slug != "" {
+		return slug
+	}
+	id, _, _ := strings.Cut(p.ID, "-")
+	return "plugin-" + id
+}
+
+func agentPath(name string) string { return "agents/" + name + ".md" }
+
+// agentFileNames gives each agent, in order, the name of its file under agents/.
+// Agent names that convert to the same slug ("My Agent" and "my-agent") would
+// be written to one path, where only one survives, so each of those also takes
+// the end of its id. So does a name with no letters or digits to keep. The end,
+// because seeded ids share their beginning.
+func agentFileNames(agents []agentRow) ([]string, error) {
+	names := make([]string, len(agents))
+	count := map[string]int{}
+	for i, a := range agents {
+		names[i] = strings.Trim(a.Slug, "-")
+		count[names[i]]++
+	}
+	taken := map[string]bool{}
+	for i, a := range agents {
+		if slug := names[i]; slug == "" || count[slug] > 1 {
+			if slug == "" {
+				slug = "agent"
+			}
+			names[i] = slug + "-" + a.ID[strings.LastIndex(a.ID, "-")+1:]
+		}
+		if taken[names[i]] {
+			return nil, fmt.Errorf("two agents would be written to %s: rename agent %q", agentPath(names[i]), a.Name)
+		}
+		taken[names[i]] = true
+	}
+	return names, nil
+}
+
 // evalsJSONPretty indents the stored evals_json for the bundle file, falling
 // back to the raw bytes if it isn't re-indentable.
 func evalsJSONPretty(raw json.RawMessage) []byte {
@@ -202,20 +271,61 @@ func evalsJSONPretty(raw json.RawMessage) []byte {
 	return buf.Bytes()
 }
 
-// renderAgentMD produces agent.md with YAML frontmatter + system_prompt body.
-func renderAgentMD(a agentRow) ([]byte, error) {
+// agentFrontmatter is the frontmatter of the agent's file: what is stored for
+// it, with the agent's own description where that gives none.
+func agentFrontmatter(a agentRow) map[string]any {
 	var fm map[string]any
-	if err := json.Unmarshal(a.Frontmatter, &fm); err != nil {
+	if err := json.Unmarshal(a.Frontmatter, &fm); err != nil || fm == nil {
 		fm = map[string]any{}
 	}
+	if d := fm["description"]; (d == nil || d == "") && strings.TrimSpace(a.Description) != "" {
+		fm["description"] = a.Description
+	}
+	return fm
+}
+
+// agentSummary is the agent's description on one line, for AGENTS.md.
+func agentSummary(a agentRow) string {
+	d, _ := agentFrontmatter(a)["description"].(string)
+	return strings.Join(strings.Fields(d), " ")
+}
+
+// yamlDescription is the description's frontmatter entry. It is double-quoted:
+// the encoder's block style loses a leading line break. No "---" is left in it,
+// because some readers (Claude Code is one) end the frontmatter at the first one
+// wherever it is.
+func yamlDescription(d string) ([]byte, error) {
+	out, err := yaml.Marshal(map[string]*yaml.Node{
+		"description": {Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: d},
+	})
+	// \x2D is YAML's escape for a hyphen. A run of five or more needs two passes.
+	for bytes.Contains(out, []byte("---")) {
+		out = bytes.ReplaceAll(out, []byte("---"), []byte(`-\x2D-`))
+	}
+	return out, err
+}
+
+// renderAgentMD produces an agent's file: YAML frontmatter + system_prompt body.
+func renderAgentMD(a agentRow) ([]byte, error) {
+	fm := agentFrontmatter(a)
 	// Ensure name is present.
 	if _, ok := fm["name"]; !ok {
 		fm["name"] = a.Slug
 	}
-	fmYAML, err := yaml.Marshal(fm)
+	var fmYAML []byte
+	if d, ok := fm["description"].(string); ok {
+		delete(fm, "description")
+		line, err := yamlDescription(d)
+		if err != nil {
+			return nil, err
+		}
+		fmYAML = line
+	}
+	rest, err := yaml.Marshal(fm)
 	if err != nil {
 		return nil, err
 	}
+	fmYAML = append(fmYAML, rest...)
 	var buf bytes.Buffer
 	buf.WriteString("---\n")
 	buf.Write(fmYAML)
@@ -353,6 +463,28 @@ func buildGitTree(files []bundleFile) ([]packEntry, gitObjectID) {
 
 // --- HTTP handlers -----------------------------------------------------------
 
+// registerGitRoutes mounts the /git/ routes.
+func (s *server) registerGitRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /git/.well-known/signing-key", s.handleGitSigningKey)
+	mux.HandleFunc("GET /git/{collective}/{slug}/{plugin_id}/info/refs", s.handleGitInfoRefs)
+	mux.HandleFunc("POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack", s.handleGitUploadPack)
+	mux.HandleFunc("GET /git/{collective}/{slug}/{plugin_id}", s.handleGitZip)
+	mux.HandleFunc("GET /git/{collective}/{slug}/info/refs", handleGitNoPlugin)
+	mux.HandleFunc("POST /git/{collective}/{slug}/git-upload-pack", handleGitNoPlugin)
+	mux.HandleFunc("GET /git/{collective}/{slug}", handleGitNoPlugin)
+}
+
+// gitNoPluginMessage answers an address that names no plugin. git prints a
+// plain-text error body to the person running it.
+const gitNoPluginMessage = "This address names no plugin: copy the install address from the plugin's page."
+
+func handleGitNoPlugin(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, gitNoPluginMessage, http.StatusNotFound)
+}
+
+// errNoBundle: the address names no plugin of this workspace and collective.
+var errNoBundle = errors.New("no such bundle")
+
 // GET /git/.well-known/signing-key
 // Returns the Ed25519 public key as raw bytes (base64-encoded body).
 func (s *server) handleGitSigningKey(w http.ResponseWriter, r *http.Request) {
@@ -368,6 +500,10 @@ func (s *server) handleGitSigningKey(w http.ResponseWriter, r *http.Request) {
 // the client's to fix, so it is returned as 422 with the actionable message; any
 // other failure is an opaque 500.
 func (s *server) writeBundleError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoBundle) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
 	var ce *bundleConformanceError
 	if errors.As(err, &ce) {
 		s.logger.Warn("githttp: bundle blocked by non-conformant skill", "err", err)
@@ -378,14 +514,14 @@ func (s *server) writeBundleError(w http.ResponseWriter, err error) {
 	http.Error(w, "bundle assembly failed", http.StatusInternalServerError)
 }
 
-// GET /git/{username}/{slug}/info/refs?service=git-upload-pack
+// GET /git/{collective}/{slug}/{plugin_id}/info/refs?service=git-upload-pack
 func (s *server) handleGitInfoRefs(w http.ResponseWriter, r *http.Request) {
-	files, commitHash, _, err := s.loadBundle(r)
+	b, err := s.loadBundle(r)
 	if err != nil {
 		s.writeBundleError(w, err)
 		return
 	}
-	if files == nil {
+	if b == nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="collective"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -398,19 +534,19 @@ func (s *server) handleGitInfoRefs(w http.ResponseWriter, r *http.Request) {
 	_ = pktFlush(w)
 
 	caps := "multi_ack_detailed thin-pack side-band side-band-64k ofs-delta shallow no-progress include-tag agent=collective/1.0"
-	_ = pktLine(w, fmt.Sprintf("%s HEAD\x00%s symref=HEAD:refs/heads/main\n", commitHash, caps))
-	_ = pktLine(w, fmt.Sprintf("%s refs/heads/main\n", commitHash))
+	_ = pktLine(w, fmt.Sprintf("%s HEAD\x00%s symref=HEAD:refs/heads/main\n", b.commit, caps))
+	_ = pktLine(w, fmt.Sprintf("%s refs/heads/main\n", b.commit))
 	_ = pktFlush(w)
 }
 
-// POST /git/{username}/{slug}/git-upload-pack
+// POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack
 func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
-	files, _, commitMsg, err := s.loadBundle(r)
+	b, err := s.loadBundle(r)
 	if err != nil {
 		s.writeBundleError(w, err)
 		return
 	}
-	if files == nil {
+	if b == nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="collective"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -424,7 +560,7 @@ func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
 
 	var packData []byte
 	if req.done {
-		packData, err = buildPackData(files, commitMsg)
+		packData, err = buildPackData(b.files, b.commitMsg)
 		if err != nil {
 			s.logger.Error("githttp: build packdata", "err", err)
 			http.Error(w, "packfile assembly failed", http.StatusInternalServerError)
@@ -453,9 +589,8 @@ func (s *server) handleGitUploadPack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Stream packfile via sideband channel 1 in chunks.
-	const chunkSize = 65515
-	for i := 0; i < len(packData); i += chunkSize {
-		end := i + chunkSize
+	for i := 0; i < len(packData); i += maxSideBandData {
+		end := i + maxSideBandData
 		if end > len(packData) {
 			end = len(packData)
 		}
@@ -511,24 +646,23 @@ func readUploadRequest(r *http.Request) (uploadRequest, error) {
 	return req, err
 }
 
-// GET /git/{username}/{slug}?format=zip
+// GET /git/{collective}/{slug}/{plugin_id}?format=zip
 func (s *server) handleGitZip(w http.ResponseWriter, r *http.Request) {
-	files, _, _, err := s.loadBundle(r)
+	b, err := s.loadBundle(r)
 	if err != nil {
 		s.writeBundleError(w, err)
 		return
 	}
-	if files == nil {
+	if b == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	slug := r.PathValue("slug")
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, slug))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, b.name))
 
 	zw := zip.NewWriter(w)
-	for _, f := range files {
+	for _, f := range b.files {
 		zf, err := zw.Create(f.path)
 		if err != nil {
 			return
@@ -542,57 +676,77 @@ func (s *server) handleGitZip(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loadBundle authenticates the request, resolves the plugin, and assembles
-// the bundle. Returns (nil, "", "", nil) when auth fails (caller handles 401).
-// Returns files, commit hex SHA1, and the commit message on success.
-func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, error) {
+// gitBundle is one plugin's repository: its files, the name its manifest gives
+// it, and its one commit.
+type gitBundle struct {
+	files     []bundleFile
+	name      string
+	commit    string // hex SHA-1
+	commitMsg string
+}
+
+// loadBundle authenticates the request, looks up the plugin the address names,
+// and assembles its bundle. Returns (nil, nil) when auth fails (caller handles
+// 401) and errNoBundle when the address names nothing the caller can have.
+func (s *server) loadBundle(r *http.Request) (*gitBundle, error) {
 	// HTTP Basic auth — username ignored, password is the PAT.
 	_, pat, ok := r.BasicAuth()
 	if !ok || pat == "" {
-		return nil, "", "", nil
+		return nil, nil
 	}
 	sum := sha256.Sum256([]byte(pat))
 	tokenHash := hex.EncodeToString(sum[:])
 	callerID, err := s.tokens.LookupToken(r.Context(), tokenHash)
 	if err != nil || callerID == "" {
-		return nil, "", "", err
+		return nil, err
 	}
 
 	slug := r.PathValue("slug")
 
-	// Resolve collective from the PAT owner's membership — the {collective}
-	// URL segment is cosmetic; trust follows the token, not the URL.
-	collectiveID, err := s.partnerCollective(r.Context(), callerID)
+	// The collective is the PAT owner's, never the address's; the address has to
+	// agree with it.
+	collectiveID, collectiveSlug, err := s.partnerCollective(r.Context(), callerID)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("resolve collective: %w", err)
+		return nil, fmt.Errorf("resolve collective: %w", err)
+	}
+	if r.PathValue("collective") != collectiveSlug {
+		return nil, errNoBundle
 	}
 
 	// Authorise: caller must have plugin:read on the workspace.
 	wsID, err := s.plugins.GetWorkspaceID(r.Context(), collectiveID, slug)
 	if err != nil {
-		return nil, "", "", nil // workspace not found → auth failure
+		return nil, nil // workspace not found → auth failure
 	}
 	allowed, err := s.rbac.HasPermission(r.Context(), collectiveID, callerID, "plugin:read", "workspace", wsID)
 	if err != nil || !allowed {
-		return nil, "", "", err
+		return nil, err
 	}
 
-	// Workspace slug == owner username in this system.
-	plugin, err := s.plugins.ResolvePluginForWorkspace(r.Context(), collectiveID, slug, slug)
+	// By id and workspace together: the permission above is on this workspace,
+	// so it must not reach another one's plugin.
+	pluginID, err := uuid.Parse(r.PathValue("plugin_id"))
 	if err != nil {
-		return nil, "", "", fmt.Errorf("resolve plugin: %w", err)
+		return nil, errNoBundle
+	}
+	plugin, err := s.plugins.GetWorkspacePlugin(r.Context(), wsID, pluginID.String())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoBundle
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get plugin: %w", err)
 	}
 
 	agents, err := s.plugins.ListPluginAgents(r.Context(), plugin.ID)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("list agents: %w", err)
+		return nil, fmt.Errorf("list agents: %w", err)
 	}
 
 	agentSkills := map[string][]skillRow{}
 	for _, a := range agents {
 		sks, err := s.plugins.ListEnabledSkillsForAgent(r.Context(), a.ID)
 		if err != nil {
-			return nil, "", "", fmt.Errorf("list skills for agent %s: %w", a.ID, err)
+			return nil, fmt.Errorf("list skills for agent %s: %w", a.ID, err)
 		}
 		agentSkills[a.ID] = sks
 	}
@@ -601,17 +755,17 @@ func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, erro
 	// the agent-derived ones, deduplicated by skill ID at assembly.
 	pluginSkills, err := s.plugins.ListSkillsForPluginWithBody(r.Context(), plugin.ID)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("list plugin skills: %w", err)
+		return nil, fmt.Errorf("list plugin skills: %w", err)
 	}
 
 	wsUUID, err := uuid.Parse(wsID)
 	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 
 	files, err := s.assembleBundle(r.Context(), collectiveID, wsUUID, plugin, agents, agentSkills, pluginSkills)
 	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 
 	// Build the git tree and commit to get the commit SHA.
@@ -621,7 +775,7 @@ func (s *server) loadBundle(r *http.Request) ([]bundleFile, string, string, erro
 	cd := commitData(rootTreeID, commitMsg)
 	commitID := hashObject("commit", cd)
 
-	return files, commitID.hex(), commitMsg, nil
+	return &gitBundle{files: files, name: harnessName(plugin), commit: commitID.hex(), commitMsg: commitMsg}, nil
 }
 
 // buildPackData assembles the full packfile for the given file list and commit message.
@@ -635,12 +789,12 @@ func buildPackData(files []bundleFile, commitMsg string) ([]byte, error) {
 	return buildPackfile(packEntries)
 }
 
-// resolveCollectiveForPartner returns the collective_id for the given partner.
-func (s *server) resolveCollectiveForPartner(ctx context.Context, partnerID string) (string, error) {
-	var cid string
+// resolveCollectiveForPartner returns the id and slug of the partner's collective.
+func (s *server) resolveCollectiveForPartner(ctx context.Context, partnerID string) (string, string, error) {
+	var id, slug string
 	err := s.db.QueryRow(ctx,
-		`SELECT collective_id::text FROM partners WHERE id = $1`,
+		`SELECT c.id::text, c.slug FROM partners p JOIN collectives c ON c.id = p.collective_id WHERE p.id = $1`,
 		partnerID,
-	).Scan(&cid)
-	return cid, err
+	).Scan(&id, &slug)
+	return id, slug, err
 }

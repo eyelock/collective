@@ -404,6 +404,11 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": ar.Access.Reason})
 		return
 	}
+	// An eval run runs the agent.
+	if !levelAllows(ar.Access.Level, "assistant") {
+		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": reasonBoundedOnly})
+		return
+	}
 
 	if rc, ok := s.agentEvalFixtures.(interface{ RootErr() error }); ok {
 		if err := rc.RootErr(); err != nil {

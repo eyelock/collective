@@ -26,6 +26,7 @@
 // the mechanism this epic already has rather than a second gate.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { uuidSegment } from "./upstream_path.js";
 
 export interface EscalateEngagementPatch {
   target_level?: string;
@@ -75,6 +76,9 @@ function validatePatch(patch: EscalateEngagementPatch): string | undefined {
   if (!VALID_TARGET_LEVELS.has(patch.target_level)) {
     return `"${patch.target_level}" isn't a valid target_level — must be 'review' or 'consultancy'`;
   }
+  if (patch.agent_id && uuidSegment(patch.agent_id) === null) {
+    return "invalid agent_id";
+  }
   if (patch.target_level === "review") {
     if (!patch.agent_id) return "agent_id is required to open a review";
     if (!patch.topic?.trim()) return "topic is required to open a review";
@@ -98,10 +102,11 @@ async function fetchAgent(
   agentId: string,
   token: string,
 ): Promise<AgentView | undefined> {
-  const res = await fetch(
-    `${registryUrl}/v1/agents/${encodeURIComponent(agentId)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
+  const segment = uuidSegment(agentId);
+  if (segment === null) return undefined;
+  const res = await fetch(`${registryUrl}/v1/agents/${segment}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (!res.ok) return undefined;
   return (await res.json()) as AgentView;
 }

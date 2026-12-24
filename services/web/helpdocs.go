@@ -6,6 +6,9 @@
 //
 // Two gates stand between a request and a file:
 //
+// A request must first name a file in canonical form (no ".", ".." or empty
+// segments), so that both gates judge the same file the file server opens.
+//
 //  1. Path allowlist (helpAllowed) — categorically-internal paths such as
 //     architecture/, runbooks/, and feature-reference/ never pass
 //     regardless of any tag.
@@ -25,6 +28,7 @@ package main
 
 import (
 	"bufio"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -57,15 +61,16 @@ func helpIsShell(p string) bool {
 	return false
 }
 
-// parseAudience reads the first line of an .md file and extracts the audience
+// parseAudience reads the first line of the .md file name under docsDir (a
+// symbolic link may not lead out of it) and extracts the audience
 // label from an HTML comment of the form:
 //
 //	<!-- audience: X -->
 //
 // Returns "" if the file is unreadable or the tag is absent. Valid labels are
 // "user", "operator", and "contributor".
-func parseAudience(path string) string {
-	f, err := os.Open(path)
+func parseAudience(docsDir, name string) string {
+	f, err := os.OpenInRoot(docsDir, name)
 	if err != nil {
 		return ""
 	}
@@ -86,10 +91,12 @@ func parseAudience(path string) string {
 // the sidebar for the user-facing _sidebar.help.md when it exists, so in-app
 // navigation matches what is actually reachable.
 func helpDocsHandler(docsDir string) http.Handler {
-	fs := http.FileServer(http.Dir(docsDir))
+	files := http.FileServer(http.Dir(docsDir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
-		if !helpAllowed(p) {
+		// A trailing slash is how a directory is asked for.
+		name := strings.TrimSuffix(p, "/")
+		if (p != "" && !fs.ValidPath(name)) || !helpAllowed(p) {
 			http.NotFound(w, r)
 			return
 		}
@@ -108,12 +115,12 @@ func helpDocsHandler(docsDir string) http.Handler {
 		// Gate 2: .md content files must declare audience: user.
 		// Shell control files are exempt; everything else fails closed.
 		if strings.HasSuffix(p, ".md") && !helpIsShell(p) {
-			if parseAudience(filepath.Join(docsDir, p)) != "user" {
+			if parseAudience(docsDir, p) != "user" {
 				http.NotFound(w, r)
 				return
 			}
 		}
-		fs.ServeHTTP(w, r)
+		files.ServeHTTP(w, r)
 	})
 }
 

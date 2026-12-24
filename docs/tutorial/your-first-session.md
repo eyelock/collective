@@ -14,7 +14,7 @@ Open the URL in a browser. You will be redirected to a login page.
 
 Enter your username and password, then click **Sign in**. In a fresh development install, the demo accounts are `kai`, `noor`, `sam`, and `priya`, all with password `dev`.
 
-> 📷 **[Screenshot: the Keycloak login form — username field, password field, Sign in button]**
+![The login page: Username or email and Password fields above a Sign In button](images/your-first-session-login.png)
 
 After login you land on your **Dashboard**.
 
@@ -24,7 +24,7 @@ After login you land on your **Dashboard**.
 
 The dashboard is everything directed at you, as one stream.
 
-> 📷 **[Screenshot: the dashboard with the orientation card visible at the top, and the three filter pills (Needs you / Waiting on others / Yours) below it]**
+![The Dashboard with the orientation card at the top and the Needs you, Waiting on others and Yours filter pills below it](images/your-first-session-home.png)
 
 The first time you arrive, an orientation card sits at the top: *"You're in. Here's how the collective works…"* with four shortcuts. It stays until you tick **Don't show this again**.
 
@@ -44,7 +44,9 @@ There is nothing here yet. That is normal — the stream fills up as your collea
 
 The left-hand sidebar has two groups:
 
-> 📷 **[Screenshot: the left sidebar showing "Your expertise" and "Your collective" groups with their items]**
+![The left sidebar with its two groups, Your expertise and Your collective](images/your-first-session-sidebar.png)
+
+![The avatar menu open, showing Profile, Data & privacy, Costs, Settings, About and Log out](images/your-first-session-avatar-menu.png)
 
 | Group | What's there |
 |--------|-------------|
@@ -65,7 +67,7 @@ Click **Your collective → Discover** in the sidebar.
 
 You will see the agents published in your collective. A fresh development install has a few demo agents under a **Try these** section, including **tell-me-a-joke**.
 
-> 📷 **[Screenshot: the Discover page showing an agent card with name, description, and "Ask this agent" button]**
+![Discover cards, including tell-me-a-joke with its description and Ask this agent button](images/your-first-session-discover.png)
 
 Find **tell-me-a-joke** and click **Ask this agent** on its card.
 
@@ -79,7 +81,7 @@ Type anything — "tell me a joke" works fine — and press **Send** (or Return)
 
 The reply comes back in the drawer within a second or two.
 
-> 📷 **[Screenshot: the Concierge drawer open, with a message sent and a reply visible below it]**
+![The Concierge drawer with the message tell me a joke and the agent's reply with its safeguard notice](images/your-first-session-concierge.png)
 
 That is a complete interaction. Behind the scenes, the platform:
 

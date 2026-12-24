@@ -80,9 +80,8 @@ sufficient.
 
 ### 0.7 Optional — inbound email
 
-Outbound-only (SES) is enough for this runbook. Inbound reply-by-email requires a real IMAP
-mailbox (e.g. Google Workspace app password). Not on the critical path — it is a
-[known gap](#known-gaps--follow-ups).
+Outbound-only (SES) is enough for this runbook. Replying to a notification from a mail app is not
+supported yet: members answer in the web UI. It is a [known gap](#known-gaps--follow-ups).
 
 ---
 
@@ -641,9 +640,15 @@ See [realm-hardening.md — Verify it is safe](realm-hardening.md) for the full 
 export KEYCLOAK_ADMIN_PASSWORD=$(sudo grep ^KEYCLOAK_ADMIN_PASSWORD= /etc/collective/env | cut -d= -f2-)
 DB_URL=$(sudo grep ^DATABASE_URL= /etc/collective/env | cut -d= -f2-)
 
+# A directory only you can open, for the generated password. The container runs as
+# you, so the file it writes there is yours.
+OUT=$(mktemp -d)
+
 docker run --rm --network collective-prod_default -e KEYCLOAK_ADMIN_PASSWORD \
+  --user "$(id -u):$(id -g)" -v "$OUT:/out" \
   ghcr.io/eyelock/collective-provision-partner:<release-tag> \
   direct \
+  --password-file /out/password \
   --username <owner-username> \
   --display-name "<Owner Name>" \
   --email <owner-email> \
@@ -658,10 +663,18 @@ Expected output ends with:
   partner_id : <uuid>
   workspace  : <uuid>
 
-  password (shown once — store it now): <generated>
+  password written to /out/password — store it, then delete the file
 ```
 
-> **Save the password now.** It is generated once and not stored anywhere.
+> **Save the password now**, then remove the file. It is generated once and not stored anywhere else.
+
+```bash
+cat "$OUT/password"
+rm -r "$OUT"
+```
+
+`--password-file` needs `v0.9.1` or later. On `v0.9.0`, leave it out, along with the `--user` and
+`-v` options: that release prints the password.
 
 ### 6.2 Provision the demo-seed cast partners
 
@@ -712,7 +725,8 @@ sudo docker run --rm --network collective-prod_default --env-file /etc/collectiv
 ```
 
 The seed is re-run-safe: it detects existing items via the live APIs and skips them. A clean run
-takes ~2 minutes. On a split-layout box (ADR-0163) the deploy runs the seed itself
+takes ~2 minutes. Each associate the seed mints gets a random password unless the env-file sets its
+`DEMO_<REF>_PASSWORD` (for example `DEMO_TOM_PASSWORD`) before the first run. On a split-layout box (ADR-0163) the deploy runs the seed itself
 (`infra/prod/seed.sh`), so this step is not needed there.
 
 ### 6.4 Provision GitHub repos
@@ -793,7 +807,7 @@ c1 is provisioned into the same installation as c0, with its own realm, hostname
 |---|---|---|
 | GitHub repo→integration wiring | Manual UI today | No API endpoint; automation is follow-up work |
 | SES sandbox vs production | Sandbox by default | Request production access in the SES console (~24h) |
-| Inbound email (reply-by-email) | Optional | Requires a real IMAP mailbox |
+| Inbound email (reply-by-email) | Not supported yet | Members answer in the web UI |
 | B6 pgBackRest restore drill | **Gate before real partner data** | Run the drill (see [deploy-and-rollback.md](../change/deploy-and-rollback.md)) — restore must succeed under 1 hour. Timed. |
 | SSM `DESIRED_VERSION` | Set in Phase 5.5 | `autoupdate.sh` converges each channel to `/collective/<channel>/DESIRED_VERSION`; the release workflow only builds+publishes images |
 | postgres port exposure | Closed in SG | Keep it closed; the demo seed runs on the box (Step 6.3) |

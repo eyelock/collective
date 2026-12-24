@@ -30,6 +30,10 @@ Expertise has properties that products do not:
 
 This is why agents in Collective are not just API endpoints. They are attributed to their owners, metered by their owners' choices, and protected by access rules their owners control. An agent owner is not a vendor; they are a professional who has decided which of their colleagues may benefit from what they know.
 
+Agents as colleagues see them on Discover:
+
+![Discover cards showing agents offered by members of the collective](images/the-collective-model-discover.png)
+
 ---
 
 ## The role of agents
@@ -52,6 +56,10 @@ Metering is what makes the access model *real*. It answers: did the rules I set 
 
 Attribution is what makes billing *fair*. When an LLM call happens because Sam engaged Priya's agent, the cost is attributed to Sam (the caller), not to Priya (the owner). The owner does not absorb the cost of being useful.
 
+Each member can see their own share of the cost:
+
+![The Costs page showing your interactions, billed cost and true cost](images/the-collective-model-costs.png)
+
 These are design principles, not just accounting features. They are why the platform can be governed by the collective itself rather than requiring an external authority.
 
 ---
@@ -66,6 +74,10 @@ A Collective has an admin or group of admins who can:
 - Invite new Partners and manage the member list
 
 But the platform is designed so that this administrative power is *minimal*. A Partner's agents, ACLs, and workspace are their own. The admin cannot grant themselves access to another Partner's closed agent. The admin cannot edit another Partner's interaction history. The collective manages the platform, not the people on it.
+
+The collective admin view:
+
+![The Collective admin People page listing members with their tier and role](images/the-collective-model-admin.png)
 
 This reflects the trust premise: the collective is a group of professionals who govern shared infrastructure together, not an authority that manages its members.
 

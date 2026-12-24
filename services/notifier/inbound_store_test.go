@@ -30,7 +30,7 @@ type fakeInboundStore struct {
 func (f *fakeInboundStore) ClaimInbound(_ context.Context, _ inboundMessage) (bool, error) {
 	return f.claimed, f.claimErr
 }
-func (f *fakeInboundStore) LookupSender(_ context.Context, _, _ string) (string, string, error) {
+func (f *fakeInboundStore) LookupSender(_ context.Context, _, _, _ string) (string, string, error) {
 	return f.sender, f.collective, f.senderErr
 }
 func (f *fakeInboundStore) LookupSubjectKind(_ context.Context, _, _ string) (string, error) {
@@ -45,7 +45,11 @@ func (f *fakeInboundStore) FinalizeInbound(_ context.Context, _ inboundMessage, 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestProcessInbound(t *testing.T) {
-	msg := inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "r-1"}
+	signer, err := auth.GenerateSigner("http://localhost:7100")
+	if err != nil {
+		t.Fatalf("signer: %v", err)
+	}
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "r-1"}, "p-1")
 
 	tests := []struct {
 		name       string
@@ -54,6 +58,7 @@ func TestProcessInbound(t *testing.T) {
 		wantStatus string
 		wantReason string
 		wantFinal  bool
+		noSigner   bool
 	}{
 		{
 			name:       "claim error short-circuits",
@@ -109,12 +114,17 @@ func TestProcessInbound(t *testing.T) {
 			wantStatus: "error",
 			wantReason: "dispatch error: call-token signer not configured",
 			wantFinal:  true,
+			noSigner:   true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, reason := processInbound(context.Background(), discardLogger(), tt.store, tt.msg, "", nil)
+			use := signer
+			if tt.noSigner {
+				use = nil
+			}
+			status, reason := processInbound(context.Background(), discardLogger(), tt.store, tt.msg, "", use, testMailbox())
 			if status != tt.wantStatus || reason != tt.wantReason {
 				t.Errorf("processInbound = (%q,%q), want (%q,%q)", status, reason, tt.wantStatus, tt.wantReason)
 			}
@@ -129,8 +139,12 @@ func TestProcessInbound(t *testing.T) {
 // short-circuit before dispatch.
 func TestProcessInbound_PassesAttributionOnRejectedPath(t *testing.T) {
 	store := &fakeInboundStore{claimed: true, sender: "p-1", collective: "c0", kind: "unknown"}
-	msg := inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: "q-1"}
-	processInbound(context.Background(), discardLogger(), store, msg, "", nil)
+	signer, err := auth.GenerateSigner("http://localhost:7100")
+	if err != nil {
+		t.Fatalf("signer: %v", err)
+	}
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: "q-1"}, "p-1")
+	processInbound(context.Background(), discardLogger(), store, msg, "", signer, testMailbox())
 	if store.finSender != "p-1" || store.finColl != "c0" {
 		t.Errorf("finalize attribution = (%q,%q), want (p-1,c0)", store.finSender, store.finColl)
 	}
@@ -158,8 +172,8 @@ func TestProcessInbound_DispatchesToGateway(t *testing.T) {
 	defer gw.Close()
 
 	store := &fakeInboundStore{claimed: true, sender: "p-1", collective: "c0", kind: "question"}
-	msg := inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: "q-1", Body: "my answer"}
-	status, reason := processInbound(context.Background(), discardLogger(), store, msg, gw.URL, signer)
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: "q-1", Body: "my answer"}, "p-1")
+	status, reason := processInbound(context.Background(), discardLogger(), store, msg, gw.URL, signer, testMailbox())
 
 	if status != "processed" || reason != "dispatched" {
 		t.Errorf("got (%q,%q), want (processed, dispatched)", status, reason)
@@ -185,8 +199,8 @@ func TestProcessInbound_DispatchFailureRecorded(t *testing.T) {
 	defer gw.Close()
 
 	store := &fakeInboundStore{claimed: true, sender: "p-1", collective: "c0", kind: "review"}
-	msg := inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "t-1", Body: "reply"}
-	status, reason := processInbound(context.Background(), discardLogger(), store, msg, gw.URL, signer)
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "t-1", Body: "reply"}, "p-1")
+	status, reason := processInbound(context.Background(), discardLogger(), store, msg, gw.URL, signer, testMailbox())
 	if status != "error" || !strings.Contains(reason, "dispatch failed") {
 		t.Errorf("got (%q,%q), want error/dispatch failed", status, reason)
 	}

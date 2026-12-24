@@ -187,6 +187,18 @@ collective network remove <edge_id>                # explicit removal → cascad
 
 ## In the web UI
 
+Network page, Contacts tab with Bring on board, Edit and Archive.
+
+![Network page, Contacts tab with Bring on board, Edit and Archive](images/contractor-network-network-contacts.png)
+
+Network page, Associates tab.
+
+![Network page, Associates tab](images/contractor-network-network-associates.png)
+
+Project page with members, agents, per-member agent shares and tasks.
+
+![Project page with members, agents, per-member agent shares and tasks](images/contractor-network-projshare.png)
+
 Under **Network** (`/network`): the **Rolodex** holds your contact cards (add / edit / **Bring on board**), and **My Associates** lists the durable relationships — each row showing the projects they're on, the agents currently shared with them, **Nominate**, and **Remove** (with a confirm that spells out the cascade). **Sharing** an agent happens on the **project detail** page (`/projects/{slug}`), per member row. An invited Associate lands on their own read-only **face** (`/associate`): their projects, the agents shared with them, and who brought them on board. The standalone **Assignments** page is gone — see [The Web UI](./web-ui.md) §7a.
 
 ## What you learned

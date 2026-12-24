@@ -1,23 +1,30 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"gopkg.in/yaml.v3"
 
 	"github.com/eyelock/collective/libs/skills"
 )
@@ -121,6 +128,97 @@ func TestRenderAgentMD_SystemPromptGetsTrailingNewline(t *testing.T) {
 	}
 }
 
+// frontmatterOf parses the YAML between a rendered file's first two "---" lines.
+func frontmatterOf(t *testing.T, md []byte) map[string]any {
+	t.Helper()
+	parts := regexp.MustCompile(`(?m)^---$\n?`).Split(string(md), 3)
+	if len(parts) != 3 {
+		t.Fatalf("no frontmatter block in:\n%s", md)
+	}
+	var fm map[string]any
+	if err := yaml.Unmarshal([]byte(parts[1]), &fm); err != nil {
+		t.Fatalf("frontmatter is not YAML: %v\n%s", err, md)
+	}
+	return fm
+}
+
+func TestRenderAgentMD_Description(t *testing.T) {
+	for _, desc := range []string{
+		"Advises on property law.",
+		`Says "no" when it's 'unsure'`,
+		"Tax: income, GST # and more",
+		"First line.\nSecond line.",
+		"Before.\n---\nAfter.",
+		"---",
+		"a --- b ----- c ------- d",
+		`a \--- b`,
+		"\n\tIndented after a break",
+		"  leading and trailing spaces  ",
+		"Windows\r\nbreaks",
+		"true",
+		"{not: a map}",
+		"Māori land 🏡\u2028next",
+	} {
+		md, err := renderAgentMD(agentRow{Slug: "s", Description: desc, Frontmatter: json.RawMessage(`{}`), SystemPrompt: "prompt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := frontmatterOf(t, md)["description"]; got != desc {
+			t.Errorf("description = %q, want %q\n%s", got, desc, md)
+		}
+		// The two delimiters are the only "---" a reader can stop at.
+		if n := strings.Count(string(md), "---"); n != 2 {
+			t.Errorf("%q: %d runs of three dashes, want 2\n%s", desc, n, md)
+		}
+	}
+}
+
+func TestRenderAgentMD_WhichDescription(t *testing.T) {
+	for _, c := range []struct {
+		frontmatter, typed string
+		want               any
+	}{
+		{`{"description":"From frontmatter"}`, "Typed", "From frontmatter"},
+		{`{"description":""}`, "Typed", "Typed"},
+		{`{"description":null}`, "Typed", "Typed"},
+		{`null`, "Typed", "Typed"},
+		{`not-json`, "Typed", "Typed"},
+		{`{}`, "", nil},
+		{`{}`, " \n ", nil},
+	} {
+		md, err := renderAgentMD(agentRow{Slug: "s", Description: c.typed, Frontmatter: json.RawMessage(c.frontmatter)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := frontmatterOf(t, md)["description"]; got != c.want {
+			t.Errorf("frontmatter %s, typed %q: description = %v, want %v", c.frontmatter, c.typed, got, c.want)
+		}
+	}
+}
+
+func TestAssembleBundle_AgentsMDDescribesEachAgent(t *testing.T) {
+	s := &server{}
+	agents := []agentRow{
+		{ID: "a1", Name: "Lead", Slug: "lead", Description: "Answers first:\n  \"quickly\"."},
+		{ID: "a2", Name: "Helper", Slug: "helper", Description: "Typed", Frontmatter: json.RawMessage(`{"description":"Helps."}`)},
+		{ID: "a3", Name: "Quiet", Slug: "quiet"},
+	}
+	files, err := s.assembleBundle(context.Background(), "", uuid.New(), pluginRow{ID: "p1", Name: "p", Version: "0.1.0"}, agents, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# Agents in this plugin\n\nPrimary agent: Lead\nAnswers first: \"quickly\".\n\nAdditional agents:\n- Helper: Helps.\n- Quiet\n"
+	for _, f := range files {
+		if f.path == "AGENTS.md" {
+			if string(f.content) != want {
+				t.Fatalf("AGENTS.md = %q, want %q", f.content, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no AGENTS.md in bundle")
+}
+
 // --- renderSkillMD ----------------------------------------------------------
 
 func TestRenderSkillMD_Basic(t *testing.T) {
@@ -179,7 +277,7 @@ func TestRenderSkillMD_NameFallsBackToRowName(t *testing.T) {
 func TestBuildChecksums_Format(t *testing.T) {
 	files := []bundleFile{
 		{"plugin.json", []byte(`{"name":"test"}`)},
-		{"agents/my-agent/agent.md", []byte("---\nname: my-agent\n---\n\nprompt\n")},
+		{"agents/my-agent.md", []byte("---\nname: my-agent\n---\n\nprompt\n")},
 	}
 	cs := buildChecksums(files)
 	lines := strings.Split(strings.TrimRight(string(cs), "\n"), "\n")
@@ -223,7 +321,7 @@ func TestBuildGitTree_SingleFile(t *testing.T) {
 func TestBuildGitTree_NestedDirs(t *testing.T) {
 	files := []bundleFile{
 		{"plugin.json", []byte("{}")},
-		{"agents/my-agent/agent.md", []byte("---\n---\n")},
+		{"agents/my-agent.md", []byte("---\n---\n")},
 		{"skills/my-skill/SKILL.md", []byte("---\n---\n")},
 	}
 	entries, rootID := buildGitTree(files)
@@ -303,6 +401,51 @@ func TestHandleGitSigningKey_WithKey_ReturnsBase64(t *testing.T) {
 
 // --- assembleBundle (handler-level smoke test) --------------------------------
 
+// ynh reads the bundle's name and version from .agents/harness/plugin.json and
+// refuses a field it does not know or a name outside its pattern.
+func TestAssembleBundle_HarnessManifest(t *testing.T) {
+	const path = ".agents/harness/plugin.json"
+	for _, tc := range []struct{ name, want string }{
+		{"property-advisor", "property-advisor"},
+		{"My_Plugin.v2", "My_Plugin.v2"},
+		{"My Plugin", "my-plugin"},
+		{"  Kai's plugin: NZ & AU! ", "kai-s-plugin-nz-au"},
+		{".hidden", "hidden"},
+		{"Émile", "mile"},
+		{"???", "plugin-8f14e45f"},
+		{"", "plugin-8f14e45f"},
+	} {
+		s := &server{keyStore: newTestKeyStore(t)}
+		plugin := pluginRow{ID: "8f14e45f-ceea-467a-9575-5a1b2c3d4e5f", Name: tc.name, Version: "1.2.3", Description: "Desc"}
+		files, err := s.assembleBundle(context.Background(), "", uuid.New(), plugin, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := map[string][]byte{}
+		for _, f := range files {
+			content[f.path] = f.content
+		}
+
+		var got map[string]any
+		if err := json.Unmarshal(content[path], &got); err != nil {
+			t.Fatalf("%q: %s: %v", tc.name, path, err)
+		}
+		want := map[string]any{"$schema": ynhPluginSchema, "name": tc.want, "version": "1.2.3", "description": "Desc"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: manifest = %v, want %v", tc.name, got, want)
+		}
+		line := fmt.Sprintf("%x  %s\n", sha256.Sum256(content[path]), path)
+		if !strings.Contains(string(content["CHECKSUMS.sha256"]), line) {
+			t.Errorf("%q: CHECKSUMS.sha256 has no entry for %s", tc.name, path)
+		}
+		// The root manifest, for ZIP users, keeps the plugin's own name.
+		var root map[string]any
+		if err := json.Unmarshal(content["plugin.json"], &root); err != nil || root["name"] != tc.name {
+			t.Errorf("%q: plugin.json name = %v (%v)", tc.name, root["name"], err)
+		}
+	}
+}
+
 func TestAssembleBundle_NoAgents(t *testing.T) {
 	ks := newTestKeyStore(t)
 	s := &server{keyStore: ks}
@@ -368,8 +511,8 @@ func TestAssembleBundle_WithAgentAndSkill(t *testing.T) {
 		paths[f.path] = f.content
 	}
 
-	if _, ok := paths["agents/primary-agent/agent.md"]; !ok {
-		t.Fatal("expected agents/primary-agent/agent.md in bundle")
+	if _, ok := paths["agents/primary-agent.md"]; !ok {
+		t.Fatal("expected agents/primary-agent.md in bundle")
 	}
 	if _, ok := paths["skills/my-skill/SKILL.md"]; !ok {
 		t.Fatal("expected skills/my-skill/SKILL.md in bundle")
@@ -380,6 +523,83 @@ func TestAssembleBundle_WithAgentAndSkill(t *testing.T) {
 	}
 	if _, ok := paths["CHECKSUMS.sha256"]; !ok {
 		t.Fatal("expected CHECKSUMS.sha256 in bundle")
+	}
+}
+
+func TestAssembleBundle_AgentFiles(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{signingKey: priv}
+	agent := func(id, name, slug string) agentRow {
+		return agentRow{ID: id, Name: name, Slug: slug, SystemPrompt: "I am " + id + ".", Frontmatter: json.RawMessage(`{}`)}
+	}
+	// Two names that convert to one slug, on ids that share their beginning as
+	// seeded ones do; one that converts to nothing; one with a trailing hyphen.
+	agents := []agentRow{
+		agent("10000000-0000-0000-0000-000000000001", "My Agent", "my-agent"),
+		agent("10000000-0000-0000-0000-000000000002", "my-agent", "my-agent"),
+		agent("10000000-0000-0000-0000-000000000003", "助手", "-"),
+		agent("10000000-0000-0000-0000-000000000004", "Tax (NZ)", "tax-nz-"),
+	}
+
+	files, err := s.assembleBundle(context.Background(), "", uuid.New(), pluginRow{ID: "p1", Name: "p", Version: "0.1.0"}, agents, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]byte{}
+	for _, f := range files {
+		if _, dup := paths[f.path]; dup {
+			t.Fatalf("%s written twice", f.path)
+		}
+		paths[f.path] = f.content
+	}
+
+	want := []string{
+		"agents/my-agent-000000000001.md",
+		"agents/my-agent-000000000002.md",
+		"agents/agent-000000000003.md",
+		"agents/tax-nz.md",
+	}
+	for i, p := range want {
+		md := string(paths[p])
+		name := strings.TrimSuffix(strings.TrimPrefix(p, "agents/"), ".md")
+		if !strings.Contains(md, "name: "+name+"\n") || !strings.Contains(md, "I am "+agents[i].ID+".") {
+			t.Errorf("%s: want agent %s named %s, got %q", p, agents[i].ID, name, md)
+		}
+	}
+	var manifest struct {
+		Agents []string `json:"agents"`
+	}
+	if err := json.Unmarshal(paths["plugin.json"], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(manifest.Agents, want) {
+		t.Errorf("plugin.json agents = %v, want %v", manifest.Agents, want)
+	}
+
+	checksums := paths["CHECKSUMS.sha256"]
+	for _, p := range want {
+		if line := fmt.Sprintf("%x  %s\n", sha256.Sum256(paths[p]), p); !strings.Contains(string(checksums), line) {
+			t.Errorf("CHECKSUMS.sha256 lacks %q", line)
+		}
+	}
+	sig, err := base64.StdEncoding.DecodeString(string(paths["CHECKSUMS.sha256.sig"]))
+	if err != nil || !ed25519.Verify(pub, checksums, sig) {
+		t.Errorf("signature does not verify (decode error %v)", err)
+	}
+}
+
+func TestAgentFileNames_RefusesAClash(t *testing.T) {
+	// A third agent whose name is what the first two's disambiguation produces.
+	_, err := agentFileNames([]agentRow{
+		{ID: "a-1", Name: "Bot", Slug: "bot"},
+		{ID: "a-2", Name: "bot", Slug: "bot"},
+		{ID: "a-3", Name: "bot 1", Slug: "bot-1"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "bot 1") {
+		t.Fatalf("want an error naming the agent, got %v", err)
 	}
 }
 
@@ -620,16 +840,42 @@ func TestHandleGitInfoRefs_InvalidToken_Returns401(t *testing.T) {
 
 // --- git against the real handlers -------------------------------------------
 
-// gitPluginStore answers the four lookups loadBundle makes beyond what
-// fakePluginStore implements.
-type gitPluginStore struct{ *fakePluginStore }
+// The plugins the git tests serve: two in workspace "ws", the second the newer
+// one, and one in workspace "other".
+const (
+	gitPluginOld   = "11111111-1111-4111-8111-111111111111"
+	gitPluginNew   = "22222222-2222-4222-8222-222222222222"
+	gitPluginOther = "33333333-3333-4333-8333-333333333333"
+)
 
-func (gitPluginStore) GetWorkspaceID(context.Context, string, string) (string, error) {
-	return uuid.NewString(), nil
+// gitPluginStore answers the lookups loadBundle makes beyond what
+// fakePluginStore implements.
+type gitPluginStore struct {
+	*fakePluginStore
+	names map[string]string // plugin id → name, so a test can rename one
 }
 
-func (gitPluginStore) ResolvePluginForWorkspace(context.Context, string, string, string) (pluginRow, error) {
-	return pluginRow{ID: "p1", Name: "TestPlugin", Version: "0.1.0", Description: "Test"}, nil
+func newGitPluginStore() gitPluginStore {
+	return gitPluginStore{&fakePluginStore{}, map[string]string{
+		gitPluginOld: "older", gitPluginNew: "newer", gitPluginOther: "elsewhere",
+	}}
+}
+
+func (gitPluginStore) GetWorkspaceID(_ context.Context, _, slug string) (string, error) {
+	return uuid.NewSHA1(uuid.Nil, []byte(slug)).String(), nil
+}
+
+func (g gitPluginStore) GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error) {
+	slug := "ws"
+	if pluginID == gitPluginOther {
+		slug = "other"
+	}
+	wsID, _ := g.GetWorkspaceID(ctx, "", slug)
+	name, ok := g.names[pluginID]
+	if !ok || wsID != workspaceID {
+		return pluginRow{}, pgx.ErrNoRows
+	}
+	return pluginRow{ID: pluginID, Name: name, Version: "0.1.0", Description: "Test"}, nil
 }
 
 func (gitPluginStore) ListPluginAgents(context.Context, string) ([]agentRow, error) { return nil, nil }
@@ -640,25 +886,31 @@ func gitServerWithBundle(t *testing.T) *server {
 		logger:   discardLogger(),
 		keyStore: newTestKeyStore(t),
 		rbac:     &fakeRBAC{hasAllowed: true},
-		plugins:  gitPluginStore{&fakePluginStore{}},
+		plugins:  newGitPluginStore(),
 		tokens:   &fakeTokenStore{lookupFn: func(context.Context, string) (string, error) { return "partner", nil }},
-		partnerCollective: func(context.Context, string) (string, error) {
-			return "c-uuid", nil
+		partnerCollective: func(context.Context, string) (string, string, error) {
+			return "c-uuid", "c0", nil
 		},
 	}
 }
 
-// gitRemote serves the two smart-HTTP routes from the real handlers and returns
-// the repository URL and a runner for git with the user's own config ignored.
+// gitRemote serves the /git/ routes and returns the older plugin's repository URL
+// and a runner for git with the user's own config ignored.
 func gitRemote(t *testing.T) (string, func(dir string, args ...string) (string, error)) {
+	t.Helper()
+	url, git := gitRoutes(t, gitServerWithBundle(t))
+	return url + "/git/c0/ws/" + gitPluginOld, git
+}
+
+// gitRoutes serves the real /git/ routes and returns the server's URL and the
+// git runner.
+func gitRoutes(t *testing.T, s *server) (string, func(dir string, args ...string) (string, error)) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not found in PATH")
 	}
-	s := gitServerWithBundle(t)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /git/{username}/{slug}/info/refs", s.handleGitInfoRefs)
-	mux.HandleFunc("POST /git/{username}/{slug}/git-upload-pack", s.handleGitUploadPack)
+	s.registerGitRoutes(mux)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 
@@ -673,7 +925,7 @@ func gitRemote(t *testing.T) (string, func(dir string, args ...string) (string, 
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	return ts.URL + "/git/c0/ws", git
+	return ts.URL, git
 }
 
 func mustGit(t *testing.T, git func(string, ...string) (string, error), dir string, args ...string) string {
@@ -694,7 +946,7 @@ func TestGitClone_ProducesValidWorkingTree(t *testing.T) {
 			url, git := gitRemote(t)
 			dir := filepath.Join(t.TempDir(), "bundle")
 			mustGit(t, git, "", append(args, url, dir)...)
-			for _, want := range []string{"plugin.json", "AGENTS.md", "CHECKSUMS.sha256"} {
+			for _, want := range []string{"plugin.json", ".agents/harness/plugin.json", "AGENTS.md", "CHECKSUMS.sha256"} {
 				if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
 					t.Fatalf("%s missing from cloned working tree: %v", want, err)
 				}
@@ -738,12 +990,139 @@ func TestGitFetch_ShallowIntoRepositoryWithHistory(t *testing.T) {
 
 func TestReadUploadRequest_Malformed(t *testing.T) {
 	s := gitServerWithBundle(t)
-	r := httptest.NewRequest(http.MethodPost, "/git/c0/ws/git-upload-pack", strings.NewReader("zzzz"))
+	r := httptest.NewRequest(http.MethodPost, "/git/c0/ws/"+gitPluginOld+"/git-upload-pack", strings.NewReader("zzzz"))
 	r.SetBasicAuth("user", "pat")
+	r.SetPathValue("collective", "c0")
 	r.SetPathValue("slug", "ws")
+	r.SetPathValue("plugin_id", gitPluginOld)
 	w := httptest.NewRecorder()
 	s.handleGitUploadPack(w, r)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for a malformed request, got %d", w.Code)
+	}
+}
+
+// gitGet reads an address as curl would, with a token unless anonymous.
+func gitGet(t *testing.T, url string, anonymous bool) (int, http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !anonymous {
+		req.SetBasicAuth("user", "pat")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, resp.Header, body
+}
+
+// manifestName is the name the bundle's ynh manifest gives it.
+func manifestName(t *testing.T, raw []byte) string {
+	t.Helper()
+	var m struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("manifest: %v\n%s", err, raw)
+	}
+	return m.Name
+}
+
+// Each address gives its own plugin, however it is fetched, and goes on doing so
+// after a rename.
+func TestGitAddress_GivesThePluginItNames(t *testing.T) {
+	s := gitServerWithBundle(t)
+	store := newGitPluginStore()
+	s.plugins = store
+	url, git := gitRoutes(t, s)
+
+	check := func(id, want string) {
+		t.Helper()
+		address := url + "/git/c0/ws/" + id
+		for _, args := range [][]string{{"clone"}, {"clone", "--depth", "1"}} {
+			dir := filepath.Join(t.TempDir(), "bundle")
+			mustGit(t, git, "", append(args, address, dir)...)
+			raw, err := os.ReadFile(filepath.Join(dir, ".agents", "harness", "plugin.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := manifestName(t, raw); got != want {
+				t.Errorf("git %v gave plugin %q, want %q", args, got, want)
+			}
+		}
+
+		status, header, body := gitGet(t, address+"?format=zip", false)
+		if status != http.StatusOK {
+			t.Fatalf("ZIP of %s: status %d: %s", want, status, body)
+		}
+		if got := header.Get("Content-Disposition"); got != `attachment; filename="`+want+`.zip"` {
+			t.Errorf("Content-Disposition = %q", got)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := zr.Open(".agents/harness/plugin.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := manifestName(t, raw); got != want {
+			t.Errorf("ZIP gave plugin %q, want %q", got, want)
+		}
+	}
+
+	check(gitPluginOld, "older")
+	check(gitPluginNew, "newer")
+	store.names[gitPluginOld] = "renamed"
+	check(gitPluginOld, "renamed")
+}
+
+// A reader of one workspace gets nothing of another's, and every address that
+// names no plugin of theirs looks the same.
+func TestGitAddress_NotFound(t *testing.T) {
+	url, _ := gitRoutes(t, gitServerWithBundle(t))
+	for name, path := range map[string]string{
+		"another workspace's plugin": "/git/c0/ws/" + gitPluginOther,
+		"wrong collective":           "/git/c1/ws/" + gitPluginOld,
+		"unknown plugin":             "/git/c0/ws/44444444-4444-4444-8444-444444444444",
+		"malformed plugin id":        "/git/c0/ws/older",
+	} {
+		for _, suffix := range []string{"?format=zip", "/info/refs?service=git-upload-pack"} {
+			status, _, body := gitGet(t, url+path+suffix, false)
+			if status != http.StatusNotFound || string(body) != "not found\n" {
+				t.Errorf("%s (%s): status %d %q, want 404 not found", name, suffix, status, body)
+			}
+		}
+	}
+}
+
+// The address used before named no plugin. It says where to get the new one, and
+// git shows that to the person.
+func TestGitAddress_OldFormIsRefused(t *testing.T) {
+	url, git := gitRoutes(t, gitServerWithBundle(t))
+	for _, path := range []string{"/git/c0/ws", "/git/c0/ws?format=zip", "/git/c0/ws/info/refs?service=git-upload-pack"} {
+		for _, anonymous := range []bool{false, true} {
+			status, _, body := gitGet(t, url+path, anonymous)
+			if status != http.StatusNotFound || strings.TrimSpace(string(body)) != gitNoPluginMessage {
+				t.Errorf("%s (anonymous %v): status %d %q", path, anonymous, status, body)
+			}
+		}
+	}
+
+	out, err := git("", "clone", url+"/git/c0/ws", filepath.Join(t.TempDir(), "bundle"))
+	if err == nil || !strings.Contains(out, gitNoPluginMessage) {
+		t.Errorf("git clone of the old address: err %v, output:\n%s", err, out)
 	}
 }

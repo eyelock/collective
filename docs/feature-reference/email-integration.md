@@ -3,7 +3,7 @@
 Email joins the unified integrations API as a first-class adapter type. A
 collective admin registers one or more SMTP instances, tests the credentials,
 then designates one as the **notification sender** — the address the platform
-uses for all outbound messages and optionally polls for replies.
+uses for all outbound messages and optionally polls for inbound mail.
 
 The automated twin is [`tests/e2e/53-email-integration.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/53-email-integration.sh).
 
@@ -40,14 +40,25 @@ moving parts:
    at startup and on a configurable interval (`NOTIFIER_CREDS_REFRESH_INTERVAL`,
    default 60 s). This allows an admin to designate an instance after the
    notifier has already started. When IMAP is configured (`inbound_mode=imap_poll`),
-   the notifier also polls the inbox every 2 s and routes replies back to the
-   thread they came from (see [Inbound Channels](./inbound-channels.md)).
+   the notifier also polls the inbox every 2 s. It accepts only a message that
+   carries the `X-Collective-Subject-ID` header naming a review thread or a
+   question, is DKIM-signed by the sender's domain and carries the reply token
+   from that member's notification (see [Inbound Channels](./inbound-channels.md)). Replying to a
+   notification from a mail app is not supported yet: answer in the web UI.
 
 ## Walkthrough
 
+Collective admin credentials tab under Spines.
+
+![Collective admin credentials tab under Spines](images/email-integration-admin-credentials.png)
+
+Workspace settings, Delivery tab.
+
+![Workspace settings, Delivery tab](images/email-integration-settings-delivery.png)
+
 ### 1 — Create the integration
 
-In the admin console (→ Integrations → Add an integration → Email), fill in
+In **Collective admin → Spines → Credentials → Add a credential** (type **Email (SMTP)**), fill in
 the SMTP credentials for your mail server. For dev, the GreenMail server in
 `docker-compose.yml` listens on SMTP port 1025 with authentication disabled.
 

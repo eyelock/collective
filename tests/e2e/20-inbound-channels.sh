@@ -11,6 +11,9 @@
 #   - Missing X-Collective-Subject-ID → rejected
 #   - Unknown sender (no identity link) → rejected
 #   - Unknown subject_id → rejected
+#   - An unsigned reply, or one without the reply token → rejected
+# A reply is DKIM-signed (tools/dev/sign-mail.sh; the notifier needs
+# INBOUND_DKIM_RECORDS_FILE) and carries the token from Kai's notification.
 #
 # ADR-0071: notifier mints a signed call-token (COLLECTIVE_SIGNING_KEY_PEM
 # required on both gateway and notifier); call-token is the sole auth.
@@ -67,6 +70,12 @@ RESP=$(curl -s -X POST -H 'Content-Type: application/json' \
 KAI_CH=$(jpath "$RESP" "['identity_id']")
 [ -n "$KAI_CH" ] || { echo "identity setup failed: $RESP"; exit 1; }
 
+# Email Kai's notifications to that address: the reply token arrives in them.
+KAI_ROUTE=$(jpath "$(curl -s -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $KAI_TOKEN" \
+  -d "{\"adapter\":\"email\",\"carrier_id\":\"$COLL_INT_ID\",\"address\":\"$KAI_EMAIL\"}" \
+  "$REGISTRY_URL/v1/partners/kai/delivery-routes")" "['route_id']")
+[ -n "$KAI_ROUTE" ] || { echo "route setup failed"; exit 1; }
+
 # Open a review thread so we have a real subject_id to reference
 SAM_TOKEN=$(acquire_token sam dev)
 OPEN_RESP=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
@@ -75,25 +84,14 @@ OPEN_RESP=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Ty
 THREAD_ID=$(jpath "$OPEN_RESP" "['thread_id']")
 [ -n "$THREAD_ID" ] || { echo "review open failed: $OPEN_RESP"; exit 1; }
 
-# Helper: post a synthetic email directly to GreenMail SMTP via raw socket.
-send_email() {
-  local from="$1" to="$2" subject="$3" subject_id="$4" message_id="$5" body="$6"
-  exec 3<>/dev/tcp/$SMTP_HOST/$SMTP_PORT
-  read -r _ <&3
-  printf "HELO e2e\r\n" >&3 ; read -r _ <&3
-  printf "MAIL FROM:<%s>\r\n" "$from" >&3 ; read -r _ <&3
-  printf "RCPT TO:<%s>\r\n" "$to" >&3 ; read -r _ <&3
-  printf "DATA\r\n" >&3 ; read -r _ <&3
-  printf "From: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-Id: <%s>\r\nX-Collective-Subject-ID: %s\r\n\r\n%s\r\n.\r\n" \
-    "$from" "$to" "$subject" "$message_id" "$subject_id" "$body" >&3
-  read -r _ <&3
-  printf "QUIT\r\n" >&3 ; read -r _ <&3
-  exec 3<&- ; exec 3>&-
-}
+TOKEN=$(reply_token "$KAI_EMAIL" "$THREAD_ID") || { echo "no reply token in Kai's notification"; exit 1; }
+
+# send_email <from> <to> <subject-id> <message-id> <body> sends a signed reply
+# carrying Kai's token.
+send_email() { send_signed_reply "$1" "$2" "$4" "$3" "$TOKEN" "$5"; }
 
 step "T20.3" "Inbound: Kai replies via email with the right Subject-ID"
 send_email "$KAI_EMAIL" "$INBOUND_ADDR" \
-  "[Collective] New reply on your review thread" \
   "$THREAD_ID" "e2e-20-good-$$" \
   "thanks for the heads up, will look into it"
 poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-good-$$' AND status = 'processed'"
@@ -112,7 +110,6 @@ assert_eq "$THREAD_ID" "$GOT_SUB"
 
 step "T20.7" "Dedupe: same Message-Id processed twice = one row"
 send_email "$KAI_EMAIL" "$INBOUND_ADDR" \
-  "[Collective] dup" \
   "$THREAD_ID" "e2e-20-good-$$" \
   "duplicate"
 sleep 2
@@ -133,24 +130,39 @@ echo "$ROW" | grep -q '^rejected|missing X-Collective-Subject-ID' && pass || fai
 
 step "T20.9" "Reject: sender has no identity link"
 send_email "$STRANGER_EMAIL" "$INBOUND_ADDR" \
-  "stray reply" \
   "$THREAD_ID" "e2e-20-stranger-$$" \
   "unsolicited"
 poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-stranger-$$' AND status = 'rejected'"
 ROW=$(psql_exec -c "SELECT status || '|' || COALESCE(rejection_reason,'') FROM inbound_messages WHERE external_id = 'email:e2e-20-stranger-$$';" | xargs)
 echo "$ROW" | grep -q '^rejected|sender not enrolled' && pass || fail "row was: $ROW"
 
-step "T20.10" "Reject: subject_id is not a known thread or question"
+step "T20.10" "Reject: a subject the sender holds no token for"
 BOGUS_SUBJECT="ffffffff-ffff-ffff-ffff-ffffffffffff"
 send_email "$KAI_EMAIL" "$INBOUND_ADDR" \
-  "wrong subject" \
   "$BOGUS_SUBJECT" "e2e-20-bogus-$$" \
   "reply"
 poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-bogus-$$' AND status = 'rejected'"
 ROW=$(psql_exec -c "SELECT status || '|' || COALESCE(rejection_reason,'') FROM inbound_messages WHERE external_id = 'email:e2e-20-bogus-$$';" | xargs)
-echo "$ROW" | grep -q '^rejected|subject_id not found' && pass || fail "row was: $ROW"
+echo "$ROW" | grep -q '^rejected|missing or invalid reply token' && pass || fail "row was: $ROW"
+
+# rejected <message-id> <reason-prefix> waits for the refusal and checks it.
+rejected() {
+  poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:$1' AND status = 'rejected'"
+  ROW=$(psql_exec -c "SELECT status || '|' || COALESCE(rejection_reason,'') FROM inbound_messages WHERE external_id = 'email:$1';" | xargs)
+  echo "$ROW" | grep -q "^rejected|$2" && pass || fail "row was: $ROW"
+}
+
+step "T20.11" "Reject: the sending domain did not sign the reply"
+printf 'From: %s\r\nTo: %s\r\nSubject: re\r\nMessage-Id: <e2e-20-unsigned-%s>\r\nX-Collective-Subject-ID: %s\r\nX-Collective-Reply-Token: %s\r\n\r\nreply' \
+  "$KAI_EMAIL" "$INBOUND_ADDR" "$$" "$THREAD_ID" "$TOKEN" | smtp_send "$KAI_EMAIL" "$INBOUND_ADDR"
+rejected "e2e-20-unsigned-$$" "sender not verified"
+
+step "T20.12" "Reject: no reply token"
+send_signed_reply "$KAI_EMAIL" "$INBOUND_ADDR" "e2e-20-notoken-$$" "$THREAD_ID" "" "reply"
+rejected "e2e-20-notoken-$$" "missing or invalid reply token"
 
 # Cleanup
+curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/delivery-routes/$KAI_ROUTE" >/dev/null
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/identity-links/$KAI_CH" >/dev/null
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$COLL_INT_ID" >/dev/null
 

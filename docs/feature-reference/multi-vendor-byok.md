@@ -198,6 +198,18 @@ back to the platform tier (`vendor=anthropic`, the platform default model).
 
 ## In the UI
 
+New agent wizard, step 3 Behaviour, with system prompt and response field.
+
+![New agent wizard, step 3 Behaviour, with system prompt and response field](images/multi-vendor-byok-wiz3.png)
+
+Workspace settings, Models tab with the rate card.
+
+![Workspace settings, Models tab with the rate card](images/multi-vendor-byok-settings-models.png)
+
+Collective admin model catalogue with rates and retire controls.
+
+![Collective admin model catalogue with rates and retire controls](images/multi-vendor-byok-admin-models.png)
+
 - **Agent builder, step 3** and **agent detail → Setup → Model**: a vendor/model
   picker chosen by display name (the option value carries `vendor|model`).
 - **Admin console → Models tab**: set the collective default from the enabled

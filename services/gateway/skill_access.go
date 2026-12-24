@@ -1,0 +1,82 @@
+// The one permission check every /v1/skills/{id}/... route shares, and
+// draft-from-transcript when it adds to an existing skill.
+package main
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/eyelock/collective/libs/httpx"
+	"github.com/eyelock/collective/services/gateway/internal/authctx"
+)
+
+// skillAccess is what a route does with a skill, which decides what the caller
+// needs.
+type skillAccess int
+
+const (
+	// skillReadAccess covers reads: skill:read on the skill's workspace.
+	skillReadAccess skillAccess = iota
+	// skillWriteAccess covers anything that changes state, spends money or
+	// returns model output based on the skill: skill:write on the skill's
+	// workspace, or collective:admin. A skill in the collective-owned workspace
+	// needs agent:manage_collective instead, as in the registry (ADR-0134).
+	skillWriteAccess
+)
+
+// requireSkillAccess resolves the skill's workspace within the caller's
+// collective and checks the caller's permission on it. A refusal answers 404,
+// the same as a skill that doesn't exist. It writes the response and returns
+// ("", false) on refusal or error.
+func (s *server) requireSkillAccess(w http.ResponseWriter, r *http.Request, skillID, collectiveID string, access skillAccess) (workspaceID string, ok bool) {
+	notFound := func() (string, bool) {
+		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})
+		return "", false
+	}
+	checkFailed := func(err error) (string, bool) {
+		s.logger.Error("skill access check failed", "err", err, "skill", skillID)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "permission check failed"})
+		return "", false
+	}
+	if _, err := uuid.Parse(skillID); err != nil {
+		return notFound()
+	}
+	workspaceID, _, _, _, _, found, err := s.routingCandidates.SkillRoutingState(r.Context(), skillID, collectiveID)
+	if err != nil {
+		return checkFailed(err)
+	}
+	if !found {
+		return notFound()
+	}
+
+	allowed, err := s.hasSkillAccess(r.Context(), workspaceID, collectiveID, access)
+	if err != nil {
+		return checkFailed(err)
+	}
+	if !allowed {
+		return notFound()
+	}
+	return workspaceID, true
+}
+
+func (s *server) hasSkillAccess(ctx context.Context, workspaceID, collectiveID string, access skillAccess) (bool, error) {
+	callerID := authctx.PartnerID(ctx)
+	slug := authctx.CollectiveSlug(ctx)
+	if access == skillReadAccess {
+		return s.perms.HasPermission(ctx, slug, callerID, "skill:read", "workspace", workspaceID)
+	}
+	scope, err := s.routingCandidates.WorkspaceOwnerScope(ctx, workspaceID, collectiveID)
+	if err != nil {
+		return false, err
+	}
+	if scope == "collective" {
+		return s.perms.HasPermission(ctx, slug, callerID, "agent:manage_collective", "collective", collectiveID)
+	}
+	allowed, err := s.perms.HasPermission(ctx, slug, callerID, "skill:write", "workspace", workspaceID)
+	if err != nil || allowed {
+		return allowed, err
+	}
+	return s.perms.HasPermission(ctx, slug, callerID, "collective:admin", "collective", collectiveID)
+}

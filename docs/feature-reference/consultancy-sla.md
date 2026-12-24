@@ -8,6 +8,10 @@ The automated twin is [`tests/e2e/34-consultancy-sla.sh`](https://github.com/eye
 
 > The window is **opt-in**: an engagement proposed without `sla_response_window` behaves exactly as Tutorial 30 (nothing breaches). Enforcement is still advisory in spirit — a breach informs; it doesn't change the engagement or the compensation.
 
+Propose a consultancy form with provider agent, client, topic, scope and compensation.
+
+![Propose a consultancy form with provider agent, client, topic, scope and compensation](images/consultancy-sla-start-cons.png)
+
 ## Setup
 
 ```bash

@@ -15,7 +15,8 @@ skills when it runs *here*** (ADR-0138, Sovereign path).
 
 When an agent runs, the gateway:
 
-1. loads the agent's **enabled** skills (`agent_skills.enabled = true`),
+1. loads the agent's **enabled** skills (`agent_skills.enabled = true`) from its own
+   workspace, leaving out any that are still being scanned or were rejected,
 2. resolves each skill's **effective runtime mode** *live* (see below),
 3. decrypts the **Sovereign** ones with the workspace key, and
 4. composes their full bodies into a **delimited skills section** of the system
@@ -42,6 +43,10 @@ RBAC cap ship now; the Native toggle in the editor is shown **disabled**
 ---
 
 ## Choosing a mode
+
+Collective admin cost policy form and skill runtime mode.
+
+![Collective admin cost policy form and skill runtime mode](images/runtime-skill-injection-admin-cost-policy.png)
 
 - **Per skill** — a runtime-mode control in the skill editor (Sovereign default).
 - **Per Partner** — a default for new skills, under *Workspace settings → Details → Skills*.

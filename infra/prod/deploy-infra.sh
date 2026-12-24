@@ -59,6 +59,11 @@ for _o in ${_overlays[@]+"${_overlays[@]}"}; do
   [ -f "$_o" ] || die "infra overlay not found: $_o"
   COMPOSE_ARGS+=(-f "$_o")
 done
+# CHANNEL_NETWORKS=split joins these services to each channel's own network.
+if [ "$(read_env CHANNEL_NETWORKS)" = split ]; then
+  OVERLAYS="$OVERLAYS $PROD_DIR/compose.infra.channel-networks.yml"
+  COMPOSE_ARGS+=(-f "$PROD_DIR/compose.infra.channel-networks.yml")
+fi
 COMPOSE_ARGS+=(-p collective-infra)
 dc() { docker compose "${COMPOSE_ARGS[@]}" --env-file "$INFRA_ENV_FILE" "$@"; }
 
@@ -70,6 +75,19 @@ export COLLECTIVE_IMAGE_PREFIX="${COLLECTIVE_IMAGE_PREFIX:-$(read_env COLLECTIVE
 export COLLECTIVE_IMAGE_TAG="${COLLECTIVE_IMAGE_TAG:-$(read_env COLLECTIVE_IMAGE_TAG)}"
 [ -n "$COLLECTIVE_IMAGE_TAG" ] || die "COLLECTIVE_IMAGE_TAG not set (add it to $INFRA_ENV_FILE — the tag whose postgres image this layer runs)"
 export INFRA_ENV_FILE
+
+# With a verified manifest stored for this tag, run its digests (ADR-0188).
+# shellcheck source=release-lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/release-lib.sh"
+if [ -f "$(release_manifest_file "$COLLECTIVE_IMAGE_TAG")" ]; then
+  _pin="$(mktemp)"
+  trap 'rm -f "${_pin:?}"' EXIT
+  _files=("$PROD_DIR/compose.infra.yml")
+  for _o in ${_overlays[@]+"${_overlays[@]}"}; do _files+=("$_o"); done
+  release_pin_overlay "$COLLECTIVE_IMAGE_TAG" "${_files[@]}" >"$_pin" \
+    || die "could not pin the images for $COLLECTIVE_IMAGE_TAG"
+  COMPOSE_ARGS+=(-f "$_pin")
+fi
 
 printf '\ndeploy-infra — infra layer converge (tag %s)\n' "$COLLECTIVE_IMAGE_TAG"
 

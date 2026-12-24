@@ -4,6 +4,10 @@
 
 The automated twin is [`tests/e2e/13-review-level.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/13-review-level.sh).
 
+Open review with Resolve and Propose a consultancy from this thread.
+
+![Open review with Resolve and Propose a consultancy from this thread](images/review-level-collabr.png)
+
 ## Setup
 
 ```bash

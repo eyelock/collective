@@ -243,8 +243,12 @@ STATUS=$(http_status -X POST -H "Authorization: Bearer $KAI_TOKEN" -H "Content-T
 assert_eq "200" "$STATUS"
 
 step "T44.30" "Add a github-issues binding to the agent task → 200 + binding id"
+KAI_WS_ID=$(jpath "$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/workspaces/kai")" "['workspace_id']")
+C44_PI=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"kind\":\"github\",\"enabled_spines\":[\"tasks\"],\"display_name\":\"e2e-c44 kai gh $(date +%s)\",\"workspace_id\":\"$KAI_WS_ID\",\"credentials\":{\"token\":\"ghp_e2e\"}}" \
+  "$GATEWAY_URL/v1/integrations")" "['id']")
 BR=$(curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
-  -d '{"adapter_type":"github-issues","external_ref":"collective/platform/1","is_primary":true}' \
+  -d "{\"adapter_type\":\"github-issues\",\"external_ref\":\"collective/platform/1\",\"is_primary\":true,\"partner_integration_id\":\"$C44_PI\"}" \
   "$GATEWAY_URL/v1/tickets/$TA_ID/bindings")
 assert_eq "ok" "$(jpath "$BR" "['status']")"
 BRID=$(jpath "$BR" "['id']")
@@ -261,6 +265,7 @@ assert_eq "200" "$STATUS"
 BLIST=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/tickets/$TA_ID/bindings")
 GONE=$(jpython "$BLIST" "not any(b['id']==\"$BRID\" for b in d['bindings'])")
 assert_eq "True" "$GONE"
+curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$C44_PI"
 
 # Cleanup — remove every ticket + project + review thread this script created.
 psql_exec -c "DELETE FROM ticket_comments WHERE ticket_id IN (SELECT id FROM tickets WHERE title IN ($TITLES));" >/dev/null

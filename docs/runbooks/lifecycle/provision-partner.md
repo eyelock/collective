@@ -295,7 +295,8 @@ export KEYCLOAK_ADMIN_PASSWORD=admin   # required; never defaulted to a real val
 provision-partner direct \
   --username priya \
   --display-name "Priya Nadkarni" \
-  --email priya@example.com
+  --email priya@example.com \
+  --password-file ./priya-password
 ```
 
 **Output:**
@@ -311,12 +312,14 @@ provision-partner direct \
   partner_id : <id>
   workspace  : <ws-id>
 
-  password (shown once — store it now): <generated>
+  password written to ./priya-password — store it, then delete the file
 ```
 
-Supply `--password` to set a known password instead of generating one (still printed once). Add
+The tool never prints a password. Either supply one with `--password`, or give `--password-file`
+and the tool generates one and writes it to that file, which only its owner can read. The file must
+not exist yet, and it is removed if the Partner is not provisioned. Add
 `--force-password-reset` to arm `UPDATE_PASSWORD` (after verify-after) so the user sets their own
-password at first login — the printed/supplied one then works exactly once. `converge` sets this
+password at first login — the generated/supplied one then works exactly once. `converge` sets this
 for owners, so an `OWNER_<SLUG>_PASSWORD` is a one-time bootstrap secret, never the owner's
 permanent password. (A proper token-mapped reset/set-password link, useful for everyone, is a
 separate design phase.)
@@ -367,7 +370,8 @@ SQL the seed and nomination-approve use, inside one transaction.
 | `--username` | — (required) | new Partner username (`[a-z0-9_-]`) |
 | `--display-name` | — | split into Keycloak first/last |
 | `--email` | — (required) | new Partner email |
-| `--password` | generated | set a known password (printed once) |
+| `--password` | — | set a known password |
+| `--password-file` | — (required without `--password`) | generate a password and write it to this new, owner-only file |
 | `--collective-admin` | false | also grant `collective.admin` (use for the first owner of a fresh collective) |
 | `--force-password-reset` | false | arm `UPDATE_PASSWORD` after verify-after, so the user sets their OWN password at first login and the supplied/generated password works exactly once (converge sets this for owners) |
 | `--keycloak-base` | `$KEYCLOAK_BASE` or `http://localhost:8080` | Keycloak base |

@@ -25,6 +25,6 @@
   - [Offboarding a member](/guides/member-offboarding.md)
 
 - **API**
-  - [API Explorer](/help/api-explorer.html ':ignore')
+  - <a href="/help/api-explorer.html" data-nosearch>API Explorer</a>
   - [HTTP API reference](/protocol/api.md)
   - [MCP tools](/protocol/mcp-tools.md)

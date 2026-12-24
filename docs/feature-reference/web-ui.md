@@ -39,6 +39,14 @@ The session cookie is `HttpOnly` and short-lived. The JWT lives only in server m
 
 ## 1b. The dashboard (home)
 
+Dashboard listing everything that needs you, with spine and depth filters and the Start something button.
+
+![Dashboard listing everything that needs you, with spine and depth filters and the Start something button](images/web-ui-home.png)
+
+Start something menu offering Task, Project, Question, Review, Consultancy and Discussion.
+
+![Start something menu offering Task, Project, Question, Review, Consultancy and Discussion](images/web-ui-startmenu.png)
+
 After login you land on `/` — the **dashboard**, home from day one (there's no separate welcome page any more). It composes, in one view:
 
 - **Get set up** — an onboarding card that's prominent until you've published your first agent, then disappears. You can dismiss it with *Don't show this again*; that choice is stored per-Partner (ADR-0080), so it follows you across devices, and *Show it again* on your profile brings it back.
@@ -83,11 +91,19 @@ The three buckets answer three questions: *what do I offer?* (your expertise), *
 
 ## 1c. Discover
 
+Discover page listing agents in the collective, each with an Ask this agent button.
+
+![Discover page listing agents in the collective, each with an Ask this agent button](images/web-ui-discover.png)
+
 `/discover` lists the collective's published agents, each showing the Partner behind it. The founding agents (`tell-me-a-joke`, `tell-me-a-secret`) lead the way under **Try these** — the first thing a new Partner experiences. Search narrows the list (`?q=`).
 
 Every card has **Ask this agent**: clicking it points the Concierge drawer at that agent (the header shows "asking <agent>"), and your next question brokers straight to it — *back to the front door* returns the drawer to the general concierge. So Discover and the Concierge are one surface: browse, then ask, without leaving the page.
 
 ## 1d. Forums
+
+Forums list.
+
+![Forums list](images/web-ui-forums.png)
 
 `/forums` lists the collective's discussion channels. Open one to see its threads and **Start a discussion** (topic + opening message); open a thread to read it and **Reply**. Two Phase 4 Track B Step 9 touches:
 
@@ -95,6 +111,10 @@ Every card has **Ask this agent**: clicking it points the Concierge drawer at th
 - **Create a forum.** The *Create a forum* disclosure on the index opens a new collective-wide channel. It needs forum-admin permission (`channel:create`, [ADR-0037](../architecture/adr/0037-services-check-rbac-via-registry-not-local-sql.md)); without it, the collective declines with an inline note.
 
 ## 2a. The persistent Concierge
+
+Concierge drawer with a question and its reply.
+
+![Concierge drawer with a question and its reply](images/web-ui-drawer-chat.png)
 
 The founding documents call the Concierge "the collective's front door" — and now it's reachable from every page, not just the CLI. Look for the **Concierge** tab on the right edge of any screen (or the *Ask the Concierge* button in the top bar). Click it and a drawer slides in:
 
@@ -116,6 +136,26 @@ Shows:
 > **CLI equivalent:** `collective workspace show -slug sam-ws` (Tutorial 11.2).
 
 ## 4. Agents list and detail
+
+Agent detail page on the Setup tab, with the description editor and the row of tabs.
+
+![Agent detail page on the Setup tab, with the description editor and the row of tabs](images/web-ui-agent-setup.png)
+
+Agent Engage tab with Ask a question, Start a review and Consider consultancy buttons.
+
+![Agent Engage tab with Ask a question, Start a review and Consider consultancy buttons](images/web-ui-agent-engage.png)
+
+Agent Skills tab listing enabled skills and the ynh install command.
+
+![Agent Skills tab listing enabled skills and the ynh install command](images/web-ui-agent-skills.png)
+
+Permissions tab: current ACLs, effective access, change history, ACL editor, preview and member access check.
+
+![Permissions tab: current ACLs, effective access, change history, ACL editor, preview and member access check](images/web-ui-acl-preview.png)
+
+Agent Compliance tab showing the four consumer safeguard disclosures.
+
+![Agent Compliance tab showing the four consumer safeguard disclosures](images/web-ui-agent-compliance.png)
 
 Path: `/workspaces/sam-ws/agents`
 
@@ -186,6 +226,10 @@ Lists the formal, compensated engagements you're in, filterable by status. The *
 
 ## 7. Members
 
+Workspace members page with the Add a member form.
+
+![Workspace members page with the Add a member form](images/web-ui-members.png)
+
 Path: `/workspaces/sam-ws/members`
 
 Add a member by username + role:
@@ -198,6 +242,10 @@ Roles use slugs ([ADR-0015](../architecture/adr/0015-rbac-permission-slugs.md)) 
 > **CLI equivalent:** `collective workspace members add -workspace sam-ws -partner noor -role workspace.co_admin`.
 
 ## 7a. Network & sharing (the contractor flow)
+
+Network page, Associates tab.
+
+![Network page, Associates tab](images/web-ui-network-associates.png)
 
 Access rides on the work; the relationship rides on trust ([ADR-0077](../architecture/adr/0077-contractors-are-contacts-associates-are-durable-assignments-dissolve.md)). The assignment container is gone — a 2-party project covers "work from me", so sharing happens on the project and the durable relationship lives on Network.
 
@@ -214,11 +262,23 @@ Access rides on the work; the relationship rides on trust ([ADR-0077](../archite
 
 ## 8. Notifications
 
+Notifications list with unseen entries and links to each item.
+
+![Notifications list with unseen entries and links to each item](images/web-ui-notif-top.png)
+
 Path: `/notifications`
 
 Per-Partner notification feed. `question_received`, `question_answered`, `review_opened`, `review_turn`, `review_resolved`. Click a notification → marks it seen, follows the deep-link to the subject.
 
 ## 9. Settings and Activity
+
+Workspace settings, Details tab.
+
+![Workspace settings, Details tab](images/web-ui-settings-details.png)
+
+Workspace settings, Danger zone with transfer and delete.
+
+![Workspace settings, Danger zone with transfer and delete](images/web-ui-settings-danger.png)
 
 `/workspaces/sam-ws/settings` — update the display name, transfer ownership ([ADR-0017](../architecture/adr/0017-one-workspace-per-partner-per-collective.md): one workspace per Partner per collective), delete (rejected if any agents exist).
 

@@ -57,6 +57,31 @@ func TestPktSideBand1_NonEmpty(t *testing.T) {
 	}
 }
 
+// git limits a pkt-line frame to 65520 bytes, length prefix and channel byte
+// included, which leaves 65515 for data.
+func TestPktSideBand1_LargestFrame(t *testing.T) {
+	var buf bytes.Buffer
+	data := bytes.Repeat([]byte{'x'}, maxSideBandData)
+	if err := pktSideBand1(&buf, data); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte("fff0\x01"), data...)
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("pktSideBand1: got %d bytes starting %q, want %d bytes starting %q",
+			buf.Len(), buf.Bytes()[:5], len(want), want[:5])
+	}
+}
+
+func TestPktSideBand1_TooLarge(t *testing.T) {
+	var buf bytes.Buffer
+	if err := pktSideBand1(&buf, make([]byte, maxSideBandData+1)); err == nil {
+		t.Fatal("pktSideBand1: want an error for data over the frame limit")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("pktSideBand1: wrote %d bytes of a refused frame", buf.Len())
+	}
+}
+
 func TestReadPktLines_RoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	_ = pktLine(&buf, "want abc123\n")

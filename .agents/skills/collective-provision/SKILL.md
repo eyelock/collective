@@ -53,7 +53,7 @@ in `tools/provision-partner`) and scp'd to `/tmp/provision-partner` on the box.
 
 1. `provision-collective --slug cN --name "…" --hostname cN.<domain>` — copy the printed UUID
 2. `realm-init --keycloak-base http://keycloak:8080/auth --realm cN`
-3. `direct --username <owner> … --collective-id <uuid> --collective-slug cN`
+3. `direct --username <owner> … --collective-id <uuid> --collective-slug cN --password-file <path>`
 4. Collective-admin grant — SQL INSERT into role_assignments (no API path for the FIRST admin
    by design; `direct --collective-admin` grants it)
 5. `sudo docker restart collective-prod-web-1`
@@ -68,8 +68,8 @@ in `tools/provision-partner`) and scp'd to `/tmp/provision-partner` on the box.
   redirects to c0 until web restarts. Always step 5.
 - **Browser carries the old state** — cached redirect or a c0 session cookie (host-binding
   rejects it correctly). Test in a private window before debugging the server.
-- **The generated owner password prints once** — the maintainer stores it; never have it pasted into
-  the session.
+- **The generated owner password is written to `--password-file`, never printed** — the maintainer
+  reads and stores it; never have it pasted into the session.
 - **Restore gate**: the pgBackRest restore drill must pass before partner data is loaded.
 
 ## What c0 vs c1 are (default layout)

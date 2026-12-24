@@ -104,6 +104,10 @@ collective gaps -limit 5              # top 5
 
 ## In the web UI
 
+Discover search with no matches and the Opportunities to fill section.
+
+![Discover search with no matches and the Opportunities to fill section](images/gap-reports-discover-gaps.png)
+
 `/gaps` (under **Insights** in the sidebar) renders the same report as a table — demand, times asked, the strong/weak split, and when it was last seen. A high "strong" count is a candidate to recruit an Associate or build an agent for.
 
 ## What you learned

@@ -1,8 +1,8 @@
 package inbound
 
 // Via is the integration whose secret verified a delivery. It decides which
-// bindings the delivery may reach and which handles it may map (ADR-0093).
-// The zero value is a personal integration with no id: it reaches nothing.
+// bindings the delivery may reach (its own) and which handles it may map
+// (ADR-0093). The zero value has no id: it reaches nothing.
 type Via struct {
 	IntegrationID   string
 	CollectiveOwned bool

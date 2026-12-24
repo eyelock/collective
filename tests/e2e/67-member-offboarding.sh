@@ -184,6 +184,7 @@ drop_mail_fixtures() {
   psql_exec -c "DELETE FROM questions WHERE agent_id IN (SELECT id FROM agents WHERE name='$MAIL_AGENT');" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM agents WHERE name='$MAIL_AGENT';" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM identity_links WHERE address='$MAIL_ADDR';" >/dev/null 2>&1 || true
+  psql_exec -c "DELETE FROM delivery_routes WHERE address='$MAIL_ADDR';" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM inbound_messages WHERE external_id LIKE 'email:e2e-67-%';" >/dev/null 2>&1 || true
   if [ -n "${MAIL_INT_ID:-}" ]; then
     st -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$MAIL_INT_ID" >/dev/null 2>&1 || true
@@ -425,7 +426,7 @@ assert_eq_setup "$PAT" "could not create sam's access token"
 FEED=$(jpath "$(post "$SAM_TOKEN" "$GATEWAY_URL/v1/schedule/feed-token/rotate" "")" "['token']")
 assert_eq_setup "$FEED" "could not create sam's feed token"
 
-GIT_BASE="$REGISTRY_URL/git/$COLLECTIVE/sam"
+GIT_BASE="$REGISTRY_URL/git/$COLLECTIVE/sam/$PLUGIN_ID"
 refs_st() { st --max-time 10 -u "sam:$PAT" "$GIT_BASE/info/refs?service=git-upload-pack"; }
 zip_st()  { st --max-time 10 -u "sam:$PAT" "$GIT_BASE?format=zip"; }
 # A flush packet is enough: the token is checked before the body is read.
@@ -600,6 +601,12 @@ sleep $(( ${CREDS_REFRESH_INTERVAL:-10} + 4 ))
 assert_eq_setup "$(jpath "$(post "$SAM_TOKEN" "$REGISTRY_URL/v1/partners/sam/identity-links" \
   "{\"adapter\":\"email\",\"address\":\"$MAIL_ADDR\"}")" "['identity_id']")" "could not link sam's address"
 
+# Sam is emailed at that address while the threads are opened, for the reply
+# token each notification carries.
+MAIL_ROUTE=$(jpath "$(post "$SAM_TOKEN" "$REGISTRY_URL/v1/partners/sam/delivery-routes" \
+  "{\"adapter\":\"email\",\"carrier_id\":\"$MAIL_INT_ID\",\"address\":\"$MAIL_ADDR\"}")" "['route_id']")
+assert_eq_setup "$MAIL_ROUTE" "could not add sam's email route"
+
 MAIL_AGENT_ID=$(psql_exec -c \
   "INSERT INTO agents (id, collective_id, workspace_id, owner_partner, name, classification, system_prompt, response_field)
    VALUES (gen_random_uuid(), (SELECT id FROM collectives WHERE slug='$COLLECTIVE'), (SELECT id FROM workspaces WHERE slug='sam'), '$SAM_ID', '$MAIL_AGENT', 'assistant', 'test', 'text')
@@ -616,19 +623,15 @@ MAIL_DISCUSSION=$(jpath "$(post "$KAI_TOKEN" "$GATEWAY_URL/v1/forums/f0000000-00
   '{"topic":"e2e-67 mail","text":"opening message"}')" "['discussion_id']")
 assert_eq_setup "$MAIL_DISCUSSION" "kai could not start a discussion"
 
-# mail <name> <subject-id> sends a reply from sam's address through GreenMail.
+THREAD_TOKEN=$(reply_token "$MAIL_ADDR" "$MAIL_THREAD")
+assert_eq_setup "$THREAD_TOKEN" "sam's review notification carried no reply token"
+QUESTION_TOKEN=$(reply_token "$MAIL_ADDR" "$MAIL_QUESTION")
+assert_eq_setup "$QUESTION_TOKEN" "sam's question notification carried no reply token"
+psql_exec -c "DELETE FROM delivery_routes WHERE id='$MAIL_ROUTE';" >/dev/null
+
+# mail <name> <subject-id> <token> sends a signed reply from sam's address.
 mail() {
-  exec 3<>"/dev/tcp/$SMTP_HOST/$SMTP_PORT"
-  read -r _ <&3
-  local line
-  for line in "HELO e2e" "MAIL FROM:<$MAIL_ADDR>" "RCPT TO:<$INBOUND_ADDR>" "DATA"; do
-    printf '%s\r\n' "$line" >&3; read -r _ <&3
-  done
-  printf 'From: %s\r\nTo: %s\r\nSubject: re\r\nMessage-Id: <e2e-67-%s-%s>\r\nX-Collective-Subject-ID: %s\r\n\r\nreply by email\r\n.\r\n' \
-    "$MAIL_ADDR" "$INBOUND_ADDR" "$1" "$$" "$2" >&3
-  read -r _ <&3
-  printf 'QUIT\r\n' >&3; read -r _ <&3
-  exec 3<&- ; exec 3>&-
+  send_signed_reply "$MAIL_ADDR" "$INBOUND_ADDR" "e2e-67-$1-$$" "$2" "$3" "reply by email"
 }
 # inbound <name> waits for the message to be processed and gives its outcome.
 # The row is inserted before the outcome is known, so wait for processed_at.
@@ -643,9 +646,9 @@ question_state() { psql_exec -c "SELECT status || '/' || COALESCE(answer,'-') FR
 
 assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
 REFUSED="rejected: sender not enrolled: $MAIL_ADDR"
-mail review-refused "$MAIL_THREAD"
-mail question-refused "$MAIL_QUESTION"
-mail discussion-refused "$MAIL_DISCUSSION"
+mail review-refused "$MAIL_THREAD" "$THREAD_TOKEN"
+mail question-refused "$MAIL_QUESTION" "$QUESTION_TOKEN"
+mail discussion-refused "$MAIL_DISCUSSION" ""
 
 step "T67.30a" "Deactivated member: review reply by email is refused"
 assert_eq "$REFUSED" "$(inbound review-refused)"
@@ -657,8 +660,8 @@ step "T67.31" "The refused replies added nothing"
 assert_eq "0 open/- 0" "$(sam_turns) $(question_state) $(sam_messages)"
 
 assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
-mail review-accepted "$MAIL_THREAD"
-mail question-accepted "$MAIL_QUESTION"
+mail review-accepted "$MAIL_THREAD" "$THREAD_TOKEN"
+mail question-accepted "$MAIL_QUESTION" "$QUESTION_TOKEN"
 step "T67.32a" "Reactivated: a review reply from the same address is accepted"
 assert_eq "processed: dispatched 1" "$(inbound review-accepted) $(sam_turns)"
 step "T67.32b" "Reactivated: a question answer from the same address is accepted"

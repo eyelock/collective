@@ -46,10 +46,10 @@
           hx-target="#col-concierge-thread" hx-swap="innerHTML"
           hx-encoding="multipart/form-data"
           hx-indicator="#col-concierge-thinking"
-          hx-on:submit="conciergeOnSubmit(this)">
+          onsubmit="conciergeOnSubmit(this)">
       <textarea class="textarea" name="question" rows="2" placeholder="Ask what the collective can do… @agent to talk to one directly" required
                 data-mention
-                hx-on:keydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();var mn=document.querySelector('.col-mention-menu');if(!mn||mn.style.display==='none'){this.closest('form').requestSubmit();}}"></textarea>
+                onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();var mn=document.querySelector('.col-mention-menu');if(!mn||mn.style.display==='none'){this.closest('form').requestSubmit();}}"></textarea>
       <div class="col-concierge-actions">
         <div class="col-concierge-attach-group">
           <input type="file" name="image" accept="image/*" id="col-concierge-file" class="col-concierge-file">
@@ -143,11 +143,20 @@
         {{with .DiffCard}}
         <div class="col-concierge-bubble col-concierge-confirm">
           <p><strong>{{.Title}}</strong></p>
-          {{template "diff_view" .}}
+          {{if .Recipient}}
+            <p>To: <strong>{{.Recipient}}</strong></p>
+            <dl>
+              {{range .Exact}}<dt>{{.Name}}</dt><dd class="col-turn-body">{{.Value}}</dd>{{end}}
+            </dl>
+          {{else}}
+            {{template "diff_view" .}}
+          {{end}}
           {{if eq .Decided "discarded"}}
             <p class="col-concierge-confirm-decided">Discarded.</p>
           {{else if eq .Decided "confirmed"}}
             <p class="col-concierge-confirm-decided">Confirmed.</p>
+          {{else if or (eq .Decided "failed") (eq .Decided "refused")}}
+            <p class="col-concierge-confirm-decided">Not completed.</p>
           {{else}}
             <div class="col-concierge-confirm-actions">
               <button type="button" class="btn-sm" hx-post="/concierge/tool-confirm"
@@ -164,13 +173,7 @@
         {{end}}
       {{else if eq .Role "concierge"}}
         <div class="col-concierge-bubble">{{.Text | markdown}}</div>
-        {{with .Safeguards}}
-        <aside class="col-concierge-safeguards" aria-label="AI safeguards">
-          {{if .AIDeclaration}}<p class="col-concierge-ai-decl">⚠️ {{.AIDeclaration}}</p>{{end}}
-          {{if .GuidanceDisclaimer}}<p>{{.GuidanceDisclaimer}}</p>{{end}}
-          {{if .Escalation}}<p>{{.Escalation}}</p>{{end}}
-        </aside>
-        {{end}}
+        {{with .Safeguards}}{{template "ai_safeguards" .}}{{end}}
       {{else}}
         <p>{{.Text}}</p>
       {{end}}

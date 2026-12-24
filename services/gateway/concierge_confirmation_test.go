@@ -44,7 +44,12 @@ func (f *fakeConfirmationStore) Decline(_ context.Context, _, _, _ string) (int6
 	return f.declineN, f.declineErr
 }
 
+// confirmationServer defaults to a full grant on another partner's agent when a
+// test does not care what the registry says.
 func confirmationServer(reg accessResolver, cs confirmationStore) *server {
+	if reg == nil {
+		reg = fakeAccessResolver{resp: ownedAccess("99999999-9999-9999-9999-999999999999", "partner")}
+	}
 	return &server{
 		logger:        discardLogger(),
 		collectives:   happyResolver(),
@@ -251,5 +256,60 @@ func TestConfirmHandoff_LostRaceReturns409(t *testing.T) {
 	rec := decideReq(confirmationServer(nil, fc), vCaller, id, "confirm")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", rec.Code)
+	}
+}
+
+func TestConfirmHandoff_RecordsUsageOncePerModelCall(t *testing.T) {
+	const id = "44444444-4444-4444-4444-444444444444"
+	answer := &LLMResponse{Text: "done", Tokens: LLMTokenUsage{Input: 20, Output: 5, Total: 25}}
+
+	for _, tc := range []struct {
+		name   string
+		script []*LLMResponse
+		tools  bool
+	}{
+		{name: "single call", script: []*LLMResponse{answer}},
+		{name: "tool loop", script: []*LLMResponse{toolUse("t1"), toolUse("t2"), answer}, tools: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := &scriptedProvider{vendor: "anthropic", script: tc.script}
+			var ts *toolSet
+			if tc.tools {
+				n := 0
+				ts = echoTools(&n, 5)
+			}
+			llm, _ := loopAgentSetup(t, prov, ts)
+			llm.APIKey = "k"
+			snapshot, err := json.Marshal(registryAgent{ID: vUUID, Name: "x", SystemPrompt: "p", OwnerPartner: "other"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := confirmationServer(nil, &fakeConfirmationStore{
+				rec: &confirmationRecord{
+					ID: id, RequesterPartner: vCaller, Status: "pending", EngagementLevel: "assistant",
+					RequestPayload: json.RawMessage(`{"query":"hi"}`), AgentSnapshot: snapshot,
+				},
+				confirmN: 1,
+			})
+			s.llm = llm
+			ob := &fakeOutboxStore{}
+			s.outbox = ob
+
+			if rec := decideReq(s, vCaller, id, "confirm"); rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+			}
+			if len(prov.reqs) != len(tc.script) {
+				t.Fatalf("model calls = %d, want %d", len(prov.reqs), len(tc.script))
+			}
+			usage := 0
+			for _, e := range ob.events {
+				if e.eventType == "llm.usage" {
+					usage++
+				}
+			}
+			if usage != len(tc.script) {
+				t.Errorf("llm.usage events = %d, want %d", usage, len(tc.script))
+			}
+		})
 	}
 }

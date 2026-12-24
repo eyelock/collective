@@ -398,12 +398,13 @@ func reimportRequest(t *testing.T, skillID, body string) *http.Request {
 
 func TestHandleReimportSkill_NotAnImport(t *testing.T) {
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{}, false, nil
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", ""))
@@ -422,6 +423,7 @@ func TestHandleReimportSkill_PromotesCleanShadowCandidateWithoutFetching(t *test
 	// to prove the promotion path never gets there (ADR-0181 §Slice 3).
 	promoteCalled := false
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: "https://bogus.invalid/repo.git", SourceRef: "main", ResolvedCommit: "old-sha"}, true, nil
 		},
@@ -434,7 +436,7 @@ func TestHandleReimportSkill_PromotesCleanShadowCandidateWithoutFetching(t *test
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
@@ -456,6 +458,7 @@ func TestHandleReimportSkill_FallsBackWhenNothingToPromote(t *testing.T) {
 	}, "")
 	var updateCalled bool
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url, SourceRef: "", ResolvedCommit: "old-sha"}, true, nil
 		},
@@ -475,7 +478,7 @@ func TestHandleReimportSkill_FallsBackWhenNothingToPromote(t *testing.T) {
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
@@ -497,6 +500,7 @@ func TestHandleReimportSkill_HappyPath(t *testing.T) {
 	var updateCalled, scanningCalled, provenanceCalled bool
 	var gotRef, gotCommit string
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url, SourceRef: "", ResolvedCommit: "old-sha", SkillPath: ""}, true, nil
 		},
@@ -522,7 +526,7 @@ func TestHandleReimportSkill_HappyPath(t *testing.T) {
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
@@ -553,6 +557,7 @@ func TestHandleReimportSkill_ValidationFailureLeavesContentUntouched(t *testing.
 	}, "")
 	var updateCalled bool
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url}, true, nil
 		},
@@ -562,7 +567,7 @@ func TestHandleReimportSkill_ValidationFailureLeavesContentUntouched(t *testing.
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", ""))
@@ -657,12 +662,13 @@ func TestHandleCheckSkillUpdate_RefusedAddressGetsTheFixedMessage(t *testing.T) 
 	t.Setenv(outbound.AllowedHostsEnv, "")
 	url, hits := loopbackServer(t)
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url + "/repo.git", SourceRef: "main", ResolvedCommit: "old"}, true, nil
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 		s.driftLister = gogitRefLister{}
 	})
 	w := httptest.NewRecorder()

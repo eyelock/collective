@@ -17,7 +17,7 @@ The platform records three categories of data about your activity:
 
 To see exactly what's held about you: open your avatar menu → **Edit profile** → the **Data & Privacy** tab. The **Data held & consent** panel shows your interaction count, whether a profile is stored, and whether usage rollups exist. Integrations and model calls send content to outside services: the model vendor that answers a call, and Slack, GitHub or Jira where those are connected.
 
-> 📷 **[Screenshot: the Data & Privacy tab showing the Data held & consent panel, the consent-preference checkboxes, and the interaction-deletion request button]**
+![My profile, Data & Privacy tab: the Data held & consent panel, consent checkboxes, the interaction history deletion button and data export](images/compliance-data-privacy.png)
 
 ---
 
@@ -53,6 +53,8 @@ If you own an agent and need to take it out of service permanently — for compl
 Withdrawal is **terminal**: the agent stops accepting interactions immediately, disappears from Discover, and there is no reactivation.
 
 From the agent's detail page, open the **Withdraw** tab, click **Withdraw agent**, and confirm. After withdrawal, the agent remains visible in your workspace with a **WITHDRAWN** badge, and its access rules and interaction history are preserved for reference.
+
+![An agent detail page with the Withdraw tab open and the Withdraw agent button](images/compliance-withdraw-tab.png)
 
 ---
 

@@ -182,15 +182,15 @@ func (s pgxSilverStore) ListRuns(ctx context.Context, skillID, collectiveID stri
 	return out, rows.Err()
 }
 
-func (s pgxSilverStore) GetRun(ctx context.Context, runID, collectiveID string) (runDetail, bool, error) {
+func (s pgxSilverStore) GetRun(ctx context.Context, skillID, runID, collectiveID string) (runDetail, bool, error) {
 	var d runDetail
 	var created time.Time
 	var bench []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model
 		FROM skill_evals
-		WHERE id = $1 AND collective_id = $2`,
-		runID, collectiveID,
+		WHERE id = $1 AND collective_id = $2 AND skill_id = $3`,
+		runID, collectiveID, skillID,
 	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runDetail{}, false, nil

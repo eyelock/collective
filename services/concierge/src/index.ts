@@ -17,17 +17,12 @@
 // through the gateway; every read goes through the registry.
 
 import Fastify, { type FastifyBaseLogger } from "fastify";
-import {
-  createRemoteJWKSet,
-  decodeJwt,
-  jwtVerify,
-  type JWTPayload,
-} from "jose";
+import { createRemoteJWKSet } from "jose";
+import { refusedLimitFrom, registerAuth } from "./auth.js";
 import { CallerRefused, resolveLLMConfig } from "./llm_config.js";
 import {
   runChatLoop,
   defaultMcpClientFactory,
-  defaultConfirmationChecker,
   ASK_KEYS,
   type ChatTurn,
   type ChatImage,
@@ -50,7 +45,9 @@ import { registerNotificationPrefsRoutes } from "./routes_notification_prefs.js"
 import { registerInviteOrAssignRoleRoutes } from "./routes_invite_or_assign_role.js";
 import { registerGrantAgentAclRoutes } from "./routes_grant_agent_acl.js";
 import { registerToolConfirmRoutes } from "./routes_tool_confirm.js";
+import { PendingActionStore } from "./pending_actions.js";
 import { classifyLLMError } from "./errors.js";
+import { uuidSegment } from "./upstream_path.js";
 
 const REGISTRY_URL = process.env.REGISTRY_URL ?? "http://localhost:7101";
 const GATEWAY_URL = process.env.GATEWAY_URL ?? "http://localhost:7100";
@@ -92,85 +89,20 @@ const JWKS_BY_ISSUER = new Map(
   ]),
 );
 
-interface CollectiveClaims extends JWTPayload {
-  partner_id?: string;
-  partner_role?: string;
-  collective_id?: string;
-  preferred_username?: string;
-}
-
 const fastify = Fastify({ logger: { level: "info" } });
+const pendingActions = new PendingActionStore();
 
 fastify.decorateRequest("partnerId", "");
 fastify.decorateRequest("collectiveSlug", "");
 fastify.decorateRequest("rawToken", "");
 fastify.decorateRequest("username", "");
 
-// Auth preHandler — enforces JWT on every /v1/* request.
-fastify.addHook("preHandler", async (req, reply) => {
-  if (!req.url.startsWith("/v1/")) return;
-
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith("Bearer ")) {
-    reply.code(401).send({
-      status: "denied",
-      reason: "missing Authorization: Bearer header",
-    });
-    return reply;
-  }
-  const token = header.slice("Bearer ".length).trim();
-  if (!token) {
-    reply.code(401).send({ status: "denied", reason: "empty bearer token" });
-    return reply;
-  }
-
-  try {
-    // ADR-0104 three-step: read iss without verifying, allowlist-gate, then
-    // verify against that issuer's keyset only.
-    const unverified = decodeJwt(token);
-    const iss = unverified.iss;
-    if (!iss) {
-      reply
-        .code(401)
-        .send({ status: "denied", reason: "token missing iss claim" });
-      return reply;
-    }
-    const jwks = JWKS_BY_ISSUER.get(iss);
-    if (!jwks) {
-      reply.code(401).send({ status: "denied", reason: "untrusted issuer" });
-      return reply;
-    }
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer: iss,
-      audience: OIDC_AUDIENCE,
-    });
-    const claims = payload as CollectiveClaims;
-    const partnerId = claims.partner_id ?? claims.sub;
-    if (!partnerId) {
-      reply.code(401).send({
-        status: "denied",
-        reason: "token has no partner_id or sub claim",
-      });
-      return reply;
-    }
-    const collectiveSlug = claims.collective_id;
-    if (!collectiveSlug) {
-      reply.code(401).send({
-        status: "denied",
-        reason: "token missing collective_id claim",
-      });
-      return reply;
-    }
-    req.partnerId = partnerId;
-    req.collectiveSlug = collectiveSlug;
-    req.rawToken = token;
-    req.username = claims.preferred_username ?? "";
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    reply.code(401).send({ status: "denied", reason: `invalid token: ${msg}` });
-    return reply;
-  }
-});
+await registerAuth(
+  fastify,
+  JWKS_BY_ISSUER,
+  OIDC_AUDIENCE,
+  refusedLimitFrom(process.env),
+);
 
 fastify.get("/health", async (_req, reply) => {
   try {
@@ -225,44 +157,46 @@ async function emitDemandSignal(
   }
 }
 
-fastify.get<{ Querystring: { q?: string; owner?: string } }>(
-  "/v1/concierge/discover",
-  async (req, reply) => {
-    const q = (req.query.q ?? "").trim();
-    // ADR-0127: owner narrows discovery to one Partner's agents by username, so
-    // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
-    // registry ANDs it onto the visibility filter — it can only narrow.
-    const owner = (req.query.owner ?? "").trim();
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (owner) params.set("owner", owner);
-    const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
-      headers: { Authorization: `Bearer ${req.rawToken}` },
-    });
-    if (!upstream.ok) {
-      reply.code(502);
-      return {
-        status: "error",
-        reason: `registry returned ${upstream.status}`,
-      };
-    }
-    const body = await upstream.json();
-    // ADR-0139: registry /v1/agents now returns a bare JSON array.
-    const agentList: DiscoveredAgent[] = Array.isArray(body)
-      ? (body as DiscoveredAgent[])
-      : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ??
-        []);
+fastify.get<{
+  Querystring: { q?: string; owner?: string; record_demand?: string };
+}>("/v1/concierge/discover", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  // ADR-0127: owner narrows discovery to one Partner's agents by username, so
+  // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
+  // registry ANDs it onto the visibility filter — it can only narrow.
+  const owner = (req.query.owner ?? "").trim();
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (owner) params.set("owner", owner);
+  const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
+    headers: { Authorization: `Bearer ${req.rawToken}` },
+  });
+  if (!upstream.ok) {
+    reply.code(502);
+    return {
+      status: "error",
+      reason: `registry returned ${upstream.status}`,
+    };
+  }
+  const body = await upstream.json();
+  // ADR-0139: registry /v1/agents now returns a bare JSON array.
+  const agentList: DiscoveredAgent[] = Array.isArray(body)
+    ? (body as DiscoveredAgent[])
+    : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ?? []);
 
-    // ADR-0095: templates are copy sources, not browsable agents (they render
-    // in the admin console only), and a partner-hidden copy drops from every
-    // discovery surface. Both still resolve by id — this is visibility only.
-    const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
-    const gap = detectDiscoverGap(q, results.length);
-    if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
+  // ADR-0095: templates are copy sources, not browsable agents (they render
+  // in the admin console only), and a partner-hidden copy drops from every
+  // discovery surface. Both still resolve by id — this is visibility only.
+  const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
+  const gap = detectDiscoverGap(
+    q,
+    results.length,
+    req.query.record_demand !== "false",
+  );
+  if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
 
-    return { results, caller: req.partnerId };
-  },
-);
+  return { results, caller: req.partnerId };
+});
 
 // Collective-wide unmatched-demand report (FR24). ?since=YYYY-MM-DD and ?limit=N pass through.
 fastify.get<{ Querystring: { since?: string; limit?: string } }>(
@@ -328,8 +262,10 @@ async function resolvePrimarySkillHint(
   token: string,
   log: FastifyBaseLogger,
 ): Promise<string | undefined> {
+  const segment = uuidSegment(agentId);
+  if (!segment) return undefined;
   try {
-    const res = await fetch(`${GATEWAY_URL}/v1/agents/${agentId}/skills`, {
+    const res = await fetch(`${GATEWAY_URL}/v1/agents/${segment}/skills`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return undefined;
@@ -455,7 +391,9 @@ fastify.post<{ Body: ProbeRequest }>(
     if (agent_ids && agent_ids.length > 0) {
       const fetched = await Promise.all(
         agent_ids.map(async (id) => {
-          const r = await fetch(`${REGISTRY_URL}/v1/agents/${id}`, {
+          const segment = uuidSegment(id);
+          if (!segment) return null;
+          const r = await fetch(`${REGISTRY_URL}/v1/agents/${segment}`, {
             headers: authHeaders,
           });
           return r.ok ? ((await r.json()) as DiscoveredAgent) : null;
@@ -537,10 +475,14 @@ fastify.get("/v1/members", async (req, reply) => {
 fastify.get<{ Params: { id: string } }>(
   "/v1/agents/:id",
   async (req, reply) => {
-    const upstream = await fetch(
-      `${REGISTRY_URL}/v1/agents/${encodeURIComponent(req.params.id)}`,
-      { headers: { Authorization: `Bearer ${req.rawToken}` } },
-    );
+    const segment = uuidSegment(req.params.id);
+    if (!segment) {
+      reply.code(400);
+      return { status: "error", reason: "invalid agent_id" };
+    }
+    const upstream = await fetch(`${REGISTRY_URL}/v1/agents/${segment}`, {
+      headers: { Authorization: `Bearer ${req.rawToken}` },
+    });
     reply.code(upstream.status);
     return await upstream.json();
   },
@@ -620,7 +562,6 @@ fastify.post<{ Body: ChatRequest }>(
     }
 
     const mcpFactory = defaultMcpClientFactory(COLLECTIVE_MCP_URL);
-    const checkConfirmation = defaultConfirmationChecker(GATEWAY_URL);
     const identityPrimer = await fetchIdentityPrimer(req.rawToken, req.log);
 
     try {
@@ -644,31 +585,12 @@ fastify.post<{ Body: ChatRequest }>(
             body: JSON.stringify(usage),
           }).catch((err) => req.log.warn({ err }, "llm.usage report failed"));
         },
-        checkConfirmation,
+        { store: pendingActions, partnerId: req.partnerId },
         identityPrimer,
         req.username,
       );
-      // ADR-0168: a hand-off to a discovered agent the Partner doesn't own
-      // pauses here instead of returning a reply — the web layer renders a
-      // confirm/decline card and only a Confirm dispatches the real call.
-      if ("confirmation" in outcome) {
-        return {
-          result: {
-            confirmation: {
-              confirmation_id: outcome.confirmation.confirmationId,
-              agent_name: outcome.confirmation.agentName,
-              agent_owner_username: outcome.confirmation.agentOwnerUsername,
-              teaser: outcome.confirmation.teaser,
-            },
-            ...(CONCIERGE_EVAL_TRANSCRIPT
-              ? { tool_trace: outcome.toolTrace }
-              : {}),
-          },
-        };
-      }
-      // #575: a confirm-gated propose tool (update_my_profile today) completed
-      // and returned a diff — pause here instead of returning a reply so the
-      // web layer renders a structured diff card with Confirm/Discard actions.
+      // #575: an action or a proposed change pauses here instead of returning
+      // a reply, so the web layer renders a card with Confirm/Discard.
       if ("diffCard" in outcome) {
         return {
           result: {
@@ -677,7 +599,12 @@ fastify.post<{ Body: ChatRequest }>(
               title: outcome.diffCard.title,
               fields: outcome.diffCard.fields,
               confirm_token: outcome.diffCard.confirmToken,
+              recipient: outcome.diffCard.recipient,
+              exact_text: outcome.diffCard.exactText,
             },
+            ...(CONCIERGE_EVAL_TRANSCRIPT && outcome.toolTrace
+              ? { tool_trace: outcome.toolTrace }
+              : {}),
           },
         };
       }
@@ -718,7 +645,11 @@ registerUsageRoutes(fastify, GATEWAY_URL);
 registerNotificationPrefsRoutes(fastify, REGISTRY_URL);
 registerInviteOrAssignRoleRoutes(fastify, REGISTRY_URL);
 registerGrantAgentAclRoutes(fastify, REGISTRY_URL);
-registerToolConfirmRoutes(fastify, defaultMcpClientFactory(COLLECTIVE_MCP_URL));
+registerToolConfirmRoutes(
+  fastify,
+  defaultMcpClientFactory(COLLECTIVE_MCP_URL),
+  pendingActions,
+);
 
 const start = async () => {
   try {

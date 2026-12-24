@@ -17,9 +17,9 @@ function buildApp() {
 }
 
 const AGENTS = [
-  { agent_id: "a-1", name: "faq-bot" },
-  { agent_id: "a-2", name: "dup" },
-  { agent_id: "a-3", name: "dup" },
+  { agent_id: "11111111-1111-4111-8111-111111111111", name: "faq-bot" },
+  { agent_id: "22222222-2222-4222-8222-222222222222", name: "dup" },
+  { agent_id: "33333333-3333-4333-8333-333333333333", name: "dup" },
 ];
 
 const MEMBERS = [
@@ -76,7 +76,7 @@ function mockRegistry(opts: {
           ok: (opts.previewStatus ?? 200) < 400,
           status: opts.previewStatus ?? 200,
           json: async () => ({
-            agent_id: "a-1",
+            agent_id: "11111111-1111-4111-8111-111111111111",
             diff: opts.previewDiff ?? [
               {
                 partner_id: "p-kai",
@@ -246,7 +246,7 @@ describe("POST /v1/concierge/proposals/grant-agent-acl", () => {
     });
     expect(body.diff.level).toEqual({ from: "(none)", to: "full" });
     expect(body.diff.partners_affected).toEqual({ from: "0", to: "1" });
-    expect(body.patch.agent_id).toBe("a-1");
+    expect(body.patch.agent_id).toBe("11111111-1111-4111-8111-111111111111");
     expect(body.patch.subject).toBe("open");
   });
 
@@ -366,13 +366,15 @@ describe("POST /v1/concierge/proposals/grant-agent-acl/confirm", () => {
           subject_type: "partner",
           partner_username: "kai",
           level: "full",
-          agent_id: "a-1",
+          agent_id: "11111111-1111-4111-8111-111111111111",
           subject: "partner:p-kai",
         },
       },
     });
     expect(res.statusCode).toBe(200);
-    expect(seenUrl).toBe(`${REGISTRY}/v1/agents/a-1/acls`);
+    expect(seenUrl).toBe(
+      `${REGISTRY}/v1/agents/11111111-1111-4111-8111-111111111111/acls`,
+    );
     expect(seenBody).toEqual({
       acls: [
         { subject: "partner:p-someone-else", level: "bounded" },
@@ -399,7 +401,9 @@ describe("POST /v1/concierge/proposals/grant-agent-acl/confirm", () => {
       },
     });
     expect(res.statusCode).toBe(200);
-    expect(seenUrl).toBe(`${REGISTRY}/v1/agents/a-1/acls`);
+    expect(seenUrl).toBe(
+      `${REGISTRY}/v1/agents/11111111-1111-4111-8111-111111111111/acls`,
+    );
     expect(seenBody).toEqual({
       acls: [
         { subject: "partner:p-someone-else", level: "bounded" },
@@ -423,7 +427,7 @@ describe("POST /v1/concierge/proposals/grant-agent-acl/confirm", () => {
           agent_name: "faq-bot",
           subject_type: "open",
           level: "full",
-          agent_id: "a-1",
+          agent_id: "11111111-1111-4111-8111-111111111111",
           subject: "open",
         },
       },
@@ -448,4 +452,104 @@ describe("POST /v1/concierge/proposals/grant-agent-acl/confirm", () => {
     expect(res.statusCode).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+});
+
+describe("usernames in upstream paths", () => {
+  function appFor(username: string) {
+    const app = Fastify();
+    app.addHook("preHandler", async (req) => {
+      (req as any).rawToken = TOKEN;
+      (req as any).username = username;
+    });
+    registerGrantAgentAclRoutes(app, REGISTRY);
+    return app;
+  }
+
+  it.each([
+    [
+      "POST",
+      "/v1/concierge/proposals/grant-agent-acl",
+      { agent_name: "faq-bot", subject_type: "open", level: "full" },
+      502,
+    ],
+    [
+      "POST",
+      "/v1/concierge/proposals/grant-agent-acl/confirm",
+      { agent_name: "faq-bot", subject_type: "open", level: "full" },
+      404,
+    ],
+  ])(
+    "%s %s sends nothing upstream for a dot segment",
+    async (method, url, patch, status) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      for (const username of ["", ".", ".."]) {
+        const res = await appFor(username).inject({
+          method: method as "GET" | "POST",
+          url: url as string,
+          ...(patch ? { payload: { patch } } : {}),
+        });
+        expect(res.statusCode).toBe(status);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a username containing dots", async () => {
+    const fetchMock = vi.fn(async (_url: string) => ({
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await appFor("sam.lee").inject({
+      method: "POST",
+      url: "/v1/concierge/proposals/grant-agent-acl",
+      payload: {
+        patch: { agent_name: "faq-bot", subject_type: "open", level: "full" },
+      },
+    });
+    expect(fetchMock.mock.calls[0][0]).toContain("/sam.lee");
+  });
+});
+
+describe("agent_id in upstream paths", () => {
+  it("confirm answers 400 for any other value", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const app = buildApp();
+    for (const agent_id of ["not-an-id", "..", "two/parts"]) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/v1/concierge/proposals/grant-agent-acl/confirm",
+        payload: {
+          patch: {
+            agent_name: "faq-bot",
+            subject_type: "open",
+            level: "full",
+            agent_id,
+          },
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().reason).toBe("invalid agent_id");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["not-an-id", ".."])(
+    "propose sends nothing further for a listed id of %s",
+    async (agent_id) => {
+      mockRegistry({ agents: [{ agent_id, name: "faq-bot" }] });
+      const res = await buildApp().inject({
+        method: "POST",
+        url: "/v1/concierge/proposals/grant-agent-acl",
+        payload: {
+          patch: { agent_name: "faq-bot", subject_type: "open", level: "full" },
+        },
+      });
+      expect(res.statusCode).toBe(502);
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    },
+  );
 });

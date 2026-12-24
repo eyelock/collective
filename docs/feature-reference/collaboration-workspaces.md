@@ -123,6 +123,18 @@ collective task status <task_id> in_progress
 
 ## In the web UI
 
+Project page with members and agents present.
+
+![Project page with members and agents present](images/collaboration-workspaces-project.png)
+
+Project page with members, agents, per-member agent shares and tasks.
+
+![Project page with members, agents, per-member agent shares and tasks](images/collaboration-workspaces-projshare.png)
+
+Project collaboration view with conversation and tasks.
+
+![Project collaboration view with conversation and tasks](images/collaboration-workspaces-collabproj.png)
+
 Under the new **Collaboration** group: **Projects** (`/projects`) lists the projects you belong to, shows the Concierge's suggestion banner when one fires, and offers a create form. A project's page renders members, the agents present, and the Tasks filed under it (with inline status changes and the draft badge). The standalone **Tasks** list (and quick-capture, promote, and binding) is the [Tasks](./tasks.md) chapter.
 
 ## What you learned

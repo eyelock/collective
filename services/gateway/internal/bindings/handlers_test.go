@@ -36,7 +36,7 @@ func TestHandleListForumBindings_BadID(t *testing.T) {
 
 func TestHandleCreateForumBinding_OK(t *testing.T) {
 	fb := &fakeBindingStore{discCreateID: "new-binding-id"}
-	body := `{"adapter_type":"slack","external_ref":"C12345","is_primary":true}`
+	body := `{"adapter_type":"slack","external_ref":"C12345","is_primary":true,"partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/forums/"+vUUID+"/bindings", body, vCaller, vSlug,
 		map[string]string{"id": vUUID})
@@ -78,11 +78,13 @@ func TestHandleCreateForumBinding_UnknownAdapter(t *testing.T) {
 
 func TestHandleCreateDiscussionBinding_OK(t *testing.T) {
 	fb := &fakeBindingStore{discCreateID: "d-bind-1"}
-	body := `{"adapter_type":"email","external_ref":"thread@host"}`
+	body := `{"adapter_type":"email","external_ref":"thread@host","partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/discussions/"+vUUID+"/bindings", body, vCaller, vSlug,
 		map[string]string{"id": vUUID})
-	bindingServer(fb).HandleCreateDiscussionBinding(rec, r)
+	d := bindingServer(fb)
+	d.Integrations = &fakeIntegrationStore{ownerKind: "email", ownerPartner: vCaller, ownerFound: true}
+	d.HandleCreateDiscussionBinding(rec, r)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -131,11 +133,13 @@ func TestHandleListTaskBindings_OK(t *testing.T) {
 
 func TestHandleCreateTaskBinding_OK(t *testing.T) {
 	fb := &fakeBindingStore{taskCreateID: "tb-new"}
-	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","is_primary":true}`
+	body := `{"adapter_type":"github-issues","external_ref":"acme/platform/7","is_primary":true,"partner_integration_id":"11111111-1111-1111-1111-111111111111"}`
 	rec := httptest.NewRecorder()
 	r := ctxReq(http.MethodPost, "/v1/tickets/"+vUUID+"/bindings", body, vCaller, vSlug,
 		map[string]string{"id": vUUID})
-	bindingServer(fb).HandleCreateTaskBinding(rec, r)
+	d := bindingServer(fb)
+	d.Integrations = &fakeIntegrationStore{ownerKind: "github", ownerPartner: vCaller, ownerFound: true}
+	d.HandleCreateTaskBinding(rec, r)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"golang.org/x/text/cases"
@@ -34,7 +33,7 @@ func (s *server) handleConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page.Consent = resp
-	page.Notice = r.URL.Query().Get("flash")
+	page.Notice = s.pageMessage(w, r, "flash")
 	s.render(w, "consent.html", page)
 }
 
@@ -65,17 +64,11 @@ func (s *server) handleConsentUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("consent update failed (status %d)", status), status)
 		return
 	}
-	back := strings.TrimSpace(r.FormValue("back"))
-	if !localPath(back) {
-		back = "/consent?flash=" + url.QueryEscape("Preferences saved.")
-	} else {
-		if strings.Contains(back, "?") {
-			back += "&notice=" + url.QueryEscape("Preferences saved.")
-		} else {
-			back += "?notice=" + url.QueryEscape("Preferences saved.")
-		}
+	back, param := "/consent", "flash"
+	if v := strings.TrimSpace(r.FormValue("back")); isLocalURL(v) {
+		back, param = v, "notice"
 	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
+	http.Redirect(w, r, s.messageURL(w, r, back, param, "Preferences saved."), http.StatusSeeOther)
 }
 
 // consentBases returns the opt-out-able processing_bases from a consent map,

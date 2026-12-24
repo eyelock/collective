@@ -7,6 +7,18 @@ The event-sourced backbone. Every interaction emits one event to the Postgres ou
 
 The automated twin is [`tests/e2e/03-observability.sh`](https://github.com/eyelock/collective/blob/main/tests/e2e/03-observability.sh).
 
+Costs page, Usage tab with filters, group-by and Download CSV.
+
+![Costs page, Usage tab with filters, group-by and Download CSV](images/observability-costs-usage.png)
+
+Activity tab listing usage by day, agent and status.
+
+![Activity tab listing usage by day, agent and status](images/observability-me-activity.png)
+
+Agent Activity tab showing the usage rollup.
+
+![Agent Activity tab showing the usage rollup](images/observability-agent-activity.png)
+
 ## Setup
 
 ```bash

@@ -8,6 +8,10 @@ The automated twin is [`tests/e2e/09-safety-wrapping.sh`](https://github.com/eye
 
 ## The four safeguards
 
+Agent Compliance tab showing the four consumer safeguard disclosures.
+
+![Agent Compliance tab showing the four consumer safeguard disclosures](images/safety-wrapping-agent-compliance.png)
+
 ```json
 "safeguards": {
   "ai_declaration":      "This response is from an AI agent operated by <owner>, not from <owner> directly.",
@@ -34,11 +38,12 @@ The automated twin is [`tests/e2e/09-safety-wrapping.sh`](https://github.com/eye
 
 ## When safeguards apply
 
-Only on **assistant** interactions that returned `status=ok`. Everything else is deliberately not wrapped:
+On **assistant** interactions that returned `status=ok`, and on an agent's reply in a forum discussion. Everything else is deliberately not wrapped:
 
 | Engagement level | Wrapped? | Why |
 |---|---|---|
 | assistant + status=ok | ✅ yes | the consumer received AI-generated guidance |
+| discussion (an agent's forum reply) | ✅ yes | readers of the thread see AI-generated guidance. Each agent message in `GET /v1/discussions/{id}` has its own `safeguards` block, and the discussion page shows it |
 | assistant + status=denied | ❌ no | nothing was returned to wrap |
 | probe | ❌ no | the response is a meta signal (can_handle), not advice |
 | question (submission) | ❌ no | no agent was invoked; the recipient is human |

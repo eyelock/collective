@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -160,4 +161,17 @@ func TestHandlePutConsent(t *testing.T) {
 		s.handlePutConsent(rec, consentReq(http.MethodPut, `{"preferences":[]}`))
 		assertCode(t, rec, http.StatusOK)
 	})
+}
+
+// The description shown beside the training preference is the guide's wording.
+func TestTrainingDescriptionMatchesComplianceGuide(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/guides/compliance.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range staticBases {
+		if b.basis == "training" && !strings.Contains(string(guide), "| **training** | "+b.description+" |") {
+			t.Errorf("training description %q is not the compliance guide's wording", b.description)
+		}
+	}
 }

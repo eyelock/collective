@@ -250,6 +250,16 @@ BRESP=$(curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: 
 KAI_BINDING=$(jpath "$BRESP" "['id']")
 assert_nonempty "$KAI_BINDING"
 
+step "T33.12b" "A binding names the integration it uses → 400 without one"
+status=$(http_status -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"adapter_type":"slack","external_ref":"C0NONE"}' "$GATEWAY_URL/v1/forums/$NEW_FORUM/bindings")
+assert_eq "400" "$status"
+step "T33.12c" "  …of the adapter's kind → 400 for a Slack integration on a Jira binding"
+status=$(http_status -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"adapter_type\":\"jira\",\"external_ref\":\"C0KIND\",\"partner_integration_id\":\"$KAI_PI\"}" \
+  "$GATEWAY_URL/v1/forums/$NEW_FORUM/bindings")
+assert_eq "400" "$status"
+
 step "T33.13" "The lender rule: Kai (admin) may NOT bind his PERSONAL instance to Sam's forum → 403"
 status=$(http_status -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
   -d "{\"adapter_type\":\"slack\",\"external_ref\":\"C0SAM\",\"partner_integration_id\":\"$KAI_PI\"}" \
@@ -285,6 +295,12 @@ status=$(http_status -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-T
   -d "{\"adapter_type\":\"slack\",\"external_ref\":\"C0SAMOWN\",\"partner_integration_id\":\"$COLL_PI\"}" \
   "$GATEWAY_URL/v1/forums/$SAM_FORUM/bindings")
 assert_eq "403" "$status"
+
+step "T33.15c" "A reference already bound to one forum cannot be bound to another → 409"
+status=$(http_status -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"adapter_type\":\"slack\",\"external_ref\":\"C0KAIOWN\",\"partner_integration_id\":\"$COLL_PI\"}" \
+  "$GATEWAY_URL/v1/forums/$SAM_FORUM/bindings")
+assert_eq "409" "$status"
 
 step "T33.16" "Archive is creator-or-admin: Noor denied on Sam's forum → 403"
 status=$(http_status -X POST -H "Authorization: Bearer $NOOR_TOKEN" "$REGISTRY_URL/v1/forums/$SAM_FORUM/archive")

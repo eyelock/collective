@@ -353,10 +353,7 @@ func main() {
 
 	// Phase 4 Track D — workspace git smart HTTP endpoint (ADR-0062).
 	// Unauthenticated by JWT; auth via HTTP Basic + PAT.
-	mux.HandleFunc("GET /git/.well-known/signing-key", srv.handleGitSigningKey)
-	mux.HandleFunc("GET /git/{collective}/{slug}/info/refs", srv.handleGitInfoRefs)
-	mux.HandleFunc("POST /git/{collective}/{slug}/git-upload-pack", srv.handleGitUploadPack)
-	mux.HandleFunc("GET /git/{collective}/{slug}", srv.handleGitZip)
+	srv.registerGitRoutes(mux)
 
 	// Store spine (ADR-0079) — workspace-owned, adapter-backed stores + bindings.
 	mux.HandleFunc("GET /v1/workspaces/{slug}/stores", srv.handleListStores)
@@ -466,7 +463,7 @@ type server struct {
 	txBegin func(context.Context) (pgx.Tx, error)
 	// partnerCollective is the /git/ routes' PAT-owner lookup, a seam like
 	// txBegin so their tests can run the real handlers without a database.
-	partnerCollective func(ctx context.Context, partnerID string) (string, error)
+	partnerCollective func(ctx context.Context, partnerID string) (id, slug string, err error)
 }
 
 // requireCollective resolves the caller's collective from the verified JWT the

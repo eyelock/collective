@@ -38,7 +38,9 @@ const reviewSummarySelect = `
 	       t.agent_id::text, a.name,
 	       t.topic, t.status, t.opened_at, t.last_activity_at, t.resolved_at,
 	       (SELECT COUNT(*) FROM review_turns WHERE thread_id = t.id),
-	       COALESCE(t.source_kind, ''), COALESCE(t.source_id, '')
+	       COALESCE(t.source_kind, ''), COALESCE(t.source_id, ''),
+	       COALESCE((SELECT author_partner::text FROM review_turns WHERE thread_id = t.id
+	                 ORDER BY posted_at DESC LIMIT 1), '')
 	FROM review_threads t
 	JOIN partners pa ON pa.id = t.asker_partner
 	JOIN partners pt ON pt.id = t.target_partner
@@ -51,7 +53,7 @@ func scanReviewSummary(sc rowScanner) (ReviewThreadSummary, error) {
 	var resolvedAt *time.Time
 	if err := sc.Scan(&v.ID, &v.AskerPartner, &v.AskerUsername, &v.TargetPartner, &v.TargetUsername,
 		&v.AgentID, &v.AgentName, &v.Topic, &v.Status, &openedAt, &lastActivity, &resolvedAt, &v.TurnCount,
-		&v.SourceKind, &v.SourceID); err != nil {
+		&v.SourceKind, &v.SourceID, &v.LastTurnAuthor); err != nil {
 		return ReviewThreadSummary{}, err
 	}
 	v.OpenedAt = openedAt.UTC().Format(time.RFC3339)

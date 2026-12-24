@@ -208,7 +208,7 @@
         <li><strong>Profile:</strong> {{if index $held "has_profile"}}stored{{else}}not set{{end}}</li>
         <li><strong>Usage aggregates:</strong> {{if index $held "has_usage_aggregates"}}stored{{else}}none{{end}}</li>
       </ul>
-      <small>All data is held within the collective and is not shared with third parties.</small>
+      <small>Integrations and model calls send content to outside services: the model vendor that answers a call, and any connected integration, such as Slack, GitHub or Jira.</small>
       {{end}}
 
       {{$bases := index .Consent "processing_bases"}}

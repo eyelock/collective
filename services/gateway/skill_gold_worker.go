@@ -50,6 +50,11 @@ func (w *GoldSweepWorker) Work(ctx context.Context, job *river.Job[GoldSweepArgs
 // (ADR-0146 §6 — a rolling 30 days, not a calendar month).
 const goldSpendCapWindow = 30 * 24 * time.Hour
 
+// goldUnansweredRetry is how long a target waits after a run that got no full
+// set of answers. It is shorter than any cadence, and long enough that a lasting
+// failure does not run, and spend, on every sweep.
+const goldUnansweredRetry = 24 * time.Hour
+
 // enqueueGoldRun inserts the queued skill_evals row and enqueues the River
 // job for one target run — shared by the hourly sweep and the manual
 // "Run now" endpoint (skill_gold.go::handleGoldRunTargetNow). hash is the
@@ -130,8 +135,17 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 // regression alert if warranted (ADR-0146 §5/§8). Errors are logged, not
 // propagated: the eval run itself already succeeded and its own River job
 // should not retry over a bookkeeping failure.
+//
+// An 'error' run is one with an unanswered model call: it sends no alert and does
+// not stamp the content hash, so the target is checked again.
 func (s *server) finishGoldRun(ctx context.Context, args SilverEvalArgs, currentPassRate float64, currentStatus string) {
-	prevRate, prevStatus, hadPrev, err := s.gold.PreviousGoldPassRate(ctx, args.SkillID, args.TargetVendor, args.TargetModel)
+	if currentStatus == evals.StatusError {
+		if err := s.gold.RetryTargetLater(ctx, args.GoldTargetID, goldUnansweredRetry); err != nil {
+			s.logger.Error("gold: retry scheduling failed", "target", args.GoldTargetID, "err", err)
+		}
+		return
+	}
+	prevRate, prevStatus, hadPrev, err := s.gold.PreviousGoldPassRate(ctx, args.SkillID, args.TargetVendor, args.TargetModel, args.RunID)
 	if err != nil {
 		s.logger.Error("gold: previous pass-rate lookup failed", "skill", args.SkillID, "err", err)
 	}

@@ -359,3 +359,80 @@ describe("POST /v1/concierge/proposals/invite-or-assign-role/confirm", () => {
     expect(res.json()).toEqual({ status: "denied", reason: "forbidden" });
   });
 });
+
+describe("usernames in upstream paths", () => {
+  function appFor(username: string) {
+    const app = Fastify();
+    app.addHook("preHandler", async (req) => {
+      (req as any).rawToken = TOKEN;
+      (req as any).username = username;
+    });
+    registerInviteOrAssignRoleRoutes(app, REGISTRY);
+    return app;
+  }
+
+  it.each([
+    [
+      "POST",
+      "/v1/concierge/proposals/invite-or-assign-role",
+      { action: "invite", card_name: "Jane Doe" },
+      502,
+    ],
+    [
+      "POST",
+      "/v1/concierge/proposals/invite-or-assign-role",
+      {
+        action: "assign_role",
+        username: "kai",
+        role_slug: "workspace.co_admin",
+      },
+      502,
+    ],
+    [
+      "POST",
+      "/v1/concierge/proposals/invite-or-assign-role/confirm",
+      { action: "invite", card_name: "Jane Doe" },
+      400,
+    ],
+    [
+      "POST",
+      "/v1/concierge/proposals/invite-or-assign-role/confirm",
+      {
+        action: "assign_role",
+        username: "kai",
+        role_slug: "workspace.co_admin",
+      },
+      400,
+    ],
+  ])(
+    "%s %s sends nothing upstream for a dot segment",
+    async (method, url, patch, status) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      for (const username of ["", ".", ".."]) {
+        const res = await appFor(username).inject({
+          method: method as "GET" | "POST",
+          url: url as string,
+          ...(patch ? { payload: { patch } } : {}),
+        });
+        expect(res.statusCode).toBe(status);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a username containing dots", async () => {
+    const fetchMock = vi.fn(async (_url: string) => ({
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await appFor("sam.lee").inject({
+      method: "POST",
+      url: "/v1/concierge/proposals/invite-or-assign-role",
+      payload: { patch: { action: "invite", card_name: "Jane Doe" } },
+    });
+    expect(fetchMock.mock.calls[0][0]).toContain("/sam.lee");
+  });
+});

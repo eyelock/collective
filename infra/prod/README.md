@@ -28,7 +28,8 @@ the Terraform that *creates* the box lives in `../terraform/`.
 | File | Purpose |
 |---|---|
 | `deploy.sh` | Versioned deploy: pull images, render config, compose up, verify (ADR-0076). |
-| `autoupdate.sh` | Box self-updater — polls SSM `DESIRED_VERSION`, deploys on change. |
+| `autoupdate.sh` | Box self-updater — polls SSM `DESIRED_VERSION`, verifies the release, deploys on change. |
+| `release-lib.sh` | Version format, signed release manifest and image digests (ADR-0188). |
 
 ### 4. Data volumes & migration
 | File | Purpose |

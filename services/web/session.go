@@ -136,6 +136,12 @@ type conciergeConfirmation struct {
 	Decided string
 }
 
+// conciergeExactText is one value an action card shows as it will be sent.
+type conciergeExactText struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // conciergeDiffCardField is one changed field in a conciergeDiffCard.
 // InlineHTML/FromHTML/ToHTML are precomputed, word-level-diff-highlighted
 // HTML (diffview.go's buildDiffCardField) — the template never diffs or
@@ -158,12 +164,16 @@ type conciergeDiffCard struct {
 	// ID is the shared diff_view partial's DOM-uniqueness key (= ConfirmToken)
 	// — named generically so that partial isn't coupled to "confirm" semantics
 	// and can be reused by a future feature that just shows a diff.
-	ID           string
-	Tool         string
-	Title        string
-	Fields       []conciergeDiffCardField
+	ID     string
+	Tool   string
+	Title  string
+	Fields []conciergeDiffCardField
+	// Recipient and Exact are set on an action card: who receives it, and
+	// each value as plain text, exactly as it will be sent.
+	Recipient    string
+	Exact        []conciergeExactText
 	ConfirmToken string
-	// Decided is set once the requester has acted (confirmed or discarded),
+	// Decided is set once the requester has acted (confirmed, discarded, refused or failed),
 	// so a re-render of history doesn't show live Confirm/Discard buttons for
 	// a card that's already been resolved. Empty until then.
 	Decided string
@@ -338,13 +348,13 @@ func (s *server) resolveSessionCookie(w http.ResponseWriter, r *http.Request) (s
 	}
 	sess = s.getSession(c.Value)
 	if sess == nil {
-		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+		s.clearCookie(w, r, sessionCookieName)
 		redirectToLogin(w, r)
 		return nil, "", false
 	}
 	if cfg := collectiveCfgFrom(r.Context()); cfg != nil && sess.CollectiveID != cfg.Slug {
 		s.dropSession(c.Value)
-		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+		s.clearCookie(w, r, sessionCookieName)
 		redirectToLogin(w, r)
 		return nil, "", false
 	}
@@ -465,7 +475,7 @@ func (s *server) on401FromUpstream(w http.ResponseWriter, r *http.Request) {
 	if id := sessionIDFrom(r.Context()); id != "" {
 		s.dropSession(id)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, MaxAge: -1, Path: "/"})
+	s.clearCookie(w, r, sessionCookieName)
 	redirectToLogin(w, r)
 }
 

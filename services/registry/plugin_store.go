@@ -22,11 +22,16 @@ type pluginRow struct {
 }
 
 type agentRow struct {
+	// HiddenAt is set only by GetAgentBundleAgents, for a hidden agent.
+	HiddenAt     string          `json:"hidden_at,omitempty"`
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
 	Slug         string          `json:"slug"`
-	SystemPrompt string          `json:"system_prompt"`
-	Frontmatter  json.RawMessage `json:"frontmatter"`
+	SystemPrompt string          `json:"system_prompt,omitempty"`
+	Frontmatter  json.RawMessage `json:"frontmatter,omitempty"`
+	// Description is what the owner typed about the agent. Empty on rows from
+	// queries that don't select it.
+	Description string `json:"description,omitempty"`
 }
 
 type skillRow struct {
@@ -105,10 +110,12 @@ type pluginAgentSkillRow struct {
 }
 
 type pluginStore interface {
-	// ResolvePluginForWorkspace returns the plugin for a workspace (by workspace slug + partner username).
-	ResolvePluginForWorkspace(ctx context.Context, collectiveID, username, workspaceSlug string) (pluginRow, error)
+	// GetWorkspacePlugin returns the plugin with this id in this workspace, and
+	// pgx.ErrNoRows when the workspace has none.
+	GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error)
 
-	// ListPluginAgents returns all agents linked to the plugin, primary agent first.
+	// ListPluginAgents returns the agents in the plugin's bundle, primary agent
+	// first: those linked to the plugin and neither withdrawn nor hidden.
 	ListPluginAgents(ctx context.Context, pluginID string) ([]agentRow, error)
 
 	// ListEnabledSkillsForAgent returns all enabled skills for an agent, in order.
@@ -143,7 +150,7 @@ type pluginStore interface {
 	// the extra plugin_skills that ship in the bundle alongside agent skills.
 	ListSkillsForPluginWithBody(ctx context.Context, pluginID string) ([]skillRow, error)
 
-	// ListAgentSkillsForPlugin returns every enabled skill of the plugin's agents
+	// ListAgentSkillsForPlugin returns every enabled skill of the bundle's agents
 	// (primary first), one row per agent/skill. Read-only context for the UI.
 	ListAgentSkillsForPlugin(ctx context.Context, pluginID string) ([]pluginAgentSkillRow, error)
 
@@ -161,8 +168,10 @@ type pluginStore interface {
 	// ListWorkspaceSkills returns all skills in a workspace with their plugin membership.
 	ListWorkspaceSkills(ctx context.Context, collectiveID, workspaceSlug string) ([]workspaceSkillRow, error)
 
-	// AttachSkillToAgent inserts an agent_skills row (enabled=true). Idempotent via ON CONFLICT DO NOTHING.
-	AttachSkillToAgent(ctx context.Context, agentID, skillID string) error
+	// AttachSkillToAgent inserts an agent_skills row (enabled=true), or
+	// re-enables it. Reports false, writing nothing, unless the skill is usable
+	// and belongs to the agent's workspace and collective.
+	AttachSkillToAgent(ctx context.Context, agentID, skillID string) (bool, error)
 
 	// DetachSkillFromAgent removes the agent_skills row. Returns rows affected.
 	DetachSkillFromAgent(ctx context.Context, agentID, skillID string) (int64, error)
@@ -269,7 +278,9 @@ type pluginStore interface {
 	// and plugins.primary_agent_id on creation.
 	EnsureAgentPlugin(ctx context.Context, collectiveID, workspaceID, agentID string) (string, error)
 
-	// GetAgentBundleAgents returns all OTHER agents in the same plugin as agentID.
+	// GetAgentBundleAgents returns all OTHER agents in the same plugin as agentID,
+	// without withdrawn ones. A hidden one is listed, with HiddenAt set, so that
+	// it can still be removed; the bundle does not hold it (see ListPluginAgents).
 	// Returns empty slice if the agent has no plugin.
 	GetAgentBundleAgents(ctx context.Context, agentID string) ([]agentRow, error)
 
@@ -279,31 +290,21 @@ type pluginStore interface {
 
 	// SetAgentPlugin sets the plugin_id on an agent (joining it to a bundle).
 	// Pass empty string to remove from bundle.
-	SetAgentPlugin(ctx context.Context, agentID, pluginID string) error
+	SetAgentPlugin(ctx context.Context, agentID, pluginID string) (bool, error)
+
+	// DetachAgentFromBundle takes otherID out of the plugin it shares with
+	// agentID. Reports false when the two do not share one.
+	DetachAgentFromBundle(ctx context.Context, agentID, otherID string) (bool, error)
 }
 
 type pgxPluginStore struct{ pool *pgxpool.Pool }
 
-func (s pgxPluginStore) ResolvePluginForWorkspace(ctx context.Context, collectiveID, username, workspaceSlug string) (pluginRow, error) {
+func (s pgxPluginStore) GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error) {
 	var p pluginRow
 	err := s.pool.QueryRow(ctx, `
-		SELECT pl.id::text, pl.name, pl.description, pl.version,
-		       pl.primary_agent_id::text
-		FROM plugins pl
-		JOIN workspaces w ON w.id = pl.workspace_id
-		JOIN partners   p ON p.id = (
-			SELECT ra.partner_id FROM role_assignments ra
-			JOIN roles r ON r.id = ra.role_id
-			WHERE ra.scope_type = 'workspace' AND ra.scope_id = w.id
-			  AND r.slug = 'workspace.owner'
-			LIMIT 1
-		)
-		WHERE w.collective_id = $1
-		  AND p.username      = $2
-		  AND w.slug          = $3
-		ORDER BY pl.created_at DESC
-		LIMIT 1`,
-		collectiveID, username, workspaceSlug,
+		SELECT id::text, name, description, version, primary_agent_id::text
+		FROM plugins WHERE id = $1 AND workspace_id = $2`,
+		pluginID, workspaceID,
 	).Scan(&p.ID, &p.Name, &p.Description, &p.Version, &p.PrimaryAgentID)
 	return p, err
 }
@@ -314,10 +315,12 @@ func (s pgxPluginStore) ListPluginAgents(ctx context.Context, pluginID string) (
 		SELECT a.id::text, a.name,
 		       lower(regexp_replace(a.name, '[^a-zA-Z0-9]+', '-', 'g')) AS slug,
 		       coalesce(a.system_prompt, '') AS system_prompt,
-		       coalesce(a.frontmatter, '{}') AS frontmatter
+		       coalesce(a.frontmatter, '{}') AS frontmatter,
+		       coalesce(a.description, '') AS description
 		FROM agents a
 		JOIN plugins pl ON pl.id = a.plugin_id
-		WHERE a.plugin_id = $1
+		WHERE a.plugin_id = $1 AND a.workspace_id = pl.workspace_id
+		  AND a.withdrawn_at IS NULL AND a.hidden_at IS NULL
 		ORDER BY CASE WHEN a.id = pl.primary_agent_id THEN 0 ELSE 1 END, a.created_at`,
 		pluginID,
 	)
@@ -328,7 +331,7 @@ func (s pgxPluginStore) ListPluginAgents(ctx context.Context, pluginID string) (
 	var out []agentRow
 	for rows.Next() {
 		var a agentRow
-		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter, &a.Description); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -342,6 +345,7 @@ func (s pgxPluginStore) ListEnabledSkillsForAgent(ctx context.Context, agentID s
 		       coalesce(sk.frontmatter, '{}') AS frontmatter, sk.evals_json
 		FROM skills sk
 		JOIN agent_skills ags ON ags.skill_id = sk.id
+		JOIN agents a ON a.id = ags.agent_id AND a.workspace_id = sk.workspace_id
 		WHERE ags.agent_id = $1 AND ags.enabled = true
 		  AND sk.import_status IN ('native', 'active')
 		ORDER BY sk.name`,
@@ -438,6 +442,7 @@ func (s pgxPluginStore) ListSkillsForPlugin(ctx context.Context, pluginID string
 		SELECT sk.id::text, sk.name, coalesce(sk.frontmatter, '{}')
 		FROM skills sk
 		JOIN plugin_skills psk ON psk.skill_id = sk.id
+		JOIN plugins pl ON pl.id = psk.plugin_id AND pl.workspace_id = sk.workspace_id
 		WHERE psk.plugin_id = $1
 		  AND sk.import_status IN ('native', 'active')
 		ORDER BY sk.name`,
@@ -467,6 +472,7 @@ func (s pgxPluginStore) ListSkillsForPluginWithBody(ctx context.Context, pluginI
 		       coalesce(sk.frontmatter, '{}') AS frontmatter, sk.evals_json
 		FROM skills sk
 		JOIN plugin_skills psk ON psk.skill_id = sk.id
+		JOIN plugins pl ON pl.id = psk.plugin_id AND pl.workspace_id = sk.workspace_id
 		WHERE psk.plugin_id = $1
 		  AND sk.import_status IN ('native', 'active')
 		ORDER BY sk.name`,
@@ -488,7 +494,7 @@ func (s pgxPluginStore) ListSkillsForPluginWithBody(ctx context.Context, pluginI
 }
 
 // ListAgentSkillsForPlugin returns the enabled skills of every agent in the
-// plugin, primary agent first then by name. One row per (agent, skill) so the
+// plugin's bundle (see ListPluginAgents), primary agent first then by name. One row per (agent, skill) so the
 // UI can attribute each skill to its agent.
 func (s pgxPluginStore) ListAgentSkillsForPlugin(ctx context.Context, pluginID string) ([]pluginAgentSkillRow, error) {
 	rows, err := s.pool.Query(ctx, `
@@ -497,8 +503,9 @@ func (s pgxPluginStore) ListAgentSkillsForPlugin(ctx context.Context, pluginID s
 		FROM agents a
 		JOIN plugins pl ON pl.id = a.plugin_id
 		JOIN agent_skills ags ON ags.agent_id = a.id AND ags.enabled = true
-		JOIN skills sk ON sk.id = ags.skill_id
-		WHERE a.plugin_id = $1
+		JOIN skills sk ON sk.id = ags.skill_id AND sk.workspace_id = a.workspace_id
+		WHERE a.plugin_id = $1 AND a.workspace_id = pl.workspace_id
+		  AND a.withdrawn_at IS NULL AND a.hidden_at IS NULL
 		  AND sk.import_status IN ('native', 'active')
 		ORDER BY CASE WHEN a.id = pl.primary_agent_id THEN 0 ELSE 1 END,
 		         a.name, sk.name`,
@@ -519,14 +526,17 @@ func (s pgxPluginStore) ListAgentSkillsForPlugin(ctx context.Context, pluginID s
 	return out, rows.Err()
 }
 
-func (s pgxPluginStore) AttachSkillToAgent(ctx context.Context, agentID, skillID string) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO agent_skills (agent_id, skill_id, enabled)
-		VALUES ($1, $2, true)
+func (s pgxPluginStore) AttachSkillToAgent(ctx context.Context, agentID, skillID string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled)
+		SELECT a.collective_id, a.id, sk.id, true
+		FROM agents a
+		JOIN skills sk ON sk.collective_id = a.collective_id AND sk.workspace_id = a.workspace_id
+		WHERE a.id = $1 AND sk.id = $2 AND sk.import_status IN ('native', 'active')
 		ON CONFLICT (agent_id, skill_id) DO UPDATE SET enabled = true`,
 		agentID, skillID,
 	)
-	return err
+	return tag.RowsAffected() > 0, err
 }
 
 func (s pgxPluginStore) DetachSkillFromAgent(ctx context.Context, agentID, skillID string) (int64, error) {
@@ -558,8 +568,10 @@ func (s pgxPluginStore) UpdatePlugin(ctx context.Context, pluginID, name, descri
 }
 
 func (s pgxPluginStore) SetPrimaryAgent(ctx context.Context, pluginID, agentID string) error {
-	_, err := s.pool.Exec(ctx,
-		`UPDATE plugins SET primary_agent_id=$2 WHERE id=$1`,
+	_, err := s.pool.Exec(ctx, `
+		UPDATE plugins pl SET primary_agent_id = a.id
+		FROM agents a
+		WHERE pl.id = $1 AND a.id = $2 AND a.workspace_id = pl.workspace_id`,
 		pluginID, agentID,
 	)
 	return err
@@ -1119,8 +1131,12 @@ func (s pgxPluginStore) ListAgentSkills(ctx context.Context, agentID, workspaceI
 func (s pgxPluginStore) EnsureAgentPlugin(ctx context.Context, collectiveID, workspaceID, agentID string) (string, error) {
 	var pluginID *string
 	var agentName, agentDesc string
-	err := s.pool.QueryRow(ctx,
-		`SELECT plugin_id::text, name, COALESCE(description, '') FROM agents WHERE id = $1`, agentID,
+	// Only a plugin in the agent's own workspace counts as the agent's.
+	err := s.pool.QueryRow(ctx, `
+		SELECT pl.id::text, a.name, COALESCE(a.description, '')
+		FROM agents a
+		LEFT JOIN plugins pl ON pl.id = a.plugin_id AND pl.workspace_id = a.workspace_id
+		WHERE a.id = $1`, agentID,
 	).Scan(&pluginID, &agentName, &agentDesc)
 	if err != nil {
 		return "", err
@@ -1128,35 +1144,49 @@ func (s pgxPluginStore) EnsureAgentPlugin(ctx context.Context, collectiveID, wor
 	if pluginID != nil && *pluginID != "" {
 		return *pluginID, nil
 	}
-	// Seed the auto-created bundle from the agent: name, description, and the
-	// agent itself as primary. The agent's enabled skills are not copied here —
-	// they ship via agent_skills at assembly time and surface read-only on the
-	// plugin page (plugin_skills is the separate, manually-curated extra layer).
-	var newID string
+	// An agent that left a bundle goes back to the plugin it leads, if any.
+	var id string
 	err = s.pool.QueryRow(ctx, `
-		INSERT INTO plugins (collective_id, workspace_id, name, description, version, primary_agent_id)
-		VALUES ($1, $2, $3, $4, '0.1.0', $5)
-		RETURNING id::text`,
-		collectiveID, workspaceID, agentName, agentDesc, agentID,
-	).Scan(&newID)
+		SELECT id::text FROM plugins
+		WHERE workspace_id = $1 AND primary_agent_id = $2
+		ORDER BY created_at LIMIT 1`, workspaceID, agentID,
+	).Scan(&id)
+	// Otherwise seed a bundle from the agent: name, description, and the agent
+	// itself as primary. The agent's enabled skills are not copied here — they
+	// ship via agent_skills at assembly time and surface read-only on the
+	// plugin page (plugin_skills is the separate, manually-curated extra layer).
+	// Plugin names are unique in a workspace, so a taken name gets a suffix.
+	for _, name := range []string{agentName, agentName + "-" + agentID} {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		err = s.pool.QueryRow(ctx, `
+			INSERT INTO plugins (collective_id, workspace_id, name, description, version, primary_agent_id)
+			VALUES ($1, $2, $3, $4, '0.1.0', $5)
+			ON CONFLICT (workspace_id, name) DO NOTHING
+			RETURNING id::text`,
+			collectiveID, workspaceID, name, agentDesc, agentID,
+		).Scan(&id)
+	}
 	if err != nil {
 		return "", err
 	}
 	_, err = s.pool.Exec(ctx,
-		`UPDATE agents SET plugin_id = $2 WHERE id = $1`, agentID, newID,
+		`UPDATE agents SET plugin_id = $2 WHERE id = $1`, agentID, id,
 	)
-	return newID, err
+	return id, err
 }
 
 func (s pgxPluginStore) GetAgentBundleAgents(ctx context.Context, agentID string) ([]agentRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id::text, a.name,
 		       lower(regexp_replace(a.name, '[^a-zA-Z0-9]+', '-', 'g')) AS slug,
-		       coalesce(a.system_prompt, '') AS system_prompt,
-		       coalesce(a.frontmatter, '{}') AS frontmatter
+		       COALESCE(to_char(a.hidden_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS hidden_at
 		FROM agents a
 		JOIN agents self ON self.plugin_id = a.plugin_id AND self.id = $1
 		WHERE a.id != $1 AND a.plugin_id IS NOT NULL
+		  AND a.workspace_id = self.workspace_id
+		  AND a.withdrawn_at IS NULL
 		ORDER BY a.created_at`,
 		agentID,
 	)
@@ -1167,7 +1197,7 @@ func (s pgxPluginStore) GetAgentBundleAgents(ctx context.Context, agentID string
 	var out []agentRow
 	for rows.Next() {
 		var a agentRow
-		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.SystemPrompt, &a.Frontmatter); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Slug, &a.HiddenAt); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -1200,18 +1230,36 @@ func (s pgxPluginStore) GetWorkspaceAgentsForSkill(ctx context.Context, skillID,
 	return out, rows.Err()
 }
 
-func (s pgxPluginStore) SetAgentPlugin(ctx context.Context, agentID, pluginID string) error {
-	var err error
-	if pluginID == "" {
-		_, err = s.pool.Exec(ctx,
-			`UPDATE agents SET plugin_id = NULL WHERE id = $1`, agentID,
+func (s pgxPluginStore) SetAgentPlugin(ctx context.Context, agentID, pluginID string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE agents a SET plugin_id = pl.id
+		FROM plugins pl
+		WHERE a.id = $1 AND pl.id = $2
+		  AND pl.collective_id = a.collective_id AND pl.workspace_id = a.workspace_id`,
+		agentID, pluginID,
+	)
+	return tag.RowsAffected() > 0, err
+}
+
+func (s pgxPluginStore) DetachAgentFromBundle(ctx context.Context, agentID, otherID string) (bool, error) {
+	// An agent that led the shared plugin hands the lead to the one that stays,
+	// so it does not rejoin the plugin the next time its own is ensured.
+	tag, err := s.pool.Exec(ctx, `
+		WITH detached AS (
+			UPDATE agents o SET plugin_id = NULL
+			FROM agents self
+			WHERE self.id = $1 AND o.id = $2 AND o.id <> self.id
+			  AND o.plugin_id = self.plugin_id
+			RETURNING self.id AS stays, self.plugin_id, o.id AS gone
+		), relead AS (
+			UPDATE plugins pl SET primary_agent_id = d.stays
+			FROM detached d
+			WHERE pl.id = d.plugin_id AND pl.primary_agent_id = d.gone
 		)
-	} else {
-		_, err = s.pool.Exec(ctx,
-			`UPDATE agents SET plugin_id = $2 WHERE id = $1`, agentID, pluginID,
-		)
-	}
-	return err
+		SELECT 1 FROM detached`,
+		agentID, otherID,
+	)
+	return tag.RowsAffected() > 0, err
 }
 
 func (s pgxPluginStore) ToggleAgentSkill(ctx context.Context, agentID, skillID string, enabled bool) (int64, error) {
@@ -1224,8 +1272,8 @@ func (s pgxPluginStore) ToggleAgentSkill(ctx context.Context, agentID, skillID s
 
 func (s pgxPluginStore) AddSkillToPlugin(ctx context.Context, pluginID, skillID string) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO plugin_skills (plugin_id, skill_id)
-		VALUES ($1, $2)
+		INSERT INTO plugin_skills (collective_id, plugin_id, skill_id)
+		SELECT collective_id, id, $2::uuid FROM plugins WHERE id = $1
 		ON CONFLICT DO NOTHING`,
 		pluginID, skillID,
 	)

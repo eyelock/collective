@@ -17,6 +17,10 @@ Withdrawing an agent atomically:
 5. Notifies every partner who previously interacted with the agent via an `agent_withdrawn`
    notification.
 
+The agent also leaves its plugin's bundle. A new `git clone` and a new ZIP from the plugin's install
+address contain neither the agent nor the skills only it used. A skill stays if another agent in the
+bundle uses it, or if it is attached to the plugin itself. Copies already installed do not change.
+
 Withdrawal is **terminal** — there is no reactivation endpoint. The owner creates a new agent if
 they wish to resume service.
 
@@ -124,6 +128,10 @@ A withdrawal by a non-owner returns **403 Forbidden** — the registry enforces 
 permission on the agent's workspace, which only the workspace owner holds by default.
 
 ## Web UI
+
+Withdraw this agent panel with its warning and Withdraw agent button.
+
+![Withdraw this agent panel with its warning and Withdraw agent button](images/agent-withdrawal-withdraw.png)
 
 Kai's agent detail page at `/workspaces/kai/agents/<agent-id>` shows a **Withdraw agent** section
 in a danger zone at the bottom of the page. Clicking it opens a confirmation dialog before

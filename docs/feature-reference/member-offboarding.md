@@ -52,6 +52,10 @@ erasure requests where FR76 covers the audit obligation.
 
 ## Walkthrough
 
+Collective admin, Members tab with tier, admin and status controls.
+
+![Collective admin, Members tab with tier, admin and status controls](images/member-offboarding-admin.png)
+
 ```bash
 # Deactivate a member (their login is disabled immediately)
 collective member deactivate sam

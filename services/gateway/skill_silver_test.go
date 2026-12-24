@@ -13,23 +13,24 @@ import (
 // ---- fakes ------------------------------------------------------------------
 
 type fakeSilverStore struct {
-	evals     json.RawMessage
-	evalsOK   bool
-	getErr    error
-	saveOK    bool
-	saveErr   error
-	savedRaw  json.RawMessage
-	insertID  string
-	insertErr error
-	insertRow silverRunRow
-	statuses  []string
-	completed []completion
-	cases     []evalCaseRow
-	runs      []runListItem
-	run       runDetail
-	runOK     bool
-	runCases  []caseDetail
-	hash      string
+	runSkillID string // skill the stored run belongs to; empty matches any
+	evals      json.RawMessage
+	evalsOK    bool
+	getErr     error
+	saveOK     bool
+	saveErr    error
+	savedRaw   json.RawMessage
+	insertID   string
+	insertErr  error
+	insertRow  silverRunRow
+	statuses   []string
+	completed  []completion
+	cases      []evalCaseRow
+	runs       []runListItem
+	run        runDetail
+	runOK      bool
+	runCases   []caseDetail
+	hash       string
 
 	collT     float64
 	collMin   int
@@ -77,7 +78,10 @@ func (f *fakeSilverStore) InsertEvalCase(_ context.Context, _ string, c evalCase
 func (f *fakeSilverStore) ListRuns(_ context.Context, _, _ string) ([]runListItem, error) {
 	return f.runs, nil
 }
-func (f *fakeSilverStore) GetRun(_ context.Context, _, _ string) (runDetail, bool, error) {
+func (f *fakeSilverStore) GetRun(_ context.Context, skillID, _, _ string) (runDetail, bool, error) {
+	if f.runSkillID != "" && skillID != f.runSkillID {
+		return runDetail{}, false, nil
+	}
 	return f.run, f.runOK, nil
 }
 func (f *fakeSilverStore) GetRunCases(_ context.Context, _ string) ([]caseDetail, error) {
@@ -104,7 +108,7 @@ func (f *fakeEvalJobs) enqueueSilver(_ context.Context, a SilverEvalArgs) error 
 }
 
 func silverServer(silver silverStore, jobs evalJobEnqueuer) *server {
-	return &server{
+	return allowSkill(&server{
 		logger:      quietLogger(),
 		collectives: happyResolver(),
 		silver:      silver,
@@ -113,7 +117,7 @@ func silverServer(silver silverStore, jobs evalJobEnqueuer) *server {
 		llm:         nopLLM,
 		nativeCap:   fakeCap{allowed: true},
 		outbox:      &fakeOutboxStore{},
-	}
+	})
 }
 
 func silverReq(method, path, body, skillID string) *http.Request {
@@ -344,6 +348,7 @@ func TestRunSilver_GoldKindCallsFinishGoldRun(t *testing.T) {
 		evalsOK: true,
 	}
 	s := silverServer(st, &fakeEvalJobs{})
+	s.llm = evalModel(t, func(evalModelCall) bool { return false })
 	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign",
 		Frontmatter: json.RawMessage(`{"description":"greeter"}`),
@@ -354,7 +359,7 @@ func TestRunSilver_GoldKindCallsFinishGoldRun(t *testing.T) {
 	err := s.runSilver(context.Background(), SilverEvalArgs{
 		RunID: "run-gold-1", SkillID: vUUID, CollectiveID: "c-uuid",
 		CollectiveSlug: "c0", CallerID: vCaller, AppliedThreshold: 0.6,
-		RunKind: "gold", TargetVendor: "anthropic", TargetModel: "claude-sonnet-4-6",
+		RunKind: "gold", TargetVendor: failTestVendor, TargetModel: failTestModel,
 		GoldTargetID: "t1", GoldContentHash: "h1",
 	})
 	if err != nil {

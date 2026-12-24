@@ -17,15 +17,20 @@ set -euo pipefail
 
 # Keep this name in sync with the `collective-shared` external network name
 # referenced in compose.infra.yml and compose.channel.yml.
-NETWORK="${COLLECTIVE_SHARED_NETWORK:-collective-shared}"
+# The two per-channel networks are used only where an installation gives each
+# channel its own (compose.infra.channel-networks.yml); creating them costs
+# nothing otherwise.
+NETWORKS=("${COLLECTIVE_SHARED_NETWORK:-collective-shared}" collective-prod-net collective-edge-net)
 
 log() { printf '  %s\n' "$*"; }
 
 command -v docker >/dev/null || { printf '\nensure-shared-network: docker not on PATH\n' >&2; exit 1; }
 
-if docker network inspect "$NETWORK" >/dev/null 2>&1; then
-  log "network $NETWORK present — left as-is"
-else
-  docker network create "$NETWORK" >/dev/null
-  log "created $NETWORK"
-fi
+for network in "${NETWORKS[@]}"; do
+  if docker network inspect "$network" >/dev/null 2>&1; then
+    log "network $network present — left as-is"
+  else
+    docker network create "$network" >/dev/null
+    log "created $network"
+  fi
+done

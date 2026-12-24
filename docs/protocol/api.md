@@ -71,6 +71,8 @@ The platform's main submission endpoint. Engagement level decides what happens d
 
 `engagement_level` defaults to `assistant` if omitted. `question`, `review`, and `consultancy` route to their engagement flows; `probe` returns a can-handle signal without invoking the agent; `assistant` (and `discussion`, the forum agent-reply level) execute the agent.
 
+A `bounded` grant allows `probe` only; any other level answers **403**. An agent that requires approval answers **202** `pending_approval` and runs once its owner approves, on its configured runtime. Concierge confirmations and forum mentions follow the same access, approval and runtime rules, and a confirmation checks access again when it is confirmed.
+
 **Response (assistant — 200):**
 ```json
 {
@@ -138,7 +140,7 @@ Everything awaiting the caller's attention — no longer just questions:
 }
 ```
 
-Open items by default; `?include=all` adds resolved ones.
+Open items asked of the caller by default; `?include=all` adds the open items the caller opened (questions, reviews and consultancy proposals).
 
 #### `GET /v1/questions/{id}`
 
@@ -169,7 +171,7 @@ Threads are **opened and turned via `POST /v1/interactions` with `engagement_lev
 
 | Route | Behaviour |
 |---|---|
-| `GET /v1/reviews[?status=open\|resolved\|expired]` | `[{ thread_id, asker_partner, asker_username, target_partner, target_username, agent_id, agent_name, topic, status, opened_at, last_activity_at, resolved_at?, turn_count, source_kind?, source_id? }]` — bare array (ADR-0139), caller's threads only, paginated via `?limit=`/`?offset=` + `Link: rel="next"` |
+| `GET /v1/reviews[?status=open\|resolved\|expired]` | `[{ thread_id, asker_partner, asker_username, target_partner, target_username, agent_id, agent_name, topic, status, opened_at, last_activity_at, resolved_at?, turn_count, source_kind?, source_id?, last_turn_author? }]` — bare array (ADR-0139), caller's threads only, paginated via `?limit=`/`?offset=` + `Link: rel="next"` |
 | `GET /v1/reviews/{id}` | Thread summary + `turns: [{ turn_id, author_partner, author_username, body, posted_at }]`. Non-participants **404** (silent) |
 | `POST /v1/reviews/{id}/resolve` | Either participant. 200 `{ status, thread_id }`; 404 silent; 409 already resolved |
 
@@ -193,7 +195,7 @@ Proposals and turns go via `POST /v1/interactions` with `engagement_level=consul
 | `GET /v1/forums` | `{ forums: [{ forum_id, scope_type, scope_id, slug, name, description, is_private, slack_channel_id?, discussion_count, created_by }] }` |
 | `GET /v1/forums/{id}` | Forum + its `discussions: […]` + display hints `can_manage` / `owns` (enforcement lives on the mutating endpoints) |
 | `POST /v1/forums/{id}/discussions` | Body `{ topic (≤200), text }` → 200 `{ status, discussion_id, message_id }` |
-| `GET /v1/discussions/{id}` | Discussion + `messages: [{ message_id, author_partner?, author_username?, author_agent?, author_agent_name?, body, chain_depth, posted_at }]` — agents are first-class authors; agent chain depth capped at 2 |
+| `GET /v1/discussions/{id}` | Discussion + `messages: [{ message_id, author_partner?, author_username?, author_agent?, author_agent_name?, body, chain_depth, posted_at, safeguards? }]` — agents are first-class authors, and each agent message carries `safeguards` (the same block as an assistant answer); agent chain depth capped at 2 |
 | `POST /v1/discussions/{id}/messages` | Body `{ text }` → 200 `{ status, discussion_id, message_id }`. `@agent-name` mentions (and subscribed agents) trigger metered agent replies. 409 discussion not open |
 | `GET /v1/me/discussions` | Discussions the caller participates in |
 | `POST /v1/discussions/{id}/mute` / `…/unmute` | 200 `{ status, muted: true\|false }` |
@@ -242,7 +244,7 @@ Bindings mirror a Collective resource to an external container. **The lender rul
 | Route | Behaviour |
 |---|---|
 | `GET /v1/forums/{id}/bindings` | `{ bindings: [{ id, scope_type, scope_id, adapter_type, external_ref, is_primary, created_at, deep_link, partner_integration_id?, container_id?, container_provisioned }] }` — any member may read |
-| `POST /v1/forums/{id}/bindings` | Body `{ adapter_type, external_ref, is_primary?, partner_integration_id?, container_id?, container_provisioned? }`. Needs `channel:manage` at the forum or collective scope + lender rule. `is_primary` clears the flag on siblings |
+| `POST /v1/forums/{id}/bindings` | Body `{ adapter_type, external_ref, is_primary?, partner_integration_id, container_id?, container_provisioned? }`. The integration's kind matches `adapter_type` (400 otherwise); a forum binding's `external_ref`, or one naming a single thread or issue, is bound once per adapter and scope type in a collective (409). Needs `channel:manage` at the forum or collective scope + lender rule. `is_primary` clears the flag on siblings |
 | `GET /v1/discussions/{id}/bindings` | Discussion-level + inherited forum-level bindings |
 | `POST /v1/discussions/{id}/bindings` | As forum bindings (permission resolves via the parent forum) |
 | `DELETE /v1/bindings/discussion/{id}` | `channel:manage` over the binding's scope |
@@ -460,12 +462,14 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `GET/POST /v1/agents/{id}/skills` | `skill:read` / `skill:write` | List / attach (`{ skill_id }`) |
 | `PATCH /v1/agents/{id}/skills/{skill_id}` | `skill:write` | `{ enabled }` toggle |
 | `DELETE /v1/agents/{id}/skills/{skill_id}` | `skill:write` | Detach |
-| `GET /v1/agents/{id}/bundle/members` | `plugin:read` | Agents sharing the agent's plugin |
+| `GET /v1/agents/{id}/bundle/members` | `plugin:read` | Other agents sharing the agent's plugin, without withdrawn ones. A hidden one carries `hidden_at` and is not in the plugin's bundle |
 | `POST /v1/agents/{id}/bundle/members` | `plugin:write` | `{ agent_id }` — co-bundle another agent |
 | `DELETE /v1/agents/{id}/bundle/members/{other_id}` | `plugin:write` | Remove from bundle |
 | `POST /v1/agents/{id}/plugin/ensure` | `plugin:write` | Idempotent create-or-reuse → `{ plugin_id }` |
 | `POST /v1/workspaces/{slug}/skills` | `skill:write` | Standalone workspace skill |
 | `GET /v1/workspaces/{slug}/skills` | `skill:read` | Workspace skill library (rows may carry `plugin_id`/`plugin_name`) |
+
+The gateway's skill routes (evals, description improvement, Gold, routing candidates, security scans, and `POST /v1/skills/draft-from-transcript` in `append` mode) share one permission check. Reading needs `skill:read` on the skill's workspace. Changing anything, spending money or returning model output based on the skill needs `skill:write` on that workspace, or `collective:admin`; for a skill in the collective-owned workspace it needs `agent:manage_collective` instead. A refusal answers **404**. A run or scan is readable only through the skill it belongs to. Where a collective's routing sweeps are platform-approved, accepting a sweep needs platform model admin instead.
 
 ### Publishing + marketplace
 
@@ -484,9 +488,10 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `GET /v1/workspaces/{slug}/tokens` | `token:write` | `{ tokens: [{ id, name, scope, created_at, expires_at }] }` |
 | `DELETE /v1/workspaces/{slug}/tokens/{id}` | `token:write` | Revoke |
 | `GET /git/.well-known/signing-key` | none | Base64 Ed25519 bundle-signing public key; 404 if unconfigured |
-| `GET /git/{collective}/{slug}/info/refs?service=git-upload-pack` | HTTP Basic + PAT | Git smart-HTTP advertisement. The synthetic repo is assembled on the fly from live DB state (skills decrypted, frontmatter → YAML, signed CHECKSUMS). The `{collective}` URL segment is cosmetic — tenancy resolves from the PAT |
-| `POST /git/{collective}/{slug}/git-upload-pack` | HTTP Basic + PAT | The packfile. **422** if a skill fails spec conformance (actionable message) |
-| `GET /git/{collective}/{slug}?format=zip` | HTTP Basic + PAT | The same bundle as a ZIP download |
+| `GET /git/{collective}/{slug}/{plugin_id}/info/refs?service=git-upload-pack` | HTTP Basic + PAT | Git smart-HTTP advertisement. The synthetic repo is assembled on the fly from live DB state (skills decrypted, frontmatter → YAML, signed CHECKSUMS). One repository per plugin. `{collective}` must be the slug of the PAT's collective (tenancy still resolves from the PAT) and `{plugin_id}` a plugin of workspace `{slug}`: otherwise **404** |
+| `POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack` | HTTP Basic + PAT | The packfile. **422** if a skill fails spec conformance (actionable message) |
+| `GET /git/{collective}/{slug}/{plugin_id}?format=zip` | HTTP Basic + PAT | The same bundle as a ZIP download, named after the bundle's manifest |
+| `/git/{collective}/{slug}` and its `info/refs`, `git-upload-pack` | none | The former address, which named no plugin: **404** with one line saying to copy the address from the plugin's page |
 
 ### Stores (ADR-0079/0082/0085)
 
@@ -527,6 +532,8 @@ Backends: `native` (bytes inline, AES-256-GCM at rest), `github-repo` (read/refe
 
 Discovery + brokerage. JWT-validating proxy in front of the gateway and registry (the token is forwarded upstream on every call), plus the Claude-driven chat orchestration. Holds **no Postgres connection** (ADR-0034).
 
+Every route but `/health` needs a token; a refused request is answered **401** `{ status: "denied", reason }`. Refused requests are limited per address (by default 60 in 60 seconds, `CONCIERGE_REFUSED_LIMIT` and `CONCIERGE_REFUSED_WINDOW_SECONDS`): past the limit they are answered **429** with a `Retry-After` header and the same body shape. A request with a valid token is never limited, and an expired token is always answered 401.
+
 ### `GET /health`
 
 `{ "service": "concierge", "status": "ok" }`, or **503** `status: "registry_unreachable"`.
@@ -545,7 +552,7 @@ Discovery + brokerage. JWT-validating proxy in front of the gateway and registry
 
 ### `POST /v1/concierge/chat`
 
-The orchestrated Concierge (ADR-0061/0078): sends the conversation to Claude with the platform's MCP tools (via the collective-mcp HTTP server) and lets the model drive discover → probe → broker. Body `{ messages: [{ role, content }], image?, conversation_id? }` → `{ result: { reply } }`; **502** on orchestration failure. `conversation_id` is stamped into `interact` payloads for ADR-0078 conversation stitching.
+The orchestrated Concierge (ADR-0061/0078): sends the conversation to Claude with the platform's MCP tools (via the collective-mcp HTTP server) and lets the model drive discover → probe → broker. Body `{ messages: [{ role, content }], image?, conversation_id? }` → `{ result: { reply } }`; **502** on orchestration failure. `conversation_id` is stamped into `interact` payloads for ADR-0078 conversation stitching; `POST /v1/interactions` and the Concierge confirmation routes answer **400** when `payload.conversation_id` is set and is not a UUID.
 
 ### Proxies (same shapes as the gateway)
 

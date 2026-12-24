@@ -2,6 +2,7 @@
 // Registered on the fastify instance by index.ts via registerInboxRoutes().
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
 import type { FastifyInstance } from "fastify/types/instance";
+import { invalidValue, uuidSegment } from "./upstream_path.js";
 
 interface AnswerBody {
   answer: string;
@@ -45,10 +46,11 @@ export function registerInboxRoutes(
   fastify.get<{ Params: { id: string } }>(
     "/v1/interactions/:id",
     async (req, reply) => {
-      const upstream = await fetch(
-        `${gatewayUrl}/v1/interactions/${encodeURIComponent(req.params.id)}`,
-        { headers: { Authorization: `Bearer ${req.rawToken}` } },
-      );
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "interaction_id");
+      const upstream = await fetch(`${gatewayUrl}/v1/interactions/${id}`, {
+        headers: { Authorization: `Bearer ${req.rawToken}` },
+      });
       reply.code(upstream.status);
       return await upstream.json();
     },
@@ -66,10 +68,11 @@ export function registerInboxRoutes(
   fastify.get<{ Params: { id: string } }>(
     "/v1/questions/:id",
     async (req, reply) => {
-      const upstream = await fetch(
-        `${gatewayUrl}/v1/questions/${encodeURIComponent(req.params.id)}`,
-        { headers: { Authorization: `Bearer ${req.rawToken}` } },
-      );
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "question_id");
+      const upstream = await fetch(`${gatewayUrl}/v1/questions/${id}`, {
+        headers: { Authorization: `Bearer ${req.rawToken}` },
+      });
       reply.code(upstream.status);
       return await upstream.json();
     },
@@ -78,19 +81,18 @@ export function registerInboxRoutes(
   fastify.post<{ Params: { id: string }; Body: AnswerBody }>(
     "/v1/questions/:id/answers",
     async (req, reply) => {
-      const upstream = await fetch(
-        `${gatewayUrl}/v1/questions/${encodeURIComponent(req.params.id)}/answers`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${req.rawToken}`,
-          },
-          body: JSON.stringify({
-            answer: req.body?.answer ?? "",
-          }),
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "question_id");
+      const upstream = await fetch(`${gatewayUrl}/v1/questions/${id}/answers`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${req.rawToken}`,
         },
-      );
+        body: JSON.stringify({
+          answer: req.body?.answer ?? "",
+        }),
+      });
       reply.code(upstream.status);
       return await upstream.json();
     },
@@ -113,8 +115,10 @@ export function registerInboxRoutes(
   fastify.post<{ Params: { id: string } }>(
     "/v1/notifications/:id/seen",
     async (req, reply) => {
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "notification_id");
       const upstream = await fetch(
-        `${gatewayUrl}/v1/notifications/${encodeURIComponent(req.params.id)}/seen`,
+        `${gatewayUrl}/v1/notifications/${id}/seen`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${req.rawToken}` },

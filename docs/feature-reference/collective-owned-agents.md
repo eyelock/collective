@@ -96,6 +96,22 @@ FR31 gate applies to partner-owned agents only.
 
 ## See it (T50.1–T50.8)
 
+Collective admin list of collective-owned agents, with template badges.
+
+![Collective admin list of collective-owned agents, with template badges](images/collective-owned-agents-admin-agents-collective.png)
+
+Admin edit page for a collective-owned agent.
+
+![Admin edit page for a collective-owned agent](images/collective-owned-agents-adminagent.png)
+
+Nominate for collective ownership form with singleton or template choice.
+
+![Nominate for collective ownership form with singleton or template choice](images/collective-owned-agents-promote.png)
+
+Nominations page for partner and agent nominations.
+
+![Nominations page for partner and agent nominations](images/collective-owned-agents-nominations.png)
+
 1. **T50.1–T50.2** — `/v1/agents` lists the Concierge as
    `owner_scope='collective'` with an **empty owner** (the LEFT JOIN kept it).
 2. **T50.3** — the Concierge is **absent** from Kai's own workspace agent list

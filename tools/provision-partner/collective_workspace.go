@@ -197,9 +197,9 @@ func (s *store) CopyCollectiveSkills(ctx context.Context, collectiveID, destWsID
 				return 0, false, fmt.Errorf("copy plugin %s: %w", pn, err)
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO plugin_skills (plugin_id, skill_id) VALUES ($1, $2)
+				INSERT INTO plugin_skills (collective_id, plugin_id, skill_id) VALUES ($1, $2, $3)
 				ON CONFLICT DO NOTHING
-			`, destPluginID, destSkillID); err != nil {
+			`, collectiveID, destPluginID, destSkillID); err != nil {
 				return 0, false, fmt.Errorf("link plugin %s to skill %s: %w", pn, sk.Name, err)
 			}
 		}
@@ -209,8 +209,8 @@ func (s *store) CopyCollectiveSkills(ctx context.Context, collectiveID, destWsID
 		// collective. Match by name (the collective-scope contract, ADR-0094).
 		for _, an := range rels[sk.ID].AgentNames {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO agent_skills (agent_id, skill_id, enabled)
-				SELECT a.id, $1, true
+				INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled)
+				SELECT a.collective_id, a.id, $1, true
 				FROM agents a
 				WHERE a.collective_id = $2 AND a.owner_scope = 'collective' AND a.name = $3
 				ON CONFLICT (agent_id, skill_id) DO NOTHING

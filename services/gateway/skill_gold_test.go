@@ -54,6 +54,10 @@ type fakeGoldStore struct {
 	marked  []string
 	markErr error
 
+	retried    []time.Duration
+	retryErr   error
+	comparedTo string
+
 	spendCents map[string]int
 	spendErr   error
 
@@ -125,10 +129,15 @@ func (f *fakeGoldStore) MarkTargetRun(_ context.Context, targetID, _ string, _ i
 	f.marked = append(f.marked, targetID)
 	return f.markErr
 }
+func (f *fakeGoldStore) RetryTargetLater(_ context.Context, _ string, after time.Duration) error {
+	f.retried = append(f.retried, after)
+	return f.retryErr
+}
 func (f *fakeGoldStore) GoldSpendCents(_ context.Context, skillID string, _ time.Time) (int, error) {
 	return f.spendCents[skillID], f.spendErr
 }
-func (f *fakeGoldStore) PreviousGoldPassRate(context.Context, string, string, string) (float64, string, bool, error) {
+func (f *fakeGoldStore) PreviousGoldPassRate(_ context.Context, _, _, _, currentRunID string) (float64, string, bool, error) {
+	f.comparedTo = currentRunID
 	return f.prevRate, f.prevStatus, f.prevFound, f.prevErr
 }
 func (f *fakeGoldStore) NotifyPartner(_ context.Context, _, _, notificationType, _ string) error {
@@ -187,7 +196,7 @@ func TestSkillContentHash_DeterministicAndSensitive(t *testing.T) {
 // ---- handlers -----------------------------------------------------------------
 
 func goldServer(gold goldStore) *server {
-	return &server{logger: quietLogger(), collectives: happyResolver(), gold: gold}
+	return allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold})
 }
 
 func goldReq(method, path, body, skillID string) *http.Request {
@@ -528,7 +537,7 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 	}
 	silver := &fakeSilverStore{insertID: "run-1"}
 	jobs := &fakeEvalJobs{}
-	s := &server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs}
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()
@@ -542,7 +551,7 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 }
 
 func TestHandleGoldRunTargetNow_NotFound(t *testing.T) {
-	s := &server{logger: quietLogger(), collectives: happyResolver(), gold: &fakeGoldStore{getTargetOK: false}}
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: &fakeGoldStore{getTargetOK: false}})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/missing/run", "", vUUID)
 	req.SetPathValue("target_id", "missing")
 	w := httptest.NewRecorder()
@@ -562,7 +571,7 @@ func TestHandleGoldRunTargetNow_OverCapRefuses(t *testing.T) {
 		spendCents:  map[string]int{vUUID: 100},
 	}
 	jobs := &fakeEvalJobs{}
-	s := &server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: &fakeSilverStore{}, evalJobs: jobs}
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: &fakeSilverStore{}, evalJobs: jobs})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()

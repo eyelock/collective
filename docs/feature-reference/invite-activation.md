@@ -52,6 +52,10 @@ CARD_ID=$(... POST /v1/workspaces/kai/cards { "name": "Fresh Knight (e2e-43)", .
 
 ## Walkthrough
 
+Network page, Contacts tab with Bring on board, Edit and Archive.
+
+![Network page, Contacts tab with Bring on board, Edit and Archive](images/invite-activation-network-contacts.png)
+
 ### A lighter invite — no username up front
 
 ```bash
