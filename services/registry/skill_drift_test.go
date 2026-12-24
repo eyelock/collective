@@ -197,12 +197,13 @@ func TestHandleCheckSkillUpdate_PinnedIsLabeledNotChecked(t *testing.T) {
 	pinned := strings.Repeat("a", 40)
 	lister := &fakeRefLister{}
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: "https://host/a.git", SourceRef: pinned, ResolvedCommit: pinned}, true, nil
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 		s.driftLister = lister
 	})
 	w := httptest.NewRecorder()
@@ -223,6 +224,7 @@ func TestHandleCheckSkillUpdate_InsideFloorAnswersFromCache(t *testing.T) {
 	recent := time.Now().Add(-time.Minute)
 	lister := &fakeRefLister{}
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{
 				SkillID: "sk-1", SourceURL: "https://host/a.git", SourceRef: "main",
@@ -231,7 +233,7 @@ func TestHandleCheckSkillUpdate_InsideFloorAnswersFromCache(t *testing.T) {
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 		s.driftLister = lister
 	})
 	w := httptest.NewRecorder()
@@ -256,6 +258,7 @@ func TestHandleCheckSkillUpdate_PastFloorChecksAndRecords(t *testing.T) {
 	}}
 	var recordedSkill, recordedHash string
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{
 				SkillID: "sk-1", SourceURL: "https://host/a.git", SourceRef: "main",
@@ -268,7 +271,7 @@ func TestHandleCheckSkillUpdate_PastFloorChecksAndRecords(t *testing.T) {
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 		s.driftLister = lister
 	})
 	w := httptest.NewRecorder()
@@ -287,12 +290,13 @@ func TestHandleCheckSkillUpdate_PastFloorChecksAndRecords(t *testing.T) {
 
 func TestHandleCheckSkillUpdate_NotAnImport(t *testing.T) {
 	ps := &fakePluginStore{
+		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{}, false, nil
 		},
 	}
 	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: validWsUUID(), agentWsID: validWsUUID()}
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
 	})
 	w := httptest.NewRecorder()
 	s.handleCheckSkillUpdate(w, checkUpdateRequest(t, "sk-1"))

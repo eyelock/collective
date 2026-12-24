@@ -185,3 +185,21 @@ func TestPluginDetail_SaysWithdrawnAndHiddenAgentsAreLeftOut(t *testing.T) {
 		t.Errorf("page still says everything is included")
 	}
 }
+
+// Removing an agent from a bundle calls the registry's bundle member address.
+func TestAgentBundleRemove_CallsTheMemberAddress(t *testing.T) {
+	reg := newFake().
+		on(http.MethodDelete, "/v1/agents/ag-1/bundle/members/ag-2", http.StatusOK, `{"status":"ok"}`)
+	s := newTestServer(t, reg, nil, nil)
+
+	s.handleAgentBundleRemove(httptest.NewRecorder(), ctxReq(http.MethodPost, "/workspace/agents/ag-1/bundle/remove/ag-2", "",
+		map[string]string{"slug": "alice", "id": "ag-1", "other_id": "ag-2"}))
+
+	const want = "/v1/agents/ag-1/bundle/members/ag-2"
+	for _, req := range reg.seen {
+		if req.method == http.MethodDelete && req.path == want {
+			return
+		}
+	}
+	t.Errorf("no DELETE %s among the registry calls: %v", want, reg.seen)
+}

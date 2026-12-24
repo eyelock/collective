@@ -221,10 +221,10 @@ func (s *store) SeedFixtures(ctx context.Context, collectiveID, wsID string, roo
 				continue
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO agent_skills (agent_id, skill_id, enabled)
-				VALUES ($1, $2, true)
+				INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled)
+				VALUES ($1, $2, $3, true)
 				ON CONFLICT (agent_id, skill_id) DO NOTHING
-			`, agentID, sid); err != nil {
+			`, collectiveID, agentID, sid); err != nil {
 				return res, fmt.Errorf("link agent %s skill %s: %w", a.Name, sn, err)
 			}
 			links++
