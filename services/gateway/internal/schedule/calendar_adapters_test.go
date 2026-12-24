@@ -158,6 +158,33 @@ func TestPollCalendarIntegration_ReplaceErrorRecordsFailure(t *testing.T) {
 	}
 }
 
+// A calendar disconnected while it was being fetched is neither a success nor a
+// failure, and confirms no holds.
+func TestPollCalendarIntegration_DisconnectedRecordsNothing(t *testing.T) {
+	t.Setenv(outbound.AllowedHostsEnv, "127.0.0.1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(fixtureICS()))
+	}))
+	defer srv.Close()
+
+	fs := &fakeStore{
+		replaceExternalErr: ErrCalendarDisconnected,
+		settings:           ScheduleSettings{ConfirmationMode: "auto", SlotDurationMinutes: 60},
+		list:               []BookingSummary{autoConfirmHold()},
+		transitionN:        1,
+	}
+	d, _ := depsFor(fs)
+	pi := &fakePartnerIntegrations{}
+	d.PartnerIntegrations = pi
+	d.pollCalendarIntegration(context.Background(), icalRow(srv.URL))
+	if pi.lastRecordPollID != "" {
+		t.Errorf("expected no poll result, got id=%q ok=%v", pi.lastRecordPollID, pi.lastRecordPollOK)
+	}
+	if fs.transitionTo != "" {
+		t.Errorf("expected no auto-confirm sweep, transitionTo = %q", fs.transitionTo)
+	}
+}
+
 // The full happy path: fetch, persist, record success, then sweep this
 // partner's auto-confirm holds.
 func TestPollCalendarIntegration_SuccessSweepsAutoConfirm(t *testing.T) {

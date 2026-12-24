@@ -7,6 +7,7 @@ package schedule
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -140,7 +141,8 @@ type Store interface {
 
 	// ReplaceExternalBusyIntervals is the S4 adapter write path (ADR-0162 §7,
 	// replace-on-poll): swaps a partner+source's external_busy_intervals rows
-	// in one transaction.
+	// in one transaction. It writes nothing and returns ErrCalendarDisconnected
+	// once the calendar named by source has been removed.
 	ReplaceExternalBusyIntervals(ctx context.Context, collectiveID, partnerID, source string, intervals []BusyInterval) error
 	// PurgeExternalBusyIntervals removes a partner+source's busy rows — the
 	// calendar-disconnect side effect (epic #494 item 3).
@@ -823,16 +825,38 @@ func (s PgxStore) BookingConflict(ctx context.Context, collectiveID, bookeeID, e
 	return conflict, err
 }
 
+// ErrCalendarDisconnected means the calendar was removed while it was being
+// checked, so what the check read must not be written.
+var ErrCalendarDisconnected = errors.New("calendar integration is disconnected")
+
 // ReplaceExternalBusyIntervals implements the replace-on-poll write (ADR-0162
 // §7): a partner+source's rows are deleted and re-inserted in one
 // transaction, so a stale or failed poll can only ever widen or narrow the
 // busy window, never leave orphaned intervals behind.
+//
+// The transaction first locks the integration row, so that no busy time
+// outlives a disconnect. A disconnect already committed leaves no row and
+// nothing is written; a later one waits for this commit, and the purge that
+// follows it removes what was written.
 func (s PgxStore) ReplaceExternalBusyIntervals(ctx context.Context, collectiveID, partnerID, source string, intervals []BusyInterval) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	var connected int
+	err = tx.QueryRow(ctx, `
+		SELECT 1 FROM integrations
+		WHERE collective_id = $1 AND partner_id = $2 AND kind || ':' || id::text = $3
+		FOR KEY SHARE
+	`, collectiveID, partnerID, source).Scan(&connected)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrCalendarDisconnected
+	}
+	if err != nil {
+		return err
+	}
 
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM external_busy_intervals WHERE collective_id = $1 AND partner_id = $2 AND source = $3

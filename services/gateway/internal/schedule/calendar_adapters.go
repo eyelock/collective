@@ -94,7 +94,8 @@ func BuildCalendarAdapter(row CalendarIntegrationRow) (FetchOnlyAdapter, error) 
 // integration, records the outcome (bookkeeping + auto-confirm gate), and
 // sweeps that partner's pending auto-confirm holds when the poll succeeded —
 // a hold can only be safely auto-confirmed against busy data that was just
-// refreshed.
+// refreshed. A calendar disconnected during the fetch ends the pass: there is
+// nothing to record or to sweep.
 func (d *Deps) pollCalendarIntegration(ctx context.Context, row CalendarIntegrationRow) {
 	adapter, err := BuildCalendarAdapter(row)
 	if err != nil {
@@ -107,6 +108,10 @@ func (d *Deps) pollCalendarIntegration(ctx context.Context, row CalendarIntegrat
 		return
 	}
 	if err := d.Store.ReplaceExternalBusyIntervals(ctx, row.CollectiveID, row.PartnerID, row.Kind+":"+row.ID, toStoreBusyIntervals(intervals)); err != nil {
+		if errors.Is(err, ErrCalendarDisconnected) {
+			d.Logger.Info("calendar disconnected during its check; nothing written", "integration_id", row.ID)
+			return
+		}
 		d.Logger.Error("external busy interval write failed", "integration_id", row.ID, "err", err)
 		d.recordCalendarPollFailure(ctx, row, err)
 		return
