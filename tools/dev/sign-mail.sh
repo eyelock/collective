@@ -15,7 +15,10 @@ from=$(printf '%s\n' "$headers" | sed -n 's/^From:[[:space:]]*//p')
 domain="${from##*@}"
 domain="${domain%>}"
 
-[ -f "$key" ] || openssl genrsa -out "$key" 2048 2>/dev/null
+# infra/dev has no tracked file, so a clean checkout does not have it.
+mkdir -p "$(dirname "$records")"
+# genrsa reports progress on stderr, so show it only when it fails.
+[ -f "$key" ] || err=$(openssl genrsa -out "$key" 2048 2>&1) || { printf '%s\n' "$err" >&2; exit 1; }
 name="e2e._domainkey.$domain"
 if ! grep -qs "^$name " "$records"; then
   printf '%s v=DKIM1; k=rsa; p=%s\n' "$name" \
