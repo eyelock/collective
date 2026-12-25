@@ -281,18 +281,19 @@
   <section>
     <h3 style="color:#d32f2f">Delete workspace</h3>
     <p class="col-panel-help">
-      Deletes the workspace, every agent in it, every ACL, every member assignment.
-      Refused if any agent has interactions in the last 30 days unless you check the override below.
+      Deletes the workspace and its member roles, along with its skills, plugins, invitations and network memberships.
+      Refused while it still has agents, agent drafts or integrations.
+      Also refused if any agent has interactions in the last 30 days; the override below skips only that activity check.
     </p>
     <form class="form" action="/workspace/delete" method="post"
-          onsubmit="return confirm('PERMANENTLY delete this workspace and all its agents?')">
+          onsubmit="return confirm('PERMANENTLY delete this workspace? It is refused while it still has agents, agent drafts or integrations.')">
       <div class="field">
         <label class="label" for="delete-confirm_slug">Type the slug <code>{{.Slug}}</code> to confirm</label>
         <input class="input" id="delete-confirm_slug" type="text" name="confirm_slug" required placeholder="{{.Slug}}">
       </div>
       <label class="label">
         <input type="checkbox" name="force">
-        Override the 30-day activity safety
+        Skip the 30-day activity check only
       </label>
       <button type="submit" class="btn-destructive">{{icon "trash"}} Delete workspace</button>
     </form>
