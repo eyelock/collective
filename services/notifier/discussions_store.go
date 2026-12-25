@@ -22,7 +22,7 @@ type discussionFeedRow struct {
 
 // projectDiscussionsOnce drains discussion_message_events since the discussion
 // checkpoint, fanning each out to per-recipient notifications + channel
-// deliveries. Mirrors projectOnce's checkpoint-advances-even-when-empty rule.
+// deliveries.
 func projectDiscussionsOnce(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) (int, error) {
 	var since time.Time
 	if err := pool.QueryRow(ctx, `SELECT last_recorded_at FROM notifier_checkpoint WHERE consumer = $1`, discussionConsumerName).Scan(&since); err != nil {
@@ -59,12 +59,10 @@ func projectDiscussionsOnce(ctx context.Context, logger *slog.Logger, pool *pgxp
 			"since", since, "limit", listTruncationLimit)
 	}
 
-	var maxRecordedAt time.Time
-	if err := pool.QueryRow(ctx, `SELECT COALESCE(MAX(recorded_at), $1) FROM discussion_message_events`, since).Scan(&maxRecordedAt); err != nil {
-		return 0, err
-	}
+	// The checkpoint advances only to the greatest recorded_at this batch read,
+	// as in projectOnce: a separately queried MAX would also count an event
+	// committed since the batch SELECT, and skip it for good.
 	if len(batch) == 0 {
-		_, _ = pool.Exec(ctx, `UPDATE notifier_checkpoint SET last_recorded_at = $1, updated_at = now() WHERE consumer = $2`, maxRecordedAt, discussionConsumerName)
 		return 0, nil
 	}
 
@@ -75,6 +73,7 @@ func projectDiscussionsOnce(ctx context.Context, logger *slog.Logger, pool *pgxp
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	emitted := 0
+	var maxRecordedAt time.Time
 	for _, r := range batch {
 		for _, n := range deriveDiscussionNotifications(r.recipients, r.discussionID, r.preview) {
 			// ADR-0059: a recipient who muted this thread gets neither a
