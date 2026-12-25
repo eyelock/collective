@@ -1,0 +1,39 @@
+{{define "content"}}
+{{/* The read-only page of an agent the collective owns, for a member who may
+     use it. Nothing here manages the agent: that is /admin/agents/{id}. */}}
+<hgroup style="margin-bottom:0.5rem">
+  <p style="margin:0"><a href="/discover">← back to Discover</a></p>
+  <h1><code>{{index .Agent "name"}}</code></h1>
+  <p>
+    <span class="col-classification">{{index .Agent "classification"}}</span>
+    {{if index .Agent "risk_level"}}&nbsp;<span class="col-risk-{{index .Agent "risk_level"}}">{{index .Agent "risk_level"}}</span>{{end}}
+    &nbsp;·&nbsp; Run by <strong>the collective</strong>
+  </p>
+</hgroup>
+{{with index .Agent "description"}}
+  <div class="col-mddesc" style="margin-bottom:1.5rem">{{markdown .}}</div>
+{{end}}
+
+<div class="card">
+<section>
+  <h3>Engage with this agent</h3>
+  <p class="col-panel-help">
+    The collective runs this agent, so it takes no questions or reviews.
+    You can still ask the agent itself.
+  </p>
+  <div class="col-page-actions">
+    <button type="button" class="btn"
+            hx-post="/concierge/target"
+            hx-vals='{"agent_id":"{{.AgentID}}","name":"{{index .Agent "name"}}"}'
+            hx-target="#col-concierge" hx-swap="outerHTML">{{icon "send"}} Ask this agent</button>
+    <button type="button" class="btn-outline" onclick="document.getElementById('consultancy-dialog').showModal()" data-tooltip="Phase 3 — capturing intent">
+      Consider consultancy
+    </button>
+  </div>
+</section>
+</div>
+
+{{template "consultancy_dialog" (dict "AgentID" .AgentID "Name" (index .Agent "name"))}}
+{{end}}
+
+{{define "agent_collective.html"}}{{template "base" .}}{{end}}
