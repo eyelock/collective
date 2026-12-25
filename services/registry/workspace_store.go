@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -239,6 +241,27 @@ func (s pgxWorkspaceStore) CountRecentActivity(ctx context.Context, workspaceID 
 	return recent, err
 }
 
+// workspaceInUseError says DeleteWorkspace was refused because rows in table
+// still depend on the workspace.
+type workspaceInUseError struct{ table string }
+
+func (e *workspaceInUseError) Error() string {
+	return "workspace still referenced by " + e.table
+}
+
+// reason is the refusal as the caller reads it.
+func (e *workspaceInUseError) reason() string {
+	what, ok := map[string]string{
+		"agents":       "agents",
+		"agent_drafts": "agent drafts",
+		"integrations": "integrations",
+	}[e.table]
+	if !ok {
+		what = "records that depend on it"
+	}
+	return "workspace still has " + what + " and cannot be deleted; force=true does not override this"
+}
+
 func (s pgxWorkspaceStore) DeleteWorkspace(ctx context.Context, workspaceID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -253,6 +276,12 @@ func (s pgxWorkspaceStore) DeleteWorkspace(ctx context.Context, workspaceID stri
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM workspaces WHERE id = $1`, workspaceID); err != nil {
+		// Some references to a workspace (agents among them) do not cascade, so
+		// history is not destroyed with it. TableName is the referencing table.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return &workspaceInUseError{table: pgErr.TableName}
+		}
 		return err
 	}
 	return tx.Commit(ctx)

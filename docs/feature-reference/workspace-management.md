@@ -225,12 +225,12 @@ By default the registry refuses to delete a workspace with any interaction in th
 curl -s -o /dev/null -w "%{http_code}\n" -X DELETE \
   "http://localhost:7101/v1/workspaces/$SAM_WS?collective_id=c0&caller=$NOOR_ID"
 
-# Forced
+# Forced: skips the activity check. Still refused (409) while the workspace has agents
 curl -s -X DELETE \
   "http://localhost:7101/v1/workspaces/$SAM_WS?collective_id=c0&caller=$NOOR_ID&force=true" | python3 -m json.tool
 ```
 
-After delete: every `role_assignments` row scoped to this workspace is removed. Agents are not removed with it: the database refuses to delete a workspace that still has agents, and `force=true` does not override that.
+After delete: every `role_assignments` row scoped to this workspace is removed. Agents are not removed with it: a workspace that still has agents, agent drafts or integrations is refused with a 409 that says which, and `force=true` does not override that.
 
 ## What you've now seen end-to-end
 

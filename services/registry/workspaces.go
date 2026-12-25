@@ -233,9 +233,9 @@ func (s *server) handleUpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /v1/workspaces/{slug}?collective_id=<slug>&caller=<uuid>[&force=true]
 // Refuses if any agent in this workspace has interactions in the last N days
-// (configurable; default 30). `?force=true` bypasses the safety. Cascades
-// to agents (via FK) and role_assignments (via scope_id no FK but the DELETE
-// below handles them).
+// (configurable; default 30). `?force=true` bypasses that safety only.
+// Removes the workspace's role_assignments (scope_id has no FK). Agents do not
+// cascade: a workspace that still has them is refused with a 409.
 func (s *server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	cid := s.requireCollective(w, r)
 	if cid == "" {
@@ -270,6 +270,11 @@ func (s *server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.workspaces.DeleteWorkspace(r.Context(), wsID); err != nil {
+		var inUse *workspaceInUseError
+		if errors.As(err, &inUse) {
+			respondJSON(w, http.StatusConflict, map[string]string{"status": "denied", "reason": inUse.reason()})
+			return
+		}
 		s.logger.Error("workspace delete failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "delete failed"})
 		return

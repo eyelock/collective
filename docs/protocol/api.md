@@ -388,7 +388,7 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `POST /v1/workspaces` | member | `{ slug, display_name, description? }`; caller becomes owner; one owned workspace per Partner. 409 collision/already-owns |
 | `GET /v1/workspaces/{slug}` | `workspace:read` or `public` | Workspace record |
 | `PATCH /v1/workspaces/{slug}` | `workspace:edit_meta` | `{ display_name?, description?, public? }` |
-| `DELETE /v1/workspaces/{slug}` | `workspace:delete` | Refuses if active in the last 30 days unless `?force=true` (409) |
+| `DELETE /v1/workspaces/{slug}` | `workspace:delete` | Refuses if active in the last 30 days unless `?force=true` (409). Always refuses while agents, agent drafts or integrations remain (409) |
 | `POST /v1/workspaces/{slug}/transfer` | `workspace:transfer` | `{ new_owner_username }`; atomic owner-role swap |
 | `GET /v1/workspaces/{slug}/members` | `workspace:read` | `{ members: [{ partner_id, username, display_name, role_slug, role_name }] }` |
 | `POST /v1/workspaces/{slug}/members` | `workspace_admin:grant` | `{ username, role_slug }` |

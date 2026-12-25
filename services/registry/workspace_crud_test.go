@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -283,6 +284,15 @@ func TestHandleDeleteWorkspace(t *testing.T) {
 		wsServer(ws, true).handleDeleteWorkspace(rec, req(http.MethodDelete, q+"&force=true", "", paths))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+	})
+	t.Run("still has agents → 409 with a reason, even with force", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		ws := happyWsStore()
+		ws.deleteErr = &workspaceInUseError{table: "agents"}
+		wsServer(ws, true).handleDeleteWorkspace(rec, req(http.MethodDelete, q+"&force=true", "", paths))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "still has agents") {
+			t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 		}
 	})
 	t.Run("delete error → 500", func(t *testing.T) {
