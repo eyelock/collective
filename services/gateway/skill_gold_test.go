@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,6 +64,9 @@ type fakeGoldStore struct {
 
 	prevRate   float64
 	prevStatus string
+	prevDetail string
+	regressed  map[string]string // run id -> marker
+	markRegErr error
 	prevFound  bool
 	prevErr    error
 
@@ -136,9 +140,16 @@ func (f *fakeGoldStore) RetryTargetLater(_ context.Context, _ string, after time
 func (f *fakeGoldStore) GoldSpendCents(_ context.Context, skillID string, _ time.Time) (int, error) {
 	return f.spendCents[skillID], f.spendErr
 }
-func (f *fakeGoldStore) PreviousGoldPassRate(_ context.Context, _, _, _, currentRunID string) (float64, string, bool, error) {
+func (f *fakeGoldStore) PreviousGoldPassRate(_ context.Context, _, _, _, currentRunID string) (float64, string, string, bool, error) {
 	f.comparedTo = currentRunID
-	return f.prevRate, f.prevStatus, f.prevFound, f.prevErr
+	return f.prevRate, f.prevStatus, f.prevDetail, f.prevFound, f.prevErr
+}
+func (f *fakeGoldStore) MarkRunRegressed(_ context.Context, runID, marker string) error {
+	if f.regressed == nil {
+		f.regressed = map[string]string{}
+	}
+	f.regressed[runID] = marker
+	return f.markRegErr
 }
 func (f *fakeGoldStore) NotifyPartner(_ context.Context, _, _, notificationType, _ string) error {
 	f.notified = append(f.notified, notificationType)
@@ -650,6 +661,64 @@ func TestFinishGoldRun_NoRegressionNoNotify(t *testing.T) {
 	s.finishGoldRun(context.Background(), args, 0.88, "passed")
 	if len(gold.notified) != 0 {
 		t.Errorf("small drop under threshold should not notify, got %v", gold.notified)
+	}
+}
+
+// The flag is read from the latest scored run's detail, so each run here is
+// given the one before it, as the store would.
+func TestFinishGoldRun_RegressedFlagHoldsUntilRecovery(t *testing.T) {
+	gold := &fakeGoldStore{prevFound: true, prevRate: 0.9, prevStatus: "passed"}
+	s := &server{logger: quietLogger(), gold: gold}
+	runs := []struct {
+		id        string
+		rate      float64
+		status    string
+		regressed bool
+		alerts    int // total sent so far
+	}{
+		{"drop", 0.5, "failed", true, 1},
+		{"still-low", 0.5, "failed", true, 1},
+		{"part-way", 0.7, "passed", true, 1},
+		{"recovered", 0.85, "passed", false, 1},
+		{"steady", 0.85, "passed", false, 1},
+		{"dropped-again", 0.6, "passed", true, 2},
+	}
+	for _, r := range runs {
+		s.finishGoldRun(context.Background(), SilverEvalArgs{RunID: r.id, SkillID: vUUID, GoldTargetID: "t1"}, r.rate, r.status)
+		marker, marked := gold.regressed[r.id]
+		if marked != r.regressed {
+			t.Errorf("%s: regressed = %v, want %v", r.id, marked, r.regressed)
+		}
+		if len(gold.notified) != r.alerts {
+			t.Errorf("%s: alerts = %d, want %d", r.id, len(gold.notified), r.alerts)
+		}
+		gold.prevRate, gold.prevStatus, gold.prevDetail = r.rate, r.status, marker
+	}
+}
+
+// A pass that turns into a fail is a regression even at the same rate.
+func TestFinishGoldRun_StatusFlipMarksUntilPassing(t *testing.T) {
+	gold := &fakeGoldStore{prevFound: true, prevRate: 0.9, prevStatus: "passed", markRegErr: errors.New("boom")}
+	s := &server{logger: quietLogger(), gold: gold}
+	s.finishGoldRun(context.Background(), SilverEvalArgs{RunID: "flip"}, 0.9, "failed")
+	if gold.regressed["flip"] != "regressed:0.9:passed" {
+		t.Errorf("marker = %q", gold.regressed["flip"])
+	}
+	// A failed marker write must not stop the alert.
+	if len(gold.notified) != 1 {
+		t.Errorf("alerts = %v, want one", gold.notified)
+	}
+}
+
+func TestParseGoldRegressedMarker(t *testing.T) {
+	rate, status, ok := parseGoldRegressedMarker(goldRegressedMarker(0.875, "passed"))
+	if !ok || rate != 0.875 || status != "passed" {
+		t.Errorf("round trip = %v %q %v", rate, status, ok)
+	}
+	for _, detail := range []string{"", "unchanged since last run", "regressed:", "regressed:x:passed"} {
+		if _, _, ok := parseGoldRegressedMarker(detail); ok {
+			t.Errorf("%q should not parse", detail)
+		}
 	}
 }
 

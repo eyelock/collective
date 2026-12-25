@@ -13,6 +13,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,7 +138,11 @@ type goldStore interface {
 	// back to the skill's last passing kind='silver' row (any model) for a
 	// target's first real run (ADR-0146 §5).
 	// currentRunID is left out: that run is already stored when this is read.
-	PreviousGoldPassRate(ctx context.Context, skillID, vendor, model, currentRunID string) (rate float64, status string, found bool, err error)
+	// detail is that gold row's detail (empty for the silver fallback).
+	PreviousGoldPassRate(ctx context.Context, skillID, vendor, model, currentRunID string) (rate float64, status, detail string, found bool, err error)
+	// MarkRunRegressed stores a regressed marker on a run; GetEnrollment reads
+	// the target's flag from its latest scored run.
+	MarkRunRegressed(ctx context.Context, runID, marker string) error
 	// HasPassingSilver reports whether the skill has ever passed Silver —
 	// enrollment's prerequisite (ADR-0146 §1).
 	HasPassingSilver(ctx context.Context, skillID, collectiveID string) (bool, error)
@@ -171,6 +176,31 @@ func goldRegressed(previousPassRate, currentPassRate float64, previousStatus, cu
 		return true
 	}
 	return previousPassRate-currentPassRate >= defaultRegressionDelta
+}
+
+// goldRegressedPrefix starts the detail of a regressed Gold run (ADR-0146 §5).
+// The rest of the marker is the result it regressed from, as <rate>:<status>.
+const goldRegressedPrefix = "regressed:"
+
+func goldRegressedMarker(baseRate float64, baseStatus string) string {
+	return goldRegressedPrefix + strconv.FormatFloat(baseRate, 'g', -1, 64) + ":" + baseStatus
+}
+
+// parseGoldRegressedMarker reads a marker back. ok is false for any other detail.
+func parseGoldRegressedMarker(detail string) (baseRate float64, baseStatus string, ok bool) {
+	rest, ok := strings.CutPrefix(detail, goldRegressedPrefix)
+	if !ok {
+		return 0, "", false
+	}
+	rate, status, ok := strings.Cut(rest, ":")
+	if !ok {
+		return 0, "", false
+	}
+	baseRate, err := strconv.ParseFloat(rate, 64)
+	if err != nil {
+		return 0, "", false
+	}
+	return baseRate, status, true
 }
 
 // ---------------------------------------------------------------------------
