@@ -590,48 +590,7 @@
 
   {{end}}
 
-  <dialog id="consultancy-dialog" class="dialog" aria-labelledby="consultancy-dialog-title"
-          onclick="if (event.target === this) this.close()">
-    <form class="form" hx-post="/workspace/agents/{{.AgentID}}/consultancy_intent"
-          hx-target="#consultancy-result"
-          id="consultancy-form">
-      <header>
-        <h2 id="consultancy-dialog-title">Consultancy — coming in Phase 3</h2>
-      </header>
-      <section>
-        <p>
-          Consultancy is the heaviest engagement level — longer-running, multi-turn, with SLAs and compensation.
-          We're designing it now; tell us how you'd want to use it for <code>{{index .Agent "name"}}</code>.
-        </p>
-        <div id="consultancy-form-fields">
-          <div class="field">
-            <label class="label" for="consultancy-use-case">Use case</label>
-            <textarea class="textarea" id="consultancy-use-case" data-rich="minimal" name="use_case" rows="3" required placeholder="What would you want consultancy on?"></textarea>
-          </div>
-          <div class="field">
-            <label class="label" for="consultancy-expected-value">What would success look like? (optional)</label>
-            <textarea class="textarea" id="consultancy-expected-value" data-rich="minimal" name="expected_value" rows="2" placeholder="Actionable refactor plan, etc."></textarea>
-          </div>
-          {{/* Footer sits inside this div (not a direct child of the form) so
-               it hides along with the fields once the request succeeds —
-               only the #consultancy-result message should remain visible. */}}
-          <footer>
-            <button type="button" class="btn-ghost" onclick="document.getElementById('consultancy-dialog').close()">{{icon "x"}} Cancel</button>
-            <button type="submit" class="btn">{{icon "send"}} Submit</button>
-          </footer>
-        </div>
-        <div id="consultancy-result" aria-live="polite"></div>
-      </section>
-      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
-    </form>
-  </dialog>
-  <script>
-    document.getElementById('consultancy-form').addEventListener('htmx:afterRequest', function (event) {
-      if (!event.detail.successful) return;
-      document.getElementById('consultancy-form-fields').style.display = 'none';
-      setTimeout(function () { document.getElementById('consultancy-dialog').close(); }, 2500);
-    });
-  </script>
+  {{template "consultancy_dialog" (dict "AgentID" .AgentID "Name" (index .Agent "name"))}}
 
   {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username"))}}
   <dialog id="withdraw-dialog" class="dialog" aria-labelledby="withdraw-dialog-title"

@@ -59,9 +59,15 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if page.Agent == nil {
-		// Also the collective-agent guard (ADR-0094/0095): a workspace-less
-		// collective agent never appears in a workspace listing, so it 404s here
-		// — its management surface is /admin/agents/{id}.
+		// No member holds a role on the workspace of an agent the collective
+		// owns, so it is in no listing they can read. Whoever may use it gets
+		// the read-only page; it is managed at /admin/agents/{id} (ADR-0094).
+		if agent := s.usableCollectiveAgent(r.Context(), sess, agentID); agent != nil {
+			page.Agent = agent
+			page.Title = str(agent["name"])
+			s.render(w, "agent_collective.html", page)
+			return
+		}
 		page.Error = "agent not found in this workspace"
 		s.renderStatus(w, "agent_detail.html", http.StatusNotFound, page)
 		return
@@ -171,6 +177,22 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, "agent_detail.html", page)
+}
+
+// usableCollectiveAgent returns the agent when the collective owns it and the
+// registry's access check lets the caller use it, else nil. A failed check is
+// nil too.
+func (s *server) usableCollectiveAgent(ctx context.Context, sess *session, agentID string) map[string]any {
+	resp, err := s.registryGetJSON(ctx, sess, "/v1/agents/"+url.PathEscape(agentID)+"/access")
+	if err != nil {
+		return nil
+	}
+	agent, _ := resp["agent"].(map[string]any)
+	access, _ := resp["access"].(map[string]any)
+	if allowed, _ := access["allowed"].(bool); !allowed || str(agent["owner_scope"]) != "collective" {
+		return nil
+	}
+	return agent
 }
 
 // aclsArePrivate reports whether an agent's ACL rows confer no collective-wide
