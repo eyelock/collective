@@ -12,13 +12,13 @@ A message sent to a `Reply-To` address must also:
 
 - have exactly one `To`, `Subject` and `Message-ID`;
 - have a DKIM signature that covers `Message-ID`, and either `To`, or a `Subject` that still carries the thread's mark, `[ref ` followed by the last 12 characters of the thread's id and `]`;
-- not be an automatic reply (RFC 3834 `Auto-Submitted`), such as an out-of-office answer.
+- not be an automatic reply, such as an out-of-office answer: one marked by `Auto-Submitted` (RFC 3834), `X-Autoreply`, `X-Autorespond` or a `Precedence` of `auto_reply`, `bulk` or `junk`.
 
 The posted text is the message's plain text, without quoted history. A body with both plain text and HTML posts the plain text only; HTML alone posts nothing. A reply to a discussion is held to the same access rule as a post in the web UI.
 
 ### The reply address
 
-With **Inbound mode** set to IMAP poll on the notification sender, each notification about a thread has a `Reply-To` of the From address with `+` and a 50-character tag before the `@`, and its subject ends in the thread's mark. This needs:
+With **Inbound mode** set to IMAP poll on the notification sender, each notification you can answer has a `Reply-To` of the From address with `+` and a 50-character tag before the `@`, and its subject ends in the thread's mark. Those are a review opened or a new turn on it, a question you received, and a discussion message or mention. Others, such as a resolved review, an answer to your question, a consultancy or an approval, carry no reply address. This needs:
 
 - **plus-addressing** on the mailbox, so that `name+tag@domain` is delivered to the mailbox the platform polls;
 - a From address with **13 characters or fewer before the `@`**. With a longer one the notification is sent without a `Reply-To`, and testing the integration says so.

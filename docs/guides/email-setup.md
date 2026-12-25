@@ -4,7 +4,7 @@
 Email is configured once, by whoever runs the platform. You create a collective email integration,
 test the credentials, and designate it as the notification sender. After that, all outbound
 notifications route through it. With [inbound mail](#inbound-mail-optional) turned on, members can
-also reply to a notification about a thread from their mail app.
+also reply from their mail app to a notification they can answer.
 
 ## Step 1 — Add the integration
 
@@ -46,7 +46,8 @@ The notifier picks up the credentials within a minute and begins sending from th
 ## Inbound mail (optional)
 
 The integration has an **Inbound** section with an **IMAP poll** mode. With it on, the platform reads
-replies from that mailbox. Each notification about a review thread, question or discussion carries a
+replies from that mailbox. A notification the member can answer (a review opened or a new turn on it, a
+question they received, a discussion message or mention) carries a
 `Reply-To` address made from the From address, such as `noreply+<tag>@example.com`, and a member who
 presses Reply in their mail app reaches that thread. Check two things first:
 

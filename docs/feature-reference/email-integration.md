@@ -40,9 +40,9 @@ moving parts:
    at startup and on a configurable interval (`NOTIFIER_CREDS_REFRESH_INTERVAL`,
    default 60 s). This allows an admin to designate an instance after the
    notifier has already started. When IMAP is configured (`inbound_mode=imap_poll`),
-   the notifier also polls the inbox every 2 s, and each notification about a
-   thread carries a `Reply-To` address so that a member can reply from their
-   mail app. The mailbox needs plus-addressing and the From address can have 13
+   the notifier also polls the inbox every 2 s, and a notification the member
+   can answer (a review, a question received, a discussion message)
+   carries a `Reply-To` address so that they can reply from their mail app. The mailbox needs plus-addressing and the From address can have 13
    characters or fewer before the `@` (see [Inbound Channels](./inbound-channels.md)).
 
 ## Walkthrough
