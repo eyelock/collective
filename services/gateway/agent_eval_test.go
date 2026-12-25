@@ -155,7 +155,7 @@ func submitServer(reg accessResolver, store *fakeAgentEvalStore, jobs *fakeAgent
 }
 
 func TestHandleSubmitAgentEvalRun(t *testing.T) {
-	fixtures := fakeAgentEvalFixtures{docs: map[string]evals.EvalsDoc{"pick-me-some-music": oneCaseDoc()}, home: "plugin"}
+	fixtures := fakeAgentEvalFixtures{docs: map[string]evals.EvalsDoc{"pick-me-some-music": oneCaseDoc()}, home: "in-repo"}
 
 	t.Run("happy path enqueues a job", func(t *testing.T) {
 		store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}

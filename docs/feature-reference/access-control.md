@@ -29,7 +29,12 @@ SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
 
 ## The ACL Resolution Order (read this first)
 
-Every interaction goes through the registry's `/v1/agents/{id}/access?caller=…` endpoint, which applies — most specific first:
+The registry resolves access for every interaction. It answers on two routes, with the same decision:
+
+- **`GET /v1/internal/agents/{id}/access`** is what the gateway reads before it runs an agent. It accepts only the gateway's call-token, which names the caller.
+- **`GET /v1/agents/{id}/access`** is what a member reads. The caller comes from the member's token, and a `?caller=` parameter is ignored. An Associate who can neither see nor use the agent gets a 404.
+
+The decision applies these rules, most specific first:
 
 1. **Partner-specific ACL** (`subject = 'partner:<caller_uuid>'`) — wins if it exists, even for the agent's owner
 2. **Owner override** — caller equals the agent's `owner_partner`, no partner-specific row
@@ -154,13 +159,24 @@ Expected: `denied:open deny`
 
 ## 2E — Probe the registry directly
 
-The gateway calls the registry on every interaction. You can call it too:
+The gateway asks the registry on every interaction. You can ask for the same decision with your own token. These steps use Kai's own copies of the two agents, so look up their ids first:
+
+```bash
+kai_agent_id() {
+  curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+    "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+    | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='$1'))"
+}
+KAI_JOKE_ID=$(kai_agent_id tell-me-a-joke)
+KAI_SECRET_ID=$(kai_agent_id tell-me-a-secret)
+```
 
 ### T2.12–T2.17: Each path inspected at the registry
 
 ```bash
 # Kai → secret (owner)
-curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000002/access?caller=00000000-0000-0000-0000-000000000001&collective_id=c0" \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$KAI_SECRET_ID/access" \
   | python3 -m json.tool
 ```
 
@@ -174,7 +190,8 @@ Expected:
 
 ```bash
 # Sam → secret (denied)
-curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000002/access?caller=00000000-0000-0000-0000-000000000003&collective_id=c0" \
+curl -s -H "Authorization: Bearer $SAM_TOKEN" \
+  "http://localhost:7101/v1/agents/$KAI_SECRET_ID/access" \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['access'])"
 ```
 
@@ -182,7 +199,8 @@ Expected: `{'allowed': False, 'level': 'denied', 'reason': 'open deny'}`
 
 ```bash
 # Sam → joke (open full)
-curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000001/access?caller=00000000-0000-0000-0000-000000000003&collective_id=c0" \
+curl -s -H "Authorization: Bearer $SAM_TOKEN" \
+  "http://localhost:7101/v1/agents/$KAI_JOKE_ID/access" \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['access'])"
 ```
 
@@ -236,11 +254,74 @@ Expected: `allowed: true`, plus a `path` array walking the resolution rules — 
 
 Tutorial 12 walks through the full "edit ACL → next call reflects it without restart" round-trip with these surfaces.
 
+## 2G — Who reads an agent's prompt and runtime address
+
+`system_prompt` and `runtime_url` go to members who can edit the agent. The by-id reads give everyone else neither key, and the list gives them to nobody. Every view carries `hosted`, which says whether the agent runs on its owner's runtime.
+
+This helper prints which of the two keys a response carries. It uses the ids from 2E:
+
+```bash
+read_fields() {   # read_fields <token> <path>
+  curl -s -H "Authorization: Bearer $1" "http://localhost:7101$2" \
+    | python3 -c "import json,sys; d=json.load(sys.stdin); a=d.get('agent',d); print([k for k in ('system_prompt','runtime_url') if k in a])"
+}
+```
+
+### T2.24: The owner reads both fields
+
+```bash
+read_fields "$KAI_TOKEN" "/v1/agents/$KAI_SECRET_ID"
+read_fields "$KAI_TOKEN" "/v1/agents/$KAI_SECRET_ID/access"
+```
+
+Expected, for each: `['system_prompt', 'runtime_url']`
+
+### T2.25: A refused Partner reads neither
+
+```bash
+read_fields "$SAM_TOKEN" "/v1/agents/$KAI_SECRET_ID"
+read_fields "$SAM_TOKEN" "/v1/agents/$KAI_SECRET_ID/access"
+```
+
+Expected, for each: `[]`
+
+### T2.26: A Partner who may ask, but not edit, reads neither
+
+```bash
+read_fields "$SAM_TOKEN" "/v1/agents/$KAI_JOKE_ID"
+read_fields "$SAM_TOKEN" "/v1/agents/$KAI_JOKE_ID/access"
+```
+
+Expected, for each: `[]`
+
+### T2.27: The list carries neither, even for the owner
+
+```bash
+for TOKEN in "$KAI_TOKEN" "$SAM_TOKEN"; do
+  curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:7101/v1/agents?limit=200" \
+    | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d)>0 and all('system_prompt' not in a and 'runtime_url' not in a and 'hosted' in a for a in d))"
+done
+```
+
+Expected: `True`, twice.
+
+### T2.28: The internal read refuses a member
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "http://localhost:7101/v1/internal/agents/$KAI_SECRET_ID/access"
+curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/internal/agents/$KAI_SECRET_ID/access"
+```
+
+Expected: `401`, twice: no token, and a member's token.
+
 ## What you learned
 
 - The JWT gate is enforced twice — concierge first (so authenticated clients fail fast and you don't get noisy gateway logs), gateway second (so an attacker can't bypass)
 - Denied interactions are recorded for audit, with the deny reason in the `status` column
-- The registry's `/access` endpoint is the single place that resolves ACLs — gateway and any future client can call it
+- The registry is the single place that resolves ACLs: the gateway reads it on the internal route, a member on `/access`
+- Being allowed to ask an agent does not give you its prompt or runtime address
 - Three distinct resolution paths each get exercised by the seed data — no redundant rules
 
 ## Next

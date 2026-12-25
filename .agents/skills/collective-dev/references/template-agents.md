@@ -48,12 +48,12 @@ scheduling-front-desk designation, ADR-0162 §4) requires `owner_partner = $N`
 must explicitly grant it on **their own copy** after seeding; it is never
 seeded pre-granted, by design (fail-closed, not a default).
 
-## Not the same thing: `.agents/plugins/collective-starter/`
+## Not the same thing: the starter agents in `.agents/agents/`
 
-`.agents/plugins/collective-starter/agents/*.md` are **Claude Code** personas
-(this repo's own dev-tooling agents), consumed by
-`tools/provision-partner/seed_fixtures.go` to seed demo **skills** for the
-dev box. They are unrelated to in-product template agents and are never read
+`foundation-first`, `pick-me-some-music`, `say-it-better`, `start-here` and
+`the-fixer` are **Claude Code** personas, read by
+`tools/provision-partner/seed_fixtures.go` to seed the collective-owned starter
+agents and skills. They are unrelated to in-product template agents and are never read
 to create `agents` table rows with `is_template=true`. Don't confuse the two
 when someone says "template agent."
 

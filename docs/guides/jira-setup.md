@@ -45,6 +45,19 @@ An unsigned delivery, or one for an integration with no secret, is refused with
 reaches only the bindings recorded against it, and shows only your own JIRA
 account as you (ADR-0093). Senders are matched by JIRA account id.
 
+On the JIRA webhook, select the issue events (created, updated, deleted) and
+the comment events (created, updated, deleted). A comment made, edited or
+deleted on a bound issue then does the same on the task.
+
+To have your JIRA comments show as yours, open **your profile → Integration
+identities**, pick the JIRA integration and enter your Atlassian account id:
+in JIRA, open your profile and copy the last part of the page address, after
+`/people/`.
+
+> **Watch out:** it is not yet confirmed against a live site that this id is the
+> one Jira sends with a comment. If your comments still show as external after
+> linking, check the id first.
+
 ## Connect and verify
 
 Open a task → external bindings → pick your JIRA integration. The project

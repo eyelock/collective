@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -181,6 +182,7 @@ func TestInternalDispatch_Review_NonParticipant(t *testing.T) {
 // nil-guards an unset s.bindings, so this stays safe with s.bindings unset.
 func wireForums(s *server, fs *fakeForumStore) {
 	s.forums = fs
+	s.visibility = &fakeVisibility{}
 	s.discussion = &forums.Adapter{Store: fs}
 	s.forumsDeps = &forums.Deps{
 		Store:      fs,
@@ -199,6 +201,31 @@ func TestInternalDispatch_Discussion(t *testing.T) {
 	rec := postDispatch(s, mintCallToken(s), dispatchBody("discussion", vUUID))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("code = %d, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// An emailed reply is held to the same access rule as a post from the web.
+func TestInternalDispatch_Discussion_Access(t *testing.T) {
+	tests := []struct {
+		name, standing string
+		participant    bool
+		standingErr    error
+		want           int
+	}{
+		{name: "participating associate", standing: "associate", participant: true, want: http.StatusOK},
+		{name: "associate outside the discussion", standing: "associate", want: http.StatusNotFound},
+		{name: "no standing", standing: "none", participant: true, want: http.StatusNotFound},
+		{name: "standing unreadable", standingErr: errors.New("down"), want: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := dispatchServer(&fakeQuestionStore{}, &fakeReviewStore{})
+			wireForums(s, &fakeForumStore{postCtx: forums.DiscussionPostContext{ForumID: vUUID, Status: "open"}, participant: tt.participant})
+			s.visibility = &fakeVisibility{standing: map[string]string{vCaller: tt.standing}, err: tt.standingErr}
+			if rec := postDispatch(s, mintCallToken(s), dispatchBody("discussion", vUUID)); rec.Code != tt.want {
+				t.Errorf("code = %d, want %d, body=%s", rec.Code, tt.want, rec.Body.String())
+			}
+		})
 	}
 }
 

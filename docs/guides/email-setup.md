@@ -3,8 +3,8 @@
 
 Email is configured once, by whoever runs the platform. You create a collective email integration,
 test the credentials, and designate it as the notification sender. After that, all outbound
-notifications route through it. Replying to a notification from a mail app is not supported yet:
-members answer in the web UI.
+notifications route through it. With [inbound mail](#inbound-mail-optional) turned on, members can
+also reply from their mail app to a notification they can answer.
 
 ## Step 1 — Add the integration
 
@@ -22,7 +22,7 @@ Fill in the SMTP details:
 | **Password** | Your SMTP password or app password |
 | **From address** | The address notifications are sent from |
 | **From name** | Display name — e.g. `Collective` (optional) |
-| **Reply-to** | Optional — can be left empty |
+| **Reply-to** | Optional — can be left empty. Used on mirrored discussion messages; see [inbound mail](#inbound-mail-optional) |
 
 ![The collective Add a credential form filled in for Email (SMTP) with the Inbound IMAP section open](images/email-setup-add-credential.png)
 
@@ -45,13 +45,22 @@ The notifier picks up the credentials within a minute and begins sending from th
 
 ## Inbound mail (optional)
 
-Replying to a notification from a mail app is **not supported yet**. Members answer in the web UI.
+The integration has an **Inbound** section with an **IMAP poll** mode. With it on, the platform reads
+replies from that mailbox. A notification the member can answer (a review opened or a new turn on it, a
+question they received, a discussion message or mention) carries a
+`Reply-To` address made from the From address, such as `noreply+<tag>@example.com`, and a member who
+presses Reply in their mail app reaches that thread. Check two things first:
 
-The integration has an **Inbound** section with an **IMAP poll** mode. It reads a mailbox, but only
-accepts a message that carries the `X-Collective-Subject-ID` header naming a review thread or a
-question and the `X-Collective-Reply-Token` header from that member's notification, and that the
-sender's domain signed with DKIM. A mail app's reply does not carry those headers, so leave the mode off unless something of
-yours sends messages that do (see [Inbound Channels](/feature-reference/inbound-channels.md)).
+- the mailbox supports **plus-addressing** and receives mail for the From address;
+- the From address has **13 characters or fewer before the `@`**. With a longer one notifications are
+  still sent, but without a `Reply-To`, and **Validate** says so.
+
+The notification's `Reply-To` replaces the **Reply-to** field. Messages from discussion mirroring keep
+the **Reply-to** field, and replying to one of those from a mail app does not reach the discussion.
+
+The reply must come from an address the member has linked as their email identity, and the sender's
+domain must sign it with DKIM. See [Inbound Channels](/feature-reference/inbound-channels.md) for
+everything a message must meet.
 
 To turn it on, set **Inbound mode** to **IMAP poll** when creating or editing the integration, then
 fill in:
@@ -114,8 +123,8 @@ Then **Validate** and **Set as sender** as described in Steps 2 and 3.
 
 ### Step C — Inbound mail (IMAP, optional)
 
-Replying from a mail app is not supported yet (see [Inbound mail](#inbound-mail-optional)). To turn
-on the inbound mailbox anyway, first enable IMAP in Gmail: **Gmail → Settings (gear) → See all
+Gmail supports plus-addressing; the address before the `@` still has to be 13 characters or fewer
+(see [Inbound mail](#inbound-mail-optional)). First enable IMAP in Gmail: **Gmail → Settings (gear) → See all
 settings → Forwarding and POP/IMAP → Enable IMAP → Save**. (Workspace admins can enable it
 org-wide under Admin console → Apps → Google Workspace → Gmail → End User Access.)
 

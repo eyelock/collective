@@ -70,6 +70,9 @@ type AgentDetailPage struct {
 	Members    []map[string]any
 	Safeguards map[string]any
 	OwnsAgent  bool
+	// CollectiveOwned: the collective owns the agent, so there is no owner to
+	// name, question or review.
+	CollectiveOwned bool
 	// CanPromote gates the owner's Promote affordance (ADR-0109). False when a
 	// collective agent of this name already exists — a per-partner template copy
 	// (ADR-0095) is already represented at the collective, so it can't be

@@ -343,3 +343,44 @@ func TestHandlePurgeMember_HappyPath(t *testing.T) {
 		t.Errorf("status = %d, want 200", rec.Code)
 	}
 }
+
+// ---- the only active platform model admin (ADR-0150) ------------------------
+
+func TestOffboard_LastPlatformAdminIsRefused(t *testing.T) {
+	mo := &fakeOffboarder{deactivateStatus: http.StatusUnprocessableEntity, purgeStatus: http.StatusUnprocessableEntity}
+	for _, tc := range []struct {
+		name, body  string
+		wantEnabled bool
+		handle      func(*Deps) http.HandlerFunc
+	}{
+		{"deactivate", `{"reason_category":"inactivity"}`, true, func(d *Deps) http.HandlerFunc { return d.HandleDeactivateMember }},
+		{"purge", "", false, func(d *Deps) http.HandlerFunc { return d.HandlePurgeMember }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kc := &fakeIdP{}
+			rec := httptest.NewRecorder()
+			tc.handle(offboardDeps(kc, mo, true))(rec, ctxReq(http.MethodPost, "/x", tc.body, vCaller, vSlug,
+				map[string]string{"partner_id": "target-uuid"}))
+			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "last_platform_admin") {
+				t.Errorf("got %d %s, want 422 last_platform_admin", rec.Code, rec.Body.String())
+			}
+			if kc.enabled != tc.wantEnabled || kc.deleted {
+				t.Errorf("enabled=%v deleted=%v, want enabled=%v deleted=false", kc.enabled, kc.deleted, tc.wantEnabled)
+			}
+		})
+	}
+}
+
+// A refusal whose login cannot be given back must not read as an ordinary
+// refusal: the only platform model admin is still unable to sign in.
+func TestHandleDeactivateMember_LastPlatformAdminLoginStaysDisabled(t *testing.T) {
+	kc := &fakeIdP{enableErr: errors.New("kc down")}
+	mo := &fakeOffboarder{deactivateStatus: http.StatusUnprocessableEntity}
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/x", `{"reason_category":"inactivity"}`, vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	offboardDeps(kc, mo, true).HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "login_still_disabled") {
+		t.Errorf("got %d %s, want 502 login_still_disabled", rec.Code, rec.Body.String())
+	}
+}

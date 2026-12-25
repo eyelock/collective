@@ -16,6 +16,7 @@ import (
 
 	"github.com/eyelock/collective/libs/auth"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
+	"github.com/eyelock/collective/services/gateway/internal/collective"
 	"github.com/eyelock/collective/services/gateway/internal/memberoffboard"
 	"github.com/eyelock/collective/services/gateway/internal/perms"
 )
@@ -77,10 +78,19 @@ const internalOffboardAudiencePrefix = "collective:internal/offboard/"
 // offboardCallTokenTTL bounds the token to one internal write.
 const offboardCallTokenTTL = 30 * time.Second
 
+// internalAgentRunAudience is the call-token aud of the registry's internal
+// agent read; agentRunCallTokenTTL bounds the token to that one read.
+const (
+	internalAgentRunAudience = "collective:internal/agent-run"
+	agentRunCallTokenTTL     = 30 * time.Second
+)
+
 type registryClient struct {
 	baseURL string
 	signer  *auth.Signer
 	http    *http.Client
+	// collectives turns the caller's collective slug into the id a call-token carries.
+	collectives collective.Resolver
 }
 
 // registryClient satisfies perms.Checker structurally (internal/perms.go
@@ -88,19 +98,33 @@ type registryClient struct {
 // registryAgent-carrying signature is out of scope for that extraction).
 var _ perms.Checker = (*registryClient)(nil)
 
+// ResolveAccess reads the agent and the caller's ACL decision over the
+// registry's internal route. The caller's own token does not earn the prompt or
+// runtime address, so the gateway authenticates as itself with a call-token
+// naming the collective and the caller. There is deliberately no fallback to the
+// public read: an agent without its prompt would answer with the canned reply.
 func (rc *registryClient) ResolveAccess(ctx context.Context, collectiveSlug, agentID, callerID string) (*registryAccessResponse, error) {
-	// Forward the partner's verified JWT; registry derives caller + collective
-	// from the token (ADR-0031), so no ?caller=/?collective_id= query needed.
-	u := fmt.Sprintf("%s/v1/agents/%s/access",
+	collectiveID, err := rc.collectives.Resolve(ctx, collectiveSlug)
+	if err != nil {
+		return nil, fmt.Errorf("resolve collective: %w", err)
+	}
+	tok, err := rc.signer.Mint(auth.CallTokenClaims{
+		RequestID:       uuid.NewString(),
+		CollectiveID:    collectiveID,
+		CollectiveSlug:  collectiveSlug,
+		CallerPartnerID: callerID,
+	}, internalAgentRunAudience, agentRunCallTokenTTL)
+	if err != nil {
+		return nil, fmt.Errorf("agent-run call-token mint: %w", err)
+	}
+	u := fmt.Sprintf("%s/v1/internal/agents/%s/access",
 		strings.TrimRight(rc.baseURL, "/"),
 		url.PathEscape(agentID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	if tok := authctx.Token(ctx); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
+	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err := rc.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -115,6 +139,11 @@ func (rc *registryClient) ResolveAccess(ctx context.Context, collectiveSlug, age
 		}
 		return &ar, nil
 	case http.StatusNotFound:
+		// Only the handler's own 404 means the agent is missing; a bare one is a
+		// registry without this route, which is an outage to report as one.
+		if !strings.Contains(string(body), "agent not found") {
+			return nil, fmt.Errorf("registry 404: %s", string(body))
+		}
 		return nil, errAgentNotFound
 	default:
 		return nil, fmt.Errorf("registry %d: %s", resp.StatusCode, string(body))

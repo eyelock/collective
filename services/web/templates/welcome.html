@@ -5,6 +5,7 @@
 </hgroup>
 
 {{/* FR55 — AI literacy; expanded on first visit, collapsed after */}}
+<div class="col-disclosure">
 <details {{if eq .Progress 0}}open{{end}}>
   <summary><strong>What you need to know about AI agents</strong></summary>
   <ul>
@@ -13,6 +14,7 @@
     <li><strong>How to check who owns an agent.</strong> Every agent has an owner Partner listed on its detail page. If you're unsure, check <em>Sidebar → Agents → [agent name]</em> — the owner's username is always shown.</li>
   </ul>
 </details>
+</div>
 
 {{/* FR54 — adaptive path: track selection on first visit */}}
 {{if and (eq .Progress 0) (eq .Track "")}}
@@ -111,10 +113,12 @@
   </div>
 </section></div>
 
+<div class="col-disclosure">
 <details>
   <summary>The full tutorial track (for the curious)</summary>
   <p>The onboarding guide is the fastest path. If you want to learn each capability in depth, the tutorial track at <a href="/#/tutorial/README">docs/tutorial</a> covers everything.</p>
 </details>
+</div>
 {{end}}
 
 {{define "welcome_guide_response"}}

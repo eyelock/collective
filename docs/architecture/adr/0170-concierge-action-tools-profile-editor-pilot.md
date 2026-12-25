@@ -91,7 +91,7 @@ These stay human-only, via the web UI or direct CLI. This is a standing constrai
 | Usage/spend lookup | `concierge-tool` | **Built — see #573.** `my_usage`, read-only, no confirm-gating (no `update_*` counterpart). New `GET /v1/me/usage` on the gateway reuses the existing `GatherUsage` gather (`services/gateway/data_export_store.go`) the GDPR data-export worker (#326) already assembles — no new usage-aggregation SQL — always scoped to the caller's own `(collective_id, caller_partner)` server-side, unlike the meter's `GET /v1/usage` (not `billing:read`-gated: ADR-0037 leaves it open to any signed-in member, as it reports counts, not cost; accepts an arbitrary `?partner=` filter) and `GET /v1/usage/cost` (`billing:read`-gated) |
 | Revoke access / remove member / delete agent / transfer ownership / raise spend cap / billing | **never** | per §4's standing never-build list — not a backlog item, listed here only for contrast |
 
-**UX follow-up, not a new tool:** [#575](https://github.com/eyelock/collective/issues/575) — a reusable, structured "diff card" chat turn (mirroring ADR-0168's confirm-card pattern, generalised beyond its hand-off-only coupling) to replace `update_my_profile`'s current model-narrated prose diff, and to be reused by the notification-prefs and workspace-defaults rows above when they're built. **Built — see ADR-0171.**
+**UX follow-up, not a new tool:** #575 — a reusable, structured "diff card" chat turn (mirroring ADR-0168's confirm-card pattern, generalised beyond its hand-off-only coupling) to replace `update_my_profile`'s current model-narrated prose diff, and to be reused by the notification-prefs and workspace-defaults rows above when they're built. **Built — see ADR-0171.**
 
 ## Open questions
 

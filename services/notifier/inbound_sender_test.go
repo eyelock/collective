@@ -83,7 +83,7 @@ func TestVerifySenderDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := verifySenderDomain(context.Background(), tt.raw, tt.from, testMailbox().LookupTXT)
+			err := verifySenderDomain(context.Background(), tt.raw, tt.from, testMailbox().LookupTXT, "")
 			if (err == nil) != tt.ok {
 				t.Errorf("verifySenderDomain = %v, want ok=%v", err, tt.ok)
 			}
@@ -112,7 +112,7 @@ func TestVerifySenderDomain_OneFromHeader(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			forged := "From: " + victim + "\r\n" +
 				strings.Replace(signed.String(), "From: colleague", field+"colleague", 1)
-			if err := verifySenderDomain(context.Background(), []byte(forged), victim, testMailbox().LookupTXT); err == nil {
+			if err := verifySenderDomain(context.Background(), []byte(forged), victim, testMailbox().LookupTXT, ""); err == nil {
 				t.Error("verified a message the signer wrote from another address")
 			}
 		})
@@ -136,7 +136,7 @@ func TestVerifySenderDomain_LookupDeadline(t *testing.T) {
 	for name, ctx := range map[string]context.Context{"caller's deadline": ctx, "own deadline": context.Background()} {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
-			if err := verifySenderDomain(ctx, raw, "sam@example.com", stalled); err == nil {
+			if err := verifySenderDomain(ctx, raw, "sam@example.com", stalled, ""); err == nil {
 				t.Error("verified without a key")
 			}
 			if took := time.Since(start); took > dkimTimeout+time.Second {
@@ -153,7 +153,7 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "t-1"}, "p-1")
+	good := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: replyThread}, "p-1")
 
 	unsigned := good
 	unsigned.Raw = []byte("From: sam@x.io\r\n\r\nmy reply\r\n")
@@ -161,9 +161,9 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 	noToken.Raw = unsigned.Raw // the token is checked before any key lookup
 	noToken.ReplyToken = ""
 	otherMember := good
-	otherMember.ReplyToken = signer.ReplyToken("c0", "p-2", "t-1")
+	otherMember.ReplyToken = signer.ReplyToken("c0", "p-2", replyThread)
 	otherThread := good
-	otherThread.ReplyToken = signer.ReplyToken("c0", "p-1", "t-2")
+	otherThread.ReplyToken = signer.ReplyToken("c0", "p-1", "1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f")
 
 	for name, c := range map[string]struct {
 		msg  inboundMessage

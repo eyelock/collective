@@ -2,9 +2,11 @@ package platformmodeladmin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -136,6 +138,83 @@ func TestIsPlatformModelAdmin_DeactivatedAccount(t *testing.T) {
 		got, err := store.IsPlatformModelAdmin(ctx, "c0", partnerID)
 		if err != nil || got != step.want {
 			t.Errorf("%s: IsPlatformModelAdmin = (%v, %v), want %v", step.name, got, err, step.want)
+		}
+	}
+}
+
+// The only active holder cannot be revoked while a deactivated one is counted
+// among the grants; the deactivated one's grant can be. Opt-in like the tests
+// above, and needs a database where no other account holds the role.
+func TestRevokePlatformModelAdmin_KeepsOneActiveHolder(t *testing.T) {
+	dsn := os.Getenv("DEMO_SEED_DSN")
+	if dsn == "" {
+		t.Skip("DEMO_SEED_DSN not set — skipping live-DB test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	store := PgxStore{Pool: pool}
+
+	// Set every existing grant's account aside for the length of the test.
+	var others []string
+	if err := pool.QueryRow(ctx, `
+		WITH set_aside AS (
+			UPDATE partners p SET deactivated_at = now()
+			FROM platform_model_admins a
+			WHERE p.id = a.partner_id AND p.deactivated_at IS NULL
+			RETURNING p.id::text AS id)
+		SELECT COALESCE(array_agg(id), '{}') FROM set_aside`).Scan(&others); err != nil {
+		t.Fatalf("set aside: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `UPDATE partners SET deactivated_at = NULL WHERE id::text = ANY($1)`, others); err != nil {
+			t.Errorf("restore: %v", err)
+		}
+	})
+
+	var collectiveID string
+	ids := map[string]string{}
+	for _, name := range []string{"pma-active", "pma-gone"} {
+		var id string
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO partners (collective_id, username, display_name)
+			SELECT id, $1, $1 FROM collectives WHERE slug='c0'
+			RETURNING collective_id::text, id::text`, name).Scan(&collectiveID, &id); err != nil {
+			t.Fatalf("insert %s: %v", name, err)
+		}
+		ids[name] = id
+		t.Cleanup(func() {
+			if _, err := pool.Exec(ctx, `DELETE FROM partners WHERE id=$1`, id); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		})
+		if err := store.GrantPlatformModelAdmin(ctx, collectiveID, id, "test"); err != nil {
+			t.Fatalf("grant %s: %v", name, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE partners SET deactivated_at = now() WHERE id=$1`, ids["pma-gone"]); err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
+
+	if err := store.RevokePlatformModelAdmin(ctx, collectiveID, strings.ToUpper(ids["pma-active"])); !errors.Is(err, ErrLastActiveAdmin) {
+		t.Fatalf("revoke the only active holder: err = %v, want ErrLastActiveAdmin", err)
+	}
+	if err := store.RevokePlatformModelAdmin(ctx, collectiveID, ids["pma-gone"]); err != nil {
+		t.Fatalf("revoke a deactivated holder: %v", err)
+	}
+	admins, err := store.ListPlatformModelAdmins(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, a := range admins {
+		if a.PartnerID == ids["pma-gone"] {
+			t.Error("the deactivated holder's grant is still listed")
+		}
+		if a.PartnerID == ids["pma-active"] && a.DeactivatedAt != nil {
+			t.Error("the active holder is listed as deactivated")
 		}
 	}
 }

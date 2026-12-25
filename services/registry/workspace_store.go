@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -239,6 +241,27 @@ func (s pgxWorkspaceStore) CountRecentActivity(ctx context.Context, workspaceID 
 	return recent, err
 }
 
+// workspaceInUseError says DeleteWorkspace was refused because rows in table
+// still depend on the workspace.
+type workspaceInUseError struct{ table string }
+
+func (e *workspaceInUseError) Error() string {
+	return "workspace still referenced by " + e.table
+}
+
+// reason is the refusal as the caller reads it.
+func (e *workspaceInUseError) reason() string {
+	what, ok := map[string]string{
+		"agents":       "agents",
+		"agent_drafts": "agent drafts",
+		"integrations": "integrations",
+	}[e.table]
+	if !ok {
+		what = "records that depend on it"
+	}
+	return "workspace still has " + what + " and cannot be deleted; force=true does not override this"
+}
+
 func (s pgxWorkspaceStore) DeleteWorkspace(ctx context.Context, workspaceID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -253,6 +276,12 @@ func (s pgxWorkspaceStore) DeleteWorkspace(ctx context.Context, workspaceID stri
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM workspaces WHERE id = $1`, workspaceID); err != nil {
+		// Some references to a workspace (agents among them) do not cascade, so
+		// history is not destroyed with it. TableName is the referencing table.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return &workspaceInUseError{table: pgErr.TableName}
+		}
 		return err
 	}
 	return tx.Commit(ctx)
@@ -391,7 +420,8 @@ func (s pgxWorkspaceStore) ListWorkspaceAgents(ctx context.Context, workspaceID 
 		       a.requires_approval,
 		       COALESCE(a.plugin_id::text, '') AS plugin_id,
 		       COALESCE(a.frontmatter, '{}') AS frontmatter,
-		       COALESCE(a.risk_level,''), COALESCE(a.preferred_model,''), COALESCE(a.preferred_vendor,'')
+		       COALESCE(a.risk_level,''), COALESCE(a.preferred_model,''), COALESCE(a.preferred_vendor,''),
+		       a.owner_scope
 		FROM agents a
 		LEFT JOIN partners p ON p.id = a.owner_partner
 		WHERE a.workspace_id = $1
@@ -405,7 +435,7 @@ func (s pgxWorkspaceStore) ListWorkspaceAgents(ctx context.Context, workspaceID 
 	out := []Agent{}
 	for rows.Next() {
 		var a Agent
-		if err := rows.Scan(&a.ID, &a.Name, &a.Description, &a.Classification, &a.OwnerPartner, &a.OwnerUsername, &a.SystemPrompt, &a.ResponseField, &a.RuntimeURL, &a.WithdrawnAt, &a.HiddenAt, &a.RequiresApproval, &a.PluginID, &a.Frontmatter, &a.RiskLevel, &a.PreferredModel, &a.PreferredVendor); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Description, &a.Classification, &a.OwnerPartner, &a.OwnerUsername, &a.SystemPrompt, &a.ResponseField, &a.RuntimeURL, &a.WithdrawnAt, &a.HiddenAt, &a.RequiresApproval, &a.PluginID, &a.Frontmatter, &a.RiskLevel, &a.PreferredModel, &a.PreferredVendor, &a.OwnerScope); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

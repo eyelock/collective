@@ -95,6 +95,7 @@
      the first turn lands (ADR-0158) — the main swap still targets the thread. */}}
 {{define "concierge_thread"}}
 {{template "concierge_turns" .Me.Concierge}}
+{{with .InviteURL}}{{template "invite_link_alert" .}}{{end}}
 {{if .Error}}<p class="col-concierge-error" role="alert">{{.Error}}</p>{{end}}
 <div class="col-concierge-menu" id="col-concierge-menu" hx-swap-oob="outerHTML">{{template "concierge_menu_actions" .}}</div>
 {{end}}

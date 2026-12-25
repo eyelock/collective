@@ -115,5 +115,18 @@ check "deploy passes posture to the verify gate" \
   "grep -q 'COLLECTIVE_INGRESS_TLS=\"\${COLLECTIVE_INGRESS_TLS:-live}\"' '$HERE/deploy.sh'"
 
 # =============================================================================
+echo "== an unreachable backup repository (no Postgres restart, sidecar recovers) =="
+svc() {  # svc FILE NAME -> that service's block
+  awk -v s="  $2:" '$0==s{on=1;next} on && /^  [a-z]/{on=0} on && /^[a-z]/{on=0} on' "$HERE/$1"
+}
+for f in compose.infra.yml compose.yml; do
+  check "$f: postgres is not PID 1" "svc $f postgres | grep -qx '    init: true'"
+done
+check "the box sidecar restarts after a failed start-up check" \
+  "svc compose.infra.box.yml pgbackrest | grep -qx '    restart: unless-stopped'"
+check "the healthcheck names the database the server creates" \
+  "svc compose.infra.yml postgres | grep -q 'pg_isready -U collective -d keycloak'"
+
+# =============================================================================
 printf '\ndeploy-infra.test: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

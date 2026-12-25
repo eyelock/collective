@@ -53,7 +53,7 @@ When event volume justifies it, swap for NATS/Kafka with no changes to producers
 
 ## References
 
-- [`infra/docker/postgres-init.sql`](../../../infra/docker/postgres-init.sql) — outbox_events schema
+- [`tools/migrate/migrations/00001_baseline.sql`](../../../tools/migrate/migrations/00001_baseline.sql) — outbox_events schema
 - [`services/logger/main.go`](../../../services/logger/main.go), [`services/meter/main.go`](../../../services/meter/main.go), [`services/notifier/main.go`](../../../services/notifier/main.go) — consumers
 - [`tutorial/observability.md`](../../feature-reference/observability.md)
 - PRD NFR3

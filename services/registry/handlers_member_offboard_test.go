@@ -335,3 +335,15 @@ func TestMemberOffboardRoutes_CallTokenAuth(t *testing.T) {
 		}
 	}
 }
+
+func TestOffboard_LastPlatformAdminIs422(t *testing.T) {
+	db := &fakeOffboardDB{deactivateErr: errLastPlatformAdmin}
+	s := &server{logger: discardLogger(), callTokens: offboardTokens("c1"), partnerDB: db, txBegin: noTx}
+	w := httptest.NewRecorder()
+	r := req(http.MethodPost, "/v1/internal/members/p1/deactivate", validDeactivateBody, map[string]string{"partner_id": "p1"})
+	r.Header.Set("Authorization", "Bearer t")
+	s.handleInternalDeactivateMember(w, r)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body=%s", w.Code, w.Body.String())
+	}
+}

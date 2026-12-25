@@ -37,7 +37,8 @@
 # Deactivation with an approval waiting on the member (ADR-0144):
 #   T67.23  A deactivation that fails part-way keeps none of its changes
 #   T67.24  Trying again → 200; member marked, approval stopped by the admin
-#   T67.25  The person who asked is notified once
+#   T67.25  The person who asked is notified once; asking again is refused and
+#           nothing is queued
 #
 # A deactivated admin whose access token has not expired (ADR-0015, ADR-0144):
 #   T67.26  Refused admin actions, the platform model admin role included
@@ -522,9 +523,19 @@ assert_eq "200 t|stopped|$KAI_ID" "$(deactivate_sam) $(approval_state)"
 step "T67.25a" "The person who asked is notified"
 assert_eq "True" "$(poll_until 20 "True" \
   notif_present "$NOOR_TOKEN" "$GATEWAY_URL/v1/notifications" "$PENDING_ID" "interaction_stopped")"
+step "T67.25r" "  …and told that the deactivation is why"
+assert_eq "1" "$(psql_count "notifications WHERE subject_id='$PENDING_ID' AND preview='your interaction was stopped because the agent owner was deactivated'")"
 step "T67.25b" "  …once, from one stopped interaction"
 assert_eq "1 1" "$(psql_count "notifications WHERE subject_id='$PENDING_ID' AND notification_type='interaction_stopped'") \
 $(psql_count "interactions WHERE status='stopped' AND response_payload->>'pending_id'='$PENDING_ID'")"
+
+step "T67.25c" "Asking again: told the agent is not taking requests"
+REFUSED=$(post "$NOOR_TOKEN" "$GATEWAY_URL/v1/interactions" \
+  "{\"agent_id\":\"$GATED_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"message\":\"asked after\"}}")
+assert_eq "not_taking_requests this agent is not taking requests at the moment" \
+  "$(jpath "$REFUSED" "['status']") $(jpath "$REFUSED" "['reason']")"
+step "T67.25d" "  …and nothing waits on sam"
+assert_eq "0" "$(psql_count "pending_interactions WHERE agent_id='$GATED_ID' AND status='pending_approval'")"
 
 # ---- T67.26-29 — a deactivated admin with an unexpired token ----------------
 step "T67.26setup" "  …sam is a collective and platform model admin, signs in, is deactivated"
@@ -818,9 +829,14 @@ step "T67.36d" "Before deactivation: read usage → 200"
 assert_eq "200" "$(read_usage)"
 
 assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
-# Parked after the deactivation, which stops the ones already waiting.
-SECOND_PENDING=$(park)
-assert_eq_setup "$SECOND_PENDING" "noor's second interaction was not parked"
+# A request waiting on a deactivated owner: the gateway queues none and the
+# deactivation stops the earlier ones, so it is a copy of the first made here.
+SECOND_PENDING=$(psql_exec -c \
+  "INSERT INTO pending_interactions (collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, agent_snapshot)
+   SELECT collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, agent_snapshot
+   FROM pending_interactions WHERE id='$FIRST_PENDING'
+   RETURNING id;" | head -1 | tr -d ' \n')
+assert_eq_setup "$SECOND_PENDING" "could not queue a second request"
 
 step "T67.37a" "Deactivated: approve → 401, the request still waits"
 assert_eq "401 pending_approval" "$(approve "$SECOND_PENDING") $(pending_status "$SECOND_PENDING")"
@@ -958,7 +974,18 @@ step "T67.40c" "Deactivated: sam's calendar is not fetched over two poll interva
 sleep 5
 assert_eq "$FETCHED" "$(fetches)"
 
+# paused <path> <integration-id>: the list's paused flag for that integration.
+paused() {
+  get "$KAI_TOKEN" "$GATEWAY_URL/v1/$1/bindings" |
+    python3 -c 'import sys,json; print(next((b["paused"] for b in json.load(sys.stdin)["bindings"] if b.get("partner_integration_id") == sys.argv[1]), "none"))' "$2"
+}
+step "T67.43a" "Deactivated: sam's forum and ticket connections are listed as paused"
+assert_eq "True True False False" \
+  "$(paused "forums/$OWN_FORUM" "$OWN_SLACK") $(paused "tickets/$OWN_TICKET" "$OWN_GH") $(paused "forums/$SHARED_FORUM" "$SHARED_SLACK") $(paused "tickets/$SHARED_TICKET" "$SHARED_GH")"
+
 assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
+step "T67.43b" "Reactivated: they are no longer paused"
+assert_eq "False False" "$(paused "forums/$OWN_FORUM" "$OWN_SLACK") $(paused "tickets/$OWN_TICKET" "$OWN_GH")"
 step "T67.42a" "Reactivated: sam's GitHub webhook adds a comment again"
 assert_eq "200 2" "$(webhook "$OWN_SECRET" 1 6704) $(comments "$OWN_TICKET")"
 step "T67.42b" "Reactivated: a message leaves through sam's connection again"
@@ -966,5 +993,16 @@ say "$OWN_FORUM"
 assert_eq "2" "$(poll_until 20 "2" sent_by "$OWN_BOT")"
 step "T67.42c" "Reactivated: sam's calendar is fetched again"
 assert_eq "yes" "$(poll_until 30 "yes" more_fetches "$FETCHED")"
+
+assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
+step "T67.44a" "An admin replaces sam's paused forum connection with the collective's"
+post "$KAI_TOKEN" "$GATEWAY_URL/v1/forums/$OWN_FORUM/bindings" \
+  "{\"adapter_type\":\"slack\",\"external_ref\":\"C-replaced-$$\",\"partner_integration_id\":\"$SHARED_SLACK\"}" >/dev/null
+assert_eq "False none" "$(paused "forums/$OWN_FORUM" "$SHARED_SLACK") $(paused "forums/$OWN_FORUM" "$OWN_SLACK")"
+step "T67.44b" "…and the next new discussion reaches Slack through it"
+BEFORE=$(sent_by "$SHARED_BOT")
+say "$OWN_FORUM"
+assert_eq "$((BEFORE + 1))" "$(poll_until 20 "$((BEFORE + 1))" sent_by "$SHARED_BOT")"
+assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
 
 print_summary

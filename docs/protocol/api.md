@@ -71,7 +71,9 @@ The platform's main submission endpoint. Engagement level decides what happens d
 
 `engagement_level` defaults to `assistant` if omitted. `question`, `review`, and `consultancy` route to their engagement flows; `probe` returns a can-handle signal without invoking the agent; `assistant` (and `discussion`, the forum agent-reply level) execute the agent.
 
-A `bounded` grant allows `probe` only; any other level answers **403**. An agent that requires approval answers **202** `pending_approval` and runs once its owner approves, on its configured runtime. Concierge confirmations and forum mentions follow the same access, approval and runtime rules, and a confirmation checks access again when it is confirmed.
+A `bounded` grant allows `probe` only; any other level answers **403**. An agent that requires approval answers **202** `pending_approval` and runs once its owner approves, on its configured runtime. While that owner is deactivated it answers **200** `not_taking_requests` and queues nothing. Concierge confirmations and forum mentions follow the same access, approval and runtime rules, and a confirmation checks access again when it is confirmed.
+
+An agent the collective owns has no owner to take a question or a review. `question`, and opening a `review`, answer **409** with `{ "status": "denied", "reason": "the collective runs this agent, so it takes no questions or reviews; you can still ask the agent" }`. Asking it (`probe`, `assistant`) works as for any agent, and a turn on a review already open is still accepted.
 
 **Response (assistant — 200):**
 ```json
@@ -91,6 +93,8 @@ A `bounded` grant allows `probe` only; any other level answers **403**. An agent
 }
 ```
 
+For an agent the collective owns, `source_attribution.owner_partner` and `owner_username` are empty, `source_attribution.owner_scope` is `"collective"` (the field is omitted otherwise) and `escalation_path.method` is `"none"`.
+
 The `safeguards` block is **only** populated when `engagement_level=assistant` and `status=ok`. It is platform-attached at the gateway — no agent can disable or override it (PRD FR35/36/37, "Safety is a Gateway Behaviour").
 
 **Level-specific response fields** (peers of `result`):
@@ -98,7 +102,7 @@ The `safeguards` block is **only** populated when `engagement_level=assistant` a
 - **question** — result body is `{ question_id, message }` plus top-level `question_id`. Missing `payload.question` → 400.
 - **review** — result body is `{ thread_id, turn_id, message }` plus top-level `thread_id` + `turn_id`. Payload: `{ thread_id? , topic (required when opening, ≤200 chars), text, source_kind?: "ask", source_id? }`. Opening with a `source_kind`/`source_id` pair links the review to an ask and pins the target to the ask's owner (ADR-0074); either ask party (asker or owner step-in) may open. Posting a turn requires thread participation — ACLs are not re-checked once the thread is open. 409 if the source rung is superseded.
 - **consultancy** — propose: payload `{ client_partner, topic (≤200), scope, compensation_amount?, compensation_currency? (default USD), compensation_note?, sla_response_window?, sla_note?, intent_id?, source_kind?: "review", source_id? }`; only the agent owner may propose; result carries `engagement_id` (also top-level). Turn: payload `{ engagement_id, text }`; participants only (403), engagement must be `accepted` (409).
-- **`requires_approval` agents** — the interaction parks instead of executing: **202** with `status: "pending_approval"` and `result: { pending_id, message }` (FR31, ADR-0054). No safeguards (nothing ran yet).
+- **`requires_approval` agents** — the interaction parks instead of executing: **202** with `status: "pending_approval"` and `result: { pending_id, message }` (FR31, ADR-0054). No safeguards (nothing ran yet). While the owner who would approve is deactivated, nothing parks: **200** with `{ "status": "not_taking_requests", "reason": "this agent is not taking requests at the moment", "engagement_level": "…", "agent_name": "…" }`. A forum mention gets that reason as a reply in the thread.
 - **Partner-runtime agents** (`runtime_url` set) — the gateway mints a call-token and POSTs to the runtime; the result merges the runtime's fields with platform fields (`model`, `tokens`, `cost_usd`, `duration_ms`, `runtime_safeguards`). Runtime failure maps to `status` ∈ `error | timeout | rate_limited | denied:partner_auth | denied:partner_payment`.
 
 **Response (denied — 403):** `{ "status": "denied", "reason": "open deny", "agent_name": "…" }`
@@ -243,12 +247,12 @@ Bindings mirror a Collective resource to an external container. **The lender rul
 
 | Route | Behaviour |
 |---|---|
-| `GET /v1/forums/{id}/bindings` | `{ bindings: [{ id, scope_type, scope_id, adapter_type, external_ref, is_primary, created_at, deep_link, partner_integration_id?, container_id?, container_provisioned }] }` — any member may read |
+| `GET /v1/forums/{id}/bindings` | `{ bindings: [{ id, scope_type, scope_id, adapter_type, external_ref, is_primary, created_at, deep_link, partner_integration_id?, container_id?, container_provisioned, paused }] }` — any member may read. `paused` is true while the binding uses a personal integration whose owner is deactivated: nothing is sent or received through it |
 | `POST /v1/forums/{id}/bindings` | Body `{ adapter_type, external_ref, is_primary?, partner_integration_id, container_id?, container_provisioned? }`. The integration's kind matches `adapter_type` (400 otherwise); a forum binding's `external_ref`, or one naming a single thread or issue, is bound once per adapter and scope type in a collective (409). Needs `channel:manage` at the forum or collective scope + lender rule. `is_primary` clears the flag on siblings |
 | `GET /v1/discussions/{id}/bindings` | Discussion-level + inherited forum-level bindings |
 | `POST /v1/discussions/{id}/bindings` | As forum bindings (permission resolves via the parent forum) |
 | `DELETE /v1/bindings/discussion/{id}` | `channel:manage` over the binding's scope |
-| `GET /v1/tickets/{id}/bindings` | Ticket-visibility gate (404 if invisible) |
+| `GET /v1/tickets/{id}/bindings` | Ticket-visibility gate (404 if invisible). Each binding carries `paused`, as on the forum list |
 | `POST /v1/tickets/{id}/bindings` | Ticket **write** gate + lender rule. Binding a draft **auto-promotes** it to `ticket` |
 | `DELETE /v1/bindings/ticket/{id}` | Unbinding is a write to the bound ticket |
 
@@ -297,11 +301,13 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 
 ### Agents
 
+**Who gets `system_prompt` and `runtime_url`.** Only a member who can edit the agent: a Partner who owns it, or holds `agent:edit` on its workspace, or, for a collective-owned agent, holds `agent:manage_collective`. Being allowed to ask an agent does not give either. Everyone else gets neither key (not an empty string). `hosted` says whether the agent runs on its own runtime, without saying where. The gateway reads both through the [internal agent read](#internal-agent-read).
+
 | Route | Auth | Behaviour |
 |---|---|---|
-| `GET /v1/agents[?q=&limit=&offset=]` | member | Text-search over name/description (ILIKE). Bare array of `agent`; paginates per ADR-0139 (`Link: …; rel="next"`, opt-in `X-Total-Count`) |
-| `GET /v1/agents/{id}` | member | Full agent record: `{ agent_id, name, description, classification, owner_partner, owner_username, system_prompt, response_field, runtime_url, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing/withdrawn |
-| `GET /v1/agents/{id}/access` | member | The hot-path endpoint the gateway calls per interaction. **The caller is resolved from the verified token** (the old `?caller=` parameter is ignored — ADR-0031). `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }` |
+| `GET /v1/agents[?q=&limit=&offset=]` | member | Text-search over name/description (ILIKE). Bare array of `agent` without `system_prompt` or `runtime_url` (for every caller, the owner included); paginates per ADR-0139 (`Link: …; rel="next"`, opt-in `X-Total-Count`). An Associate sees only agents shared with them on an active project |
+| `GET /v1/agents/{id}` | member | One agent: `{ agent_id, name, description, classification, owner_scope, owner_partner, owner_username, system_prompt?, response_field, runtime_url?, hosted, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing or withdrawn, or an Associate has no share of it |
+| `GET /v1/agents/{id}/access` | member | `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }`. **The caller is resolved from the verified token** (ADR-0031). For an Associate, 404 unless the agent is shared with them or the decision allows them |
 | `PATCH /v1/agents/{id}` | `agent:write` | Update agent fields |
 | `DELETE /v1/agents/{id}` | owner | Delete agent |
 | `PUT /v1/agents/{id}/runtime` | owner | Set `runtime_url` (Partner-hosted runtime) |
@@ -384,7 +390,7 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `POST /v1/workspaces` | member | `{ slug, display_name, description? }`; caller becomes owner; one owned workspace per Partner. 409 collision/already-owns |
 | `GET /v1/workspaces/{slug}` | `workspace:read` or `public` | Workspace record |
 | `PATCH /v1/workspaces/{slug}` | `workspace:edit_meta` | `{ display_name?, description?, public? }` |
-| `DELETE /v1/workspaces/{slug}` | `workspace:delete` | Refuses if active in the last 30 days unless `?force=true` (409) |
+| `DELETE /v1/workspaces/{slug}` | `workspace:delete` | Refuses if active in the last 30 days unless `?force=true` (409). Always refuses while agents, agent drafts or integrations remain (409) |
 | `POST /v1/workspaces/{slug}/transfer` | `workspace:transfer` | `{ new_owner_username }`; atomic owner-role swap |
 | `GET /v1/workspaces/{slug}/members` | `workspace:read` | `{ members: [{ partner_id, username, display_name, role_slug, role_name }] }` |
 | `POST /v1/workspaces/{slug}/members` | `workspace_admin:grant` | `{ username, role_slug }` |
@@ -515,6 +521,14 @@ Backends: `native` (bytes inline, AES-256-GCM at rest), `github-repo` (read/refe
 | `GET /v1/me/store-contexts` | self | Distinct `(kind, id)` contexts touched by the caller's own stores |
 | `GET /v1/agents/{id}/stores` | agent owner | The **runtime grain** (ADR-0082): stores live to the agent at runtime |
 | `GET /v1/skills/{id}/stores` | skill owner | The **packaging grain** (ADR-0085): crates that ship in every YNH bundle carrying the skill |
+
+### Internal agent read
+
+#### `GET /v1/internal/agents/{id}/access`
+
+**Internal, call-token only**: how the gateway reads an agent it is about to run. The handler verifies a collective-signed call-token with audience `collective:internal/agent-run` against the gateway JWKS; the collective and the calling member come from its claims. A member's token is refused (401).
+
+**Response (200):** the `{ agent, access }` shape of `GET /v1/agents/{id}/access`, with `system_prompt` and `runtime_url` only when `access.allowed` is true. No Associate visibility filter: the decision answers. **404** if the agent is missing or withdrawn.
 
 ### Internal parties read (ADR-0084)
 

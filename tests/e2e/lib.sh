@@ -263,7 +263,7 @@ http_status() {
   curl -s -o /dev/null -w "%{http_code}" "$@"
 }
 
-# Ensure the collective-starter fixture agents exist (ADR-0134:
+# Ensure the starter fixture agents exist (ADR-0134:
 # pick-me-some-music, say-it-better, …). They're seeded by
 # tools/provision-partner seed-fixtures (idempotent, direct-to-DB), NOT by
 # migrations — so a fresh CI database doesn't have them. Chapters that
@@ -327,26 +327,30 @@ print_summary() {
   [ "$FAIL" -eq 0 ]
 }
 
-# reply_token <address> <subject-id> prints the reply token from the
+# notification_header <address> <subject-id> <header> prints that header of the
 # notification GreenMail holds for that address about that subject.
-reply_token() {
-  python3 - "${SMTP_HOST:-localhost}" "${GREENMAIL_IMAP_PORT:-3143}" "$1" "$2" <<'PY'
+notification_header() {
+  python3 - "${SMTP_HOST:-localhost}" "${GREENMAIL_IMAP_PORT:-3143}" "$1" "$2" "$3" <<'PY'
 import email, imaplib, sys, time
-host, port, address, subject = sys.argv[1:]
+host, port, address, subject, header = sys.argv[1:]
 for _ in range(30):
     m = imaplib.IMAP4(host, int(port))
     m.login(address, 'test')
     m.select('INBOX')
     for num in m.search(None, 'ALL')[1][0].split():
         msg = email.message_from_bytes(m.fetch(num, '(RFC822)')[1][0][1])
-        if msg['X-Collective-Subject-ID'] == subject and msg['X-Collective-Reply-Token']:
-            print(msg['X-Collective-Reply-Token'])
+        if msg['X-Collective-Subject-ID'] == subject and msg[header]:
+            print(msg[header])
             sys.exit(0)
     m.logout()
     time.sleep(1)
 sys.exit(1)
 PY
 }
+
+# reply_token <address> <subject-id> prints the reply token from that
+# notification.
+reply_token() { notification_header "$1" "$2" X-Collective-Reply-Token; }
 
 # smtp_send <from> <to> sends the message on stdin (CRLF line ends) to GreenMail.
 smtp_send() {

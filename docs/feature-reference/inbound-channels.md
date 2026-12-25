@@ -1,15 +1,29 @@
 # Inbound channels — getting a message back to its thread
 
-Tutorial 18 made notifications go OUT via email. **Replying to one from a mail app is not supported yet**: answer in the web UI.
+Tutorial 18 made notifications go OUT via email. A member can **reply to one from their mail app**: the notification's `Reply-To` address names the thread, so the reply reaches the review thread, question or discussion it is about.
 
 A message sent in to the polled mailbox is accepted only when all of these hold:
 
-- it carries the `X-Collective-Subject-ID` header naming a **review thread** or a **question**;
+- it names a **review thread**, a **question** or a **discussion**, and carries the token from the notification sent to that member about it, in one of two ways: it is addressed (`To`) to that notification's `Reply-To` address, or it has both the `X-Collective-Subject-ID` and `X-Collective-Reply-Token` headers;
 - it has one `From` address, and that address's domain signed the message with DKIM (the same organisational domain);
-- the address is an identity link of a member of the mailbox's collective;
-- it carries, in `X-Collective-Reply-Token`, the token from the notification sent to that member about that thread.
+- the address is an identity link of a member of the mailbox's collective.
 
-Discussions are not accepted, and a mail app's reply does not carry these headers.
+A message sent to a `Reply-To` address must also:
+
+- have exactly one `To`, `Subject` and `Message-ID`;
+- have a DKIM signature that covers `Message-ID`, and either `To`, or a `Subject` that still carries the thread's mark, `[ref ` followed by the last 12 characters of the thread's id and `]`;
+- not be an automatic reply, such as an out-of-office answer: one marked by `Auto-Submitted` (RFC 3834), `X-Autoreply`, `X-Autorespond` or a `Precedence` of `auto_reply`, `bulk` or `junk`.
+
+The posted text is the message's plain text, without quoted history. A body with both plain text and HTML posts the plain text only; HTML alone posts nothing. A reply to a discussion is held to the same access rule as a post in the web UI.
+
+### The reply address
+
+With **Inbound mode** set to IMAP poll on the notification sender, each notification you can answer has a `Reply-To` of the From address with `+` and a 50-character tag before the `@`, and its subject ends in the thread's mark. Those are a review opened or a new turn on it, a question you received, and a discussion message or mention. Others, such as a resolved review, an answer to your question, a consultancy or an approval, carry no reply address. This needs:
+
+- **plus-addressing** on the mailbox, so that `name+tag@domain` is delivered to the mailbox the platform polls;
+- a From address with **13 characters or fewer before the `@`**. With a longer one the notification is sent without a `Reply-To`, and testing the integration says so.
+
+This `Reply-To` replaces the integration's configured one on these notifications. Messages from [discussion forum](./discussion-forums.md) mirroring keep the configured `reply_to` and carry no reply address, so replying to a mirrored message from a mail app does not reach its thread.
 
 This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → claim → sender attribution → subject lookup → audit row → gateway dispatch. `COLLECTIVE_SIGNING_KEY_PEM` must be set on both services — run `make dev-keys` once per dev machine.
 
@@ -18,14 +32,16 @@ This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → cla
 ```
 1. Outbound (Channel Adapters):
    notification fires → email leaves with
-     X-Collective-Subject-ID: <thread or question id>
+     Reply-To: <from-name>+<tag>@<domain>    (inbound mail on)
+     Subject: ... [ref <end of the thread id>]
+     X-Collective-Subject-ID: <thread, question or discussion id>
      X-Collective-Reply-Token: <token for this member and thread>
      Auto-Submitted: auto-generated  (so mail servers don't auto-reply)
 
-2. A message reaches the polled mailbox with the
-   two X-Collective headers set (a mail app's reply
-   does not set them; in dev you write it by hand, to
-   GreenMail SMTP on :1025)
+2. A message reaches the polled mailbox: a reply to
+   the Reply-To address, or one with the two
+   X-Collective headers set (in dev you write it by
+   hand, to GreenMail SMTP on :1025)
 
 3. Inbound:
    notifier polls IMAP every 2s →
@@ -33,7 +49,7 @@ This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → cla
    verify the DKIM signature of the From domain →
    find the sender via an identity_link in this collective →
    verify the reply token →
-   resolve subject_id → review_threads / questions →
+   resolve subject_id → review_threads / questions / discussions →
    dispatch to gateway /v1/internal/dispatch via signed call-token →
    record inbound_messages row with status=processed
 ```
@@ -113,7 +129,7 @@ TOKEN=$(curl -s "imap://localhost:3143/INBOX;UID=*" -u kai-replies@example.com:x
 
 ### 4. Send a signed reply over SMTP
 
-A mail app's Reply button does not work here. Write the message yourself, with both headers, and send it to GreenMail's SMTP port. A development stack has no DNS for `example.com`, so `tools/dev/sign-mail.sh` signs the message and records the public key in `infra/dev/dkim-records`, which `make dev` points the notifier at (`INBOUND_DKIM_RECORDS_FILE`). Leave that variable unset anywhere else, so that keys come from DNS.
+GreenMail has no plus-addressing, so a Reply button cannot be used against it. This step writes the message itself, with the two headers, and sends it to GreenMail's SMTP port. A development stack has no DNS for `example.com`, so `tools/dev/sign-mail.sh` signs the message and records the public key in `infra/dev/dkim-records`, which `make dev` points the notifier at (`INBOUND_DKIM_RECORDS_FILE`). Leave that variable unset anywhere else, so that keys come from DNS.
 
 ```bash
 MESSAGE=$(printf 'From: kai-replies@example.com\nTo: noreply@collective.local\nSubject: re\nMessage-Id: <demo-1@example.com>\nX-Collective-Subject-ID: %s\nX-Collective-Reply-Token: %s\n\nthis is my reply\n' \
@@ -143,11 +159,12 @@ You should see `status='processed'`, `sender_partner` = Kai's UUID, and `subject
 
 These all land in `inbound_messages` with `status='rejected'` + an explanatory `rejection_reason`:
 
-- **Missing X-Collective-Subject-ID** → `rejection_reason='missing X-Collective-Subject-ID header'`
+- **Neither a reply address nor X-Collective-Subject-ID** → `rejection_reason='missing X-Collective-Subject-ID header or reply address'`
+- **X-Collective-Subject-ID is not an id** → `rejection_reason='X-Collective-Subject-ID is not a valid id'`
 - **Sending domain did not sign the message** → `rejection_reason='sender not verified: …'`
 - **Sender email not enrolled in this collective** → `rejection_reason='sender not enrolled: <address>'`
 - **Token missing, or issued for another member or thread** → `rejection_reason='missing or invalid reply token'`
-- **Subject ID doesn't match any review/question** (a discussion id included) → `rejection_reason='subject_id not found in this collective'`
+- **Subject ID doesn't match any review, question or discussion** → `rejection_reason='subject_id not found in this collective'`
 
 Every inbound is audited — even rejections. Posting the same `Message-Id` twice is a no-op past the first claim.
 
@@ -160,7 +177,7 @@ Every inbound is audited — even rejections. Posting the same `Message-Id` twic
 
 1. **Happy path.** Add your email channel, designate the GreenMail integration, drive a review, send the message with the signed SMTP block above. Check `inbound_messages` for `status='processed'`.
 2. **Dedupe.** Re-send with the same `Message-Id`. Confirm only one row exists.
-3. **Missing header.** Send a message without `X-Collective-Subject-ID`. Confirm `rejection_reason='missing X-Collective-Subject-ID header'`.
+3. **Missing header.** Send a message without `X-Collective-Subject-ID`. Confirm `rejection_reason='missing X-Collective-Subject-ID header or reply address'`.
 4. **Unknown sender.** Send a signed message from an email with NO identity link. Confirm `rejection_reason='sender not enrolled: ...'`.
 5. **Wrong token.** Change `X-Collective-Subject-ID` to another id and keep the token. Confirm `rejection_reason='missing or invalid reply token'`.
 6. **Loop check.** Verify the outbound message has `Auto-Submitted: auto-generated` in its headers.
@@ -171,7 +188,7 @@ E2E (`tests/e2e/20-inbound-channels.sh`) automates all of these.
 
 - **Schema:** `inbound_messages(id, external_id UNIQUE, source, collective_id, sender_partner, subject_id, status, rejection_reason, received_at, processed_at)`
 - **Notifier:** `inbound.go` — `processInbound`, `claimInbound`, `finalizeInbound`; `inbound_store.go` `LookupSender` resolves the sender via `identity_links` (ADR-0122); `inbound_sender.go` checks the DKIM signature; `inbound_imap.go` — `drainIMAPInbound` wraps `emailadapter.PollIMAP`
-- **Email adapter:** `adapters/email/imap.go` — `PollIMAP`, `StripQuoted`, header helpers
+- **Email adapter:** `adapters/email/imap.go` — `PollIMAP`, `StripQuoted`, header helpers; `body.go` reads the plain text of a MIME body
 - **Main loop:** 2 s `inboundTicker` calls `drainIMAPInbound`; creds refreshed on `credsRefreshTicker` (default 60 s)
 
 ## Where to go next

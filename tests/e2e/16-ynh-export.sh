@@ -7,6 +7,9 @@
 #   - per-Partner marketplace.json filters correctly
 #   - bundle has the YNH plugin.json shape + collective_agent extension
 #     with origin / behaviour / acl_contract
+#   - `collective publish -out` writes a harness that released ynh installs
+#     (tools/dev/install-ynh.sh, E2E_YNH_DIR), and `bundle verify` passes
+#     (skipped outside CI when the registry has no signing key)
 #   - unpublish — marketplace listings no longer include it
 #   - bundle 404s when not published
 #   - re-publish refreshes published_at without duplicating row
@@ -18,6 +21,8 @@ set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC1091
 . "$HERE/lib.sh"
+WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 echo "=== Tutorial 16 — YNH Export ======================================="
 
@@ -83,6 +88,63 @@ step "T16.10" "  …collective_agent.behaviour includes response_field"
 step "T16.11" "  …acl_contract is present (joke agent has at least one rule)"
 ACLS=$(jpython "$RESP" "len(d['collective_agent']['acl_contract'])")
 [ "$ACLS" -ge "1" ] && pass || fail "acl_contract empty"
+
+step "T16.11b" "collective publish -out writes a ynh harness"
+BIN="$WORK_DIR/collective"
+( cd "$HERE/../../clients/cli" && go build -o "$BIN" . )
+cli_kai() {
+  COLLECTIVE_CONFIG_DIR="$WORK_DIR/kai" KEYCLOAK_URL="$KEYCLOAK_URL" REALM="$REALM" \
+    CLIENT_ID="$CLIENT_ID" REGISTRY_URL="$REGISTRY_URL" "$BIN" "$@"
+}
+OUT=$(cli_kai login -user kai -password dev 2>&1 && cli_kai publish -out "$WORK_DIR/out" "$JOKE_ID" 2>&1)
+HARNESS="$WORK_DIR/out/tell-me-a-joke"
+if [ -f "$HARNESS/.agents/harness/plugin.json" ] && [ -s "$HARNESS/AGENTS.md" ] &&
+  [ -f "$HARNESS/collective-agent.json" ]; then
+  pass
+else
+  fail "$OUT"
+fi
+
+step "T16.11c" "  …and collective bundle verify still passes"
+OUT=$(cli_kai bundle verify "$JOKE_ID" 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ] && grep -q "verified against" <<<"$OUT"; then
+  pass
+elif [ "$RC" -eq 0 ] && [ -z "${CI:-}" ] && grep -q "^UNSIGNED" <<<"$OUT"; then
+  # Signing is optional for the registry; tools/dev/stack.sh starts it without a key.
+  skip "signing key not configured"
+else
+  fail "$OUT"
+fi
+
+# Each install gets its own home: nothing of the runner's is read or written.
+step "T16.11d" "Released ynh installs it, with the system prompt as instructions"
+RELEASES="${E2E_YNH_DIR:-}"
+if [ -x "$RELEASES/0.18.2/ynh" ] && [ -x "$RELEASES/0.19.0/ynh" ]; then
+  pass
+  PROMPT=$(jpath "$(curl -s "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=c0")" \
+    "['collective_agent']['behaviour']['system_prompt']")
+  for v in 0.18.2 0.19.0; do
+    step "T16.11e" "  …ynh $v"
+    # A ynh session this suite may itself run inside must not leak in. ynh uses
+    # a local harness in place, so what it installed is what `ls` points at.
+    home="$WORK_DIR/ynh-$v"
+    mkdir -p "$home"
+    if OUT=$(for n in ${!YNH_@}; do unset "$n"; done
+      export HOME="$home" YNH_HOME="$home/ynh"
+      "$RELEASES/$v/ynh" install "$HARNESS" >/dev/null && "$RELEASES/$v/ynh" ls --format json) &&
+      [ "$(jpython "$OUT" "d['harnesses'][0]['name']")" = "tell-me-a-joke" ] &&
+      [ "$(cat "$(jpython "$OUT" "d['harnesses'][0]['path']")/AGENTS.md")" = "$PROMPT" ]; then
+      pass
+    else
+      fail "$OUT"
+    fi
+  done
+elif [ -n "${CI:-}" ]; then
+  fail "ynh not found: set E2E_YNH_DIR to the folder install-ynh.sh filled"
+else
+  skip "ynh not found: set E2E_YNH_DIR to the folder install-ynh.sh filled"
+fi
 
 step "T16.12" "Re-publish — row count stays 1, published_at refreshes"
 BEFORE=$(psql_exec -c "SELECT EXTRACT(EPOCH FROM published_at)::bigint FROM agent_publications WHERE agent_id = '$JOKE_ID';" | xargs)

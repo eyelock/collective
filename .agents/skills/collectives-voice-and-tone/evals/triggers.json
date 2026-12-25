@@ -1,0 +1,12 @@
+{
+  "skill_name": "collectives-voice-and-tone",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "rewrite this announcement in the collective's voice" },
+    { "split": "train", "should_trigger": true,  "query": "make this agent reply sound like the collective: warm, dry, no filler" },
+    { "split": "validation", "should_trigger": true,  "query": "apply our collective's editorial voice to this draft" },
+    { "split": "train", "should_trigger": false, "query": "translate this announcement into French" },
+    { "split": "train", "should_trigger": false, "query": "what's the CLI command to check my inbox?" },
+    { "split": "validation", "should_trigger": false, "query": "recommend a track the way the collective would" }
+  ]
+}

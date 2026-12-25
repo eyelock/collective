@@ -44,6 +44,14 @@ type collectiveMember struct {
 	DeactivatedAt *time.Time `json:"deactivated_at,omitempty"`
 }
 
+// aclReasonSQL reads an acl_changes reason (alias `c`) with a project id in it
+// replaced by the project's name, joined as `pr` by aclReasonJoin. The stored
+// audit row is left as written.
+const (
+	aclReasonSQL  = `COALESCE(replace(c.reason, pr.id::text, pr.display_name), c.reason, '')`
+	aclReasonJoin = `LEFT JOIN projects pr ON pr.collective_id = c.collective_id AND position(pr.id::text in c.reason) > 0`
+)
+
 // aclChangeEntry is one row of the collective-wide ACL audit trail — a flat,
 // list-friendly projection of acl_changes (no before/after snapshots; the
 // per-agent ACL history page carries those). For the admin console's audit view.
@@ -191,16 +199,25 @@ func (s pgxACLStore) ListCollectivePartners(ctx context.Context, collectiveID st
 	return out, rows.Err()
 }
 
+// associateTierSQL is true for the partner idExpr names when they stand below
+// Partner: a live associate edge, or a past one with no approved nomination.
+// It is the same rule as the member list's (memberVisibilityCTE), so promotion
+// reads the same on every surface.
+func associateTierSQL(idExpr string) string {
+	return `EXISTS (
+		SELECT 1 FROM network_membership nm
+		WHERE nm.collective_id = $1 AND nm.member_partner_id = ` + idExpr + ` AND nm.tier = 'associate'
+		  AND (nm.status = 'active' OR NOT EXISTS (
+		        SELECT 1 FROM nominations n
+		        WHERE n.collective_id = $1 AND n.associate_partner_id = ` + idExpr + ` AND n.status = 'approved'))
+	)`
+}
+
 // IsAssociateTier reports whether a partner's membership is associate-tier
 // (ADR-0077) — collective-scoped privileged roles are Partner-only.
 func (s pgxACLStore) IsAssociateTier(ctx context.Context, collectiveID, partnerID string) (bool, error) {
 	var is bool
-	err := s.pool.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM network_membership
-			WHERE collective_id = $1 AND member_partner_id = $2 AND tier = 'associate'
-		)
-	`, collectiveID, partnerID).Scan(&is)
+	err := s.pool.QueryRow(ctx, `SELECT `+associateTierSQL("$2::uuid"), collectiveID, partnerID).Scan(&is)
 	return is, err
 }
 
@@ -215,10 +232,7 @@ func (s pgxACLStore) ListCollectiveMembers(ctx context.Context, collectiveID str
 		         array_agg(DISTINCT r.name ORDER BY r.name) FILTER (WHERE r.name IS NOT NULL),
 		         '{}'
 		       ) AS role_names,
-		       EXISTS (
-		         SELECT 1 FROM network_membership nm
-		         WHERE nm.collective_id = $1 AND nm.member_partner_id = p.id AND nm.tier = 'associate'
-		       ) AS is_associate,
+		       `+associateTierSQL("p.id")+` AS is_associate,
 		       p.deactivated_at
 		FROM partners p
 		LEFT JOIN role_assignments ra
@@ -260,13 +274,14 @@ func (s pgxACLStore) CountCollectiveMembers(ctx context.Context, collectiveID st
 
 func (s pgxACLStore) ListCollectiveACLChanges(ctx context.Context, collectiveID string, limit int) ([]aclChangeEntry, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT ac.agent_id::text, COALESCE(a.name, ''), COALESCE(p.username, ''),
-		       COALESCE(ac.reason, ''), ac.changed_at
-		FROM acl_changes ac
-		LEFT JOIN agents a ON a.id = ac.agent_id
-		LEFT JOIN partners p ON p.id = ac.changed_by
-		WHERE ac.collective_id = $1
-		ORDER BY ac.changed_at DESC
+		SELECT c.agent_id::text, COALESCE(a.name, ''), COALESCE(p.username, ''),
+		       `+aclReasonSQL+`, c.changed_at
+		FROM acl_changes c
+		LEFT JOIN agents a ON a.id = c.agent_id
+		LEFT JOIN partners p ON p.id = c.changed_by
+		`+aclReasonJoin+`
+		WHERE c.collective_id = $1
+		ORDER BY c.changed_at DESC
 		LIMIT $2
 	`, collectiveID, limit)
 	if err != nil {
@@ -341,9 +356,10 @@ func (s pgxACLStore) ReplaceACLs(ctx context.Context, collectiveID, agentID, cha
 func (s pgxACLStore) ACLHistory(ctx context.Context, collectiveID, agentID string, limit, offset int) ([]historyEntry, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id::text, c.changed_at, c.changed_by::text, p.username,
-		       COALESCE(c.reason, ''), c.before_snapshot::text, c.after_snapshot::text
+		       `+aclReasonSQL+`, c.before_snapshot::text, c.after_snapshot::text
 		FROM acl_changes c
 		JOIN partners p ON p.id = c.changed_by
+		`+aclReasonJoin+`
 		WHERE c.collective_id = $1 AND c.agent_id = $2
 		ORDER BY c.changed_at DESC
 		LIMIT $3 OFFSET $4

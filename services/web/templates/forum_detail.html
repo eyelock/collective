@@ -62,6 +62,7 @@
         "Spine"              "discuss"
         "CanManage"          .CanManage
         "Owns"               .Owns
+        "CanReplace"         (and .Me .Me.IsCollectiveAdmin)
         "CreateAction"       (printf "/forums/%s/bindings" .ForumID)
         "DeleteBase"         "/bindings/discussion"
         "Return"             (printf "/forums/%s" .ForumID))}}

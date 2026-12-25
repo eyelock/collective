@@ -176,6 +176,7 @@ func main() {
 		logger.Error("collective cache init failed", "err", err)
 		os.Exit(1)
 	}
+	registry.collectives = collectives
 	logger.Info("collective cache ready")
 
 	rootKey := workspacekey.LoadRootKeyOrEphemeral(logger)
@@ -818,7 +819,7 @@ type server struct {
 	routingCandidateSweepToken string
 	// Agent behavioural evals (ADR-0177, #501).
 	agentEvals        agentEvalStore         // agent_evals/agent_eval_cases persistence
-	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json across both fixture homes
+	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json fixtures
 	agentEvalJobs     agentEvalJobEnqueuer   // River enqueue seam for agent-eval runs
 	// interactHandler is the fully-wrapped POST /v1/interact chain
 	// (authn.Middleware(handleInteract)), captured once at boot so the
@@ -861,10 +862,8 @@ func (s *server) partnerOnly(next http.Handler) http.Handler {
 	})
 }
 
-// partnerOrParticipant gates a discussion-scoped route (ADR-0099): a full
-// Partner passes; an Associate passes only on a discussion they participate in
-// (started, posted, or drawn in by their introducer's mention). The {id} path
-// value is the discussion id. Fail-closed.
+// partnerOrParticipant gates a discussion-scoped route on
+// discussionAccess, taking the discussion id from the {id} path value.
 func (s *server) partnerOrParticipant(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callerID := authctx.PartnerID(r.Context())
@@ -876,34 +875,41 @@ func (s *server) partnerOrParticipant(next http.Handler) http.Handler {
 		if collectiveID == "" {
 			return
 		}
-		standing, err := s.visibility.Standing(r.Context(), collectiveID, callerID)
-		if err != nil {
-			s.logger.Error("standing check failed", "err", err)
-			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "standing check failed"})
+		if code, reason := s.discussionAccess(r.Context(), collectiveID, r.PathValue("id"), callerID); code != 0 {
+			httpx.RespondJSON(w, code, map[string]string{"status": dispatchStatus(code), "reason": reason})
 			return
 		}
-		switch standing {
-		case "partner":
-			next.ServeHTTP(w, r)
-			return
-		case "associate":
-			discussionID := r.PathValue("id")
-			if _, err := uuid.Parse(discussionID); err == nil {
-				ok, err := s.forums.IsDiscussionParticipant(r.Context(), collectiveID, discussionID, callerID)
-				if err != nil {
-					s.logger.Error("participant check failed", "err", err)
-					httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "participant check failed"})
-					return
-				}
-				if ok {
-					next.ServeHTTP(w, r)
-					return
-				}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// discussionAccess reports whether a member may act on a discussion (ADR-0099):
+// a full Partner may; an Associate only on a discussion they participate in
+// (started, posted, or drawn in by their introducer's mention). It returns 0
+// when they may, else the HTTP status and reason. Fail-closed.
+func (s *server) discussionAccess(ctx context.Context, collectiveID, discussionID, callerID string) (int, string) {
+	standing, err := s.visibility.Standing(ctx, collectiveID, callerID)
+	if err != nil {
+		s.logger.Error("standing check failed", "err", err)
+		return http.StatusInternalServerError, "standing check failed"
+	}
+	switch standing {
+	case "partner":
+		return 0, ""
+	case "associate":
+		if _, err := uuid.Parse(discussionID); err == nil {
+			ok, err := s.forums.IsDiscussionParticipant(ctx, collectiveID, discussionID, callerID)
+			if err != nil {
+				s.logger.Error("participant check failed", "err", err)
+				return http.StatusInternalServerError, "participant check failed"
+			}
+			if ok {
+				return 0, ""
 			}
 		}
-		// Not a party — the same silent shape as an absent discussion (NFR10).
-		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"status": "denied", "reason": "discussion not found"})
-	})
+	}
+	// Not a party — the same silent shape as an absent discussion (NFR10).
+	return http.StatusNotFound, "discussion not found"
 }
 
 // handleHealth returns service health.
@@ -983,6 +989,7 @@ func validPayloadConversationID(payload json.RawMessage) bool {
 //	@Failure      400   {object}  apitypes.InteractResponse  "bad request — missing or invalid fields"
 //	@Failure      403   {object}  apitypes.InteractResponse  "access denied"
 //	@Failure      404   {object}  apitypes.InteractResponse  "agent not found"
+//	@Failure      409   {object}  apitypes.InteractResponse  "question or review on an agent the collective owns, or a superseded thread"
 //	@Failure      502   {object}  apitypes.InteractResponse  "registry unreachable"
 //	@Router       /v1/interactions [post]
 func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
@@ -1051,6 +1058,11 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if needsOwner(ar.Agent, req) {
+		httpx.RespondJSON(w, http.StatusConflict, apitypes.InteractResponse{Status: "denied", Reason: reasonCollectiveRuns, AgentName: ar.Agent.Name})
+		return
+	}
+
 	switch req.EngagementLevel {
 	case "probe":
 		result, invocationStatus := probeAgent(ar.Agent, req.Payload)
@@ -1106,6 +1118,30 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 			Safeguards:      safeguards,
 		})
 	}
+}
+
+// reasonCollectiveRuns refuses a question or a new review on an agent the
+// collective owns.
+const reasonCollectiveRuns = "the collective runs this agent, so it takes no questions or reviews; you can still ask the agent"
+
+// needsOwner reports whether req goes to the agent's owner and the agent has
+// none because the collective owns it (ADR-0094). A turn on a review that is
+// already open carries a thread_id and goes to the thread's parties, so it
+// passes.
+func needsOwner(agent registryAgent, req apitypes.InteractRequest) bool {
+	if agent.OwnerScope != "collective" {
+		return false
+	}
+	switch req.EngagementLevel {
+	case "question":
+		return true
+	case "review":
+		var p struct {
+			ThreadID string `json:"thread_id"`
+		}
+		return json.Unmarshal(req.Payload, &p) != nil || p.ThreadID == ""
+	}
+	return false
 }
 
 // emitAgent adapts a registryAgent to outboxemit.Agent — the two emit

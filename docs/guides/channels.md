@@ -21,7 +21,7 @@ These are two separate things, set up on two different pages:
 A delivery route has three parts:
 
 - **Channel** — `email` or `slack`.
-- **Carrier** — the integration that actually carries the message. This is the honest dependency: the platform doesn't have its own mailbox or Slack bot — it sends *through* an integration. The carrier is either **one you registered yourself** (on the Integrations tab) or **one your collective offers** to everyone.
+- **Carrier** — the integration that actually carries the message. This is the honest dependency: the platform doesn't have its own mailbox or Slack bot — it sends *through* an integration. The carrier is either **one you registered yourself** (under Spines → Credentials) or **one your collective offers** to everyone.
 - **Address** — where the message lands: your email address, or a Slack channel id like `C0123456789`.
 
 ![Spines, Credentials tab, with one personal email credential that can carry a delivery route](images/channels-credential.png)
@@ -46,7 +46,9 @@ From then on, every notification you'd see in the bell is also delivered there.
 
 ## Replying by email
 
-Replying to a notification from your mail app is **not supported yet**: it does not reach its thread. Answer in the web UI instead. The **View in Collective** link in a notification email takes you there.
+Where your collective has turned on [inbound mail](./email-setup.md#inbound-mail-optional), you can reply from your mail app to a notification of a review opened or a new turn on it, a question you received, or a discussion message or mention. Other notifications, such as a resolved review or an answer to your question, take no reply by email. Reply from the address you have linked as your email [identity](#identities--being-recognised-on-inbound), keep the address the reply is sent to and leave the `[ref …]` mark in the subject. Only the plain text you write is posted, without the quoted message. Otherwise, use the **View in Collective** link and answer in the web UI.
+
+Replying to a mirrored discussion message from your mail app does not reach the discussion.
 
 ---
 

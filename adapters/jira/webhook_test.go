@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/eyelock/collective/domain/contract"
@@ -154,10 +155,9 @@ func TestJIRAWebhook_CommentCreated_AppendsStub(t *testing.T) {
 	wh := NewWebhook(jiraTestSecret, sw)
 
 	payload := map[string]any{
-		"webhookEvent": "jira:comment_created",
+		"webhookEvent": "comment_created",
 		"issue":        map[string]any{"key": "PROJ-4", "fields": map[string]any{"status": map[string]any{"name": "Open"}}},
 		"comment":      map[string]any{"id": "10001", "body": "Nice work!"},
-		"user":         map[string]any{"displayName": "Bob"},
 	}
 	rec := httptest.NewRecorder()
 	wh.ServeHTTP(rec, jiraSignedRequest(t, payload))
@@ -189,6 +189,55 @@ func TestJIRAWebhook_UnknownEvent_IsNoOp(t *testing.T) {
 	}
 }
 
+// The fixtures are published Jira Cloud deliveries (testdata/README.md): the
+// name has no "jira:" prefix, the author is on the comment and there is no
+// top-level user. The deleted one is a different comment from the others.
+func TestJIRAWebhook_CapturedCommentEvents(t *testing.T) {
+	sw := &fakeTaskSpineWriter{}
+	wh := NewWebhook(jiraTestSecret, sw)
+
+	for _, name := range []string{
+		"comment_created", "comment_updated",
+		"comment_created_formatted", "comment_created_by_app",
+		"comment_deleted",
+	} {
+		raw, err := os.ReadFile("testdata/" + name + ".json")
+		if err != nil {
+			t.Fatalf("read fixture: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		wh.ServeHTTP(rec, jiraSignedRequest(t, json.RawMessage(raw)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", name, rec.Code)
+		}
+	}
+
+	if len(sw.appended) != 3 || len(sw.amended) != 1 || len(sw.closed) != 1 {
+		t.Fatalf("appended/amended/closed = %d/%d/%d, want 3/1/1",
+			len(sw.appended), len(sw.amended), len(sw.closed))
+	}
+	for i, want := range []struct{ author, message, body string }{
+		{"000000:account-1", "10206", "cmt"},
+		{"000000:account-1", "10209", "bold\n\n* b1\n* b2\n\n{{my code}} \n" +
+			"[https://example.atlassian.net/browse/KAN-10|https://example.atlassian.net/browse/KAN-10|smart-link]  "},
+		{"000000:account-2", "10210", "reply from the bot"},
+	} {
+		got := sw.appended[i]
+		if got.AuthorExternal != want.author || got.Body != want.body {
+			t.Errorf("appended[%d] author/body = %q/%q, want %q/%q", i, got.AuthorExternal, got.Body, want.author, want.body)
+		}
+		if got.ExternalRef.ThreadRef != "KAN-10" || got.ExternalRef.MessageRef != want.message {
+			t.Errorf("appended[%d] ref = %+v, want KAN-10/%s", i, got.ExternalRef, want.message)
+		}
+	}
+	if got := sw.amended[0]; got.ThreadRef != "KAN-10" || got.MessageRef != "10206" {
+		t.Errorf("amended ref = %+v, want KAN-10/10206", got)
+	}
+	if got := sw.closed[0]; got.ThreadRef != "EX-7" || got.MessageRef != "10757" {
+		t.Errorf("closed ref = %+v, want EX-7/10757", got)
+	}
+}
+
 // --- mapJIRAStatus -----------------------------------------------------------
 
 func TestMapJIRAStatus(t *testing.T) {
@@ -212,10 +261,10 @@ func TestJIRAWebhook_SenderIsAccountIDNeverDisplayName(t *testing.T) {
 	sw := &fakeTaskSpineWriter{}
 	rec := httptest.NewRecorder()
 	NewWebhook(jiraTestSecret, sw).ServeHTTP(rec, jiraSignedRequest(t, map[string]any{
-		"webhookEvent": "jira:comment_created",
+		"webhookEvent": "comment_created",
 		"issue":        map[string]any{"key": "PROJ-1"},
-		"comment":      map[string]any{"id": "10", "body": "hi"},
-		"user":         map[string]any{"displayName": "Sam", "accountId": "acct-9"},
+		"comment": map[string]any{"id": "10", "body": "hi",
+			"author": map[string]any{"displayName": "Sam", "accountId": "acct-9"}},
 	}))
 	if len(sw.appended) != 1 || sw.appended[0].AuthorExternal != "acct-9" {
 		t.Errorf("appended = %+v, want author acct-9", sw.appended)

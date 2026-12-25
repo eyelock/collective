@@ -145,7 +145,7 @@ func (s *server) finishGoldRun(ctx context.Context, args SilverEvalArgs, current
 		}
 		return
 	}
-	prevRate, prevStatus, hadPrev, err := s.gold.PreviousGoldPassRate(ctx, args.SkillID, args.TargetVendor, args.TargetModel, args.RunID)
+	prevRate, prevStatus, prevMarker, hadPrev, err := s.gold.PreviousGoldPassRate(ctx, args.SkillID, args.TargetVendor, args.TargetModel, args.RunID)
 	if err != nil {
 		s.logger.Error("gold: previous pass-rate lookup failed", "skill", args.SkillID, "err", err)
 	}
@@ -157,6 +157,18 @@ func (s *server) finishGoldRun(ctx context.Context, args SilverEvalArgs, current
 	if !hadPrev {
 		return // first real run for this target — nothing to regress from.
 	}
+	// The flag holds until the target recovers: a run that follows a regressed
+	// one is compared with the result from before the drop, not with the drop.
+	baseRate, baseStatus := prevRate, prevStatus
+	if rate, status, ok := parseGoldRegressedMarker(prevMarker); ok {
+		baseRate, baseStatus = rate, status
+	}
+	if goldRegressed(baseRate, currentPassRate, baseStatus, currentStatus) {
+		if err := s.gold.MarkRunRegressed(ctx, args.RunID, goldRegressedMarker(baseRate, baseStatus)); err != nil {
+			s.logger.Error("gold: mark run regressed failed", "run", args.RunID, "err", err)
+		}
+	}
+	// The alert is for a new drop only, so it compares with the previous run.
 	if !goldRegressed(prevRate, currentPassRate, prevStatus, currentStatus) {
 		return
 	}

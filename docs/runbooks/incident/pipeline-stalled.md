@@ -21,18 +21,30 @@ everything flows `outbox_events → interactions → {usage_aggregates, notifica
 
 ## First commands
 
+Set the names for your box first
+([which box](service-down.md#first--which-box-and-which-channel)). On a
+three-layer box each channel has its own database and its own workers, so these
+check one channel.
+
+```bash
+# single-stack box
+infra=collective-prod app=collective-prod db=collective
+# three-layer box (instead of the line above); channel is prod or edge
+channel=prod; infra=collective-infra app=collective-$channel db=collective_$channel
+```
+
 ```bash
 # Is the outbox backing up?
-docker exec collective-prod-postgres-1 psql -U collective -d collective -tAc \
+docker exec "$infra-postgres-1" psql -U collective -d "$db" -tAc \
   "SELECT count(*) FROM outbox_events WHERE processed_at IS NULL;"
 
 # Anything dead-lettered?
-docker exec collective-prod-postgres-1 psql -U collective -d collective -tAc \
+docker exec "$infra-postgres-1" psql -U collective -d "$db" -tAc \
   "SELECT count(*) FROM outbox_events WHERE failed_at IS NOT NULL;"
 
 # Are the three workers alive?
 for s in logger meter notifier; do
-  echo -n "$s: "; docker compose -f compose.yml ps "$s" --format '{{.Status}}'
+  echo "$s: $(docker ps -a --filter "name=$app-$s-" --format '{{.Status}}')"
 done
 ```
 

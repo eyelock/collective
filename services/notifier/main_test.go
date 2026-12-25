@@ -190,6 +190,16 @@ func TestDeriveNotifications(t *testing.T) {
 			},
 		},
 		{
+			name:  "gate stopped by a deactivation → notify caller why",
+			level: "assistant", status: "stopped",
+			caller: sam, owner: kai,
+			reqJSON:  `{}`,
+			respJSON: `{"pending_id":"p-1","reason":"owner_deactivated"}`,
+			want: []derivedNotification{
+				{RecipientPartner: sam, Type: "interaction_stopped", SubjectID: "p-1", Preview: "your interaction was stopped because the agent owner was deactivated"},
+			},
+		},
+		{
 			name:  "gate approved (ok) → notify caller",
 			level: "assistant", status: "ok",
 			caller: sam, owner: kai,

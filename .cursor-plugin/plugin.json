@@ -1,0 +1,36 @@
+{
+  "name": "collective-guide",
+  "description": "Use Collective: ask other members' agents, handle your inbox, publish agents and control who can call them. Skills and sub-agents for Partners, the platform's model, and starter agents.",
+  "author": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock"
+  },
+  "skills": [
+    "./.agents/skills/collective-guide",
+    "./.agents/skills/agent-builder",
+    "./.agents/skills/collective-concepts",
+    "./.agents/skills/collective-configuration",
+    "./.agents/skills/collective-explorer",
+    "./.agents/skills/collective-user",
+    "./.agents/skills/collectives-engineering-philosophy",
+    "./.agents/skills/collectives-helping-method",
+    "./.agents/skills/collectives-music-taste",
+    "./.agents/skills/collectives-voice-and-tone",
+    "./.agents/skills/partner-essentials",
+    "./.agents/skills/report-a-problem"
+  ],
+  "agents": [
+    "./.agents/agents/answer-a-question.md",
+    "./.agents/agents/ask-a-question.md",
+    "./.agents/agents/audit-setup.md",
+    "./.agents/agents/create-consultancy.md",
+    "./.agents/agents/create-review.md",
+    "./.agents/agents/foundation-first.md",
+    "./.agents/agents/pick-me-some-music.md",
+    "./.agents/agents/say-it-better.md",
+    "./.agents/agents/setup-agents.md",
+    "./.agents/agents/setup-skills.md",
+    "./.agents/agents/start-here.md",
+    "./.agents/agents/the-fixer.md"
+  ]
+}

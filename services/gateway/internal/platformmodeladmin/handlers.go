@@ -7,6 +7,7 @@ package platformmodeladmin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -159,8 +160,8 @@ func (d *Deps) HandleGrantPlatformModelAdmin(w http.ResponseWriter, r *http.Requ
 }
 
 // HandleRevokePlatformModelAdmin removes a platform model admin. Refuses to
-// revoke the last remaining admin — that would permanently lock everyone out
-// of the role with no in-app recovery (mirrors the bootstrap-is-out-of-band
+// revoke the last active admin (deactivated holders do not count) — that would
+// permanently lock everyone out of the role with no in-app recovery (mirrors the bootstrap-is-out-of-band
 // asymmetry: getting back in would again require raw SQL).
 func (d *Deps) HandleRevokePlatformModelAdmin(w http.ResponseWriter, r *http.Request) {
 	if !d.RequireAdmin(w, r, "missing permission: platform model admin") {
@@ -178,10 +179,6 @@ func (d *Deps) HandleRevokePlatformModelAdmin(w http.ResponseWriter, r *http.Req
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "list failed"})
 		return
 	}
-	if len(admins) <= 1 {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "cannot revoke the last platform model admin"})
-		return
-	}
 	target := partnerID // the audit names the account by username when it can
 	for _, admin := range admins {
 		if admin.CollectiveID == collectiveID && admin.PartnerID == partnerID {
@@ -189,6 +186,10 @@ func (d *Deps) HandleRevokePlatformModelAdmin(w http.ResponseWriter, r *http.Req
 		}
 	}
 	if err := d.Admins.RevokePlatformModelAdmin(r.Context(), collectiveID, partnerID); err != nil {
+		if errors.Is(err, ErrLastActiveAdmin) {
+			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "cannot revoke the last platform model admin"})
+			return
+		}
 		d.Logger.Error("revoke platform model admin failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "revoke failed"})
 		return

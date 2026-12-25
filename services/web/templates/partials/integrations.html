@@ -14,10 +14,12 @@
        CreateAction — POST URL to add a binding (e.g. /forums/{id}/bindings)
        DeleteBase   — DELETE endpoint base (e.g. /bindings/discussion)
        Return       — URL to return to after a delete (this page)
+       CanReplace   — viewer may connect a collective-owned credential here
+                      (collective admin); shows the hint on a paused binding
      The binding picker JS in base.html (data-binding-* hooks) drives the form. */}}
 {{define "external_integrations"}}
 <details class="col-panel" style="margin-top:1.5rem" open>
-  <summary><strong>Spines</strong> · connect this to Slack, email, or another channel</summary>
+  <summary><strong>Spines</strong> · {{if eq .Spine "discuss"}}connect this to Slack or GitHub Discussions{{else}}connect this to GitHub Issues or Jira{{end}}</summary>
   {{if .Bindings}}
     {{range .Bindings}}{{if index . "is_primary"}}{{$u := index . "deep_link"}}{{if $u}}
       <p><a href="{{$u}}" role="button" class="btn-outline" target="_blank" rel="noopener">Continue in {{adapterLabel (index . "adapter_type")}} →</a></p>
@@ -35,6 +37,10 @@
             {{$u := index . "deep_link"}}
             {{if $u}}<a href="{{$u}}" target="_blank" rel="noopener"><code>{{index . "external_ref"}}</code></a>
             {{else}}<code>{{index . "external_ref"}}</code>{{end}}
+            {{if index . "paused"}}
+            <div><span class="badge-destructive">Paused: its owner is deactivated</span></div>
+            {{if $ctx.CanReplace}}<div><small>Connect a collective-owned credential to replace it</small></div>{{end}}
+            {{end}}
           </td>
           <td>{{if index . "is_primary"}}<span class="col-pill">primary</span>{{else}}<small>—</small>{{end}}</td>
           <td>
@@ -52,7 +58,7 @@
     </table>
     </div>
   {{else}}
-    <section class="empty"><header><h3>Not connected to anything yet.</h3><p>Bind this to a Slack channel (or an email list) below to mirror it there.</p></header></section>
+    <section class="empty"><header><h3>Not connected to anything yet.</h3><p>Bind this to {{if eq .Spine "discuss"}}a Slack channel or GitHub Discussions category{{else}}a GitHub repository or Jira project{{end}} below to mirror it there.</p></header></section>
   {{end}}
   {{if not .CanManage}}
   <p class="col-panel-help"><small>Only this forum's owner or a collective admin can change these bindings.</small></p>
@@ -82,9 +88,9 @@
     <label class="label"><input type="checkbox" name="is_primary"> Make this the primary destination (deep-links + inbox previews use it)</label>
     <button type="submit" class="btn">{{icon "plus"}} Add binding</button>
   </form>
-  <small>Slack and GitHub Issues list containers as you type. GitHub Discussions lists repositories first — pick one to list its categories. Email takes the list address directly. The credentials themselves (tokens, secrets) are managed at <a href="/workspace/spines#credentials">Spines → Credentials</a>.</small>
+  <small>Slack and GitHub Issues list containers as you type. GitHub Discussions lists repositories first — pick one to list its categories. The credentials themselves (tokens, secrets) are managed at <a href="/workspace/spines#credentials">Spines → Credentials</a>.</small>
   {{else}}
-  <section class="empty"><header><h3>No Slack, GitHub Discussions, or email credential yet.</h3><p>Add one at <a href="/workspace/spines#credentials">Spines → Credentials</a>, then come back to bind this to it.</p></header></section>
+  <section class="empty"><header><h3>No {{if eq .Spine "discuss"}}Slack or GitHub Discussions{{else}}GitHub Issues or Jira{{end}} credential yet.</h3><p>Add one at <a href="/workspace/spines#credentials">Spines → Credentials</a>, then come back to bind this to it.</p></header></section>
   {{end}}
 </details>
 {{end}}
@@ -197,7 +203,7 @@
     <input class="input" type="text" name="from_name" autocomplete="off" placeholder="Collective" value="{{cfg $r "from_name"}}">
   </div>
   <div class="field">
-    <label class="label">Reply-To <small>(optional — if set, replies go here instead of the from address)</small></label>
+    <label class="label">Reply-To <small>(optional — set on mirrored discussion messages only; with inbound mail on, a notification the member can answer carries its own reply address instead)</small></label>
     <input class="input" type="email" name="reply_to" autocomplete="off" placeholder="replies@example.com" value="{{cfg $r "reply_to"}}">
   </div>
   <div class="field">
@@ -210,8 +216,12 @@
   </div>
   <details class="col-inline-help">
     <summary>Inbound (IMAP) — optional</summary>
-    <p>When configured, the platform polls this mailbox for replies and routes them back to the thread they came from.
-    Point your domain's <strong>Reply-To</strong> or catch-all at the address below so replies land here.</p>
+    <p>On the notification sender, the platform polls this mailbox for replies and routes them back to the thread they came from.
+    A notification the member can answer (a review opened or a new turn, a question received, a discussion message
+    or mention) has a <strong>Reply-To</strong> that is the From address with <code>+</code> and a tag before the <code>@</code>,
+    so this mailbox needs <strong>plus-addressing</strong> and must receive mail for the From address. That address can have
+    13 characters or fewer before the <code>@</code>. Replying from a mail app to a mirrored discussion message does not
+    reach the discussion.</p>
     <div class="field">
       <label class="label">Inbound mode</label>
       <select class="select" name="inbound_mode">

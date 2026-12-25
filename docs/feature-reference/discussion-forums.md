@@ -238,7 +238,7 @@ E2E `tests/e2e/33-discussion-forums.sh` runs all of the above (plus the Slack bi
 - **Notifier:** `services/notifier/discussions.go` fans out one notification per recipient from `discussion_message_events`; `discussions_store.go` gates each insert on both `muted_discussions` (per-thread) and `partner_preferences` (`forum.{id}.notifications`, per-forum).
 - **Web:** `services/web/handlers_forums.go` + `templates/forums_list.html`, `forum_detail.html`, `discussion_detail.html`; `prefs.go` for the Settings-tab toggle's read/write.
 - **CLI:** `clients/cli/forums.go` (forum/discussion verbs), proxied through concierge.
-- **ADRs:** [0043](../architecture/adr/0043-discussion-forums-domain-and-slack-sync-hybrid.md) (domain + Slack hybrid), [0044](../architecture/adr/0044-agents-as-first-class-forum-participants.md) (agent participation model).
+- **ADRs:** [0050](../architecture/adr/0050-discussion-forums-domain-and-slack-sync-hybrid.md) (domain + Slack hybrid), [0051](../architecture/adr/0051-agents-as-first-class-forum-participants.md) (agent participation model).
 
 ## Where to go next
 

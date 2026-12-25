@@ -117,12 +117,12 @@ echo "$STORED" | grep -q "leak@example.com" && fail "raw email leaked into deman
 # description on the SAME agent row (not "any token matches", which is the
 # greedy-OR regression c16db79 pulled back out because it flooded results and
 # starved 21A/21B's unmet-demand signal). These two positive cases prove real
-# multi-word queries now surface the right collective-starter agent; 21A above
+# multi-word queries now surface the right starter agent; 21A above
 # already proves a genuinely unserved multi-word query still returns zero
 # (the "quantum cryptography tax litigation" case) — this is deliberately not
 # duplicated here.
 
-# The two target agents are collective-starter fixtures (not migration-seeded);
+# The two target agents are starter fixtures (not migration-seeded);
 # seed them if this database hasn't got them yet (fresh CI DB). Idempotent.
 ensure_starter_fixtures
 

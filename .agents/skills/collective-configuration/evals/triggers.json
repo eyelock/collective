@@ -1,0 +1,17 @@
+{
+  "skill_name": "collective-configuration",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "how should I set up my workspace for a two-person consultancy?" },
+    { "split": "train", "should_trigger": true,  "query": "what's the right ACL for an agent that only my team should use?" },
+    { "split": "validation", "should_trigger": true,  "query": "should I use questions or reviews for client feedback here?" },
+    { "split": "train", "should_trigger": true,  "query": "should I build one big agent or several narrow ones?" },
+    { "split": "train", "should_trigger": true,  "query": "who should I make workspace co-admin, and what does that role buy us?" },
+    { "split": "validation", "should_trigger": true,  "query": "help me work out an access strategy for my agents before I open them up" },
+    { "split": "train", "should_trigger": false, "query": "what's the command to show an agent's current ACLs?" },
+    { "split": "train", "should_trigger": false, "query": "why does the platform fail closed at all?" },
+    { "split": "validation", "should_trigger": false, "query": "write the SKILL.md for my agent" },
+    { "split": "train", "should_trigger": false, "query": "how should I configure nginx for my side project?" },
+    { "split": "train", "should_trigger": true,  "query": "what's the difference between a question and a review here?" }
+  ]
+}

@@ -715,14 +715,36 @@ func TestDiscussionWriter_MarkStubDeleted_NotYetImplemented(t *testing.T) {
 	}
 }
 
+// A close names the external thread; the discussion bound to it is archived.
 func TestDiscussionWriter_ArchiveSpineThread(t *testing.T) {
-	fw := &fakeForumsWriter{}
-	w := newDiscussionWriter(Deps{Forums: fw}, "c1", "slack")
-	if err := w.ArchiveSpineThread(context.Background(), "d1", time.Now(), contract.PartnerRef{}); err != nil {
-		t.Fatalf("ArchiveSpineThread() err = %v", err)
+	for _, tc := range []struct{ name, bound, wantID, wantStatus string }{
+		{"bound thread", "d1", "d1", "archived"},
+		{"unbound thread", "", "", ""},
+	} {
+		fw := &fakeForumsWriter{}
+		w := newDiscussionWriter(Deps{Forums: fw, InboundResolver: &fakeInboundResolver{discussionID: tc.bound}}, "c1", "github-discussions")
+		if err := w.ArchiveSpineThread(context.Background(), "o/r/1", time.Now(), contract.PartnerRef{}); err != nil {
+			t.Fatalf("%s: ArchiveSpineThread() err = %v", tc.name, err)
+		}
+		if fw.setStatusDiscussionID != tc.wantID || fw.setStatusStatus != tc.wantStatus {
+			t.Errorf("%s: SetDiscussionStatus(%q, %q), want (%q, %q)", tc.name, fw.setStatusDiscussionID, fw.setStatusStatus, tc.wantID, tc.wantStatus)
+		}
 	}
-	if fw.setStatusDiscussionID != "d1" || fw.setStatusStatus != "archived" {
-		t.Errorf("SetDiscussionStatus called with (%q, %q), want (d1, archived)", fw.setStatusDiscussionID, fw.setStatusStatus)
+}
+
+// A GitHub discussion sender is linked under "github".
+func TestDiscussionWriter_AppendStub_MapsGitHubSender(t *testing.T) {
+	res := &fakeInboundResolver{partnerID: "p1", discussionID: "d1"}
+	fw := &fakeForumsWriter{loadForumID: "f1"}
+	w := newDiscussionWriter(Deps{Forums: fw, InboundResolver: res, Logger: discardLogger()}, "c1", "github-discussions")
+	if err := w.AppendStub(context.Background(), disc.SpineStub{
+		ExternalRef:    contract.ExternalRef{ThreadRef: "o/r/1", MessageRef: "comment:C1"},
+		AuthorExternal: "octo",
+	}); err != nil {
+		t.Fatalf("AppendStub() err = %v", err)
+	}
+	if res.partnerAdapter != "github" {
+		t.Errorf("identity looked up under %q, want github", res.partnerAdapter)
 	}
 }
 

@@ -144,7 +144,7 @@ never progress, so they are cancelled at deactivation time.
 | Entity | Column | Action |
 |---|---|---|
 | `invitations` (pending, sent by deactivated partner) | `inviter_partner_id` | Mark `status = 'revoked'` — invitees can no longer accept |
-| `pending_interactions` (awaiting this partner's approval) | `owner_partner` | Set status to `stopped`, with the admin as decider; notify caller. A request made afterwards waits undecided until reactivation |
+| `pending_interactions` (awaiting this partner's approval) | `owner_partner` | Set status to `stopped`, with the admin as decider; notify caller. A request made afterwards is refused as "not taking requests" and nothing is queued, until reactivation |
 | `nominations` (this partner nominated for full membership) | `associate_partner_id` | Auto-decline the nomination |
 
 ### Historical / billing records — never touched
@@ -197,6 +197,9 @@ or restored at reactivation: the token lookup in each service (session, personal
 access and calendar feed tokens), the permission and platform model admin
 queries, the integration and store credential queries, the email sender lookup
 and the notification fan-out and delivery.
+
+Deactivation and purge are both refused (422 `last_platform_admin`) for the
+only active platform model admin ([ADR-0150](0150-platform-model-admin.md)).
 
 ---
 

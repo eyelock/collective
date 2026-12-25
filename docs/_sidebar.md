@@ -28,6 +28,12 @@
   - [Browsing the skill marketplace](/guides/skill-marketplace.md)
   - [Choosing a model & bringing your own key](/guides/model-and-byok-setup.md)
   - [Offboarding a member](/guides/member-offboarding.md)
+  - [Help and finding things](/guides/finding-your-way.md)
+  - [Creating a forum](/guides/forums.md)
+  - [Checking and deleting skills](/guides/editing-skills.md)
+  - [Downloading a bundle](/guides/bundle-download.md)
+  - [Concierge settings](/guides/concierge-settings.md)
+  - [Visibility and live updates](/guides/visibility-and-live-updates.md)
 
 - **Feature Reference** *(developer walkthroughs & E2E specs)*
   - [All features →](/feature-reference/README.md)

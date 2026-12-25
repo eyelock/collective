@@ -80,8 +80,9 @@ sufficient.
 
 ### 0.7 Optional — inbound email
 
-Outbound-only (SES) is enough for this runbook. Replying to a notification from a mail app is not
-supported yet: members answer in the web UI. It is a [known gap](#known-gaps--follow-ups).
+Outbound-only (SES) is enough for this runbook. Replying to a notification by email needs a mailbox
+the platform can poll over IMAP, with plus-addressing, which SES alone does not give. This runbook
+does not set one up (see [known gaps](#known-gaps--follow-ups)); members answer in the web UI.
 
 ---
 
@@ -600,32 +601,27 @@ Common causes:
 
 ### 5.8 Realm hardening verification
 
-Run the three-invariant check from [realm-hardening.md](realm-hardening.md). On the box, open
-an SSH tunnel for the Keycloak admin console:
+Run the three-invariant check from [realm-hardening.md](realm-hardening.md):
 
 ```bash
-# From your local machine:
-ssh -L 8080:localhost:8080 deploy@<public_ip>
+# On the box. Production publishes no Keycloak port and Caddy does not serve the admin
+# API, so use kcadm inside the container, which already holds the admin password.
+sudo docker exec -i collective-prod-keycloak-1 sh -s <<'EOS'
+K=/opt/keycloak/bin/kcadm.sh
+$K config credentials --server http://localhost:8080/auth --realm master \
+  --user "${KEYCLOAK_ADMIN:-admin}" --password "$KEYCLOAK_ADMIN_PASSWORD" || exit 1
 
-# Then in the tunnel shell, or from local machine pointing at localhost:8080:
-KC=http://localhost:8080
-TOKEN=$(curl -s -X POST "$KC/realms/master/protocol/openid-connect/token" \
-  -d grant_type=password -d client_id=admin-cli \
-  -d username=admin -d "password=$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
-
-# (a) No dev users:
+# (a) No dev users: each must print an empty list.
 for u in kai sam noor; do
-  echo -n "$u: "
-  curl -s "$KC/admin/realms/c0/users?exact=true&username=$u" \
-    -H "Authorization: Bearer $TOKEN" | jq length
+  echo "$u:"; $K get users -r c0 -q exact=true -q username=$u
 done
-# Each must return 0.
 
-# (b) Registration off, brute-force on:
-curl -s "$KC/admin/realms/c0" -H "Authorization: Bearer $TOKEN" \
-  | jq '{registrationAllowed, bruteForceProtected, sslRequired}'
-# registrationAllowed must be false.
+# (b) registrationAllowed must be false, bruteForceProtected true.
+$K get realms/c0 --fields registrationAllowed,bruteForceProtected,sslRequired
+EOS
 ```
+
+An error or blank output means the check did not run, not that it passed.
 
 See [realm-hardening.md — Verify it is safe](realm-hardening.md) for the full checklist.
 
@@ -757,15 +753,15 @@ wiring the GitHub integrations in Step 6.6.
 In the c0 web UI (https://collective.eyelock.net), logged in as the owner:
 
 **→ MANUAL:**
-1. Admin → Integrations → Add integration → Email
+1. Collective admin → Spines → Credentials → **Add a credential**, type **Email (SMTP)**
 2. Fill in SMTP credentials from Phase 3 `tofu output`:
    - SMTP host: `email-smtp.us-east-1.amazonaws.com`
    - Port: `587`, security: `STARTTLS`
    - Username / password: `ses_smtp_username` / `ses_smtp_password`
    - From address: `noreply@collective.eyelock.net`
    - From name: `Collective`
-3. Test connection (the Test button calls the probe endpoint)
-4. Actions → Set as notification sender
+3. **Add credential**, then **Validate** on its row
+4. **Set as sender** on the same row
 
 Notifications (invite emails, ask-answered alerts) now route through SES.
 
@@ -773,9 +769,9 @@ Notifications (invite emails, ask-answered alerts) now route through SES.
 
 **→ MANUAL (currently UI-only):**
 
-For each persona: Settings → Integrations → Add integration → GitHub Issues (or GitHub
-Discussions, GitHub All). Use the PAT from Phase 0.4. Bind the relevant repo from Step 6.4 to
-the persona's workspace or forum.
+For each persona: Spines → Credentials → **Add a credential**, type GitHub, ticking the spines it
+can be used for. Use the PAT from Phase 0.4. Bind the relevant repo from Step 6.4 to
+the persona's forum or task.
 
 This is the one step without automation today. See [Known gaps](#known-gaps--follow-ups).
 
@@ -807,7 +803,7 @@ c1 is provisioned into the same installation as c0, with its own realm, hostname
 |---|---|---|
 | GitHub repo→integration wiring | Manual UI today | No API endpoint; automation is follow-up work |
 | SES sandbox vs production | Sandbox by default | Request production access in the SES console (~24h) |
-| Inbound email (reply-by-email) | Not supported yet | Members answer in the web UI |
+| Inbound email (reply-by-email) | Not set up by this runbook | Point the notification sender at an IMAP mailbox with plus-addressing ([Setting up email](../../guides/email-setup.md)), or members answer in the web UI |
 | B6 pgBackRest restore drill | **Gate before real partner data** | Run the drill (see [deploy-and-rollback.md](../change/deploy-and-rollback.md)) — restore must succeed under 1 hour. Timed. |
 | SSM `DESIRED_VERSION` | Set in Phase 5.5 | `autoupdate.sh` converges each channel to `/collective/<channel>/DESIRED_VERSION`; the release workflow only builds+publishes images |
 | postgres port exposure | Closed in SG | Keep it closed; the demo seed runs on the box (Step 6.3) |

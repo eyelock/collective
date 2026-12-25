@@ -4,13 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"mime"
 	"net"
+	"net/mail"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/emersion/go-msgauth/dkim"
 	"golang.org/x/net/publicsuffix"
+
+	emailadapter "github.com/eyelock/collective/adapters/email"
 )
 
 // inboundMailbox is what the pipeline knows about the mailbox a message was
@@ -31,14 +37,24 @@ const dkimTimeout = 5 * time.Second
 // from a domain aligned with the From address (RFC 7489 relaxed alignment:
 // the same organisational domain). The message must have exactly one From
 // header. Key lookups share ctx's deadline, at most dkimTimeout.
-func verifySenderDomain(ctx context.Context, raw []byte, from string, lookupTXT func(context.Context, string) ([]string, error)) error {
+//
+// A reply routed by the address it was sent to names its thread in thread, which
+// is otherwise "". It must also have exactly one To, Subject and Message-ID
+// field, and the signature accepted must cover Message-ID, which is what the
+// reply is recognised by when seen again, and tie the message to the thread: by
+// covering To, or by covering a Subject that carries the thread's mark.
+func verifySenderDomain(ctx context.Context, raw []byte, from string, lookupTXT func(context.Context, string) ([]string, error), thread string) error {
+	byAddress := thread != ""
 	at := strings.LastIndexByte(from, '@')
 	if at < 0 {
 		return errors.New("no single sender address")
 	}
 	domain := from[at+1:]
-	if !oneFromHeader(raw) {
+	if !oneOfEach(raw, "From") {
 		return errors.New("headers must name one sender, in well-formed fields")
+	}
+	if byAddress && !oneOfEach(raw, "To", "Subject", "Message-ID") {
+		return errors.New("headers must hold one To, Subject and Message-ID")
 	}
 	ctx, cancel := context.WithTimeout(ctx, dkimTimeout)
 	defer cancel()
@@ -48,20 +64,45 @@ func verifySenderDomain(ctx context.Context, raw []byte, from string, lookupTXT 
 	if err != nil && !errors.Is(err, dkim.ErrTooManySignatures) {
 		return errors.New("signature could not be read")
 	}
+	marked := byAddress && subjectCarries(raw, emailadapter.ThreadMark(thread))
 	for _, v := range verifications {
-		if v.Err == nil && aligned(v.Domain, domain) {
+		if v.Err != nil || !aligned(v.Domain, domain) {
+			continue
+		}
+		if !byAddress || covers(v, "Message-ID") && (covers(v, "To") || marked && covers(v, "Subject")) {
 			return nil
 		}
+	}
+	if byAddress {
+		return errors.New("no valid DKIM signature from " + domain + " covering Message-ID, and To or a subject with the thread's mark")
 	}
 	return errors.New("no valid DKIM signature from " + domain)
 }
 
-// oneFromHeader reports whether the header block has exactly one From field and
-// no field whose name the address parser and the DKIM verifier could read
-// differently: a name is printable ASCII with no space before the colon
+// subjectCarries reports whether the message's subject, with any RFC 2047
+// encoding decoded, holds mark. Mail apps may change the mark's case.
+func subjectCarries(raw []byte, mark string) bool {
+	m, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil || mark == "" {
+		return false
+	}
+	// The mark is ASCII, so a charset Go does not know is passed through.
+	decoder := mime.WordDecoder{CharsetReader: func(_ string, r io.Reader) (io.Reader, error) { return r, nil }}
+	subject, err := decoder.DecodeHeader(m.Header.Get("Subject"))
+	return err == nil && strings.Contains(strings.ToLower(subject), strings.ToLower(mark))
+}
+
+// covers reports whether a signature lists the header field as signed.
+func covers(v *dkim.Verification, field string) bool {
+	return slices.ContainsFunc(v.HeaderKeys, func(k string) bool { return strings.EqualFold(k, field) })
+}
+
+// oneOfEach reports whether the header block has exactly one field of each name
+// given and no field whose name the address parser and the DKIM verifier could
+// read differently: a name is printable ASCII with no space before the colon
 // (RFC 5322 section 2.2).
-func oneFromHeader(raw []byte) bool {
-	froms := 0
+func oneOfEach(raw []byte, names ...string) bool {
+	count := make([]int, len(names))
 	for i, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
@@ -74,11 +115,13 @@ func oneFromHeader(raw []byte) bool {
 		if !ok || name == "" || strings.IndexFunc(name, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
 			return false
 		}
-		if strings.EqualFold(name, "From") {
-			froms++
+		for j, want := range names {
+			if strings.EqualFold(name, want) {
+				count[j]++
+			}
 		}
 	}
-	return froms == 1
+	return !slices.ContainsFunc(count, func(n int) bool { return n != 1 })
 }
 
 // aligned reports whether two domains share an organisational domain.

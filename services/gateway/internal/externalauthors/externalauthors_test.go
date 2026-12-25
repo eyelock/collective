@@ -221,3 +221,24 @@ func TestResolveExternalStarters_PersonalOriginMapsOnlyItsOwner(t *testing.T) {
 		t.Errorf("no personal origin: %+v, want resolved to kai", got)
 	}
 }
+
+// A handle is linked under the integration's kind ("github"), while bindings and
+// stored starters name the adapter that carried the message.
+func TestResolveAuthors_GitHubAdaptersMatchAGitHubLink(t *testing.T) {
+	member := inbound.ResolvedAuthor{PartnerID: "p1", Username: "alice"}
+	res := &fakeInboundResolver{externalAuthors: map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{
+		{Adapter: "github", Address: "octo"}: member,
+	}}
+	d := &Deps{Logger: discardLogger(), InboundResolver: res}
+	for _, adapter := range []string{"github-issues", "github-discussions"} {
+		if got := d.ResolveScopeAuthors(context.Background(), "c1", []string{adapter}, []string{"octo"}); got["octo"] != member {
+			t.Errorf("%s: ResolveScopeAuthors = %v, want alice", adapter, got)
+		}
+		rows := d.ResolveExternalStarters(context.Background(), "c1", []DiscussionSummary{
+			{StartedByExternal: "octo", StartedByExternalAdapter: adapter},
+		})
+		if rows[0].StartedByUsername != "alice" || rows[0].StartedByExternal != "" {
+			t.Errorf("%s: starter = %+v, want alice", adapter, rows[0])
+		}
+	}
+}

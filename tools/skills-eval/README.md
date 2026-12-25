@@ -1,18 +1,17 @@
 # Skill evals
 
-Eval-driven iteration for **both** skill trees — the dev harness under `.agents/skills/` and the
-partner plugin under `skills/` — following
+Eval-driven iteration for every skill under `.agents/skills/`, following
 [agentskills.io/skill-creation/evaluating-skills](https://agentskills.io/skill-creation/evaluating-skills).
 
 Each skill owns its test cases in `<skill-dir>/evals/evals.json`. This directory holds the runner,
-which discovers suites across both trees.
+which discovers them.
 
 ## Why
 
 A skill is only worth its context cost if it makes the agent measurably better at the task
 than no skill at all. Evals answer that: run each case **with the skill** and **without any
 skill** (the baseline), then grade both against assertions. The delta is the skill's value;
-it also catches regressions when a skill drifts (the failure mode [ENH #317] documented).
+it also catches regressions when a skill drifts (the failure mode ENH #317 documented).
 
 ## `evals.json` format
 
@@ -52,7 +51,7 @@ tools/skills-eval/run.sh all --run --grade --model opus           # full sweep o
 For each case the runner invokes headless `claude -p` twice:
 
 - **with-skill** — the target skill's `SKILL.md` body is injected via `--append-system-prompt`,
-  so it loads regardless of which tree it lives in.
+  so it loads whether or not a plugin is installed.
 - **baseline** — `--disable-slash-commands` turns off **all** skills, so the model answers
   from general knowledge of the repo only.
 
@@ -90,8 +89,7 @@ pass rate is high and the baseline delta is real.
   skills would both help, the measured delta slightly overstates a single skill's value. For
   these domain-specific prompts that overlap is minimal.
 - This is a developer harness, not a CI gate (live model calls cost money and are
-  non-deterministic). The deterministic CI gate for both trees is `make check-skills`
+  non-deterministic). The deterministic CI gate for them is `make check-skills`
   (frontmatter, path references, evals structure, plugin manifest, and — for the partner
   plugin — `collective` CLI-verb drift). Run these evals by hand when you change a skill.
 
-[ENH #317]: https://github.com/eyelock/collective/issues/317

@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -536,6 +537,18 @@ func (d *Deps) reactToMessage(
 		invPayload, _ := json.Marshal(map[string]string{"query": body, "message": body})
 		skillsContext := d.Skills.ComposeSkillsContext(ctx, agent.ID, collectiveSlug)
 		result, status, usage := d.LLM.Invoke(ctx, agent, collectiveID, aclSubject, invPayload, skillsContext)
+		// Whoever mentioned the agent is told it was refused. A subscribed
+		// agent stays quiet, or it would say so under every message.
+		if status == StatusNotTakingRequests && slices.Contains(mentions, strings.ToLower(t.AgentName)) {
+			var note string
+			if err := json.Unmarshal(result, &note); err != nil || note == "" {
+				continue
+			}
+			if _, err := d.postForumMessage(ctx, collectiveID, collectiveSlug, forumID, discussionID, aclSubject, "", t.AgentID, note, newDepth, nil); err != nil {
+				d.Logger.Error("forum agent message post failed", "err", err, "agent", t.AgentName)
+			}
+			continue
+		}
 		if status != "ok" {
 			d.Logger.Warn("forum agent invocation non-ok", "agent", t.AgentName, "status", status)
 			continue
@@ -549,6 +562,7 @@ func (d *Deps) reactToMessage(
 				Safeguards: safeguards.ApplySafeguards(safeguards.Agent{
 					ID: agent.ID, Name: agent.Name,
 					OwnerPartner: agent.OwnerPartner, OwnerUsername: agent.OwnerUsername,
+					OwnerScope: agent.OwnerScope,
 				})}); err != nil {
 			d.Logger.Error("forum agent message post failed", "err", err, "agent", t.AgentName)
 		}

@@ -12,7 +12,7 @@
     <p>
       <span class="col-classification">{{index .Agent "classification"}}</span>
       {{if index .Agent "risk_level"}}&nbsp;<span class="col-risk-{{index .Agent "risk_level"}}">{{index .Agent "risk_level"}}</span>{{end}}
-      &nbsp;·&nbsp; Owner: <strong>{{index .Agent "owner_username"}}</strong>
+      &nbsp;·&nbsp; Owner: <strong>{{if .CollectiveOwned}}the collective{{else}}{{index .Agent "owner_username"}}{{end}}</strong>
       &nbsp;·&nbsp; <a href="/workspace/agents">← back to agents</a>
       {{if index .Agent "withdrawn_at"}}&nbsp;·&nbsp; <small>Withdrawn {{index .Agent "withdrawn_at"}}</small>{{end}}
     </p>
@@ -266,7 +266,7 @@
       <h3>Runtime</h3>
       {{$rt := index .Agent "runtime_url"}}
       {{if $rt}}
-        <p>This agent is <strong>partner-hosted</strong> — the gateway dispatches its interactions to the owner's own runtime (ADR-0038):</p>
+        <p>This agent is <strong>partner-hosted</strong> — the gateway dispatches its interactions to {{if .CollectiveOwned}}the collective's{{else}}the owner's{{end}} own runtime (ADR-0038):</p>
         <p><code>{{$rt}}</code></p>
       {{else}}
         <p>This agent is <strong>platform-hosted</strong> — interactions run on the Collective's own invocation path.</p>
@@ -285,7 +285,7 @@
           <button type="submit" class="btn">{{icon "check"}} Save runtime</button>
         </form>
       {{else}}
-        <p class="col-panel-help">Only the agent's owner can change where it runs.</p>
+        <p class="col-panel-help">{{if .CollectiveOwned}}The collective runs this agent, so where it runs can't be changed here.{{else}}Only the agent's owner can change where it runs.{{end}}</p>
       {{end}}
     </section>
     </div>
@@ -335,7 +335,7 @@
         <dt>Guidance disclaimer</dt>
         <dd>{{index .Safeguards "guidance_disclaimer"}}</dd>
         <dt>Source attribution</dt>
-        <dd>{{with index .Safeguards "source_attribution"}}<code>{{index . "agent"}}</code>, operated by <strong>{{index . "owner_username"}}</strong>{{end}}</dd>
+        <dd>{{with index .Safeguards "source_attribution"}}<code>{{index . "agent"}}</code>, {{if index . "owner_scope"}}run by <strong>the collective</strong>{{else}}operated by <strong>{{index . "owner_username"}}</strong>{{end}}{{end}}</dd>
         <dt>Escalation path</dt>
         <dd>{{with index .Safeguards "escalation_path"}}{{index . "description"}}{{end}}</dd>
       </dl>
@@ -352,18 +352,27 @@
     <div class="card">
     <section>
       <h3>Engage with this agent</h3>
+      {{if .CollectiveOwned}}
+      <p class="col-panel-help">
+        The collective runs this agent, so it takes no questions or reviews.
+        You can still ask the agent: <code>assistant</code> calls go through the gateway and return an LLM response.
+      </p>
+      {{else}}
       <p class="col-panel-help">
         Goodwill-level engagements via the engagement spectrum.
         <code>assistant</code> calls go through the gateway and return an LLM response;
         <code>question</code> and <code>review</code> are human-to-human and route to the owner's inbox.
       </p>
+      {{end}}
       <div role="group">
+        {{if not .CollectiveOwned}}
         <button type="button" class="btn" onclick="document.getElementById('ask-question-dialog').showModal()">
           {{icon "send"}} Ask a question
         </button>
         <button type="button" class="btn-outline" onclick="document.getElementById('start-review-dialog').showModal()">
           Start a review
         </button>
+        {{end}}
         <button type="button" class="btn-outline" onclick="document.getElementById('consultancy-dialog').showModal()" data-tooltip="Phase 3 — capturing intent">
           Consider consultancy
         </button>
@@ -527,6 +536,7 @@
   </div>
 
   <!-- Dialogs (outside tabs — `showModal()` works wherever they're in the DOM) -->
+  {{if not .CollectiveOwned}}
   <dialog id="ask-question-dialog" class="dialog" aria-labelledby="ask-question-dialog-title"
           onclick="if (event.target === this) this.close()">
     <form class="form" action="/workspace/agents/{{.AgentID}}/ask" method="post">
@@ -578,48 +588,9 @@
     </form>
   </dialog>
 
-  <dialog id="consultancy-dialog" class="dialog" aria-labelledby="consultancy-dialog-title"
-          onclick="if (event.target === this) this.close()">
-    <form class="form" hx-post="/workspace/agents/{{.AgentID}}/consultancy_intent"
-          hx-target="#consultancy-result"
-          id="consultancy-form">
-      <header>
-        <h2 id="consultancy-dialog-title">Consultancy — coming in Phase 3</h2>
-      </header>
-      <section>
-        <p>
-          Consultancy is the heaviest engagement level — longer-running, multi-turn, with SLAs and compensation.
-          We're designing it now; tell us how you'd want to use it for <code>{{index .Agent "name"}}</code>.
-        </p>
-        <div id="consultancy-form-fields">
-          <div class="field">
-            <label class="label" for="consultancy-use-case">Use case</label>
-            <textarea class="textarea" id="consultancy-use-case" data-rich="minimal" name="use_case" rows="3" required placeholder="What would you want consultancy on?"></textarea>
-          </div>
-          <div class="field">
-            <label class="label" for="consultancy-expected-value">What would success look like? (optional)</label>
-            <textarea class="textarea" id="consultancy-expected-value" data-rich="minimal" name="expected_value" rows="2" placeholder="Actionable refactor plan, etc."></textarea>
-          </div>
-          {{/* Footer sits inside this div (not a direct child of the form) so
-               it hides along with the fields once the request succeeds —
-               only the #consultancy-result message should remain visible. */}}
-          <footer>
-            <button type="button" class="btn-ghost" onclick="document.getElementById('consultancy-dialog').close()">{{icon "x"}} Cancel</button>
-            <button type="submit" class="btn">{{icon "send"}} Submit</button>
-          </footer>
-        </div>
-        <div id="consultancy-result" aria-live="polite"></div>
-      </section>
-      <button type="button" class="btn-icon-ghost" aria-label="Close" onclick="this.closest('dialog').close()">{{icon "x"}}</button>
-    </form>
-  </dialog>
-  <script>
-    document.getElementById('consultancy-form').addEventListener('htmx:afterRequest', function (event) {
-      if (!event.detail.successful) return;
-      document.getElementById('consultancy-form-fields').style.display = 'none';
-      setTimeout(function () { document.getElementById('consultancy-dialog').close(); }, 2500);
-    });
-  </script>
+  {{end}}
+
+  {{template "consultancy_dialog" (dict "AgentID" .AgentID "Name" (index .Agent "name"))}}
 
   {{if and (not (index .Agent "withdrawn_at")) (eq .Me.Username (index .Agent "owner_username"))}}
   <dialog id="withdraw-dialog" class="dialog" aria-labelledby="withdraw-dialog-title"

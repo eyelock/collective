@@ -1,0 +1,14 @@
+{{/* A just-created invitation's activation link, shown once. Data is the link.
+     Persistent (not a toast): the user must copy it. Used by the Network page
+     and by the Concierge after a confirmed invite. */}}
+{{define "invite_link_alert"}}
+<div class="alert alert-success" role="status">
+  {{icon "success"}}
+  <h2>Invitation created — copy this link now</h2>
+  <section>
+    <p>It's shown only once. Send it to the person you're bringing on board:</p>
+    <input class="input" type="text" readonly value="{{.}}" aria-label="Activation link">
+    <small>They'll land on an activation page, name themselves, and sign in as your Associate.</small>
+  </section>
+</div>
+{{end}}

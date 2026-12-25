@@ -3,13 +3,14 @@
 **Status:** Accepted
 **Implementation:** Implemented (build #501, part of epic #382). Gateway eval engine
 (`services/gateway/agent_eval*.go`) + River worker + 3 pilot suites + keyless E2E
-chapter 70.
+chapter 70. The follow-up suites have since landed (14 in all); the seeded `scheduling-agent`
+has none.
 **Date:** 2026-07-06
 **Builds on:** ADR-0133 (Skills IDE — the Medallion ladder this coordinates with,
 not duplicates), ADR-0140 (Silver — the case-loop/checks/judge engine this build
 extracts and reuses), ADR-0156 (Bronze — the smoke-run precedent), ADR-0094
 (collective-owned agents + the `decideAccess` 'collective' ACL case this build's
-dispatch path exercises for real), ADR-0045 (member session tokens — the
+dispatch path exercises for real), ADR-0048 (member session tokens — the
 mechanism the eval-runner identity rides), ADR-0117/0118/0119 (true-cost
 metering — the billing rail the judge calls use)
 **Relates:** #382 (epic — "LLM/behavioural evals for shipped agents + concierge
@@ -145,7 +146,7 @@ implementation options were considered:
   Correct in principle, but requires a new `GATEWAY_SELF_URL`-style config knob
   and a real TCP hop into the same process for no added correctness.
 - **B — in-process handler invocation with a genuinely-verified token** (chosen):
-  mint a real collective member session token (ADR-0045,
+  mint a real collective member session token (ADR-0048,
   `s.signer.MintMemberToken`) for a **designated per-collective eval-member
   Partner**, build a real `*http.Request` carrying it as a Bearer header, and
   drive it through the **exact same wrapped handler chain the real route

@@ -35,45 +35,6 @@ func TestFirstHeader(t *testing.T) {
 	}
 }
 
-func TestStripQuoted(t *testing.T) {
-	tests := []struct {
-		name string
-		body string
-		want string
-	}{
-		{"plain reply untouched", "Thanks, that helps!", "Thanks, that helps!"},
-		{"trims surrounding whitespace", "  Thanks!  ", "Thanks!"},
-		{
-			"stops at attribution line",
-			"Yes, go ahead.\n\nOn Mon, Jan 1, 2026 at 10:00 AM Kai wrote:\n> the original",
-			"Yes, go ahead.",
-		},
-		{
-			"stops at signature divider",
-			"Sounds good.\n--\nSam\nPartner",
-			"Sounds good.",
-		},
-		{
-			"stops at quoted block",
-			"My reply.\n> you wrote this\n> and this",
-			"My reply.",
-		},
-		{
-			"handles CRLF line endings",
-			"Line one\r\nLine two\r\n> quoted",
-			"Line one\nLine two",
-		},
-		{"empty stays empty", "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := stripQuoted(tt.body); got != tt.want {
-				t.Errorf("stripQuoted(%q) = %q, want %q", tt.body, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestInboundEnv(t *testing.T) {
 	t.Run("defaults when unset", func(t *testing.T) {
 		t.Setenv("GATEWAY_URL", "")
@@ -87,4 +48,12 @@ func TestInboundEnv(t *testing.T) {
 			t.Errorf("inboundEnv() = %q", gw)
 		}
 	})
+}
+
+func TestWithoutReplyToken(t *testing.T) {
+	in := "From: a@example.com\r\nx-collective-reply-token: abc\r\n def\r\nSubject: re\r\n\r\n"
+	want := "From: a@example.com\r\nSubject: re\r\n\r\n"
+	if got := withoutReplyToken(in); got != want {
+		t.Errorf("withoutReplyToken = %q, want %q", got, want)
+	}
 }

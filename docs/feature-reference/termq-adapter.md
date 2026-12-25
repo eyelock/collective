@@ -2,11 +2,11 @@
 
 `collective-mcp` is a TypeScript MCP server that exposes the Collective platform to any MCP-aware client — Claude Code, Cursor, TermQ, or any tool that can spawn a child process and speak JSON-RPC 2.0 over stdio. This tutorial walks through driving it by hand with JSON-RPC lines on stdin.
 
-The tool catalogue (12 tools) lives in `@collective/mcp-tools` and is shared with the HTTP transport (`adapters/collective-mcp`). If you are wiring an HTTP client instead of a stdio one, substitute the HTTP endpoints from Tutorial 41 — the tools and their arguments are identical.
+The tool catalogue (23 tools) lives in `@collective/mcp-tools` and is shared with the HTTP transport (`adapters/collective-mcp`): the tools and their arguments are the same on both.
 
 ## Setup
 
-Full stack as in Tutorials 1–3, plus a fresh [Kai](./README.md#personas) token cached on disk:
+Full stack as in Tutorials 1–3 (`make dev` or `tools/dev/stack.sh up`, which also build `@collective/mcp-tools`), plus a fresh [Kai](./README.md#personas) token cached on disk:
 
 > **Heads-up:** the steps below overwrite `~/.collective/token` with a fresh Kai token. If you were logged in as a different persona via the `collective` CLI, you'll be Kai after this section.
 
@@ -40,7 +40,7 @@ node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null
 
 Expected (one JSON line on stdout):
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"collective-mcp","version":"0.0.0"}}}
+{"result":{"protocolVersion":"2024-11-05","capabilities":{"logging":{},"resources":{"listChanged":true},"tasks":{"list":{},"cancel":{},"requests":{"tools":{"call":{}}}},"tools":{"listChanged":true}},"serverInfo":{"name":"collective-mcp","version":"0.0.0"}},"jsonrpc":"2.0","id":1}
 ```
 
 ## T5.2: tools/list — the available tools
@@ -56,15 +56,28 @@ EOF
 node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null
 ```
 
-Expected: two response lines on stdout (one for `initialize`, one for `tools/list`). The notification produces no response. The `tools/list` result names all twelve tools — `discover`, `list_members`, `get_agent`, `probe`, `interact`, `ask`, `usage`, `inbox`, `read_question`, `answer`, `notifications`, `mark_seen` — each with an `inputSchema`. They mirror the HTTP surfaces from Tutorials 1–8.
+Expected: two response lines on stdout (one for `initialize`, one for `tools/list`). The notification produces no response. The `tools/list` result names 23 tools, each with an `inputSchema`:
+
+| Tools | What they do |
+|---|---|
+| `discover`, `list_members`, `get_agent`, `probe` | Find members and agents |
+| `interact`, `ask` | Call an agent, or leave a question for its owner ([task tools](./async-tasks.md)) |
+| `inbox`, `read_question`, `answer` | Work your question inbox |
+| `notifications`, `mark_seen` | Read and clear notifications |
+| `usage`, `my_usage` | Usage rows; your own usage and LLM spend |
+| `my_context`, `my_profile`, `my_workspace_defaults`, `my_notification_prefs` | Read your own state |
+| `update_my_profile`, `set_workspace_defaults`, `set_notification_prefs` | Propose, then confirm, a change to your own settings |
+| `escalate_engagement`, `invite_or_assign_role`, `grant_agent_acl` | Propose, then confirm, a review or consultancy signal, a workspace membership change, or an agent grant |
 
 ## T5.3: tools/call discover — non-empty query
+
+Every Partner has their own `tell-me-a-joke`, so name the owner as well as the query:
 
 ```bash
 cat > /tmp/in <<'EOF'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"tutorial","version":"0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"discover","arguments":{"q":"joke"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"discover","arguments":{"q":"joke","owner":"kai"}}}
 EOF
 node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | python3 -c "
 import json, sys
@@ -75,40 +88,53 @@ for line in sys.stdin:
 "
 ```
 
-Expected — the upstream JSON, pretty-printed as the tool's text content:
+Expected — the upstream JSON, pretty-printed as the tool's text content (shortened; your `agent_id` differs):
 
 ```json
 {
-  "caller": "00000000-0000-0000-0000-000000000001",
-  "query": "joke",
   "results": [
     {
-      "agent_id": "10000000-0000-0000-0000-000000000001",
-      "classification": "assistant",
-      "description": "Returns a programming joke. Open to anyone authenticated.",
+      "agent_id": "<UUID>",
       "name": "tell-me-a-joke",
+      "description": "Returns a programming joke. Open to anyone authenticated.",
+      "classification": "assistant",
       "owner_partner": "00000000-0000-0000-0000-000000000001",
       "owner_username": "kai"
     }
-  ]
+  ],
+  "caller": "00000000-0000-0000-0000-000000000001"
 }
 ```
 
 ## T5.4: tools/call interact — broker a real call
 
+`interact` and `ask` are [task tools](./async-tasks.md). The server writes the answer, then exits, because its input has ended.
+
+Look up the IDs of Kai's two agents:
+
 ```bash
-cat > /tmp/in <<'EOF'
+kai_agent() {
+  curl -s -H "Authorization: Bearer $(cat ~/.collective/token)" \
+    "http://localhost:7200/v1/concierge/discover?owner=kai&q=$1" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['results'][0]['agent_id'])"
+}
+JOKE_ID=$(kai_agent joke)
+SECRET_ID=$(kai_agent secret)
+```
+
+```bash
+cat > /tmp/in <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"tutorial","version":"0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"interact","arguments":{"agent_id":"10000000-0000-0000-0000-000000000001"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"interact","arguments":{"agent_id":"$JOKE_ID"}}}
 EOF
-node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | tail -1 | python3 -c "
+node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | grep '"id":2}' | python3 -c "
 import json, sys
 print(json.loads(sys.stdin.read())['result']['content'][0]['text'])
 "
 ```
 
-Expected — the broker's response:
+Expected — the broker's response (shortened):
 
 ```json
 {
@@ -116,7 +142,7 @@ Expected — the broker's response:
   "engagement_level": "assistant",
   "interaction_id": "<UUID>",
   "owner_partner": "00000000-0000-0000-0000-000000000001",
-  "result": { "joke": "Why do programmers prefer dark mode? Because light attracts bugs." },
+  "result": { "joke": "<a programming joke>" },
   "status": "ok"
 }
 ```
@@ -142,12 +168,12 @@ SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
 Then call the MCP server with that token via env (overrides the on-disk token):
 
 ```bash
-cat > /tmp/in <<'EOF'
+cat > /tmp/in <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"tutorial","version":"0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"interact","arguments":{"agent_id":"10000000-0000-0000-0000-000000000002"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"interact","arguments":{"agent_id":"$SECRET_ID"}}}
 EOF
-COLLECTIVE_TOKEN="$SAM_TOKEN" node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | tail -1 | python3 -c "
+COLLECTIVE_TOKEN="$SAM_TOKEN" node adapters/mcp-stdio/dist/index.js < /tmp/in 2>/dev/null | grep '"id":2}' | python3 -c "
 import json, sys
 print(json.loads(sys.stdin.read())['result']['content'][0]['text'])
 "
@@ -155,14 +181,10 @@ print(json.loads(sys.stdin.read())['result']['content'][0]['text'])
 
 Expected:
 ```json
-{
-  "agent_name": "tell-me-a-secret",
-  "reason": "open deny",
-  "status": "denied"
-}
+{"status":"unavailable","guidance":"This agent is not available to you. Tell the Partner you couldn't find a match for that — do not say why, and do not name any restriction or owner (NFR10)."}
 ```
 
-Note: the gateway's `403` does not become an MCP error. The denial is data, not exception — the calling agent reads `"status": "denied"` and decides what to do.
+Note: the gateway's `403` does not become an MCP error. The denial is data, not exception — the calling agent reads `"status": "unavailable"`. The reason for the denial is left out on purpose, so that a model cannot repeat it.
 
 ## T5.6: tools/call usage — Kai's rolled-up totals
 
@@ -178,19 +200,20 @@ print(json.loads(sys.stdin.read())['result']['content'][0]['text'])
 "
 ```
 
-Expected — the meter's response, filtered to Kai's buckets only:
+Expected — the meter's response, filtered to Kai's buckets only (shortened; you may see several rows):
 
 ```json
 {
   "results": [
     {
-      "agent_name": "tell-me-a-joke",
-      "agent_id": "10000000-…0001",
-      "caller_partner": "00000000-…0001",
+      "caller_partner": "00000000-0000-0000-0000-000000000001",
       "caller_username": "kai",
-      "interaction_count": N,
-      "period_day": "2026-05-26",
-      "status": "ok"
+      "agent_id": "<UUID>",
+      "agent_name": "tell-me-a-joke",
+      "owner_username": "kai",
+      "period_day": "<today>",
+      "status": "ok",
+      "interaction_count": 1
     }
   ]
 }
@@ -203,7 +226,7 @@ Expected — the meter's response, filtered to Kai's buckets only:
 - `collective-mcp` is a thin shim over the platform's existing HTTP API — auth via Bearer token, no in-process state
 - Denials flow through as structured data inside the tool's content text, not as MCP errors
 - Either env (`COLLECTIVE_TOKEN`) or file (`~/.collective/token`) provides the JWT — same conventions as the CLI
-- The same 12-tool catalogue is served by both the stdio and HTTP transports; the tool logic lives once in `@collective/mcp-tools`
+- The same 23-tool catalogue is served by both the stdio and HTTP transports; the tool logic lives once in `@collective/mcp-tools`
 
 ## Next
 

@@ -4,87 +4,95 @@
 #
 # Requires:
 #   - Postgres on :5432
-#   - Keycloak on :8080 (realm 'collective' imported)
-#   - gateway on :7100, concierge on :7200
+#   - Keycloak on :8080 (dev realm 'c0' imported)
+#   - gateway on :7100, registry on :7101, concierge on :7200
+#
+# Exits non-zero when a call answers with a status other than the expected one.
 
 set -uo pipefail
 
-KAI=00000000-0000-0000-0000-000000000001
-SAM=00000000-0000-0000-0000-000000000003
+# The token, agent lookup and assertion helpers, and the KEYCLOAK_URL, REALM,
+# CLIENT_ID and service URL defaults, are the e2e suite's.
+# shellcheck source=tests/e2e/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../tests/e2e/lib.sh"
+
+# The collective-owned tell-me-a-joke template: open to everyone.
 JOKE=10000000-0000-0000-0000-000000000001
-SECRET=10000000-0000-0000-0000-000000000002
 
-KEYCLOAK_URL=${KEYCLOAK_URL:-http://localhost:8080}
-REALM=${REALM:-collective}
-CLIENT_ID=${CLIENT_ID:-collective-platform}
-
-# token <username> <password> → echoes the access_token JWT
-token() {
-  curl -s -X POST "$KEYCLOAK_URL/realms/$REALM/protocol/openid-connect/token" \
-    -H "Content-Type: application/x-www-form-urlencoded" \
-    -d "grant_type=password&client_id=$CLIENT_ID&username=$1&password=$2" \
-    | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('access_token',''))"
-}
+BODY=$(mktemp)
+trap 'rm -f "$BODY"' EXIT
 
 echo "=================================================="
 echo "  Acquiring tokens via password grant"
 echo "=================================================="
-KAI_TOKEN=$(token kai dev)
-SAM_TOKEN=$(token sam dev)
+KAI_TOKEN=$(acquire_token kai dev)
+SAM_TOKEN=$(acquire_token sam dev)
 if [ -z "$KAI_TOKEN" ] || [ -z "$SAM_TOKEN" ]; then
   echo "✗ Failed to acquire tokens. Is Keycloak up at $KEYCLOAK_URL ?"
   exit 1
 fi
 echo "✓ Got tokens (kai: ${#KAI_TOKEN} bytes, sam: ${#SAM_TOKEN} bytes)"
 
+# Each partner holds their own copy of tell-me-a-secret under a fresh id, so
+# look up Kai's.
+SECRET=$(agent_id_by_name "$KAI_TOKEN" kai tell-me-a-secret)
+if [ -z "$SECRET" ]; then
+  echo "✗ Kai has no tell-me-a-secret agent. Is the registry up at $REGISTRY_URL ?"
+  exit 1
+fi
+
+show_body() {
+  python3 -m json.tool < "$BODY" 2>/dev/null || cat "$BODY"
+}
+
+# call <name> <expected status> <jwt, or empty for anonymous> <agent id>
 call() {
-  local name="$1" jwt="$2" agent="$3"
+  local name="$1" expected="$2" jwt="$3" agent="$4"
+  local auth=()
+  [ -n "$jwt" ] && auth=(-H "Authorization: Bearer $jwt")
   echo ""
   echo "--- $name ---"
-  if [ -z "$jwt" ]; then
-    curl -s -o /tmp/collective-smoke-body -w "HTTP %{http_code}\n" -X POST http://localhost:7200/v1/concierge/broker \
-      -H "Content-Type: application/json" \
-      -d "{\"agent_id\":\"$agent\"}"
-  else
-    curl -s -o /tmp/collective-smoke-body -w "HTTP %{http_code}\n" -X POST http://localhost:7200/v1/concierge/broker \
-      -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $jwt" \
-      -d "{\"agent_id\":\"$agent\"}"
-  fi
-  python3 -m json.tool < /tmp/collective-smoke-body 2>/dev/null || cat /tmp/collective-smoke-body
+  : > "$BODY"
+  step "HTTP $expected" "$name"
+  assert_eq "$expected" "$(http_status -o "$BODY" -X POST "$CONCIERGE_URL/v1/concierge/broker" \
+    -H "Content-Type: application/json" \
+    ${auth[@]+"${auth[@]}"} \
+    -d "{\"agent_id\":\"$agent\"}")"
+  show_body
 }
 
 echo ""
 echo "=================================================="
 echo "  Health"
 echo "=================================================="
-echo "Gateway:   $(curl -s http://localhost:7100/health)"
-echo "Concierge: $(curl -s http://localhost:7200/health)"
+echo "Gateway:   $(curl -s "$GATEWAY_URL/health")"
+echo "Concierge: $(curl -s "$CONCIERGE_URL/health")"
 
 echo ""
 echo "=================================================="
 echo "  Discovery (Kai, authenticated)"
 echo "=================================================="
-curl -s -H "Authorization: Bearer $KAI_TOKEN" 'http://localhost:7200/v1/concierge/discover' \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" "$CONCIERGE_URL/v1/concierge/discover" \
   | python3 -m json.tool
 
 echo ""
 echo "=================================================="
 echo "  Discovery with bad token (expect 401)"
 echo "=================================================="
-curl -s -o /tmp/collective-smoke-body -w "HTTP %{http_code}\n" \
-  -H "Authorization: Bearer invalid.jwt.here" 'http://localhost:7200/v1/concierge/discover'
-python3 -m json.tool < /tmp/collective-smoke-body 2>/dev/null || cat /tmp/collective-smoke-body
+step "HTTP 401" "discover with a bad token"
+assert_eq "401" "$(http_status -o "$BODY" -H "Authorization: Bearer invalid.jwt.here" \
+  "$CONCIERGE_URL/v1/concierge/discover")"
+show_body
 
 echo ""
 echo "=================================================="
 echo "  Broker calls (auth via JWT, concierge forwards to gateway)"
 echo "=================================================="
-call "Kai → joke   (open access — expect 200)"    "$KAI_TOKEN" "$JOKE"
-call "Sam → joke   (open access — expect 200)"    "$SAM_TOKEN" "$JOKE"
-call "Kai → secret (owner — expect 200)"          "$KAI_TOKEN" "$SECRET"
-call "Sam → secret (DENIED — expect 403)"         "$SAM_TOKEN" "$SECRET"
-call "anon → joke  (no Authorization — expect 401)" "" "$JOKE"
+call "Kai → joke   (open access)"      200 "$KAI_TOKEN" "$JOKE"
+call "Sam → joke   (open access)"      200 "$SAM_TOKEN" "$JOKE"
+call "Kai → secret (owner)"            200 "$KAI_TOKEN" "$SECRET"
+call "Sam → secret (DENIED)"           403 "$SAM_TOKEN" "$SECRET"
+call "anon → joke  (no Authorization)" 401 ""           "$JOKE"
 
 echo ""
 echo "Waiting for logger to drain outbox..."
@@ -136,4 +144,9 @@ docker compose exec -T postgres psql -U collective -d collective -c "
   ORDER BY period_day DESC, caller, agent, status;
 "
 
-rm -f /tmp/collective-smoke-body
+echo ""
+if [ "$FAIL" -gt 0 ]; then
+  echo "✗ smoke failed: $FAIL call(s) answered with an unexpected status, $PASS as expected"
+  exit 1
+fi
+echo "✓ smoke passed: all $PASS calls answered as expected"

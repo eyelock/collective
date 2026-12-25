@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Skill eval runner — eval-driven iteration for BOTH skill trees (the dev harness
-# under .agents/skills and the plugins under .agents/plugins/), per
+# Skill eval runner: eval-driven iteration for every skill under .agents/skills, per
 # https://agentskills.io/skill-creation/evaluating-skills
 #
 # For each case in a skill's evals/evals.json it runs the prompt twice through
 # headless `claude -p`: once WITH the skill (its SKILL.md body injected via
-# --append-system-prompt, so it works regardless of which tree the skill lives in),
+# --append-system-prompt, so it works whether or not a plugin is installed),
 # once with ALL SKILLS DISABLED (--disable-slash-commands) as the baseline.
 # Outputs + timing land in a workspace dir; with --grade an LLM-judge pass scores
 # each assertion.
@@ -71,13 +70,8 @@ def confirm_spend(n_calls):
 
 
 repo_root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"]).decode().strip()
-# Four skill trees: the dev harness (.agents/skills), the partner plugin (skills/),
-# the shared foundations plugin (plugins/collective-foundations/skills), and the
-# user-facing starter plugin (plugins/collective-starter/skills).
-SKILL_ROOTS = [os.path.join(repo_root, ".agents", "skills"),
-               os.path.join(repo_root, ".agents", "plugins", "collective-partner", "skills"),
-               os.path.join(repo_root, ".agents", "plugins", "collective-foundations", "skills"),
-               os.path.join(repo_root, ".agents", "plugins", "collective-starter", "skills")]
+# Every skill lives in .agents/skills.
+SKILL_ROOTS = [os.path.join(repo_root, ".agents", "skills")]
 ws_root = os.path.join(repo_root, "tools", "skills-eval", "workspace")
 stamp = time.strftime("%Y%m%d-%H%M%S")
 

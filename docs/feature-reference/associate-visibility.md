@@ -75,7 +75,9 @@ makes exactly that one agent appear in her `/v1/agents`.
 
 **Grants are personal.** An agent with an `open` ACL admits any Partner — but
 not Hana. An Associate is admitted only by grants minted *for them* (the
-project-share mechanism); blanket subjects never apply.
+project-share mechanism); blanket subjects never apply. To her, an agent she has
+neither a share of nor a grant for is a 404 by id too, and a shared one can be
+asked but not read: its prompt and runtime address stay with those who can edit it.
 
 **Lapse freezes, it does not erase.** Archiving the project ends the
 visibility, the share, and the reach — both directions — exactly as shares

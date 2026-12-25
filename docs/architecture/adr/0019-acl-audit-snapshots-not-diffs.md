@@ -54,6 +54,6 @@ The PUT handler writes the snapshot in the **same transaction** as the ACL repla
 
 ## References
 
-- [`infra/docker/postgres-init.sql`](../../../infra/docker/postgres-init.sql) — acl_changes table
+- [`tools/migrate/migrations/00001_baseline.sql`](../../../tools/migrate/migrations/00001_baseline.sql) — acl_changes table
 - [`services/registry/agent_acls.go`](../../../services/registry/agent_acls.go) — PUT handler writes the snapshot in-tx
 - ADR-0018 (acls vs access split)

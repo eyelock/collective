@@ -551,11 +551,11 @@ func TestDiscussionSpineWriter_ArchiveSpineThread(t *testing.T) {
 	fs := &fakeForumStore{}
 	w := &discussionSpineWriter{
 		via:          inbound.Via{CollectiveOwned: true},
-		srv:          &server{logger: discardLogger(), forums: fs},
+		srv:          &server{logger: discardLogger(), forums: fs, inboundResolver: &fakeInboundResolver{discussionID: "d1"}},
 		collectiveID: "c1",
 		channelType:  "slack",
 	}
-	err := w.ArchiveSpineThread(context.Background(), "d1", time.Now(), contract.PartnerRef{})
+	err := w.ArchiveSpineThread(context.Background(), "C1:1", time.Now(), contract.PartnerRef{})
 	if err != nil {
 		t.Fatalf("ArchiveSpineThread() err = %v", err)
 	}

@@ -90,13 +90,13 @@ Script: (manual — TypeScript stdio adapter, no automated twin yet) · Doc: [05
 | ID | Test |
 |---|---|
 | T5.1 | `initialize` returns server info + protocol version |
-| T5.2 | `tools/list` returns exactly three tools (discover / interact / usage) |
+| T5.2 | `tools/list` returns the tools registered by `adapters/mcp-tools`, the same set as the HTTP adapter |
 | T5.3 | `tools/call discover` forwards the query and wraps the upstream response |
 | T5.4 | `tools/call interact` brokers through the gateway and returns the agent's response |
 | T5.5 | A 403 denial from the gateway flows through as structured data, not as an MCP error |
 | T5.6 | `tools/call usage` queries the meter with all filter combinations |
 
-The Go integration test (`TestSubprocess_FullHandshakeAndToolCall`) builds the binary, spawns it as a subprocess, sends the same sequence against a fake upstream (`httptest.NewServer`), and asserts both the JSON-RPC envelopes and the call counts. Unit tests (`mcp_test.go`, `tools_test.go`, `client_test.go`) cover dispatch behaviour, tool definitions, and HTTP client edge cases.
+The adapter is TypeScript; its unit tests are `adapters/mcp-stdio/src/lib.test.ts` and the tests beside the tools in `adapters/mcp-tools/src/`.
 
 ## Tutorial 6 — Capability Probes (PRD FR20)
 
@@ -190,6 +190,9 @@ Script: [`tests/e2e/09-safety-wrapping.sh`](https://github.com/eyelock/collectiv
 | T9.12 | Outbox event for probe does NOT carry safeguards |
 | T9.13 | Repeated requests still wrapped (cannot be skipped per-request) |
 | T9.14 | Payload-injected safeguards are ignored (cannot be spoofed) |
+| T9.15 | A collective-owned agent's answer says the collective runs it |
+| T9.16 | …source_attribution says the collective owns it |
+| T9.17 | …no engagement is offered |
 
 ## Tutorial 10 — LLM-Driven Agents
 
@@ -218,10 +221,6 @@ The script branches on whether `ANTHROPIC_API_KEY` is set. T10.1–T10.3 run in 
 
 These behaviours exist but don't yet have a test ID:
 
-- Multi-collective tenancy (single-collective Phase 1)
-- LLM-driven discovery (text-search Phase 1)
-- Capability probes (FR20) — no probe-level test yet
 - Engagement spectrum *transitions* (probe → assistant → question → consultancy)
-- Channel adapter parity (no inbound channel beyond CLI yet)
 
 Each gets its own tutorial chapter as the corresponding feature lands.

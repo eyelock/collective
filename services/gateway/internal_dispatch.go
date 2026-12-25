@@ -117,6 +117,11 @@ func (s *server) handleInternalDispatch(w http.ResponseWriter, r *http.Request) 
 		// Email round-trip into a discussion thread (ADR-0050 §3). subject_id is
 		// the discussion id; the reply is recorded as a Partner message.
 		// Provenance carries RFC 2822 threading headers (ADR-0102 §4) when present.
+		// The same access rule as posting from the web.
+		if code, reason := s.discussionAccess(r.Context(), req.CollectiveID, req.SubjectID, claims.CallerPartnerID); code != 0 {
+			httpx.RespondJSON(w, code, dispatchResponse{Status: dispatchStatus(code), Reason: reason})
+			return
+		}
 		var provenanceAttrs map[string]string
 		if p := req.Provenance; p != nil && p.ExternalMessageID != "" {
 			provenanceAttrs = map[string]string{

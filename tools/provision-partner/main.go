@@ -116,8 +116,8 @@ USAGE:
                                        re-run every deploy. Manifest from --manifest or
                                        the COLLECTIVES_MANIFEST env var.
   provision-partner seed-fixtures [flags]
-                                       seed the maintainer's user-facing starter plugin
-                                       (plugins/collective-starter) into c0's collective
+                                       seed the maintainer's user-facing starter agents
+                                       and skills (from .agents/) into c0's collective
                                        workspace (__collective__) as collective-owned
                                        skills + agents (ADR-0134). Idempotent by name.
                                        They then ride to new collectives via

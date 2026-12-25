@@ -445,13 +445,19 @@ assert_eq "confirmed" "$STATUS"
 
 # ---- T68.35 race -> visible decline --------------------------------------------
 step "T68.35" "A hold that a later poll finds colliding gets declined automatically"
+# The hold must still be pending when a poll has read the colliding feed. In
+# "auto" mode a poll landing between the request and the feed rewrite would
+# confirm it first, so hold in "human" mode and switch back once it has landed.
+put "$KAI_TOKEN" "$GATEWAY_URL/v1/schedule/settings" '{"slot_duration_minutes":60,"confirmation_mode":"human"}' >/dev/null
 RESP=$(post "$SAM_TOKEN" "$GATEWAY_URL/v1/bookings" \
   "{\"bookee_partner_id\":\"$KAI_ID\",\"starts_at\":\"${OPEN_DATE}T09:00:00Z\",\"ends_at\":\"${OPEN_DATE}T10:00:00Z\",\"purpose\":\"about to collide\"}")
 RACE_BOOKING_ID=$(jpath "$RESP" "['booking_id']" 2>/dev/null)
 assert_nonempty "$RACE_BOOKING_ID"
-# Rewrite the feed AFTER the hold exists — a poll racing the hold, exactly the
-# staleness scenario ADR-0162 §1 accepts and converts into a decline.
+# Rewrite the feed AFTER the hold exists — the calendar changing under a pending
+# hold, the staleness ADR-0162 §1 accepts and converts into a decline.
 write_stub_feed "${OPEN_DATE}T09:00:00Z" "${OPEN_DATE}T10:00:00Z"
+poll_until 30 "1" psql_count "external_busy_intervals WHERE partner_id = '$KAI_ID' AND starts_at = '${OPEN_DATE}T09:00:00Z'" >/dev/null
+put "$KAI_TOKEN" "$GATEWAY_URL/v1/schedule/settings" '{"slot_duration_minutes":60,"confirmation_mode":"auto"}' >/dev/null
 STATUS=$(poll_until 30 "declined" booking_status "$SAM_TOKEN" "$GATEWAY_URL/v1/bookings/$RACE_BOOKING_ID")
 assert_eq "declined" "$STATUS"
 

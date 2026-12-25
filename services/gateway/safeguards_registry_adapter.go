@@ -28,5 +28,6 @@ func (a safeguardsRegistryAdapter) ResolveAccess(ctx context.Context, collective
 		Name:          ar.Agent.Name,
 		OwnerPartner:  ar.Agent.OwnerPartner,
 		OwnerUsername: ar.Agent.OwnerUsername,
+		OwnerScope:    ar.Agent.OwnerScope,
 	}, ar.Access.Allowed, nil
 }

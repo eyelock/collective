@@ -21,6 +21,7 @@ While deactivated (ADR-0144):
 |---|---|
 | Session token, even one issued before | 401 `account not active` from gateway, registry, meter and concierge (503 if the member lookup itself fails) |
 | Permissions, admin roles included | None held |
+| Agents that need their approval | New requests are refused (`status: not_taking_requests`, "this agent is not taking requests at the moment"); nothing is queued. A forum mention gets that as a reply |
 | Personal access token (registry `/git/` routes) | 401 |
 | Calendar feed address | The same 404 as an unknown one |
 | Notification deliveries | Nothing queued; anything waiting is closed unsent |
@@ -44,6 +45,8 @@ erasure requests where FR76 covers the audit obligation.
 |---|---|
 | `collective:admin` required | Gateway (`s.perms.HasPermission`) |
 | Cannot deactivate/purge self | Gateway (callerID == targetID → 403) |
+| Only active platform model admin cannot be deactivated or purged → 422 `last_platform_admin` | Registry (inside the change's transaction) |
+| Refused deactivate whose login cannot be re-enabled → 502 `login_still_disabled`; try again | Gateway |
 | Already deactivated → 409 | Registry sentinel error |
 | Purge blocked by history → 409 | Registry pre-check (interactions / discussions / role_assignments) |
 | KC not touched on a blocked purge | Registry check runs before KC call |
@@ -91,11 +94,12 @@ own, which the web UI does not list. List it with
 | T67.01–T67.11 | Deactivate, reactivate and purge, and their guards |
 | T67.12–T67.17 | Which lists hide or badge a deactivated member |
 | T67.18–T67.22 | Personal access token and calendar feed |
-| T67.23–T67.25 | Deactivating a member with an approval waiting |
+| T67.23–T67.25 | Deactivating a member with an approval waiting, and asking afterwards |
 | T67.26–T67.29 | A deactivated admin's rights; the member's agent still answers |
 | T67.30–T67.32 | Email from the member's linked address |
 | T67.33–T67.35 | Notification deliveries |
 | T67.36–T67.38 | A session token issued before deactivation |
 | T67.39–T67.42 | Personal integrations, with a collective-owned one as the control |
+| T67.43–T67.44 | The paused mark on forum and ticket connections, and replacing a paused forum connection with the collective's |
 
 T67.39 to T67.42 need a gateway started with `SCHEDULE_POLL_INTERVAL=2s`.

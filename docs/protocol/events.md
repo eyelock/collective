@@ -63,6 +63,8 @@ An agent invocation succeeded (local LLM, canned fallback, or Partner runtime).
 }
 ```
 
+For an agent the collective owns, `source_attribution.owner_partner` and `owner_username` are empty, `source_attribution.owner_scope` is `"collective"` (the field is omitted otherwise) and `escalation_path.method` is `"none"`.
+
 `response_payload` is whatever the invocation returned (LLM result wrapped under `agents.response_field`; Partner runtimes add `model`, `tokens`, `cost_usd`, `duration_ms`, `runtime_safeguards`). The `safeguards` block is a peer of `response_payload`, present **only** for `engagement_level=assistant, status=ok` (PRD FR35/36/37). A multi-turn ask carries `conversation_id` inside `request_payload` (ADR-0078).
 
 Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed) or `stopped`.
@@ -163,7 +165,7 @@ The complete `notification_type` vocabulary, with recipient + subject routing. S
 |---|---|---|---|
 | `interaction_pending_approval` | any level, `pending_id` present, status `pending_approval` | agent owner | pending_id |
 | `interaction_approved` | pending interaction approved (status `ok`/`error`) | original caller | pending_id |
-| `interaction_stopped` | pending interaction stopped | original caller | pending_id |
+| `interaction_stopped` | pending interaction stopped by the owner, or because the owner was deactivated (`reason: owner_deactivated` in the `response_payload`; the preview says which) | original caller | pending_id |
 | `ask_answered` | assistant `ok`, unstamped ask (not self-ask, front-door agents suppressed) | agent owner | outbox_id (→ `/collab/ask/{id}`) |
 | `ask_conversation_answered` | assistant `ok` with `conversation_id` in request_payload (ADR-0078) | agent owner | conversation_id — one living notification per conversation, re-bumped per turn |
 | `question_received` | question `ok` | agent owner | question_id |

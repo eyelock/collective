@@ -10,10 +10,10 @@ import (
 
 const (
 	adminMembersJSON = `[{"partner_id":"p1","username":"kai","roles":["collective.admin"],"role_names":["Collective Admin"]},{"partner_id":"p2","username":"noor","roles":[],"role_names":[]}]`
-	adminAgentsJSON  = `[{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"open","runtime_url":""},{"agent_id":"a2","name":"Remote","owner_username":"noor","owner_scope":"partner","classification":"restricted","runtime_url":"https://noor.example/agent"}]`
+	adminAgentsJSON  = `[{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"open","hosted":false},{"agent_id":"a2","name":"Remote","owner_username":"noor","owner_scope":"partner","classification":"restricted","hosted":true}]`
 	// ADR-0094 — a mixed listing: one collective-owned agent (no owner), one
 	// partner-owned, for the Agents-tab split assertions.
-	adminAgentsSplitJSON = `[{"agent_id":"c9","name":"zzz-collective-fixture","owner_username":"","owner_scope":"collective","classification":"assistant","runtime_url":""},{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"assistant","runtime_url":""}]`
+	adminAgentsSplitJSON = `[{"agent_id":"c9","name":"zzz-collective-fixture","owner_username":"","owner_scope":"collective","classification":"assistant","hosted":false},{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"assistant","hosted":false}]`
 	adminChannelsJSON    = `{"routes":[{"id":"r1","username":"kai","adapter":"email","address":"kai@x.io","carrier":"c0 mailer","enabled":true,"delivered":3,"failed":1,"pending":0}]}`
 	adminAuditJSON       = `{"changes":[{"agent_id":"a1","agent_name":"Helper","changed_by":"kai","reason":"tighten access","changed_at":"2026-05-26T10:00:00Z"}]}`
 )
@@ -672,6 +672,18 @@ func TestHandleAdminMemberOffboard(t *testing.T) {
 		loc := rec.Header().Get("Location")
 		if !strings.Contains(loc, "member_already_deactivated") {
 			t.Errorf("redirect location = %q, want member_already_deactivated", loc)
+		}
+	})
+
+	t.Run("deactivate: login not restored → redirect err=member_login_still_disabled", func(t *testing.T) {
+		gw := newFake().on(http.MethodPost, "/v1/admin/members/"+pID+"/deactivate", http.StatusBadGateway, `{"reason":"login_still_disabled"}`)
+		s := newTestServer(t, fullAdminReg(), gw, nil)
+		rec := httptest.NewRecorder()
+		r := ctxReq(http.MethodPost, "/admin/members/"+pID+"/deactivate", "reason_category=inactivity", map[string]string{"partner_id": pID})
+		s.handleAdminDeactivateMember(rec, r)
+		loc := rec.Header().Get("Location")
+		if !strings.Contains(loc, "member_login_still_disabled") {
+			t.Errorf("redirect location = %q, want member_login_still_disabled", loc)
 		}
 	})
 

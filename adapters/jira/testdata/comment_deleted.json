@@ -1,0 +1,110 @@
+{
+  "timestamp": 1570513345538,
+  "webhookEvent": "comment_deleted",
+  "comment": {
+    "self": "https://example.atlassian.net/rest/api/2/issue/10357/comment/10757",
+    "id": "10757",
+    "author": {
+      "self": "https://example.atlassian.net/rest/api/2/user?accountId=000000000000000000000002",
+      "accountId": "000000000000000000000002",
+      "emailAddress": "user@example.com",
+      "avatarUrls": {
+        "48x48": "https://example.atlassian.net/avatar.png",
+        "24x24": "https://example.atlassian.net/avatar.png",
+        "16x16": "https://example.atlassian.net/avatar.png",
+        "32x32": "https://example.atlassian.net/avatar.png"
+      },
+      "displayName": "Example User",
+      "active": true,
+      "timeZone": "America/Vancouver",
+      "accountType": "atlassian"
+    },
+    "body": "wd\n\ndwd",
+    "updateAuthor": {
+      "self": "https://example.atlassian.net/rest/api/2/user?accountId=000000000000000000000002",
+      "accountId": "000000000000000000000002",
+      "emailAddress": "user@example.com",
+      "avatarUrls": {
+        "48x48": "https://example.atlassian.net/avatar.png",
+        "24x24": "https://example.atlassian.net/avatar.png",
+        "16x16": "https://example.atlassian.net/avatar.png",
+        "32x32": "https://example.atlassian.net/avatar.png"
+      },
+      "displayName": "Example User",
+      "active": true,
+      "timeZone": "America/Vancouver",
+      "accountType": "atlassian"
+    },
+    "created": "2019-10-07T22:42:01.801-0700",
+    "updated": "2019-10-07T22:42:01.801-0700",
+    "jsdPublic": true
+  },
+  "issue": {
+    "id": "10357",
+    "self": "https://example.atlassian.net/rest/api/2/10357",
+    "key": "EX-7",
+    "fields": {
+      "summary": "s",
+      "issuetype": {
+        "self": "https://example.atlassian.net/rest/api/2/issuetype/10002",
+        "id": "10002",
+        "description": "A task that needs to be done.",
+        "iconUrl": "https://example.atlassian.net/secure/viewavatar?size=medium&avatarId=10318&avatarType=issuetype",
+        "name": "Task",
+        "subtask": false,
+        "avatarId": 10318
+      },
+      "project": {
+        "self": "https://example.atlassian.net/rest/api/2/project/10008",
+        "id": "10008",
+        "key": "EX",
+        "name": "Example project",
+        "projectTypeKey": "software",
+        "simplified": false,
+        "avatarUrls": {
+          "48x48": "https://example.atlassian.net/secure/projectavatar?pid=10008&avatarId=10417",
+          "24x24": "https://example.atlassian.net/secure/projectavatar?size=small&s=small&pid=10008&avatarId=10417",
+          "16x16": "https://example.atlassian.net/secure/projectavatar?size=xsmall&s=xsmall&pid=10008&avatarId=10417",
+          "32x32": "https://example.atlassian.net/secure/projectavatar?size=medium&s=medium&pid=10008&avatarId=10417"
+        }
+      },
+      "assignee": {
+        "self": "https://example.atlassian.net/rest/api/2/user?accountId=000000000000000000000002",
+        "name": "example.user",
+        "key": "example.user",
+        "accountId": "000000000000000000000002",
+        "emailAddress": "user@example.com",
+        "avatarUrls": {
+          "48x48": "https://example.atlassian.net/avatar.png",
+          "24x24": "https://example.atlassian.net/avatar.png",
+          "16x16": "https://example.atlassian.net/avatar.png",
+          "32x32": "https://example.atlassian.net/avatar.png"
+        },
+        "displayName": "Example User",
+        "active": true,
+        "timeZone": "America/Vancouver",
+        "accountType": "atlassian"
+      },
+      "priority": {
+        "self": "https://example.atlassian.net/rest/api/2/priority/2",
+        "iconUrl": "https://example.atlassian.net/images/icons/priorities/high.svg",
+        "name": "High",
+        "id": "2"
+      },
+      "status": {
+        "self": "https://example.atlassian.net/rest/api/2/status/10004",
+        "description": "",
+        "iconUrl": "https://example.atlassian.net/",
+        "name": "To Do",
+        "id": "10004",
+        "statusCategory": {
+          "self": "https://example.atlassian.net/rest/api/2/statuscategory/2",
+          "id": 2,
+          "key": "new",
+          "colorName": "blue-gray",
+          "name": "To Do"
+        }
+      }
+    }
+  }
+}

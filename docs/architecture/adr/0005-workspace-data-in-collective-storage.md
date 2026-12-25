@@ -21,7 +21,7 @@ PRD requirements include encryption at rest (NFR6), per-collective isolation (NF
 - All workspaces, agents, ACLs, role assignments, interaction history, and notifications are in the Collective's Postgres.
 - Encryption at rest is a deployment-time concern (Postgres-level) per NFR6.
 - Per-collective isolation is enforced at the schema layer via `collective_id` columns + middleware (see ADR-0014).
-- Partner-hosted environments are deferred to Phase 3, where they would carry **agent execution** off-platform (downloadable plugins, see ADR-0024) but the workspace **metadata** remains Collective-side.
+- Partner-hosted environments are deferred to Phase 3, where they would carry **agent execution** off-platform (downloadable plugins, see ADR-0025) but the workspace **metadata** remains Collective-side.
 
 ## Consequences
 
@@ -42,5 +42,5 @@ PRD requirements include encryption at rest (NFR6), per-collective isolation (NF
 ## References
 
 - ADR-0014 (Multi-collective tenant isolation in code)
-- ADR-0024 (Build on YNH for plugin distribution)
+- ADR-0025 (Build on YNH for plugin distribution)
 - PRD NFR1, NFR6, NFR8

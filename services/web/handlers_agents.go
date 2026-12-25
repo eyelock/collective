@@ -59,13 +59,20 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if page.Agent == nil {
-		// Also the collective-agent guard (ADR-0094/0095): a workspace-less
-		// collective agent never appears in a workspace listing, so it 404s here
-		// — its management surface is /admin/agents/{id}.
+		// No member holds a role on the workspace of an agent the collective
+		// owns, so it is in no listing they can read. Whoever may use it gets
+		// the read-only page; it is managed at /admin/agents/{id} (ADR-0094).
+		if agent := s.usableCollectiveAgent(r.Context(), sess, agentID); agent != nil {
+			page.Agent = agent
+			page.Title = str(agent["name"])
+			s.render(w, "agent_collective.html", page)
+			return
+		}
 		page.Error = "agent not found in this workspace"
 		s.renderStatus(w, "agent_detail.html", http.StatusNotFound, page)
 		return
 	}
+	page.CollectiveOwned = str(page.Agent["owner_scope"]) == "collective"
 	if model, _ := page.Agent["preferred_model"].(string); model != "" {
 		vendor, _ := page.Agent["preferred_vendor"].(string)
 		page.PreferredModelDisplay, page.PreferredModelRetired, page.PreferredModelReplacement =
@@ -107,6 +114,10 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/agents/"+agentID+"/acls/history"); err == nil {
 		page.History = append(page.History, listFromMap(resp, "history")...)
 	}
+
+	handles := s.memberHandles(r.Context(), sess)
+	labelACLSubjects(page.ACLs, handles)
+	labelACLSubjects(page.History, handles)
 
 	if resp, err := s.gatewayGetJSON(r.Context(), sess, "/v1/agents/"+agentID+"/safeguards"); err == nil {
 		page.Safeguards = resp
@@ -166,6 +177,22 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, "agent_detail.html", page)
+}
+
+// usableCollectiveAgent returns the agent when the collective owns it and the
+// registry's access check lets the caller use it, else nil. A failed check is
+// nil too.
+func (s *server) usableCollectiveAgent(ctx context.Context, sess *session, agentID string) map[string]any {
+	resp, err := s.registryGetJSON(ctx, sess, "/v1/agents/"+url.PathEscape(agentID)+"/access")
+	if err != nil {
+		return nil
+	}
+	agent, _ := resp["agent"].(map[string]any)
+	access, _ := resp["access"].(map[string]any)
+	if allowed, _ := access["allowed"].(bool); !allowed || str(agent["owner_scope"]) != "collective" {
+		return nil
+	}
+	return agent
 }
 
 // aclsArePrivate reports whether an agent's ACL rows confer no collective-wide
@@ -264,6 +291,46 @@ func aclSubjectDisplay(subject any, pidToUser map[string]string) string {
 	return s
 }
 
+// memberHandles maps partner_id to handle over every member the caller has
+// dealt with, so a past member still reads by name.
+func (s *server) memberHandles(ctx context.Context, sess *session) map[string]string {
+	handles := map[string]string{}
+	if resp, err := s.registryGetJSON(ctx, sess, "/v1/members/names"); err == nil {
+		for _, m := range listFromMap(resp, "names") {
+			if id := str(m["partner_id"]); id != "" {
+				handles[id] = firstNonEmpty(str(m["username"]), str(m["display_name"]))
+			}
+		}
+	}
+	return handles
+}
+
+// labelACLSubjects adds subject_label, the name to show, to ACL rows and to the
+// rows inside each history entry's snapshots. A raw partner id is never shown.
+func labelACLSubjects(rows []map[string]any, handles map[string]string) {
+	label := func(row map[string]any) {
+		pid, ok := strings.CutPrefix(str(row["subject"]), "partner:")
+		if !ok {
+			row["subject_label"] = str(row["subject"])
+			return
+		}
+		row["subject_label"] = firstNonEmpty(handles[pid], "a member")
+	}
+	for _, row := range rows {
+		if _, ok := row["subject"]; ok {
+			label(row)
+		}
+		for _, key := range []string{"before_snapshot", "after_snapshot"} {
+			snap, _ := row[key].([]any)
+			for _, entry := range snap {
+				if m, ok := entry.(map[string]any); ok {
+					label(m)
+				}
+			}
+		}
+	}
+}
+
 // handleStartReview submits a review-engagement-level interact through the gateway.
 func (s *server) handleStartReview(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
@@ -284,6 +351,10 @@ func (s *server) handleStartReview(w http.ResponseWriter, r *http.Request) {
 		"payload":          map[string]any{"topic": topic, "text": text},
 	})
 	respBody, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body)
+	if status == http.StatusConflict {
+		http.Error(w, aclErrorReason(respBody, "The review wasn't opened."), status)
+		return
+	}
 	if err != nil || status != http.StatusOK {
 		http.Error(w, fmt.Sprintf("start review failed (status %d): %v", status, err), http.StatusBadGateway)
 		return
@@ -344,7 +415,12 @@ func (s *server) handleAskQuestion(w http.ResponseWriter, r *http.Request) {
 		"engagement_level": "question",
 		"payload":          map[string]any{"question": question},
 	})
-	if _, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body); err != nil || status != http.StatusOK {
+	respBody, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body)
+	if status == http.StatusConflict {
+		http.Error(w, aclErrorReason(respBody, "The question wasn't sent."), status)
+		return
+	}
+	if err != nil || status != http.StatusOK {
 		http.Error(w, fmt.Sprintf("ask failed (status %d): %v", status, err), http.StatusBadGateway)
 		return
 	}

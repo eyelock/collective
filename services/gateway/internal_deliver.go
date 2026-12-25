@@ -14,6 +14,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/eyelock/collective/adapters/channels"
+	emailadapter "github.com/eyelock/collective/adapters/email"
 	"github.com/eyelock/collective/libs/auth"
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/libs/outbound"
@@ -106,13 +108,16 @@ func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A member who is emailed about a thread gets the token their reply needs.
-	var replyToken string
+	var replyToken, replyTo string
 	if req.RecipientID != "" && req.SubjectID != "" {
 		collectiveID := claims.CollectiveID
 		if collectiveID == "" {
 			collectiveID = req.CollectiveID
 		}
 		replyToken = s.signer.ReplyToken(collectiveID, req.RecipientID, req.SubjectID)
+		if req.Adapter == "email" && takesReply(req.Type) {
+			replyTo = s.replyAddress(r.Context(), collectiveID, req.RecipientID, req.SubjectID)
+		}
 	}
 
 	status, derr := s.delivery.Dispatch(r.Context(), req.Adapter, creds, channels.DeliveryRequest{
@@ -124,13 +129,56 @@ func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
 		CollectiveSlug: req.CollectiveSlug,
 		DeepLink:       req.DeepLink,
 		ReplyToken:     replyToken,
+		ReplyTo:        replyTo,
 	})
 	resp := deliverResponse{Status: status}
 	if errors.Is(derr, outbound.ErrRefused) {
 		derr = outbound.ErrRefused // never pass on what the address resolved to
 	}
 	if derr != nil {
-		resp.Error = derr.Error()
+		// A mail server may quote a header in what it refuses.
+		resp.Error = auth.RedactReplyTags(derr.Error())
 	}
 	httpx.RespondJSON(w, http.StatusOK, resp)
+}
+
+// takesReply reports whether a member can post a reply about this kind of
+// notification: its subject is a review, question or discussion that is waiting
+// on them. A resolved review takes no more turns, the asker cannot answer their
+// own question, and every other subject is not a thread.
+func takesReply(notificationType string) bool {
+	switch notificationType {
+	case "review_opened", "review_turn", "question_received", "discussion_message", "discussion_mention":
+		return true
+	}
+	return false
+}
+
+// replyAddress returns the Reply-To that routes this member's mail reply to the
+// thread: a plus-address of the mailbox the collective's replies are read from,
+// whichever credential sends the notification. It is "" when the collective
+// reads no mailbox, or its address cannot carry the tag.
+func (s *server) replyAddress(ctx context.Context, collectiveID, recipientID, subjectID string) string {
+	creds, found, err := s.partnerIntegrations.GetNotificationSenderCreds(ctx, collectiveID)
+	if err != nil {
+		s.logger.Warn("deliver: no reply address, the notification sender could not be read", "collective", collectiveID, "err", err)
+		return ""
+	}
+	if !found {
+		return ""
+	}
+	mailbox := emailadapter.ConfigFromCreds(creds)
+	if !mailbox.PollsInbound() {
+		return ""
+	}
+	tag, err := s.signer.ReplyTag(collectiveID, recipientID, subjectID)
+	if err != nil {
+		return "" // the subject is not a thread
+	}
+	address, err := emailadapter.ReplyAddress(mailbox.FromAddress, tag)
+	if err != nil {
+		s.logger.Warn("deliver: no reply address, so replies to this notification by email will not arrive",
+			"collective", collectiveID, "from_address", mailbox.FromAddress, "err", err)
+	}
+	return address
 }

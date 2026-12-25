@@ -19,7 +19,8 @@
 import Fastify, { type FastifyBaseLogger } from "fastify";
 import { createRemoteJWKSet } from "jose";
 import { refusedLimitFrom, registerAuth } from "./auth.js";
-import { CallerRefused, resolveLLMConfig } from "./llm_config.js";
+import { CallerRefused, refusalAnswer } from "./caller_refused.js";
+import { resolveLLMConfig } from "./llm_config.js";
 import {
   runChatLoop,
   defaultMcpClientFactory,
@@ -29,11 +30,7 @@ import {
 } from "./chat.js";
 import { makeProvider } from "./provider.js";
 import { classifyPrimarySkill, type SkillSummary } from "./classify_skill.js";
-import {
-  detectDiscoverGap,
-  detectProbeGap,
-  type DemandSignal,
-} from "./demand.js";
+import { registerDiscoverRoutes } from "./routes_discover.js";
 import { registerInboxRoutes } from "./routes_inbox.js";
 import { registerForumRoutes } from "./routes_forums.js";
 import { registerMyContextRoutes } from "./routes_my_context.js";
@@ -116,86 +113,6 @@ fastify.get("/health", async (_req, reply) => {
     return { service: "concierge", status: "registry_unreachable" };
   }
   return { service: "concierge", status: "ok" };
-});
-
-interface DiscoveredAgent {
-  agent_id: string;
-  name: string;
-  description: string | null;
-  classification: string;
-  owner_partner: string;
-  owner_username: string;
-  is_template?: boolean;
-  hidden_at?: string | null;
-}
-
-// Report an unmatched-demand signal to the gateway (Phase 3 #7 — FR24/FR25).
-// Best-effort — failures are logged and swallowed so they never break the
-// discover/probe response the caller actually asked for.
-async function emitDemandSignal(
-  token: string,
-  signal: DemandSignal,
-  log: typeof fastify.log,
-): Promise<void> {
-  try {
-    const res = await fetch(`${GATEWAY_URL}/v1/demand/signals`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(signal),
-    });
-    if (!res.ok) {
-      log.warn(
-        { status: res.status, signal_type: signal.signal_type },
-        "demand-signal rejected by gateway",
-      );
-    }
-  } catch (err) {
-    log.warn({ err }, "demand-signal emit failed");
-  }
-}
-
-fastify.get<{
-  Querystring: { q?: string; owner?: string; record_demand?: string };
-}>("/v1/concierge/discover", async (req, reply) => {
-  const q = (req.query.q ?? "").trim();
-  // ADR-0127: owner narrows discovery to one Partner's agents by username, so
-  // the model can resolve "@quillfox's joke agent" without juggling UUIDs. The
-  // registry ANDs it onto the visibility filter — it can only narrow.
-  const owner = (req.query.owner ?? "").trim();
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (owner) params.set("owner", owner);
-  const upstream = await fetch(`${REGISTRY_URL}/v1/agents?${params}`, {
-    headers: { Authorization: `Bearer ${req.rawToken}` },
-  });
-  if (!upstream.ok) {
-    reply.code(502);
-    return {
-      status: "error",
-      reason: `registry returned ${upstream.status}`,
-    };
-  }
-  const body = await upstream.json();
-  // ADR-0139: registry /v1/agents now returns a bare JSON array.
-  const agentList: DiscoveredAgent[] = Array.isArray(body)
-    ? (body as DiscoveredAgent[])
-    : (((body as Record<string, unknown>).results as DiscoveredAgent[]) ?? []);
-
-  // ADR-0095: templates are copy sources, not browsable agents (they render
-  // in the admin console only), and a partner-hidden copy drops from every
-  // discovery surface. Both still resolve by id — this is visibility only.
-  const results = agentList.filter((a) => !a.is_template && !a.hidden_at);
-  const gap = detectDiscoverGap(
-    q,
-    results.length,
-    req.query.record_demand !== "false",
-  );
-  if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
-
-  return { results, caller: req.partnerId };
 });
 
 // Collective-wide unmatched-demand report (FR24). ?since=YYYY-MM-DD and ?limit=N pass through.
@@ -367,96 +284,6 @@ fastify.post<{ Body: BrokerRequest }>(
   },
 );
 
-interface ProbeRequest {
-  query?: string;
-  agent_ids?: string[];
-}
-
-interface ProbeCandidateResult {
-  agent: DiscoveredAgent;
-  http_status: number;
-  status?: string;
-  result?: { can_handle?: boolean; confidence?: number; reason?: string };
-  reason?: string;
-  agent_name?: string;
-}
-
-fastify.post<{ Body: ProbeRequest }>(
-  "/v1/concierge/probe",
-  async (req, reply) => {
-    const { query = "", agent_ids } = req.body ?? {};
-    const authHeaders = { Authorization: `Bearer ${req.rawToken}` };
-
-    let candidates: DiscoveredAgent[] = [];
-    if (agent_ids && agent_ids.length > 0) {
-      const fetched = await Promise.all(
-        agent_ids.map(async (id) => {
-          const segment = uuidSegment(id);
-          if (!segment) return null;
-          const r = await fetch(`${REGISTRY_URL}/v1/agents/${segment}`, {
-            headers: authHeaders,
-          });
-          return r.ok ? ((await r.json()) as DiscoveredAgent) : null;
-        }),
-      );
-      candidates = fetched.filter((a): a is DiscoveredAgent => a !== null);
-    } else {
-      const upstream = await fetch(`${REGISTRY_URL}/v1/agents`, {
-        headers: authHeaders,
-      });
-      if (!upstream.ok) {
-        reply.code(502);
-        return {
-          status: "error",
-          reason: `registry returned ${upstream.status}`,
-        };
-      }
-      // ADR-0139: registry /v1/agents now returns a bare JSON array.
-      const body = await upstream.json();
-      candidates = Array.isArray(body)
-        ? (body as DiscoveredAgent[])
-        : ((body as { results?: DiscoveredAgent[] }).results ?? []);
-    }
-
-    const probes: ProbeCandidateResult[] = await Promise.all(
-      candidates.map(async (agent) => {
-        const gw = await fetch(`${GATEWAY_URL}/v1/interactions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${req.rawToken}`,
-          },
-          body: JSON.stringify({
-            agent_id: agent.agent_id,
-            engagement_level: "probe",
-            payload: { query },
-          }),
-        });
-        const body = (await gw.json()) as Record<string, unknown>;
-        return {
-          agent,
-          http_status: gw.status,
-          ...body,
-        } as ProbeCandidateResult;
-      }),
-    );
-
-    probes.sort((a, b) => {
-      const ac = a.http_status === 200 ? (a.result?.confidence ?? 0) : -1;
-      const bc = b.http_status === 200 ? (b.result?.confidence ?? 0) : -1;
-      return bc - ac;
-    });
-
-    const gap = detectProbeGap(
-      query,
-      probes.map((p) => ({ http_status: p.http_status, result: p.result })),
-    );
-    if (gap) await emitDemandSignal(req.rawToken, gap, req.log);
-
-    return { query, caller: req.partnerId, candidates: probes };
-  },
-);
-
 // Member listing proxy — lets the /v1/concierge/chat tool layer read collective peers.
 // Forwards the query string as-is (e.g. ?skill=... from the list_members
 // tool's expertise search, #572) — without this the registry's skill filter
@@ -541,8 +368,7 @@ fastify.post<{ Body: ChatRequest }>(
       );
     } catch (err) {
       if (!(err instanceof CallerRefused)) throw err;
-      reply.code(err.status);
-      return { status: "denied", reason: err.message };
+      return refusalAnswer(reply, err);
     }
     const { vendor, model } = llmConfig;
     const provider = makeProvider(vendor, {
@@ -635,6 +461,7 @@ fastify.post<{ Body: ChatRequest }>(
 );
 
 // Register route groups extracted to separate files.
+registerDiscoverRoutes(fastify, REGISTRY_URL, GATEWAY_URL);
 registerInboxRoutes(fastify, GATEWAY_URL);
 registerForumRoutes(fastify, GATEWAY_URL);
 registerMyContextRoutes(fastify, REGISTRY_URL, GATEWAY_URL);

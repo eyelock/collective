@@ -10,10 +10,12 @@
 #   - Dedupe: same Message-Id a second time is a no-op
 #   - Missing X-Collective-Subject-ID → rejected
 #   - Unknown sender (no identity link) → rejected
+#   - A mail app's reply finds its thread by the address it is sent to
 #   - Unknown subject_id → rejected
 #   - An unsigned reply, or one without the reply token → rejected
 # A reply is DKIM-signed (tools/dev/sign-mail.sh; the notifier needs
-# INBOUND_DKIM_RECORDS_FILE) and carries the token from Kai's notification.
+# INBOUND_DKIM_RECORDS_FILE) and carries the token from Kai's notification, in
+# a header or in the address it is sent to.
 #
 # ADR-0071: notifier mints a signed call-token (COLLECTIVE_SIGNING_KEY_PEM
 # required on both gateway and notifier); call-token is the sole auth.
@@ -160,6 +162,37 @@ rejected "e2e-20-unsigned-$$" "sender not verified"
 step "T20.12" "Reject: no reply token"
 send_signed_reply "$KAI_EMAIL" "$INBOUND_ADDR" "e2e-20-notoken-$$" "$THREAD_ID" "" "reply"
 rejected "e2e-20-notoken-$$" "missing or invalid reply token"
+
+step "T20.13" "A plain and HTML reply posts only the new plain text"
+printf 'From: %s\nTo: %s\nSubject: re\nMessage-Id: <e2e-20-multipart-%s>\nX-Collective-Subject-ID: %s\nX-Collective-Reply-Token: %s\nMIME-Version: 1.0\nContent-Type: multipart/alternative; boundary="b"\n\n--b\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: quoted-printable\n\nT20 caf=C3=A9 %s\n\nOn Thu, 24 Dec 2026 at 10:00, Collective <\nnoreply@collective.local> wrote:\n\n> T20 quoted\n--b\nContent-Type: text/html; charset=UTF-8\n\n<div>T20 markup</div>\n--b--\n' \
+  "$KAI_EMAIL" "$INBOUND_ADDR" "$$" "$THREAD_ID" "$TOKEN" "$$" |
+  "$(dirname "$0")/../../tools/dev/sign-mail.sh" | smtp_send "$KAI_EMAIL" "$INBOUND_ADDR"
+poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-multipart-$$' AND status = 'processed'"
+GOT=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/reviews/$THREAD_ID")
+echo "$GOT" | grep -q "T20 café $$\"" && ! echo "$GOT" | grep -qE "T20 quoted|T20 markup" && pass || fail "thread was: $GOT"
+
+step "T20.14" "A reply to a discussion is posted as the member who sent it"
+FORUM_ID=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$GATEWAY_URL/v1/forums" |
+  python3 -c "import sys,json; print([f['forum_id'] for f in json.load(sys.stdin)['forums'] if f['slug']=='general'][0])")
+DISC_RESP=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"topic":"T20 discussion","text":"@kai opening post"}' "$GATEWAY_URL/v1/forums/$FORUM_ID/discussions")
+DISC_ID=$(jpath "$DISC_RESP" "['discussion_id']")
+DISC_TOKEN=$(reply_token "$KAI_EMAIL" "$DISC_ID") || DISC_TOKEN=""
+[ -n "$DISC_TOKEN" ] || fail "no reply token for the discussion: $DISC_RESP"
+send_signed_reply "$KAI_EMAIL" "$INBOUND_ADDR" "e2e-20-discussion-$$" "$DISC_ID" "$DISC_TOKEN" "T20 discussion reply $$"
+poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-discussion-$$' AND status = 'processed'"
+assert_eq "1" "$(psql_count "discussion_messages WHERE discussion_id = '$DISC_ID' AND author_partner = '$KAI_ID' AND body = 'T20 discussion reply $$'")"
+
+step "T20.15" "A mail app's reply, sent to the Reply-To address with no X-Collective header, is posted"
+REPLY_TO=$(notification_header "$KAI_EMAIL" "$THREAD_ID" Reply-To) || REPLY_TO=""
+SUBJECT=$(notification_header "$KAI_EMAIL" "$THREAD_ID" Subject) || SUBJECT=""
+echo "$SUBJECT" | grep -qF "[ref ${THREAD_ID: -12}]" && pass || fail "subject was: $SUBJECT"
+# GreenMail has no plus-addressing, so the envelope names the mailbox itself.
+printf 'From: %s\nTo: %s\nSubject: Re: %s\nMessage-Id: <e2e-20-mailapp-%s@example.com>\n\nT20 mail app reply %s\n' \
+  "$KAI_EMAIL" "$REPLY_TO" "$SUBJECT" "$$" "$$" |
+  "$(dirname "$0")/../../tools/dev/sign-mail.sh" | smtp_send "$KAI_EMAIL" "$INBOUND_ADDR"
+poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-mailapp-$$@example.com' AND status = 'processed'"
+assert_eq "1" "$(psql_count "review_turns WHERE thread_id = '$THREAD_ID' AND body = 'T20 mail app reply $$'")"
 
 # Cleanup
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/delivery-routes/$KAI_ROUTE" >/dev/null

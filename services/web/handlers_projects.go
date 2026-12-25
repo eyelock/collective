@@ -89,6 +89,14 @@ func (s *server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 		page.ProjectID = pid
 		if rows, err := s.gatewayListAll(r.Context(), sess, "/v1/tickets?project_id="+url.QueryEscape(pid)); err == nil {
 			page.Tasks = rows
+			res := s.newResolver(r.Context(), sess)
+			for _, t := range page.Tasks {
+				if id := str(t["assignee_agent"]); id != "" {
+					t["assignee_name"] = res.agents[id]
+				} else if id := str(t["assignee_partner"]); id != "" {
+					t["assignee_name"] = res.people[id]
+				}
+			}
 		}
 	}
 	s.render(w, "project_detail.html", page)

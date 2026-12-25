@@ -177,24 +177,39 @@ reconcile_manifest_if_changed() {
 }
 
 # --- disk watch (ADR-0108) ---------------------------------------------------
-# Runs every tick, BEFORE the version short-circuit below, so a filling root disk
-# is caught long before it can crash Postgres. Pages the
-# ops SNS topic on crossing the threshold; a /run state file debounces so you are
-# not paged every 5 minutes, and clears when it recovers (re-arm).
+# Runs every tick, BEFORE the version short-circuit below, so a filling disk is
+# caught long before it can crash Postgres. Watches the root disk and, on a box
+# that has one mounted, the data volume (where Postgres then lives). Pages the
+# ops SNS topic on crossing the threshold; a /run state file per disk debounces
+# so you are not paged every 5 minutes, and clears when it recovers (re-arm).
 DISK_THRESHOLD=80
-DISK_STATE="/run/collective-diskwatch.alerted"
-DISK_PCT=$(df --output=pcent / 2>/dev/null | tail -1 | tr -dc '0-9' || true)
-if [ "${DISK_PCT:-0}" -ge "$DISK_THRESHOLD" ]; then
-  if [ ! -f "$DISK_STATE" ]; then
-    MSG="Collective box root disk at ${DISK_PCT}% (threshold ${DISK_THRESHOLD}%). Investigate before Postgres crashes — most likely WAL if pgBackRest archiving is off. See runbooks/incident/disk-full.md."
-    log "DISK ALERT: $MSG"
-    DW_TOPIC=$(ssm "$BOX_SSM_PREFIX" ALERT_TOPIC_ARN || true)
-    [ -n "$DW_TOPIC" ] && aws sns publish --region "$REGION" --topic-arn "$DW_TOPIC" \
-      --subject "Collective: disk ${DISK_PCT}%" --message "$MSG" >/dev/null 2>&1 || true
-    touch "$DISK_STATE"
+DISK_STATE_DIR="${COLLECTIVE_DISKWATCH_STATE_DIR:-/run}"
+DATA_MOUNT="${COLLECTIVE_DATA_MOUNT:-/mnt/collective-data}"
+
+# watch_disk PATH STATE_FILE NAME SUBJECT_PREFIX HINT
+watch_disk() {
+  local path="$1" state="$2" name="$3" subject="$4" hint="$5" pct msg topic
+  pct=$(df --output=pcent "$path" 2>/dev/null | tail -1 | tr -dc '0-9' || true)
+  if [ "${pct:-0}" -lt "$DISK_THRESHOLD" ]; then
+    rm -f "$state" 2>/dev/null || true
+    return 0
   fi
-else
-  rm -f "$DISK_STATE" 2>/dev/null || true
+  [ -f "$state" ] && return 0
+  msg="Collective box $name at ${pct}% (threshold ${DISK_THRESHOLD}%). $hint See runbooks/incident/disk-full.md."
+  log "DISK ALERT: $msg"
+  topic=$(ssm "$BOX_SSM_PREFIX" ALERT_TOPIC_ARN || true)
+  [ -n "$topic" ] && aws sns publish --region "$REGION" --topic-arn "$topic" \
+    --subject "$subject ${pct}%" --message "$msg" >/dev/null 2>&1 || true
+  touch "$state"
+}
+
+watch_disk / "$DISK_STATE_DIR/collective-diskwatch.alerted" "root disk" "Collective: disk" \
+  "Investigate before Postgres crashes — most likely WAL if pgBackRest archiving is off."
+# mountpoint, not -d: an unmounted directory would report the root disk again.
+if mountpoint -q "$DATA_MOUNT" 2>/dev/null; then
+  watch_disk "$DATA_MOUNT" "$DISK_STATE_DIR/collective-diskwatch-data.alerted" \
+    "data volume ($DATA_MOUNT)" "Collective: data volume" \
+    "Postgres lives here: investigate before it crashes — most likely WAL that cannot be archived."
 fi
 
 # --- split-box bootstrap + infra self-heal (ADR-0163, #519) -------------------

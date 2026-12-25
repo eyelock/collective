@@ -79,7 +79,7 @@ curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000001/ac
   | python3 -m json.tool
 ```
 
-Expected — the `agent` block includes `system_prompt` and `response_field`.
+Expected — the `agent` block includes `system_prompt` and `response_field`. `system_prompt` is there because Kai can edit this agent; a member who can only ask it does not get it.
 
 ## T10.4–T10.7 (canned path)
 

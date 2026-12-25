@@ -55,6 +55,10 @@ step "T27.2" "  …runtime_url persisted on the agent record"
 RESP=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID")
 assert_eq "$MOCK_RUNTIME_URL" "$(jpath "$RESP" "['runtime_url']")"
 
+step "T27.2b" "  …another member sees that it is hosted, not where"
+RESP=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID")
+assert_eq "True False" "$(jpython "$RESP" "str(d['hosted'])+' '+str('runtime_url' in d)")"
+
 step "T27.3" "Sam opens the agent to everyone (open/full ACL)"
 STATUS=$(http_status -X PUT -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"full"}]}' \

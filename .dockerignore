@@ -5,6 +5,7 @@
 .github
 .claude
 .claude-plugin
+.cursor-plugin
 .agents
 .worktrees
 

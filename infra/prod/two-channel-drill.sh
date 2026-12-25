@@ -68,7 +68,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
-die()  { printf '\n\033[1;31mDRILL FAILED: %s\033[0m\n' "$*" >&2; exit 1; }
+# die counts as a failed check, so the closing summary never reports "0 failed".
+die()  { FAILS=$((${FAILS:-0}+1)); printf '\n\033[1;31mDRILL FAILED: %s\033[0m\n' "$*" >&2; exit 1; }
+# quiet CMD... — run CMD silently; if it fails, print everything it said.
+quiet() {
+  local out rc
+  out="$("$@" 2>&1)" && return 0
+  rc=$?
+  printf '%s\n' "$out" >&2
+  return "$rc"
+}
 
 # --- parameters (all overridable; defaults suit the local proof) -------------
 MODE=""
@@ -144,6 +153,18 @@ PROD_HOST_ALIAS="c1.acceptance.local"
 
 # --- verification bookkeeping ------------------------------------------------
 FAILS=0; declare -a ROWS
+RECEIPT_WRITTEN=0
+# verdict_line RC — the last line of a run. A receipt is named only if this run
+# wrote one, so a failed run never points at an earlier run's receipt.
+verdict_line() {
+  local where="no receipt written"
+  [ "$RECEIPT_WRITTEN" = 1 ] && where="receipt: $RECEIPT"
+  printf '\n\033[1m════════════════════════════════════════════════\033[0m\n'
+  if [ "$FAILS" = 0 ] && [ "$1" = 0 ]; then printf '  \033[1;32m✓ DRILL PASSED\033[0m — %s\n' "$where"
+  elif [ "$FAILS" = 0 ]; then printf '  \033[1;31m✗ DRILL FAILED\033[0m — stopped before finishing, exit %s (see above) — %s\n' "$1" "$where"
+  else printf '  \033[1;31m✗ DRILL FAILED\033[0m — %s check(s) failed (see above) — %s\n' "$FAILS" "$where"; fi
+  printf '\033[1m════════════════════════════════════════════════\033[0m\n'
+}
 pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; ROWS+=("- [x] $1"); }
 fail() { printf '  \033[31m✗ FAIL\033[0m %s\n' "$1"; ROWS+=("- [ ] **FAIL:** $1"); FAILS=$((FAILS+1)); }
 note() { printf '    %s\n' "$1"; ROWS+=("  - $1"); }
@@ -161,8 +182,11 @@ wait_healthy() {  # wait_healthy CONTAINER SECONDS
   while :; do
     s="$(docker inspect --format '{{.State.Health.Status}}' "$c" 2>/dev/null || echo absent)"
     [ "$s" = healthy ] && return 0
-    [ "$s" = unhealthy ] && { docker logs --tail 20 "$c" >&2 || true; return 1; }
-    [ "$waited" -ge "$max" ] && return 1
+    if [ "$s" = unhealthy ] || [ "$waited" -ge "$max" ]; then
+      warn "  $c is '$s' after ${waited}s; its last log lines:" >&2
+      docker logs --tail 20 "$c" >&2 || true
+      return 1
+    fi
     sleep 3; waited=$((waited+3))
   done
 }
@@ -214,10 +238,7 @@ teardown_local() {
     COLLECTIVE_SIGNING_KEY_PEM=down-noop "$HERE/down-split-local.sh" -v >/dev/null 2>&1 || true
     echo "  local split down"
   fi
-  printf '\n\033[1m════════════════════════════════════════════════\033[0m\n'
-  if [ "$FAILS" = 0 ] && [ "$rc" = 0 ]; then printf '  \033[1;32m✓ DRILL PASSED\033[0m — receipt: %s\n' "$RECEIPT"
-  else printf '  \033[1;31m✗ DRILL FAILED\033[0m — %s check(s) failed (see above) — receipt: %s\n' "$FAILS" "$RECEIPT"; fi
-  printf '\033[1m════════════════════════════════════════════════\033[0m\n'
+  verdict_line "$rc"
   { [ "$FAILS" = 0 ] && [ "$rc" = 0 ]; } && exit 0 || exit 1
 }
 
@@ -257,7 +278,7 @@ run_local() {
 
   # --- 3/9 infra postgres only (models the box before the restore lands) ---
   say "3/9  bring up infra Postgres only (empty; models the box pre-restore)"
-  docker compose "${INFRA[@]}" up -d postgres >/dev/null 2>&1 || die "infra postgres up failed"
+  quiet docker compose "${INFRA[@]}" up -d postgres || die "infra postgres up failed"
   wait_healthy "$PG_CONTAINER" 90 || die "infra postgres did not become healthy"
   pass "infra postgres healthy"
 
@@ -271,20 +292,20 @@ run_local() {
   psql_q postgres "DROP DATABASE IF EXISTS collective_edge" >/dev/null
   psql_q postgres "DROP DATABASE IF EXISTS keycloak"        >/dev/null
   psql_q postgres "CREATE DATABASE collective OWNER collective" >/dev/null
-  docker run --rm --network collective-shared \
+  quiet docker run --rm --network collective-shared \
     -e DATABASE_URL="postgres://collective:dev@postgres:5432/collective?sslmode=disable" \
-    "collective-migrate:$PROD_TAG" up >/dev/null 2>&1 || die "app migrate against collective failed"
+    "collective-migrate:$PROD_TAG" up || die "app migrate against collective failed"
   psql_q collective "CREATE SCHEMA IF NOT EXISTS keycloak AUTHORIZATION collective" >/dev/null
   # Throwaway Keycloak imports the dev realms INTO the keycloak schema — exactly
   # the ADR-0123 pre-split placement. It is stopped before the drill proper, so
   # nothing downstream depends on this import — the realms now live in the DB.
   docker rm -f d1-kc-import >/dev/null 2>&1 || true
-  docker run -d --name d1-kc-import --network collective-shared \
+  quiet docker run -d --name d1-kc-import --network collective-shared \
     -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin \
     -e KC_DB=postgres -e KC_DB_URL=jdbc:postgresql://postgres:5432/collective \
     -e KC_DB_USERNAME=collective -e KC_DB_PASSWORD=dev -e KC_DB_SCHEMA=keycloak \
     -v "$HERE/../keycloak":/opt/keycloak/data/import:ro \
-    quay.io/keycloak/keycloak:24.0 start-dev --import-realm >/dev/null 2>&1 \
+    quay.io/keycloak/keycloak:24.0 start-dev --import-realm \
     || die "throwaway keycloak importer failed to start"
   local w=0
   while :; do
@@ -314,7 +335,7 @@ run_local() {
   # --- 6/9 infra Keycloak (NO import) + Caddy against the restored keycloak DB ---
   say "6/9  bring up infra Keycloak (NO realm import) + Caddy against the RESTORED keycloak DB"
   note "no --import-realm: realms MUST come back from the restore, or a lost keycloak DB is a visible login failure (the false-pass guard)"
-  docker compose "${INFRA[@]}" up -d keycloak caddy >/dev/null 2>&1 || die "infra keycloak/caddy up failed"
+  quiet docker compose "${INFRA[@]}" up -d keycloak caddy || die "infra keycloak/caddy up failed"
   wait_healthy collective-infra-keycloak-1 120 || die "infra keycloak did not become healthy against the restored DB"
   pass "infra keycloak healthy — serving the RESTORED keycloak DB, no import"
 
@@ -332,8 +353,8 @@ run_local() {
   # `deploy.sh --channel prod $PROD_TAG` + `--channel edge $EDGE_TAG` (pull +
   # migrate + health poll); its channel-isolation guards are proven just above.
   say "7/9  bring up prod channel ($PROD_TAG) + edge channel ($EDGE_TAG)"
-  docker compose "${EDGE[@]}" up -d >/dev/null 2>&1 || die "edge channel up failed"
-  docker compose "${PROD[@]}" up -d >/dev/null 2>&1 || die "prod channel up failed"
+  quiet docker compose "${EDGE[@]}" up -d || die "edge channel up failed"
+  quiet docker compose "${PROD[@]}" up -d || die "prod channel up failed"
   wait_healthy collective-prod-gateway-1 180 || die "prod gateway did not become healthy"
   wait_healthy collective-edge-gateway-1 180 || die "edge gateway did not become healthy"
   pass "prod channel healthy (collective_prod — restored data, migrate fast-forwarded)"
@@ -441,8 +462,10 @@ proof_channel() {
 negative_self_test() {
   say "NEGATIVE self-test — wipe a credential, prove the login proof FAILS"
   psql_q keycloak "DELETE FROM public.credential WHERE user_id IN (SELECT id FROM public.user_entity WHERE username='$LOGIN_USER_EDGE')" >/dev/null || true
-  docker compose "${INFRA[@]}" restart keycloak >/dev/null 2>&1 || true
-  wait_healthy collective-infra-keycloak-1 120 || true
+  # A Keycloak that did not come back would also refuse the token and read as a
+  # pass, so a failed restart stops the drill.
+  quiet docker compose "${INFRA[@]}" restart keycloak || die "infra keycloak restart failed"
+  wait_healthy collective-infra-keycloak-1 120 || die "infra keycloak did not become healthy after the restart"
   local tok; tok="$(mint_token "$LOGIN_REALM_EDGE" "$LOGIN_USER_EDGE" "$LOGIN_PASS_EDGE" "$EDGE_HOST_ALIAS")"
   if [ -z "$tok" ]; then pass "NEGATIVE: with the credential wiped, $LOGIN_USER_EDGE can NO LONGER log in — the guard would catch a false-pass restore"
   else fail "NEGATIVE: token STILL minted after wiping the credential — the guard is not effective"; fi
@@ -460,8 +483,7 @@ write_receipt() {
     echo
     echo "### Checks"
     printf '%s\n' "${ROWS[@]}"
-  } > "$RECEIPT"
-  echo "  written"
+  } > "$RECEIPT" && RECEIPT_WRITTEN=1 && echo "  written"
 }
 
 # ============================================================================
@@ -512,10 +534,7 @@ teardown_box() {
     if AWS_DEFAULT_REGION="$REGION" "$DRILL_SH" aws --destroy-only >/tmp/d1-teardown.log 2>&1; then echo "  box destroyed"
     else warn "  TEARDOWN FAILED — destroy by hand NOW: $DRILL_SH aws --destroy-only (log: /tmp/d1-teardown.log)"; fi
   fi
-  printf '\n\033[1m════════════════════════════════════════════════\033[0m\n'
-  if [ "$FAILS" = 0 ] && [ "$rc" = 0 ]; then printf '  \033[1;32m✓ DRILL PASSED\033[0m — receipt: %s\n' "$RECEIPT"
-  else printf '  \033[1;31m✗ DRILL FAILED\033[0m — %s check(s) failed — receipt: %s\n' "$FAILS" "$RECEIPT"; fi
-  printf '\033[1m════════════════════════════════════════════════\033[0m\n'
+  verdict_line "$rc"
   { [ "$FAILS" = 0 ] && [ "$rc" = 0 ]; } && exit 0 || exit 1
 }
 

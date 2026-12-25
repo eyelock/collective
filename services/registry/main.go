@@ -384,6 +384,8 @@ func main() {
 	// auth (the handler verifies it); bypasses the partner-JWT middleware.
 	mux.HandleFunc("GET /v1/internal/contexts/{kind}/{id}/parties", srv.handleInternalParties)
 	// ADR-0099: standing + pairwise visibility for the gateway's initiation guard.
+	// The gateway's read of an agent it is about to run (call-token only).
+	mux.HandleFunc("GET /v1/internal/agents/{id}/access", srv.handleInternalAgentAccess)
 	mux.HandleFunc("GET /v1/internal/members/{id}/standing", srv.handleInternalStanding)
 	mux.HandleFunc("GET /v1/internal/members/{viewer}/visible/{target}", srv.handleInternalVisibleTo)
 

@@ -25,23 +25,9 @@ func (s *server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	owner := strings.TrimSpace(r.URL.Query().Get("owner"))
 	limit, offset := httpx.ParseLimitOffset(r)
 
-	// ADR-0099: an Associate's agent surface is exactly the shares minted for
-	// them on ACTIVE projects — partner-owned and collective-scoped agents alike
-	// stay invisible until shared. shareSubject = '' disables the clause for
-	// partner-standing callers (and identity-less service reads).
-	shareSubject := ""
-	if caller := callerFromContext(r.Context()); caller != "" {
-		if _, err := uuid.Parse(caller); err == nil {
-			standing, err := s.visibility.Standing(r.Context(), cid, caller)
-			if err != nil {
-				s.logger.Error("standing check failed", "err", err)
-				respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "standing check failed"})
-				return
-			}
-			if standing != "partner" {
-				shareSubject = "partner:" + caller
-			}
-		}
+	shareSubject, ok := s.shareSubjectFor(w, r, cid)
+	if !ok {
+		return
 	}
 
 	var rows pgx.Rows
@@ -65,9 +51,7 @@ func (s *server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 			LEFT JOIN partners p ON p.id = a.owner_partner
 			WHERE a.collective_id = $1 AND a.withdrawn_at IS NULL
 			  AND (a.owner_partner IS NULL OR p.deactivated_at IS NULL)
-			  AND ($4 = '' OR EXISTS (SELECT 1 FROM project_shares ps
-			                          JOIN projects pr ON pr.id = ps.project_id AND pr.status = 'active'
-			                          WHERE ps.collective_id = $1 AND ps.agent_id = a.id AND ps.subject = $4))
+			  AND `+sharedWithSubject("$1", "a.id", "$4")+`
 			  AND ($5 = '' OR lower(p.username) = lower($5))
 			ORDER BY a.name
 			LIMIT $2 OFFSET $3
@@ -97,9 +81,7 @@ func (s *server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 			WHERE a.collective_id = $1 AND a.withdrawn_at IS NULL
 			  AND (a.owner_partner IS NULL OR p.deactivated_at IS NULL)
 			  AND ` + clause + `
-			  AND ($` + itoa(shareIdx) + ` = '' OR EXISTS (SELECT 1 FROM project_shares ps
-			                          JOIN projects pr ON pr.id = ps.project_id AND pr.status = 'active'
-			                          WHERE ps.collective_id = $1 AND ps.agent_id = a.id AND ps.subject = $` + itoa(shareIdx) + `))
+			  AND ` + sharedWithSubject("$1", "a.id", "$"+itoa(shareIdx)) + `
 			  AND ($` + itoa(ownerIdx) + ` = '' OR lower(p.username) = lower($` + itoa(ownerIdx) + `))
 			ORDER BY a.name
 			LIMIT $` + itoa(limitIdx) + ` OFFSET $` + itoa(offsetIdx)
@@ -112,7 +94,7 @@ func (s *server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	results := []Agent{}
+	results := []agentView{}
 	for rows.Next() {
 		var a Agent
 		if err := rows.Scan(&a.ID, &a.Name, &a.Description, &a.Classification, &a.OwnerScope, &a.IsTemplate, &a.HiddenAt, &a.OwnerPartner, &a.OwnerUsername, &a.SystemPrompt, &a.ResponseField, &a.RuntimeURL, &a.RequiresApproval); err != nil {
@@ -120,7 +102,8 @@ func (s *server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "scan failed"})
 			return
 		}
-		results = append(results, a)
+		// No list row carries the prompt or runtime address, for anyone.
+		results = append(results, viewAgent(a, false))
 	}
 	hasMore := len(results) > limit
 	if hasMore {
@@ -159,9 +142,7 @@ func (s *server) countAgents(ctx context.Context, cid, q, shareSubject, owner st
 			LEFT JOIN partners p ON p.id = a.owner_partner
 			WHERE a.collective_id = $1 AND a.withdrawn_at IS NULL
 			  AND (a.owner_partner IS NULL OR p.deactivated_at IS NULL)
-			  AND ($2 = '' OR EXISTS (SELECT 1 FROM project_shares ps
-			                          JOIN projects pr ON pr.id = ps.project_id AND pr.status = 'active'
-			                          WHERE ps.collective_id = $1 AND ps.agent_id = a.id AND ps.subject = $2))
+			  AND `+sharedWithSubject("$1", "a.id", "$2")+`
 			  AND ($3 = '' OR lower(p.username) = lower($3))
 		`, cid, shareSubject, owner).Scan(&n)
 	} else {
@@ -178,9 +159,7 @@ func (s *server) countAgents(ctx context.Context, cid, q, shareSubject, owner st
 			WHERE a.collective_id = $1 AND a.withdrawn_at IS NULL
 			  AND (a.owner_partner IS NULL OR p.deactivated_at IS NULL)
 			  AND ` + clause + `
-			  AND ($` + itoa(shareIdx) + ` = '' OR EXISTS (SELECT 1 FROM project_shares ps
-			                          JOIN projects pr ON pr.id = ps.project_id AND pr.status = 'active'
-			                          WHERE ps.collective_id = $1 AND ps.agent_id = a.id AND ps.subject = $` + itoa(shareIdx) + `))
+			  AND ` + sharedWithSubject("$1", "a.id", "$"+itoa(shareIdx)) + `
 			  AND ($` + itoa(ownerIdx) + ` = '' OR lower(p.username) = lower($` + itoa(ownerIdx) + `))
 		`
 		err = s.db.QueryRow(ctx, query, args...).Scan(&n)
@@ -203,7 +182,15 @@ func (s *server) handleGetAgent(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "agent not found"})
 		return
 	}
-	respondJSON(w, http.StatusOK, a)
+	visible, ok := s.agentVisible(w, r, cid, id)
+	if !ok {
+		return
+	}
+	if !visible {
+		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "agent not found"})
+		return
+	}
+	respondJSON(w, http.StatusOK, viewAgent(a, s.managesAgent(r.Context(), cid, callerFromContext(r.Context()), a)))
 }
 
 func (s *server) handleAccessCheck(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +216,18 @@ func (s *server) handleAccessCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	decision := s.resolveAccess(r.Context(), cid, agentID, caller, a.OwnerPartner)
-	respondJSON(w, http.StatusOK, AccessResponse{Agent: a, Access: decision})
+	// A grant that lets the caller run an agent must not turn into a 404.
+	if !decision.Allowed {
+		visible, ok := s.agentVisible(w, r, cid, agentID)
+		if !ok {
+			return
+		}
+		if !visible {
+			respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "agent not found"})
+			return
+		}
+	}
+	respondJSON(w, http.StatusOK, accessView{Agent: viewAgent(a, s.managesAgent(r.Context(), cid, caller, a)), Access: decision})
 }
 
 func (s *server) loadAgent(ctx context.Context, cid, id string) (Agent, error) {

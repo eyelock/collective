@@ -44,5 +44,5 @@ Two design options:
 
 ## References
 
-- [`infra/docker/postgres-init.sql`](../../../infra/docker/postgres-init.sql) — `UNIQUE (collective_id, username)` on partners
+- [`tools/migrate/migrations/00001_baseline.sql`](../../../tools/migrate/migrations/00001_baseline.sql) — `UNIQUE (collective_id, username)` on partners
 - ADR-0014 (Multi-collective tenant isolation)

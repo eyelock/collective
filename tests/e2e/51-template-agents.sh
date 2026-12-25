@@ -77,7 +77,7 @@ assert_eq "owner" "$(jpath "$REG" "['access']['reason']")"
 # ---------------------------------------------------------------------------
 # 51B — Admin-curated templates (the ADR-0094 gate); no sync to copies
 
-ORIG_PROMPT=$(jpython "$LIST" "next(a['system_prompt'] for a in d if a.get('agent_id')=='$JOKE_TEMPLATE')")
+ORIG_PROMPT=$(jpath "$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$JOKE_TEMPLATE")" "['system_prompt']")
 ORIG_DESC=$(jpython "$LIST" "next(a.get('description','') for a in d if a.get('agent_id')=='$JOKE_TEMPLATE')")
 SAM_PROMPT_BEFORE=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" \
   "$REGISTRY_URL/v1/workspaces/sam/agents?collective_id=$COLLECTIVE" \

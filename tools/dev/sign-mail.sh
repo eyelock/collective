@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# DKIM-sign one email for a development stack. Reads the message on stdin
+# DKIM-sign one email for a development stack, over From, To, Subject and
+# Message-Id (each on one line). Reads the message on stdin
 # (headers, a blank line, body) and writes it, signed and CRLF-terminated, to
 # stdout. The signing key is made on first use and its public record is added to
 # the file the notifier reads (INBOUND_DKIM_RECORDS_FILE), standing in for DNS.
@@ -27,8 +28,23 @@ fi
 
 crlf() { printf '%s\n' "$1" | awk '{printf "%s\r\n", $0}'; }
 bh=$(crlf "$body" | openssl dgst -sha256 -binary | openssl base64 -A)
-signature="v=1; a=rsa-sha256; c=relaxed/simple; d=$domain; s=e2e; h=from; bh=$bh; b="
-b=$(printf 'from:%s\r\ndkim-signature:%s' "$from" "$signature" |
+# The signed headers, in relaxed canonical form (RFC 6376 section 3.4.2).
+names="" signed=""
+for name in from to subject message-id; do
+  line=$(printf '%s\n' "$headers" | awk -v want="$name" '
+    { colon = index($0, ":") }
+    colon && tolower(substr($0, 1, colon - 1)) == want {
+      value = substr($0, colon + 1)
+      gsub(/[ \t]+/, " ", value); sub(/^ /, "", value); sub(/ $/, "", value)
+      print want ":" value
+      exit
+    }')
+  [ -n "$line" ] || continue
+  names+="${names:+:}$name"
+  signed+="$line"$'\r\n'
+done
+signature="v=1; a=rsa-sha256; c=relaxed/simple; d=$domain; s=e2e; h=$names; bh=$bh; b="
+b=$(printf '%sdkim-signature:%s' "$signed" "$signature" |
   openssl dgst -sha256 -sign "$key" | openssl base64 -A)
 
 printf 'DKIM-Signature: %s%s\r\n' "$signature" "$b"

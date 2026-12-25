@@ -33,7 +33,7 @@
 <div role="tabpanel" id="spine-discuss" aria-labelledby="spines-tab-discuss" tabindex="-1" hidden>
 {{template "spines_spine_overview_tab" (dict
     "Title"        "Your Discuss channels"
-    "Intro"        "These credentials can back Discuss. Bind a channel to one from that Forum's own Integrations section — posts then mirror out to Slack or GitHub Discussions, and replies flow back in."
+    "Intro"        "These credentials can back Discuss. Bind a channel to one from that Forum's own Spines section — posts then mirror out to Slack or GitHub Discussions, and replies flow back in."
     "Credentials"  .DiscussCredentials
     "ValidateBase" "/workspace/spines/credentials"
     "BindURL"      "/forums"
@@ -45,7 +45,7 @@
 <div role="tabpanel" id="spine-tasks" aria-labelledby="spines-tab-tasks" tabindex="-1" hidden>
 {{template "spines_spine_overview_tab" (dict
     "Title"        "Your task trackers"
-    "Intro"        "These credentials can back Tasks. Connect a tracker to one from a task's own Integrations section — tasks then mirror to GitHub Issues or Jira, and status flows back."
+    "Intro"        "These credentials can back Tasks. Connect a tracker to one from a task's own Spines section — tasks then mirror to GitHub Issues or Jira, and status flows back."
     "Credentials"  .TasksCredentials
     "ValidateBase" "/workspace/spines/credentials"
     "BindURL"      "/?medium=tasks"

@@ -88,7 +88,7 @@ per-(user, agent) usage projection stays meaningful without a sentinel id.
 
 ### Approval exemption
 
-The step-in approval gate ([ADR-0054](../architecture/adr/0054-fr31-interaction-approval-gate.md))
+The step-in approval gate ([ADR-0054](../architecture/adr/0054-interaction-approval-gate.md))
 has no single owner to approve a collective agent's parked interaction — and
 these are exactly the agents (the front door, the builder) you never want gated
 behind one person's click. So collective agents are **approval-exempt**: the

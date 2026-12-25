@@ -97,28 +97,43 @@ func (s *server) aclSubjectChoices(ctx context.Context, sess *session) ([]NameOp
 // agentOptions lists agents the caller can address as name options (value =
 // agent_id). It merges the collective-wide published listing (/v1/agents
 // "results") with the caller's own workspace agents (so private agents are
-// pickable too), deduped by id. Labels are the agent NAME.
+// pickable too), deduped by id. Labels are the agent name and its owner, since
+// names repeat across owners. Templates and hidden copies are left out, as in
+// the Directory.
 func (s *server) agentOptions(ctx context.Context, sess *session) []NameOption {
 	seen := map[string]bool{}
 	var out []NameOption
 
-	add := func(id, name string) {
+	add := func(id, name, owner string) {
 		if id == "" || seen[id] {
 			return
 		}
 		seen[id] = true
-		out = append(out, NameOption{Label: firstNonEmpty(name, "an agent"), Value: id})
+		label := firstNonEmpty(name, "an agent")
+		if owner != "" {
+			label += " · " + owner
+		}
+		out = append(out, NameOption{Label: label, Value: id})
 	}
 
 	if rows, err := s.registryListAll(ctx, sess, "/v1/agents"); err == nil {
 		for _, a := range rows {
-			add(str(a["agent_id"]), str(a["name"]))
+			id := str(a["agent_id"])
+			if isTemplate, _ := a["is_template"].(bool); isTemplate || str(a["hidden_at"]) != "" {
+				seen[id] = true
+				continue
+			}
+			owner := str(a["owner_username"])
+			if str(a["owner_scope"]) == "collective" {
+				owner = "collective"
+			}
+			add(id, str(a["name"]), owner)
 		}
 	}
 	if sess != nil && sess.Username != "" {
 		if resp, err := s.registryGetJSON(ctx, sess, "/v1/workspaces/"+url.PathEscape(sess.Username)+"/agents"); err == nil {
 			for _, a := range listFromMap(resp, "agents") {
-				add(str(a["agent_id"]), str(a["name"]))
+				add(str(a["agent_id"]), str(a["name"]), sess.Username)
 			}
 		}
 	}

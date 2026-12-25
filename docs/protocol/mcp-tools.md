@@ -1,14 +1,14 @@
 <!-- audience: user -->
 # MCP Tools Reference
 
-The Collective exposes its platform capabilities as an MCP tool catalogue. The same twelve tools (plus the resource catalogue) are served by two transport binaries that share the `@collective/mcp-tools` package:
+The Collective exposes its platform capabilities as an MCP tool catalogue. The same tools and resources are served by two transport binaries that share the `@collective/mcp-tools` package:
 
 | Adapter | Transport | Port | Token source |
 |---|---|---|---|
 | `adapters/collective-mcp` | Streamable HTTP + SSE | 7201 | Inbound `Authorization: Bearer` header |
 | `adapters/mcp-stdio` | stdio (JSON-RPC 2.0) | — | `COLLECTIVE_TOKEN` env or `~/.collective/token` |
 
-The tool logic (HTTP routing, schema, response shaping) lives once in [`adapters/mcp-tools/src/tools.ts`](https://github.com/eyelock/collective/blob/main/adapters/mcp-tools/src/tools.ts) (+ `tools_brokerage.ts` for the async task tools and `resources.ts` for resources). Every `tools/call` translates to an HTTP call against the concierge (or meter for `usage`).
+The tool logic (HTTP routing, schema, response shaping) lives once in [`adapters/mcp-tools/src/tools.ts`](https://github.com/eyelock/collective/blob/main/adapters/mcp-tools/src/tools.ts) (+ `tools_brokerage.ts` for the async task tools and `resources.ts` for resources). Tools call the concierge over HTTP, except `usage`, which calls the meter.
 
 ## Protocol shape
 
@@ -43,14 +43,14 @@ List-shaped tools (`discover`, `list_members`, `notifications`, `usage`) take op
 Search the registry through the concierge.
 
 ```json
-{ "name": "discover", "arguments": { "q": "joke", "cursor": "…", "limit": 50 } }
+{ "name": "discover", "arguments": { "q": "joke", "owner": "kai", "cursor": "…", "limit": 50, "record_demand": false } }
 ```
 
-All arguments optional. Returns the concierge `/v1/concierge/discover` body (plus `nextCursor`) wrapped under MCP content.
+All arguments optional. `q` matches agent name and description. `owner` keeps only the agents owned by that Partner username (case-insensitive). `record_demand: false` keeps a search with no match out of the unmatched-demand report. Returns the concierge `/v1/concierge/discover` body (plus `nextCursor`) wrapped under MCP content.
 
 ### `list_members`
 
-List Partners in the collective (username + partner_id). Arguments: `cursor?`, `limit?`.
+List Partners in the collective (username + partner_id). Arguments: `skill?`, `cursor?`, `limit?`. `skill` is a case-insensitive substring match against each member's profile skills.
 
 ### `get_agent`
 
@@ -58,6 +58,48 @@ Fetch one agent by ID.
 
 ```json
 { "name": "get_agent", "arguments": { "agent_id": "<uuid>" } }
+```
+
+### `my_context`
+
+The authenticated Partner's projects, the tasks they can see, their open reviews and their accepted consultancies. Tasks are not limited to the Partner's own: they include, for example, other people's tasks in projects the Partner can read.
+
+```json
+{ "name": "my_context", "arguments": { "area": "tasks" } }
+```
+
+`area` is optional: `projects`, `tasks`, `reviews` or `consultancies`. Without it the result is counts only (`projects`, `tasks_open`, `reviews_open`, `consultancies_active`). With it the result lists that one area. The task, review and consultancy counts and lists cover at most the first 50 of each; the task list includes done tasks, which `tasks_open` leaves out. The HTTP adapter caches the result per Partner for the Partner's context cache TTL; the stdio adapter does not cache.
+
+### `my_usage`
+
+The authenticated Partner's own daily interaction counts (by agent and status) and LLM spend. No arguments. Read-only. The HTTP adapter caches the result for 2 minutes.
+
+```json
+{ "name": "my_usage", "arguments": {} }
+```
+
+### `my_profile`
+
+The authenticated Partner's own `bio` and `skills`. No arguments. Read-only.
+
+```json
+{ "name": "my_profile", "arguments": {} }
+```
+
+### `my_workspace_defaults`
+
+The authenticated Partner's own `timezone` and `default_engagement_level`. No arguments. Read-only.
+
+```json
+{ "name": "my_workspace_defaults", "arguments": {} }
+```
+
+### `my_notification_prefs`
+
+The authenticated Partner's own `digest_frequency`. No arguments. Read-only.
+
+```json
+{ "name": "my_notification_prefs", "arguments": {} }
 ```
 
 ### `probe`
@@ -91,7 +133,7 @@ Broker a call to a registered agent via the gateway. **Async**: returns a task h
 }
 ```
 
-A 403 denial from the gateway flows through as structured data inside the task result (not as an MCP error).
+A 403 denial from the gateway is not an MCP error: the task result is `{ "status": "unavailable", "guidance": "…" }`, with no reason for the denial.
 
 ### `ask` (task tool)
 
@@ -159,6 +201,107 @@ Mark one notification as seen. Omit `notification_id` to mark all unseen at once
 ```json
 { "name": "mark_seen", "arguments": { "notification_id": "<uuid>" } }
 ```
+
+## Tools that ask for confirmation
+
+`update_my_profile`, `set_workspace_defaults`, `set_notification_prefs`, `escalate_engagement`, `invite_or_assign_role` and `grant_agent_acl` work in two calls. Each takes three optional arguments, and a call uses one of them:
+
+| Argument | Effect |
+|---|---|
+| `patch` (object) | Propose. Nothing changes. Returns `{ "diff": …, "confirm_token": "…" }`, where `diff` maps each item to `{ "from", "to" }`. |
+| `confirm_token` (string) | Confirm. Carries out the proposed change and returns the platform's response. |
+| `discard_token` (string) | Drop the proposal without changing anything. Pass the `confirm_token` value here. Returns `{ "discarded": true }`. |
+
+A token lasts 5 minutes, works once, and only for the Partner who made the proposal. It is held in the adapter process, so restarting the adapter loses it. An expired or used token returns an error; propose again. A rejected proposal returns `{ "error": "…" }` with `isError: true`.
+
+A confirm that the platform refuses is different: its error body comes back as an ordinary result, **without** `isError`, so read the body to find out whether the change happened. The token is spent either way, so propose again.
+
+The web chat shows the diff as a card with Confirm and Discard actions. Another MCP client should show the `diff` to the Partner, then call the same tool again with the token.
+
+### `update_my_profile`
+
+Edit the caller's own profile. Changes nothing until confirmed with `confirm_token`.
+
+```json
+{ "name": "update_my_profile", "arguments": { "patch": { "bio": "…", "skills": ["go", "postgres"] } } }
+{ "name": "update_my_profile", "arguments": { "confirm_token": "<token>" } }
+```
+
+`patch` accepts `bio` (string) and `skills` (array of strings). `skills` replaces the whole list.
+
+### `set_workspace_defaults`
+
+Edit the caller's own workspace defaults. Changes nothing until confirmed with `confirm_token`.
+
+```json
+{ "name": "set_workspace_defaults", "arguments": { "patch": { "timezone": "Europe/London", "default_engagement_level": "review" } } }
+{ "name": "set_workspace_defaults", "arguments": { "confirm_token": "<token>" } }
+```
+
+`patch` accepts `timezone` (IANA zone name) and `default_engagement_level` (`assistant`, `probe`, `question` or `review`).
+
+### `set_notification_prefs`
+
+Set how often the caller receives notification digests. Changes nothing until confirmed with `confirm_token`.
+
+```json
+{ "name": "set_notification_prefs", "arguments": { "patch": { "digest_frequency": "daily" } } }
+{ "name": "set_notification_prefs", "arguments": { "confirm_token": "<token>" } }
+```
+
+`patch` accepts `digest_frequency`: `realtime`, `daily` or `off`.
+
+### `escalate_engagement`
+
+Open a review with an agent, or record a consultancy intent. Does nothing until confirmed with `confirm_token`.
+
+```json
+{ "name": "escalate_engagement", "arguments": { "patch": { "target_level": "review", "agent_id": "<uuid>", "topic": "…", "text": "…" } } }
+{ "name": "escalate_engagement", "arguments": { "confirm_token": "<token>" } }
+```
+
+| `patch` field | `target_level: "review"` | `target_level: "consultancy"` |
+|---|---|---|
+| `target_level` | required | required |
+| `agent_id` | required | optional |
+| `topic` | required | — |
+| `text` (opening message) | required | — |
+| `use_case` | — | required |
+| `expected_value` | — | optional |
+| `source_kind`, `source_id` | optional, both or neither: continues from an earlier ask. `source_kind` must be `ask` and `source_id` that ask's interaction id (a UUID). Both are checked only on confirm | — |
+
+A consultancy intent is a signal only: no agent is invoked and nothing is billed. When the agent belongs to another Partner, the diff names its owner.
+
+### `invite_or_assign_role`
+
+Bring a rolodex card into the caller's workspace, or change a member's role. Does nothing until confirmed with `confirm_token`. Only the workspace owner can do either.
+
+```json
+{ "name": "invite_or_assign_role", "arguments": { "patch": { "action": "invite", "card_name": "Jane Doe" } } }
+{ "name": "invite_or_assign_role", "arguments": { "patch": { "action": "assign_role", "username": "kai", "role_slug": "workspace.co_admin" } } }
+{ "name": "invite_or_assign_role", "arguments": { "confirm_token": "<token>" } }
+```
+
+`action` is `invite` or `assign_role`. `invite` takes `card_name` and creates an invitation for that card; it does not add the person. The confirm response carries a one-time `token` for the activation link, returned only this once, so keep it. The person becomes an Associate when they accept the invitation. The card must be active and have a valid contact email, and both are checked only on confirm. `assign_role` takes `username` (an existing member) and `role_slug`; the only role it grants is `workspace.co_admin`.
+
+### `grant_agent_acl`
+
+Grant access to one of the caller's own agents. Changes nothing until confirmed with `confirm_token`.
+
+```json
+{ "name": "grant_agent_acl", "arguments": { "patch": { "agent_name": "faq-bot", "subject_type": "partner", "partner_username": "kai", "level": "full", "reason": "onboarding" } } }
+{ "name": "grant_agent_acl", "arguments": { "confirm_token": "<token>" } }
+```
+
+| `patch` field | Value |
+|---|---|
+| `agent_name` | required: the name of an agent the caller manages |
+| `subject_type` | required: `open` (everyone), `collective` or `partner` |
+| `partner_username` | required when `subject_type` is `partner` |
+| `level` | required: `full`, `bounded` or `denied` |
+| `reason` | optional |
+
+The diff includes `partners_affected`, the number of Partners whose access level changes.
 
 ## Resources (ADR-0065)
 

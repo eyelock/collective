@@ -146,7 +146,9 @@ gold_ok := EXISTS (SELECT 1 FROM skill_gold_targets WHERE skill_id = $1)
 
 A target with no real run yet (only `skipped` rows, or none at all) reads as `NULL IS DISTINCT FROM 'passed'` → true → blocks Gold, which is correct: an added-but-never-proven target must not be silently ignored by the rollup.
 
-A `regressed` run still writes its normal `skill_evals` row — regression is metadata (`detail` gets a machine-parseable prefix, e.g. `"regressed:0.22>0.15"`), not a new status value, so the rollup query above needs no separate regression-awareness: a regression that drops a target below the pass bar shows up as that target's `status <> 'passed'` and correctly pulls the whole skill's badge down to Silver; a regression that stays above the bar keeps the badge but still fires the alert (§7).
+A `regressed` run still writes its normal `skill_evals` row — regression is metadata (`detail` gets a machine-parseable prefix, e.g. `"regressed:0.9:passed"`, the pass rate and status the target dropped from), not a new status value, so the rollup query above needs no separate regression-awareness: a regression that drops a target below the pass bar shows up as that target's `status <> 'passed'` and correctly pulls the whole skill's badge down to Silver; a regression that stays above the bar keeps the badge but still fires the alert (§7).
+
+The target's `regressed` flag is read from its latest scored run, and it holds until the target recovers. The marker records the result the target dropped from (`regressed:<pass_rate>:<status>`), and each later run is compared with that until it is no longer a regression by the rule above. The alert is unchanged: it compares a run with the one before it, so a target that stays low is flagged but not alerted again.
 
 ### 6. Billing — the enrolling Partner pre-authorizes; the shared cap is the consent boundary
 

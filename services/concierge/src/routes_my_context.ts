@@ -3,6 +3,11 @@
 // talks to registry/gateway directly (ADR-0031: RBAC + tenant scoping stay
 // enforced in one place). Registered on the fastify instance by index.ts.
 import "./fastify-types.js"; // apply Collective request-decoration augmentation
+import {
+  answersRefusal,
+  CallerRefused,
+  throwIfRefused,
+} from "./caller_refused.js";
 import type { FastifyInstance } from "fastify/types/instance";
 
 export type MyContextArea = "projects" | "tasks" | "reviews" | "consultancies";
@@ -15,7 +20,8 @@ const VALID_AREAS: MyContextArea[] = [
 ];
 
 // fetchJSON is a small best-effort GET — a failed upstream degrades that one
-// area to an empty/zero result rather than failing the whole summary.
+// area to an empty/zero result rather than failing the whole summary. A refusal
+// (401/503) is the exception: it is about the caller, so it stops the call.
 async function fetchJSON(
   url: string,
   token: string,
@@ -24,9 +30,11 @@ async function fetchJSON(
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    throwIfRefused(res.status);
     if (!res.ok) return undefined;
     return await res.json();
-  } catch {
+  } catch (err) {
+    if (err instanceof CallerRefused) throw err;
     return undefined;
   }
 }
@@ -101,6 +109,7 @@ export function registerMyContextRoutes(
   // GET /v1/me/context?area=X    → full detail for one area
   fastify.get<{ Querystring: { area?: string } }>(
     "/v1/me/context",
+    answersRefusal,
     async (req, reply) => {
       const area = req.query.area;
       if (area !== undefined && !VALID_AREAS.includes(area as MyContextArea)) {

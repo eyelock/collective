@@ -3,7 +3,7 @@
 - Status: Accepted
 - Implementation: Implemented — `tools/demo-seed`, run via `make demo-seed` (`make dev-seeded`/`dev-fresh`); PR #205
 - Date: 2026-06-08
-- Builds on: ADR-0046 (goose migrations own schema + the lean baseline seed), ADR-0030/0036 (E2E owns the SQL/integration layer), ADR-0077 / ADR-0099 (the relationship lifecycles this must make browseable)
+- Builds on: ADR-0053 (goose migrations own schema + the lean baseline seed), ADR-0030/0036 (E2E owns the SQL/integration layer), ADR-0077 / ADR-0099 (the relationship lifecycles this must make browseable)
 - Relates: the future "replay from logs" idea (recorded as a follow-on; see Consequences)
 
 ## Context

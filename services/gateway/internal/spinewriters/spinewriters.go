@@ -162,7 +162,7 @@ type Deps struct {
 // mapSender returns the member an inbound sender is attributed to, or "" when
 // the handle is unlinked or the delivery's integration may not map it.
 func (d Deps) mapSender(ctx context.Context, collectiveID, adapter, address string, via inbound.Via) string {
-	partnerID, _ := d.InboundResolver.ResolvePartnerByChannel(ctx, collectiveID, adapter, address)
+	partnerID, _ := d.InboundResolver.ResolvePartnerByChannel(ctx, collectiveID, inbound.IdentityAdapter(adapter), address)
 	if !via.Origin().MayMap(partnerID) {
 		return ""
 	}
@@ -397,8 +397,14 @@ func (w *DiscussionWriter) MarkStubDeleted(_ context.Context, _ contract.Externa
 	return nil
 }
 
-func (w *DiscussionWriter) ArchiveSpineThread(ctx context.Context, spineID string, _ time.Time, _ contract.PartnerRef) error {
-	return w.Forums.SetDiscussionStatus(ctx, spineID, "archived")
+// ArchiveSpineThread archives the discussion bound to the external thread
+// threadRef through the delivery's own integration. An unbound thread is ignored.
+func (w *DiscussionWriter) ArchiveSpineThread(ctx context.Context, threadRef string, _ time.Time, _ contract.PartnerRef) error {
+	discussionID, err := w.InboundResolver.ResolveDiscussionBindingByExternalRef(ctx, w.CollectiveID, w.ChannelType, threadRef, w.Via)
+	if err != nil || discussionID == "" {
+		return err
+	}
+	return w.Forums.SetDiscussionStatus(ctx, discussionID, "archived")
 }
 
 // TaskWriter implements domain/task.SpineWriter against the gateway's
@@ -427,15 +433,6 @@ func (w *TaskWriter) isComment(ref contract.ExternalRef) bool {
 	return isCommentRef(ref.MessageRef)
 }
 
-// identityAdapter is the identity_links adapter a delivery's senders are
-// linked under.
-func (w *TaskWriter) identityAdapter() string {
-	if w.Adapter == "github-issues" {
-		return "github"
-	}
-	return w.Adapter
-}
-
 func (w *TaskWriter) AppendTaskStub(ctx context.Context, stub task.TaskStub) error {
 	ticketID := w.resolveTicket(ctx, stub.ExternalRef.ThreadRef)
 	if ticketID == "" {
@@ -460,7 +457,7 @@ func (w *TaskWriter) AppendTaskStub(ctx context.Context, stub task.TaskStub) err
 			return nil
 		}
 	}
-	authorPartner := w.mapSender(ctx, w.CollectiveID, w.identityAdapter(), stub.AuthorExternal, w.Via)
+	authorPartner := w.mapSender(ctx, w.CollectiveID, w.Adapter, stub.AuthorExternal, w.Via)
 	return w.Tickets.AddComment(ctx, CommentInsert{
 		CommentID:     newUUID(),
 		TicketID:      ticketID,

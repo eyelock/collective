@@ -46,7 +46,7 @@ Four further requirements surface in the same design:
 
 4. **Store domain anticipation.** Document storage (GitHub Wiki, Confluence, OneDrive, iCloud
    Drive) requires the same per-partner credential model. The Store contract is deferred to
-   ADR-0069 but `partner_integrations` is designed to accommodate it without a schema change.
+   ADR-0079 but `partner_integrations` is designed to accommodate it without a schema change.
 
 ## Decision
 
@@ -71,7 +71,7 @@ CREATE TABLE partner_integrations (
   -- so new adapter types (Store etc.) never require a migration.
   -- Phase 4 values: 'slack' | 'github-discussions' | 'email'   (Discuss)
   --                 'github-issues' | 'jira'                    (Track)
-  -- Anticipated (ADR-0069): 'github-wiki' | 'confluence' | 'onedrive' | 'icloud-drive' | 'google-drive'
+  -- Anticipated (ADR-0079): 'github-wiki' | 'confluence' | 'onedrive' | 'icloud-drive' | 'google-drive'
   display_name          TEXT        NOT NULL,   -- "Priya's firm Slack", "Sam's GitHub org"
   credentials_encrypted BYTEA       NOT NULL,   -- AES-256-GCM ciphertext, workspace key (ADR-0062)
   credentials_iv        BYTEA       NOT NULL,   -- 12-byte GCM nonce
@@ -181,19 +181,19 @@ is a JIRA project (`{site}/{projectKey}`). Key implementation notes:
 JIRA is required alongside GitHub Issues to validate that the TaskAdapter contract works across
 different task management paradigms. Two external Task adapters prove the abstraction.
 
-### 7. Store domain — anticipated, deferred to ADR-0069
+### 7. Store domain — anticipated, deferred to ADR-0079
 
 GitHub Wiki and Confluence are **Store domain**, not Discuss. A wiki page and a Confluence space
 are versioned documents — Partners build and read them rather than exchanging threaded replies.
 They require a StoreAdapter contract (interface: `UploadDocument`, `GetDocument`,
-`ListDocuments`, `WatchChanges`) which is designed in ADR-0069 alongside OneDrive and iCloud
+`ListDocuments`, `WatchChanges`) which is designed in ADR-0079 alongside OneDrive and iCloud
 Drive.
 
 Confluence has threaded page comments, but its primary identity is as a knowledge base. Treating
 it as a DiscussionAdapter would shoehorn page-comment threads into a conversation model and lose
 the document hierarchy, versioning, and space structure entirely. Store is the right domain.
 
-Anticipated ADR-0069 adapter types: `github-wiki`, `confluence`, `onedrive`, `icloud-drive`,
+Anticipated ADR-0079 adapter types: `github-wiki`, `confluence`, `onedrive`, `icloud-drive`,
 `google-drive`. All will register via `partner_integrations` with no schema change.
 
 ## Implementation slices
@@ -216,7 +216,7 @@ Slices 2 and 3 depend on Slice 1 (the `partner_integrations` table and dispatch 
 - Multiple adapters per domain prove the contracts are genuinely abstract before Phase 5 scale
 - JIRA + GitHub Discussions cover the systems Partners actually use in professional work
 - JIRA's OAuth 2.0 path proves the credential model handles token-refresh flows, not just PATs
-- Store adapters slot in with no schema changes when ADR-0069 lands
+- Store adapters slot in with no schema changes when ADR-0079 lands
 
 **Negative / trade-offs:**
 - Per-partner credential management requires a UI registration flow — Partners must connect their
@@ -237,7 +237,7 @@ Slices 2 and 3 depend on Slice 1 (the `partner_integrations` table and dispatch 
 ## What's deferred
 
 Binding migration tooling. Multi-container bindings per context (e.g. a Project with one
-channel per Associate). Store domain contract and adapters (ADR-0069). Confluence and GitHub Wiki
+channel per Associate). Store domain contract and adapters (ADR-0079). Confluence and GitHub Wiki
 implementation. Real OAuth app registration for JIRA and GitHub in production (dev uses PATs).
 
 ## Alternatives considered

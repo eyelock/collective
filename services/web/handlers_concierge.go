@@ -43,6 +43,10 @@ const maxImageBytes = 10 << 20 // 10 MiB
 type ConciergePage struct {
 	basePage
 	Error string
+	// InviteURL is the activation link of an invitation just confirmed in chat.
+	// It lets someone join, so it is only on the page answering that confirm:
+	// never a turn, never on the session, never logged.
+	InviteURL string
 }
 
 // handleConciergeAsk takes a free-text question from the drawer, brokers it to
@@ -442,11 +446,10 @@ func (s *server) decideConciergeToolAction(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	s.markDiffCardDecided(sess, token, "confirmed")
-
 	// A hand-off answers with the agent's own reply, attributed to it and
 	// carrying its safeguard notice.
 	if tool == "interact" {
+		s.markDiffCardDecided(sess, token, "confirmed")
 		reply, errMsg := parseConciergeResponse(respBody, status, nil)
 		if reply != "" {
 			sg := parseConciergeSafeguards(respBody)
@@ -462,10 +465,23 @@ func (s *server) decideConciergeToolAction(w http.ResponseWriter, r *http.Reques
 
 	// Otherwise append the tool's result as a plain reply turn (the
 	// Concierge's own tool acting for the Partner, not a hand-off).
-	if reply := diffConfirmReplyText(respBody); reply != "" {
-		s.appendConciergeTurn(sess, conciergeTurn{Role: "concierge", Text: reply})
+	reply, succeeded := diffConfirmReplyText(respBody)
+	decided := "confirmed"
+	if !succeeded {
+		// "refused", not "failed": the reply stays in the chat history.
+		decided = "refused"
 	}
-	s.renderFragment(w, "concierge_thread", s.conciergePage(sess, ""))
+	s.markDiffCardDecided(sess, token, decided)
+	s.appendConciergeTurn(sess, conciergeTurn{Role: "concierge", Text: reply})
+	page := s.conciergePage(sess, "")
+	// invite_or_assign_role answers with a token only for an invitation; the
+	// registry returns it this once.
+	if succeeded && tool == "invite_or_assign_role" {
+		if page.InviteURL = s.inviteURL(r, respBody); page.InviteURL != "" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+	}
+	s.renderFragment(w, "concierge_thread", page)
 }
 
 // markDiffCardDecided finds the pending diff card by its confirm token and
@@ -497,13 +513,14 @@ func toolRefusal(respBody []byte) (reason string, refused bool) {
 	return env.Reason, true
 }
 
-// diffConfirmReplyText renders the tool-confirm route's result body as a
-// short confirmation line. update_my_profile's confirm phase proxies the
-// registry's ProfileView row; rather than re-deriving a "here's your new
-// bio" summary from arbitrary tool-specific JSON, this stays deliberately
+// diffConfirmReplyText renders the tool-confirm route's result body as a short
+// line, and reports whether the change succeeded. update_my_profile's confirm
+// phase proxies the registry's answer; rather than re-deriving a "here's your
+// new bio" summary from arbitrary tool-specific JSON, this stays deliberately
 // generic — a flat status line — so it works unmodified for a future
-// confirm-gated tool with a different result shape.
-func diffConfirmReplyText(respBody []byte) string {
+// confirm-gated tool with a different result shape. Only "status":"ok" is a
+// success: a platform error arrives here as a 200, sometimes with no status.
+func diffConfirmReplyText(respBody []byte) (reply string, succeeded bool) {
 	var env struct {
 		Status string `json:"status"`
 		Reason string `json:"reason"`
@@ -511,17 +528,16 @@ func diffConfirmReplyText(respBody []byte) string {
 			Reply string `json:"reply"`
 		} `json:"result"`
 	}
-	err := json.Unmarshal(respBody, &env)
-	if err == nil && env.Status == "ok" && env.Result.Reply != "" {
-		return env.Result.Reply
-	}
-	if err == nil && env.Status != "" && env.Status != "ok" {
-		if env.Reason != "" {
-			return "That didn't go through: " + env.Reason
+	if json.Unmarshal(respBody, &env) != nil || env.Status != "ok" {
+		if reason := conciergeReason(respBody, ""); reason != "" {
+			return "That didn't go through: " + reason, false
 		}
-		return "That didn't go through — try again."
+		return "That didn't go through — try again.", false
 	}
-	return "Done — that change has been saved."
+	if env.Result.Reply != "" {
+		return env.Result.Reply, true
+	}
+	return "Done — that change has been saved.", true
 }
 
 // handleConciergeConfirm — the requester confirms a pending discovery

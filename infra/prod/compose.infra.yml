@@ -48,6 +48,11 @@ services:
   postgres:
     <<: [*restart, *logging]
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
+    # Postgres must not be PID 1. archive-push is asynchronous: the process it
+    # leaves behind is re-parented to PID 1, and a postmaster that reaps it with
+    # a non-zero status (an unreachable backup repository) treats that as a
+    # crashed backend and restarts the whole server.
+    init: true
     environment:
       POSTGRES_USER: collective
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in env.infra}
@@ -64,7 +69,7 @@ services:
       collective-shared:
         aliases: [postgres]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U collective"]
+      test: ["CMD-SHELL", "pg_isready -U collective -d keycloak"]
       interval: 5s
       timeout: 5s
       retries: 5

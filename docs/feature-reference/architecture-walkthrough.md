@@ -69,11 +69,12 @@ This second validation is the platform's safety net. An attacker who knew the ga
 `services/gateway/main.go::registryClient.ResolveAccess` calls:
 
 ```http
-GET /v1/agents/<agent_id>/access?caller=<partner_id> HTTP/1.1
+GET /v1/internal/agents/<agent_id>/access HTTP/1.1
 Host: localhost:7101
+Authorization: Bearer <gateway call-token naming the collective and the caller>
 ```
 
-The registry, in one query, returns the agent's metadata **and** the ACL decision. The single hop keeps the gateway under the NFR1 latency budget.
+The gateway proves it is the gateway, because the caller's own token does not earn an agent's prompt or runtime address. The registry, in one query, returns the agent's metadata **and** the ACL decision. The single hop keeps the gateway under the NFR1 latency budget.
 
 `resolveAccess` follows this order (pseudocode):
 
@@ -153,7 +154,7 @@ Then it advances `meter_checkpoint.last_recorded_at` to the max `recorded_at` in
                                        ┌───────────────┐
                                        │ Gateway :7100  │  jwx.Parse against JWKS  ← independent re-check
                                        └──┬────────────┘
-                                          │  GET /v1/agents/{id}/access?caller=…
+                                          │  GET /v1/internal/agents/{id}/access
                                           │
                                           ▼
                                   ┌───────────────┐

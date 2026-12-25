@@ -75,6 +75,12 @@ regression is a distinct alert (`skill.gold.regressed`, landing in the
 Partner's inbox via the existing ADR-0122 notification rail), not a new status
 value.
 
+Each target also has a `regressed` flag in `GET /v1/skills/{id}/gold`. It holds
+until the target recovers: later runs are compared with the result from before
+the drop, so a second run at the same low rate does not clear it. The alert is
+different. It compares a run with the one just before it, so a target that
+stays low is flagged but not alerted again.
+
 ### A run with no answer
 
 If any model call in a Gold run gets no answer, the run is recorded as `error`,

@@ -65,16 +65,19 @@ type Safeguards struct {
 	EscalationPath     SafeguardEscalation  `json:"escalation_path"`
 }
 
-// SafeguardAttribution names the agent and its owning Partner.
+// SafeguardAttribution names the agent and who owns it.
 type SafeguardAttribution struct {
 	Agent         string `json:"agent"`
 	OwnerPartner  string `json:"owner_partner"`
 	OwnerUsername string `json:"owner_username"`
+	// OwnerScope is "collective" for an agent the collective owns, whose
+	// owner_partner and owner_username are empty. Omitted otherwise.
+	OwnerScope string `json:"owner_scope,omitempty"`
 }
 
-// SafeguardEscalation points consumers at the consultancy escalation path.
+// SafeguardEscalation points consumers at the escalation path.
 type SafeguardEscalation struct {
-	Method      string `json:"method"` // "consultancy"
+	Method      string `json:"method"` // "consultancy", or "none" for a collective-owned agent
 	AgentID     string `json:"agent_id"`
 	Description string `json:"description"`
 }

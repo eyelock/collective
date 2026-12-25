@@ -8,7 +8,8 @@
 # Covers the two MCP adapters, which no e2e chapter starts. The Concierge's
 # dist/ is exercised by the e2e job itself (ci.yml starts `node dist/index.js`).
 # Needs no services: collective-mcp serves /health without its database, and
-# mcp-stdio answers the MCP handshake + tools/list without calling a backend.
+# mcp-stdio answers the MCP handshake + tools/list without calling a backend,
+# and its task tools are run against a stub backend inside the check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -67,4 +68,45 @@ cli.stdout.on("data", (chunk) => {
 });
 send({ jsonrpc: "2.0", id: 1, method: "initialize",
   params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "node-dist-smoke", version: "0" } } });
+JS
+
+# --- mcp-stdio: exits when its input ends, after task tools too (#171) -------
+# The stub answers slowly, so input has ended while both answers are still
+# being worked out: they must be written, and then the process must exit.
+COLLECTIVE_TOKEN=smoke node - adapters/mcp-stdio/dist/collective-mcp <<'JS'
+const { spawn } = require("child_process");
+const http = require("http");
+const fail = (msg) => { console.error("✗ mcp-stdio: " + msg); process.exit(1); };
+const stub = http.createServer((req, res) => setTimeout(() => {
+  res.setHeader("content-type", "application/json");
+  res.end('{"status":"ok"}');
+}, 1000));
+stub.listen(0, "127.0.0.1", () => {
+  const url = `http://127.0.0.1:${stub.address().port}`;
+  const env = { ...process.env, CONCIERGE_URL: url, CONCIERGE_PUBLIC_URL: url };
+  const cli = spawn(process.argv[2], [], { env, stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  cli.stdout.on("data", (chunk) => (out += chunk));
+  const timer = setTimeout(() => { cli.kill(); fail("still running 15s after its input ended"); }, 15000);
+  cli.on("close", (code) => {
+    clearTimeout(timer);
+    if (code !== 0) fail(`exit code ${code}`);
+    const replies = out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+    for (const id of [2, 3]) {
+      const text = replies.find((m) => m.id === id)?.result?.content?.[0]?.text ?? "";
+      if (!text.includes('"ok"')) fail(`no answer to request ${id} before exiting`);
+    }
+    console.log("✓ mcp-stdio dist/collective-mcp answers interact + ask, then exits when its input ends");
+    stub.closeAllConnections();
+    stub.close();
+  });
+  const call = (id, name, args) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  cli.stdin.end([
+    { jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "node-dist-smoke", version: "0" } } },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    call(2, "interact", { agent_id: "a" }),
+    call(3, "ask", { agent_id: "a", question: "q" }),
+  ].map((m) => JSON.stringify(m) + "\n").join(""));
+});
 JS

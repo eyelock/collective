@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 	"errors"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"testing"
@@ -122,6 +123,57 @@ func TestEmailAdapter_CarriesTheReplyToken(t *testing.T) {
 		headers, _, _ := strings.Cut(sent, "\r\n\r\n")
 		if got := strings.Contains(headers, "X-Collective-Reply-Token: "+c.token); got != c.want {
 			t.Errorf("token %q: header present = %v, want %v", c.token, got, c.want)
+		}
+	}
+}
+
+// The Reply-To address is what a mail app sends a reply to.
+func TestEmailAdapter_SetsTheReplyAddress(t *testing.T) {
+	var sent string
+	a := newTestEmailAdapter(func(_ string, _ smtp.Auth, _ string, _ []string, msg []byte) error {
+		sent = string(msg)
+		return nil
+	})
+	const address = "noreply+abc@x.io"
+	for _, replyTo := range []string{address, ""} {
+		if _, err := a.Deliver(context.Background(), DeliveryRequest{Address: "k@x.io", ReplyTo: replyTo, ReplyToken: "tok"}); err != nil {
+			t.Fatal(err)
+		}
+		m, err := mail.ReadMessage(strings.NewReader(sent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Header.Get("Reply-To"); got != replyTo {
+			t.Errorf("Reply-To = %q, want %q", got, replyTo)
+		}
+		if got := m.Header.Get("X-Collective-Reply-Token"); got != "tok" {
+			t.Errorf("token header = %q", got)
+		}
+	}
+}
+
+// A notification with a reply address names its thread in the subject too.
+func TestEmailAdapter_MarksTheSubject(t *testing.T) {
+	var sent string
+	a := newTestEmailAdapter(func(_ string, _ smtp.Auth, _ string, _ []string, msg []byte) error {
+		sent = string(msg)
+		return nil
+	})
+	const thread = "7b0c9a52-3f1e-4d8a-9c64-2f5b1e0a7d33"
+	for replyTo, want := range map[string]string{
+		"noreply+abc@x.io": Subject("review_turn") + " [ref 2f5b1e0a7d33]",
+		"":                 Subject("review_turn"),
+	} {
+		d := DeliveryRequest{Address: "k@x.io", Type: "review_turn", SubjectID: thread, ReplyTo: replyTo}
+		if _, err := a.Deliver(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+		m, err := mail.ReadMessage(strings.NewReader(sent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Header.Get("Subject"); got != want {
+			t.Errorf("Subject = %q, want %q", got, want)
 		}
 	}
 }

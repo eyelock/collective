@@ -72,6 +72,11 @@ definitions:
         type: string
       owner_partner:
         type: string
+      owner_scope:
+        description: |-
+          OwnerScope is "collective" for an agent the collective owns, whose
+          owner_partner and owner_username are empty. Omitted otherwise.
+        type: string
       owner_username:
         type: string
     type: object
@@ -82,7 +87,7 @@ definitions:
       description:
         type: string
       method:
-        description: '"consultancy"'
+        description: '"consultancy", or "none" for a collective-owned agent'
         type: string
     type: object
   apitypes.Safeguards:
@@ -2291,6 +2296,11 @@ paths:
             $ref: '#/definitions/apitypes.InteractResponse'
         "404":
           description: agent not found
+          schema:
+            $ref: '#/definitions/apitypes.InteractResponse'
+        "409":
+          description: question or review on an agent the collective owns, or a superseded
+            thread
           schema:
             $ref: '#/definitions/apitypes.InteractResponse'
         "502":

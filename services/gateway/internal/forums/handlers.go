@@ -70,6 +70,11 @@ type AccessResolver interface {
 	ResolveAccess(ctx context.Context, collectiveSlug, agentID, callerID string) (Agent, bool, error)
 }
 
+// StatusNotTakingRequests is the status of a request refused because nobody can
+// approve it. The result is then the reason, as a JSON string. It is not
+// "denied", which clients word as "no match".
+const StatusNotTakingRequests = "not_taking_requests"
+
 // AgentInvoker dispatches a resolved agent's forum-mention reply — LLM when
 // available, canned otherwise (package main's resolveLLM + invokeAgent
 // pipeline, narrowed to what reactToMessage needs: it doesn't care HOW the

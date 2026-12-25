@@ -92,6 +92,10 @@ func (s *server) handleInternalDeactivateMember(w http.ResponseWriter, r *http.R
 			respondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "already_deactivated"})
 			return
 		}
+		if errors.Is(err, errLastPlatformAdmin) {
+			respondJSON(w, http.StatusUnprocessableEntity, map[string]string{"status": "error", "reason": "last_platform_admin"})
+			return
+		}
 		s.logger.Error("deactivate member failed", "err", err, "partner", partnerID)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "deactivate failed"})
 		return
@@ -151,6 +155,10 @@ func (s *server) handleInternalPurgeMember(w http.ResponseWriter, r *http.Reques
 	if err := s.partnerDB.PurgeMember(r.Context(), req.CollectiveID, partnerID); err != nil {
 		if errors.Is(err, errPurgeBlockedHistory) {
 			respondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "history_exists"})
+			return
+		}
+		if errors.Is(err, errLastPlatformAdmin) {
+			respondJSON(w, http.StatusUnprocessableEntity, map[string]string{"status": "error", "reason": "last_platform_admin"})
 			return
 		}
 		s.logger.Error("purge member failed", "err", err, "partner", partnerID)

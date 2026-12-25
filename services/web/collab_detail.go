@@ -766,6 +766,9 @@ func (s *server) askDetail(ctx context.Context, sess *session, res *nameResolver
 			Label: "↪ Continued with " + counterpart + " →",
 			Href:  collabHref("rev", out.ToID),
 		}
+	} else if id := str(resp["agent_id"]); id != "" && id == s.collectiveAgentID(ctx, sess, agentName) {
+		// No owner to continue with: the gateway refuses the review.
+		d.ReplyNote = "The collective runs this agent, so there is no owner to continue this with."
 	} else if iAmAsker {
 		d.Handoff = &HandoffAction{AskID: raw, With: counterpart}
 	} else if iAmOwner {

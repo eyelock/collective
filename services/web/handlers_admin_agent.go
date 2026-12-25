@@ -74,6 +74,10 @@ func (s *server) handleAdminAgentDetail(w http.ResponseWriter, r *http.Request) 
 		page.History = listFromMap(resp, "history")
 	}
 
+	handles := s.memberHandles(r.Context(), sess)
+	labelACLSubjects(page.ACLs, handles)
+	labelACLSubjects(page.History, handles)
+
 	s.render(w, "admin_agent_detail.html", page)
 }
 
