@@ -12,33 +12,6 @@
   "ssoSessionMaxLifespan": 36000,
   "users": [
     {
-      "id": "11000000-0000-0000-0000-000000000001",
-      "username": "dana",
-      "email": "dana@example.com",
-      "firstName": "Dana",
-      "lastName": "Founder",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [
-        {
-          "type": "password",
-          "value": "dev",
-          "temporary": false
-        }
-      ],
-      "attributes": {
-        "partner_id": [
-          "11000000-0000-0000-0000-000000000001"
-        ],
-        "partner_role": [
-          "partner"
-        ],
-        "collective_id": [
-          "c1"
-        ]
-      }
-    },
-    {
       "username": "service-account-collective-provisioner",
       "enabled": true,
       "serviceAccountClientId": "collective-provisioner",
