@@ -51,6 +51,11 @@ services:
     # Custom image: postgres:16 + pgvector + pgbackrest (infra/prod/postgres/Dockerfile).
     # archive_command runs inside THIS container, so the binary must be here.
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
+    # Postgres must not be PID 1. archive-push is asynchronous: the process it
+    # leaves behind is re-parented to PID 1, and a postmaster that reaps it with
+    # a non-zero status (an unreachable backup repository) treats that as a
+    # crashed backend and restarts the whole server.
+    init: true
     # WAL archiving to the pgBackRest repo (ADR-0076 PITR). archive_timeout
     # bounds the idle-system RPO: a partial segment is pushed every 60s.
     # archive_mode is set by deploy.sh AFTER `pgbackrest check` proves the repo
