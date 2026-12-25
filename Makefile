@@ -447,6 +447,7 @@ prod-shim-tests:
 	infra/prod/caddy-routes.test.sh
 	infra/prod/release-lib.test.sh
 	infra/prod/autoupdate.test.sh
+	infra/prod/backup-verify.test.sh
 
 # ---------------------------------------------------------------------------
 # Code quality. `make fmt` is the single formatter for the whole repo; CI runs
