@@ -195,7 +195,7 @@ AGENT_ID=$(jpath "$AGENT" "['agent_id']")
 assert_nonempty "$AGENT_ID"
 
 step "T32.20" "Before sharing, the Associate has NO access to the agent (default deny)"
-assert_eq "False" "$(jpath "$(get "$MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/access")" "['access']['allowed']")"
+assert_eq "404" "$(st -H "Authorization: Bearer $MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/access")"
 
 step "T32.21" "Sharing to a NON-member is rejected — 409 (the subject must be a project member)"
 assert_eq "409" "$(st -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
@@ -236,8 +236,8 @@ assert_eq "0" "$(psql_count "agent_acls WHERE agent_id='$AGENT_ID' AND subject='
 step "T32.31" "  …and the project_shares mirror is gone too"
 assert_eq "0" "$(psql_count "project_shares ps JOIN projects p ON p.id=ps.project_id WHERE p.slug='$P1_SLUG'")"
 
-step "T32.32" "The Associate can no longer reach the agent (allowed → False)"
-assert_eq "False" "$(jpath "$(get "$MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/access")" "['access']['allowed']")"
+step "T32.32" "The Associate can no longer reach the agent (404)"
+assert_eq "404" "$(st -H "Authorization: Bearer $MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/access")"
 
 step "T32.33" "The audit snapshot recorded the close-revoke (reason names the closed project)"
 # GET /v1/agents/{id}/acls/history is a bare array (ADR-0139), not a {agent_id,history: [...]} envelope.
@@ -274,7 +274,7 @@ step "T32.39" "  …it revoked the live share from the re-engagement project (co
 assert_eq "1" "$(jpath "$REMOVE" "['revoked_shares']")"
 
 step "T32.40" "Removal killed the live ACL — the (now ex-)Associate cannot reach the agent"
-assert_eq "False" "$(jpath "$(get "$MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/access")" "['access']['allowed']")"
+assert_eq "404" "$(st -H "Authorization: Bearer $MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/access")"
 
 step "T32.41" "  …and dropped the membership in the introducer's re-engagement project"
 assert_eq "0" "$(psql_count "role_assignments ra JOIN projects p ON p.id=ra.scope_id WHERE ra.scope_type='project' AND p.slug='$P2_SLUG' AND ra.partner_id='$ASSOC_ID'")"

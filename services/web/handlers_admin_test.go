@@ -10,10 +10,10 @@ import (
 
 const (
 	adminMembersJSON = `[{"partner_id":"p1","username":"kai","roles":["collective.admin"],"role_names":["Collective Admin"]},{"partner_id":"p2","username":"noor","roles":[],"role_names":[]}]`
-	adminAgentsJSON  = `[{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"open","runtime_url":""},{"agent_id":"a2","name":"Remote","owner_username":"noor","owner_scope":"partner","classification":"restricted","runtime_url":"https://noor.example/agent"}]`
+	adminAgentsJSON  = `[{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"open","hosted":false},{"agent_id":"a2","name":"Remote","owner_username":"noor","owner_scope":"partner","classification":"restricted","hosted":true}]`
 	// ADR-0094 — a mixed listing: one collective-owned agent (no owner), one
 	// partner-owned, for the Agents-tab split assertions.
-	adminAgentsSplitJSON = `[{"agent_id":"c9","name":"zzz-collective-fixture","owner_username":"","owner_scope":"collective","classification":"assistant","runtime_url":""},{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"assistant","runtime_url":""}]`
+	adminAgentsSplitJSON = `[{"agent_id":"c9","name":"zzz-collective-fixture","owner_username":"","owner_scope":"collective","classification":"assistant","hosted":false},{"agent_id":"a1","name":"Helper","owner_username":"kai","owner_scope":"partner","classification":"assistant","hosted":false}]`
 	adminChannelsJSON    = `{"routes":[{"id":"r1","username":"kai","adapter":"email","address":"kai@x.io","carrier":"c0 mailer","enabled":true,"delivered":3,"failed":1,"pending":0}]}`
 	adminAuditJSON       = `{"changes":[{"agent_id":"a1","agent_name":"Helper","changed_by":"kai","reason":"tighten access","changed_at":"2026-05-26T10:00:00Z"}]}`
 )

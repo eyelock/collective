@@ -298,7 +298,7 @@
           {{if .is_template}}&nbsp;<mark>template</mark>{{end}}
         </td>
         <td><span class="col-classification">{{.classification}}</span></td>
-        <td>{{if .runtime_url}}Partner-hosted{{else}}Local{{end}}</td>
+        <td>{{if .hosted}}Partner-hosted{{else}}Local{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="3">No collective-owned agents.</td></tr>
@@ -375,7 +375,7 @@
         </td>
         <td>{{if .owner_username}}{{.owner_username}}{{else}}<small>a member</small>{{end}}</td>
         <td><code>{{.classification}}</code></td>
-        <td>{{if .runtime_url}}Partner-hosted{{else}}Local{{end}}</td>
+        <td>{{if .hosted}}Partner-hosted{{else}}Local{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="4">No user agents in the collective yet.</td></tr>

@@ -107,7 +107,7 @@ curl -s -X POST "$REGISTRY_URL/v1/projects/summer-gala/shares" -H "Authorization
   -d '{"agent_id":"'"$AGENT_ID"'","member_username":"dev","level":"bounded"}'
 ```
 
-The payoff: the Associate can now **exercise** the access — `GET /v1/agents/$AGENT_ID/access` with the member token resolves `allowed: true`. Before the share it was `false` (a fresh agent is default-deny); a card alone could never have granted it.
+The payoff: the Associate can now **exercise** the access — `GET /v1/agents/$AGENT_ID/access` with the member token resolves `allowed: true`. Before the share the same call was a 404 (a fresh agent is default-deny, and an Associate cannot see it); a card alone could never have granted it.
 
 ## T32.28–T32.34: Archive the project — shares lapse, the relationship survives
 

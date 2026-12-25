@@ -301,11 +301,13 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 
 ### Agents
 
+**Who gets `system_prompt` and `runtime_url`.** Only a member who can edit the agent: a Partner who owns it, or holds `agent:edit` on its workspace, or, for a collective-owned agent, holds `agent:manage_collective`. Being allowed to ask an agent does not give either. Everyone else gets neither key (not an empty string). `hosted` says whether the agent runs on its own runtime, without saying where. The gateway reads both through the [internal agent read](#internal-agent-read).
+
 | Route | Auth | Behaviour |
 |---|---|---|
-| `GET /v1/agents[?q=&limit=&offset=]` | member | Text-search over name/description (ILIKE). Bare array of `agent`; paginates per ADR-0139 (`Link: …; rel="next"`, opt-in `X-Total-Count`) |
-| `GET /v1/agents/{id}` | member | Full agent record: `{ agent_id, name, description, classification, owner_partner, owner_username, system_prompt, response_field, runtime_url, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing/withdrawn |
-| `GET /v1/agents/{id}/access` | member | The hot-path endpoint the gateway calls per interaction. **The caller is resolved from the verified token** (the old `?caller=` parameter is ignored — ADR-0031). `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }` |
+| `GET /v1/agents[?q=&limit=&offset=]` | member | Text-search over name/description (ILIKE). Bare array of `agent` without `system_prompt` or `runtime_url` (for every caller, the owner included); paginates per ADR-0139 (`Link: …; rel="next"`, opt-in `X-Total-Count`). An Associate sees only agents shared with them on an active project |
+| `GET /v1/agents/{id}` | member | One agent: `{ agent_id, name, description, classification, owner_scope, owner_partner, owner_username, system_prompt?, response_field, runtime_url?, hosted, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing or withdrawn, or an Associate has no share of it |
+| `GET /v1/agents/{id}/access` | member | `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }`. **The caller is resolved from the verified token** (ADR-0031). For an Associate, 404 unless the agent is shared with them or the decision allows them |
 | `PATCH /v1/agents/{id}` | `agent:write` | Update agent fields |
 | `DELETE /v1/agents/{id}` | owner | Delete agent |
 | `PUT /v1/agents/{id}/runtime` | owner | Set `runtime_url` (Partner-hosted runtime) |
@@ -519,6 +521,14 @@ Backends: `native` (bytes inline, AES-256-GCM at rest), `github-repo` (read/refe
 | `GET /v1/me/store-contexts` | self | Distinct `(kind, id)` contexts touched by the caller's own stores |
 | `GET /v1/agents/{id}/stores` | agent owner | The **runtime grain** (ADR-0082): stores live to the agent at runtime |
 | `GET /v1/skills/{id}/stores` | skill owner | The **packaging grain** (ADR-0085): crates that ship in every YNH bundle carrying the skill |
+
+### Internal agent read
+
+#### `GET /v1/internal/agents/{id}/access`
+
+**Internal, call-token only**: how the gateway reads an agent it is about to run. The handler verifies a collective-signed call-token with audience `collective:internal/agent-run` against the gateway JWKS; the collective and the calling member come from its claims. A member's token is refused (401).
+
+**Response (200):** the `{ agent, access }` shape of `GET /v1/agents/{id}/access`, with `system_prompt` and `runtime_url` only when `access.allowed` is true. No Associate visibility filter: the decision answers. **404** if the agent is missing or withdrawn.
 
 ### Internal parties read (ADR-0084)
 

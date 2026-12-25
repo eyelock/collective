@@ -189,13 +189,18 @@ post "$SAM_TOKEN" "$REGISTRY_URL/v1/projects/$P_SLUG/shares" "{\"agent_id\":\"$A
 AGENTS=$(get "$MEMBER_TOKEN" "$REGISTRY_URL/v1/agents")
 assert_eq "1" "$(jpython "$AGENTS" "len(d)")"
 assert_eq "True" "$(jpython "$AGENTS" "d[0]['name']==\"$AGENT_NAME\"")"
+# …readable by id, without the prompt or runtime address: a share lets her ask it.
+for path in "$AGENT_ID" "$AGENT_ID/access"; do
+  assert_eq "False" "$(jpython "$(get "$MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$path")" "any(k in d.get('agent', d) for k in ('system_prompt','runtime_url'))")"
+done
 
 step "T52.13" "An 'open' ACL does NOT admit an Associate — only grants minted for them do"
 OPEN_ID=$(jpath "$(post "$SAM_TOKEN" "$REGISTRY_URL/v1/workspaces/sam/agents" "{\"name\":\"$OPEN_AGENT_NAME\",\"classification\":\"assistant\"}")" "['agent_id']")
 curl -s --max-time 5 -X PUT -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"full"}]}' "$REGISTRY_URL/v1/agents/$OPEN_ID/acls" >/dev/null
 assert_eq "True"  "$(jpath "$(get "$NOOR_TOKEN"   "$REGISTRY_URL/v1/agents/$OPEN_ID/access")" "['access']['allowed']")"
-assert_eq "False" "$(jpath "$(get "$MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$OPEN_ID/access")" "['access']['allowed']")"
+assert_eq "404" "$(st -H "Authorization: Bearer $MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$OPEN_ID/access")"
+assert_eq "404" "$(st -H "Authorization: Bearer $MEMBER_TOKEN" "$REGISTRY_URL/v1/agents/$OPEN_ID")"
 
 # ---- archive: lapse freezes, it does not erase -------------------------------
 

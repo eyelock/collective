@@ -160,4 +160,35 @@ step "T2.23" "access/test path includes the 'open ACL' matched step"
 OPEN_MATCH=$(jpython "$RESP" "any(p['step']=='open ACL' and p['matched']==True for p in d['path'])")
 assert_eq "True" "$OPEN_MATCH"
 
+# ---------------------------------------------------------------------------
+# An agent's prompt and runtime address go to those who can edit it. The reads
+# give everyone else neither key; the list gives them to nobody.
+
+# fields <json> <expr for the agent object> — which of the two keys it carries.
+fields() {
+  jpython "$1" "','.join(k for k in ('system_prompt','runtime_url') if k in $2)"
+}
+
+step "T2.24" "The owner reads both fields by id and from /access"
+assert_eq "system_prompt,runtime_url" "$(fields "$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$SECRET_ID")" d)"
+assert_eq "system_prompt,runtime_url" "$(fields "$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$SECRET_ID/access")" "d['agent']")"
+
+step "T2.25" "A refused Partner reads neither"
+assert_eq "" "$(fields "$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v1/agents/$SECRET_ID")" d)"
+assert_eq "" "$(fields "$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v1/agents/$SECRET_ID/access")" "d['agent']")"
+
+step "T2.26" "A Partner allowed to ask, but not to edit, reads neither"
+assert_eq "" "$(fields "$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v1/agents/$JOKE_ID")" d)"
+assert_eq "" "$(fields "$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v1/agents/$JOKE_ID/access")" "d['agent']")"
+
+step "T2.27" "The list carries neither for anyone, the owner included"
+for TOKEN in "$KAI_TOKEN" "$SAM_TOKEN"; do
+  LIST=$(curl -s -H "Authorization: Bearer $TOKEN" "$REGISTRY_URL/v1/agents?limit=200")
+  assert_eq "True" "$(jpython "$LIST" "len(d)>0 and all('system_prompt' not in a and 'runtime_url' not in a and 'hosted' in a for a in d)")"
+done
+
+step "T2.28" "The internal agent read refuses no token and a member's token"
+assert_eq "401" "$(http_status "$REGISTRY_URL/v1/internal/agents/$SECRET_ID/access")"
+assert_eq "401" "$(http_status -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/internal/agents/$SECRET_ID/access")"
+
 print_summary

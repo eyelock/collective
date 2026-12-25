@@ -176,6 +176,7 @@ func main() {
 		logger.Error("collective cache init failed", "err", err)
 		os.Exit(1)
 	}
+	registry.collectives = collectives
 	logger.Info("collective cache ready")
 
 	rootKey := workspacekey.LoadRootKeyOrEphemeral(logger)

@@ -174,7 +174,7 @@
   <div class="card">
   <section>
     <h3>System prompt</h3>
-    <pre style="white-space:pre-wrap">{{index .Agent "system_prompt"}}</pre>
+    {{with index .Agent "system_prompt"}}<pre style="white-space:pre-wrap">{{.}}</pre>{{end}}
     <p class="col-panel-help">Managing a collective agent needs the Collective Admin role.</p>
   </section>
   </div>

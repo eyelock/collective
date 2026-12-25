@@ -40,7 +40,7 @@ Agent Setup tab: description, system prompt, model, visibility, scheduling front
 
 ### 1. Register an agent with a runtime_url
 
-`runtime_url` is owner metadata on the agent, alongside `system_prompt` and `response_field`. Set it and the gateway dispatches there; leave it empty and nothing changes — the local/concierge path still runs.
+`runtime_url` is owner metadata on the agent, alongside `system_prompt` and `response_field`. Set it and the gateway dispatches there; leave it empty and nothing changes — the local/concierge path still runs. Only those who can edit the agent can read the address back; other members see that it is `hosted`, not where.
 
 The gateway connects only to a public address, unless the installation lists the runtime's host in
 [`OUTBOUND_ALLOWED_HOSTS`](../runbooks/lifecycle/secrets-setup.md).
