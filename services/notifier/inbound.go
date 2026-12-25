@@ -145,6 +145,9 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 	if msg.SubjectID == "" {
 		return store.FinalizeInbound(ctx, msg, "rejected", "missing X-Collective-Subject-ID header or reply address", "", "")
 	}
+	if _, err := uuid.Parse(msg.SubjectID); err != nil {
+		return store.FinalizeInbound(ctx, msg, "rejected", "X-Collective-Subject-ID is not a valid id", "", mailbox.CollectiveID)
+	}
 
 	// 3. Look up the sender among the members of the mailbox's collective.
 	senderPartner, collectiveID, err := store.LookupSender(ctx, msg.Source, msg.From, mailbox.CollectiveID)

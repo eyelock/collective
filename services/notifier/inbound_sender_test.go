@@ -153,7 +153,7 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "t-1"}, "p-1")
+	good := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: replyThread}, "p-1")
 
 	unsigned := good
 	unsigned.Raw = []byte("From: sam@x.io\r\n\r\nmy reply\r\n")
@@ -161,9 +161,9 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 	noToken.Raw = unsigned.Raw // the token is checked before any key lookup
 	noToken.ReplyToken = ""
 	otherMember := good
-	otherMember.ReplyToken = signer.ReplyToken("c0", "p-2", "t-1")
+	otherMember.ReplyToken = signer.ReplyToken("c0", "p-2", replyThread)
 	otherThread := good
-	otherThread.ReplyToken = signer.ReplyToken("c0", "p-1", "t-2")
+	otherThread.ReplyToken = signer.ReplyToken("c0", "p-1", "1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f")
 
 	for name, c := range map[string]struct {
 		msg  inboundMessage

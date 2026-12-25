@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/eyelock/collective/libs/auth"
 )
 
@@ -49,7 +51,7 @@ func TestProcessInbound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("signer: %v", err)
 	}
-	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "r-1"}, "p-1")
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: replyThread}, "p-1")
 
 	tests := []struct {
 		name       string
@@ -80,6 +82,14 @@ func TestProcessInbound(t *testing.T) {
 			msg:        inboundMessage{ExternalID: "email:2", Source: "email", From: "sam@x.io"},
 			wantStatus: "rejected",
 			wantReason: "missing X-Collective-Subject-ID header or reply address",
+			wantFinal:  true,
+		},
+		{
+			name:       "subject id that is not an id rejected",
+			store:      &fakeInboundStore{claimed: true},
+			msg:        inboundMessage{ExternalID: "email:3", Source: "email", From: "sam@x.io", SubjectID: "null"},
+			wantStatus: "rejected",
+			wantReason: "X-Collective-Subject-ID is not a valid id",
 			wantFinal:  true,
 		},
 		{
@@ -143,7 +153,7 @@ func TestProcessInbound_PassesAttributionOnRejectedPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("signer: %v", err)
 	}
-	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: "q-1"}, "p-1")
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: replyThread}, "p-1")
 	processInbound(context.Background(), discardLogger(), store, msg, "", signer, testMailbox())
 	if store.finSender != "p-1" || store.finColl != "c0" {
 		t.Errorf("finalize attribution = (%q,%q), want (p-1,c0)", store.finSender, store.finColl)
@@ -172,7 +182,7 @@ func TestProcessInbound_DispatchesToGateway(t *testing.T) {
 	defer gw.Close()
 
 	store := &fakeInboundStore{claimed: true, sender: "p-1", collective: "c0", kind: "question"}
-	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: "q-1", Body: "my answer"}, "p-1")
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:9", Source: "email", From: "sam@x.io", SubjectID: replyThread, Body: "my answer"}, "p-1")
 	status, reason := processInbound(context.Background(), discardLogger(), store, msg, gw.URL, signer, testMailbox())
 
 	if status != "processed" || reason != "dispatched" {
@@ -185,7 +195,7 @@ func TestProcessInbound_DispatchesToGateway(t *testing.T) {
 	if !strings.HasPrefix(gotAuth, "Bearer ") || len(gotAuth) < 30 {
 		t.Errorf("auth = %q, want Bearer <JWT>", gotAuth)
 	}
-	if gotBody["caller_partner"] != "p-1" || gotBody["kind"] != "question" || gotBody["subject_id"] != "q-1" {
+	if gotBody["caller_partner"] != "p-1" || gotBody["kind"] != "question" || gotBody["subject_id"] != replyThread {
 		t.Errorf("dispatch body = %v", gotBody)
 	}
 }
@@ -199,9 +209,29 @@ func TestProcessInbound_DispatchFailureRecorded(t *testing.T) {
 	defer gw.Close()
 
 	store := &fakeInboundStore{claimed: true, sender: "p-1", collective: "c0", kind: "review"}
-	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: "t-1", Body: "reply"}, "p-1")
+	msg := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: replyThread, Body: "reply"}, "p-1")
 	status, reason := processInbound(context.Background(), discardLogger(), store, msg, gw.URL, signer, testMailbox())
 	if status != "error" || !strings.Contains(reason, "dispatch failed") {
 		t.Errorf("got (%q,%q), want error/dispatch failed", status, reason)
+	}
+}
+
+// A failed update of the audit row is reported, not ignored.
+func TestFinalizeInbound_FailedUpdateReported(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var logged strings.Builder
+	store := pgxInboundStore{pool: pool, logger: slog.New(slog.NewTextHandler(&logged, nil))}
+
+	status, reason := store.FinalizeInbound(context.Background(), inboundMessage{ExternalID: "email:1"}, "rejected", "why", "", "")
+
+	if status != "error" || !strings.HasPrefix(reason, "outcome not recorded: ") {
+		t.Errorf("FinalizeInbound = (%q,%q), want error, outcome not recorded", status, reason)
+	}
+	if !strings.Contains(logged.String(), "inbound outcome not recorded") {
+		t.Errorf("log = %q", logged.String())
 	}
 }

@@ -23,7 +23,7 @@ func drainIMAPInbound(ctx context.Context, logger *slog.Logger, pool *pgxpool.Po
 		return 0, err
 	}
 	processed := 0
-	store := pgxInboundStore{pool: pool}
+	store := pgxInboundStore{pool: pool, logger: logger}
 	for _, m := range msgs {
 		im := inboundMessage{
 			ExternalID: "email:" + m.MessageID,
