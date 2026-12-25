@@ -77,12 +77,20 @@ func TestSkillCopyIntegration(t *testing.T) {
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
-	if _, err := st.pool.Exec(ctx, `INSERT INTO plugin_skills (plugin_id, skill_id) VALUES ($1,$2)`,
-		pluginID, skillID); err != nil {
+	// Unpublished edits in the source: the copy must carry the live body only.
+	dct0, div0, err := aesGCMEncrypt(srcKey, []byte("a draft that is not live"))
+	if err != nil {
+		t.Fatalf("encrypt draft: %v", err)
+	}
+	if _, err := st.pool.Exec(ctx, `UPDATE skills SET body_encrypted=$2, body_iv=$3 WHERE id=$1`, skillID, dct0, div0); err != nil {
+		t.Fatalf("edit source skill: %v", err)
+	}
+	if _, err := st.pool.Exec(ctx, `INSERT INTO plugin_skills (collective_id, plugin_id, skill_id) VALUES ($1,$2,$3)`,
+		defaultCollectiveID, pluginID, skillID); err != nil {
 		t.Fatalf("link plugin_skill: %v", err)
 	}
-	if _, err := st.pool.Exec(ctx, `INSERT INTO agent_skills (agent_id, skill_id, enabled) VALUES ($1,$2,true)`,
-		conciergeID, skillID); err != nil {
+	if _, err := st.pool.Exec(ctx, `INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) VALUES ($1,$2,$3,true)`,
+		defaultCollectiveID, conciergeID, skillID); err != nil {
 		t.Fatalf("link agent_skill: %v", err)
 	}
 

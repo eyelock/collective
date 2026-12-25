@@ -12,8 +12,9 @@
 -- content_hash is the plaintext identity (libs/skills.ContentHash), computed in
 -- Go when a version is created, because only Go holds the key to decrypt the
 -- body. Skills that exist before this migration get a placeholder that can
--- never equal a real hash, so any evidence recorded against them reads stale.
--- No production data predates this; nothing is backfilled.
+-- never equal a real hash, and nothing is backfilled: evidence recorded against
+-- them reads stale, and the editor shows them as having unpublished changes
+-- until the owner makes them live. Agents run the same content as before.
 --
 -- The two foreign keys between skills and skill_versions are DEFERRABLE so a
 -- skill and its first version are written in one transaction, in either order,
