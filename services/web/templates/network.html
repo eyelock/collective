@@ -15,18 +15,7 @@
 </div>
 {{end}}
 
-{{if .NewToken}}
-{{/* Persistent (not a toast): holds a one-time link the user must copy. */}}
-<div class="alert alert-success" role="status">
-  {{icon "success"}}
-  <h2>Invitation created — copy this link now</h2>
-  <section>
-    <p>It's shown only once. Send it to the person you're bringing on board:</p>
-    <input class="input" type="text" readonly value="{{.JoinURL}}">
-    <small>They'll land on an activation page, name themselves, and sign in as your Associate.</small>
-  </section>
-</div>
-{{end}}
+{{with .JoinURL}}{{template "invite_link_alert" .}}{{end}}
 
 <div class="tabs w-full" id="network-tabs">
 <nav role="tablist" aria-label="Network sections">

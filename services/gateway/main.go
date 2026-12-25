@@ -818,7 +818,7 @@ type server struct {
 	routingCandidateSweepToken string
 	// Agent behavioural evals (ADR-0177, #501).
 	agentEvals        agentEvalStore         // agent_evals/agent_eval_cases persistence
-	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json across both fixture homes
+	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json fixtures
 	agentEvalJobs     agentEvalJobEnqueuer   // River enqueue seam for agent-eval runs
 	// interactHandler is the fully-wrapped POST /v1/interact chain
 	// (authn.Middleware(handleInteract)), captured once at boot so the
@@ -988,6 +988,7 @@ func validPayloadConversationID(payload json.RawMessage) bool {
 //	@Failure      400   {object}  apitypes.InteractResponse  "bad request — missing or invalid fields"
 //	@Failure      403   {object}  apitypes.InteractResponse  "access denied"
 //	@Failure      404   {object}  apitypes.InteractResponse  "agent not found"
+//	@Failure      409   {object}  apitypes.InteractResponse  "question or review on an agent the collective owns, or a superseded thread"
 //	@Failure      502   {object}  apitypes.InteractResponse  "registry unreachable"
 //	@Router       /v1/interactions [post]
 func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
@@ -1056,6 +1057,11 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if needsOwner(ar.Agent, req) {
+		httpx.RespondJSON(w, http.StatusConflict, apitypes.InteractResponse{Status: "denied", Reason: reasonCollectiveRuns, AgentName: ar.Agent.Name})
+		return
+	}
+
 	switch req.EngagementLevel {
 	case "probe":
 		result, invocationStatus := probeAgent(ar.Agent, req.Payload)
@@ -1111,6 +1117,30 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 			Safeguards:      safeguards,
 		})
 	}
+}
+
+// reasonCollectiveRuns refuses a question or a new review on an agent the
+// collective owns.
+const reasonCollectiveRuns = "the collective runs this agent, so it takes no questions or reviews; you can still ask the agent"
+
+// needsOwner reports whether req goes to the agent's owner and the agent has
+// none because the collective owns it (ADR-0094). A turn on a review that is
+// already open carries a thread_id and goes to the thread's parties, so it
+// passes.
+func needsOwner(agent registryAgent, req apitypes.InteractRequest) bool {
+	if agent.OwnerScope != "collective" {
+		return false
+	}
+	switch req.EngagementLevel {
+	case "question":
+		return true
+	case "review":
+		var p struct {
+			ThreadID string `json:"thread_id"`
+		}
+		return json.Unmarshal(req.Payload, &p) != nil || p.ThreadID == ""
+	}
+	return false
 }
 
 // emitAgent adapts a registryAgent to outboxemit.Agent — the two emit

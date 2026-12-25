@@ -7,7 +7,7 @@
 //
 // This file owns the fixture format (reused directly from skill_silver.go —
 // same package, same evalCase/evals.ValidateEvals/evals.RunChecks/judge
-// helpers, zero duplication), the fixture-home resolution (two homes, ADR-0177 §3), the
+// helpers, zero duplication), the fixture resolution (ADR-0177 §3, ADR-0189), the
 // single-leg judge prompt, and the HTTP handlers. The River worker that drives
 // a run lives in agent_eval_worker.go; the SQL lives in agent_eval_store.go.
 package main
@@ -129,8 +129,8 @@ type agentEvalStore interface {
 	AgentSkillContentHashes(ctx context.Context, agentID, collectiveID string) ([]string, error)
 }
 
-// agentEvalFixtureLoader resolves an agent's eval suite by name across both
-// fixture homes (ADR-0177 §3). A seam so submission is unit-testable without
+// agentEvalFixtureLoader resolves an agent's eval suite by name (ADR-0177 §3).
+// A seam so submission is unit-testable without
 // touching disk.
 type agentEvalFixtureLoader interface {
 	Load(agentName string) (doc evals.EvalsDoc, home string, ok bool)
@@ -169,7 +169,7 @@ type agentEvalJobEnqueuer interface {
 // Fixture resolution (ADR-0177 §3) — production disk-backed implementation.
 // ---------------------------------------------------------------------------
 
-// diskAgentEvalFixtures resolves <name>.evals.json across both fixture homes,
+// diskAgentEvalFixtures resolves <name>.evals.json under inRepoAgentEvalDir,
 // rooted at repoRoot. rootErr is set when repoRoot cannot serve fixtures at all,
 // so callers report a misconfiguration instead of a per-agent miss (#530).
 type diskAgentEvalFixtures struct {
@@ -186,38 +186,25 @@ func newDiskAgentEvalFixtures() diskAgentEvalFixtures {
 // RootErr reports why no fixture can be loaded from this root, or nil.
 func (d diskAgentEvalFixtures) RootErr() error { return d.rootErr }
 
-// checkAgentEvalsRepoRoot fails a root that holds neither fixture home, so a
+// checkAgentEvalsRepoRoot fails a root that holds no fixture directory, so a
 // wrong AGENT_EVALS_REPO_ROOT (or a deployment with no checkout) is named as
 // such rather than surfacing as "no eval fixture for this agent".
 func checkAgentEvalsRepoRoot(root string) error {
 	if root == "" {
-		return fmt.Errorf("no agent-eval fixture root: set AGENT_EVALS_REPO_ROOT to a checkout containing %s/ or .agents/plugins/*/agents/", inRepoAgentEvalDir)
+		return fmt.Errorf("no agent-eval fixture root: set AGENT_EVALS_REPO_ROOT to a checkout containing %s/", inRepoAgentEvalDir)
 	}
 	if fi, err := os.Stat(filepath.Join(root, inRepoAgentEvalDir)); err == nil && fi.IsDir() {
 		return nil
 	}
-	if matches, _ := filepath.Glob(filepath.Join(root, ".agents", "plugins", "*", "agents")); len(matches) > 0 {
-		return nil
-	}
-	return fmt.Errorf("agent-eval fixture root %q has neither %s/ nor .agents/plugins/*/agents/ (check AGENT_EVALS_REPO_ROOT)", root, inRepoAgentEvalDir)
+	return fmt.Errorf("agent-eval fixture root %q has no %s/ (check AGENT_EVALS_REPO_ROOT)", root, inRepoAgentEvalDir)
 }
 
-// pluginAgentEvalGlob is the plugin-seeded fixture home glob (ADR-0177 §3):
-// sibling to the agent's own .md, under any installed plugin.
-const pluginAgentEvalGlob = ".agents/plugins/*/agents/%s.evals.json"
-
-// inRepoAgentEvalDir is the migration-seeded fixture home (ADR-0177 §3): no
-// natural sibling file for a SQL-seeded prompt, so a dedicated in-repo tree.
+// inRepoAgentEvalDir holds every agent's fixture (ADR-0189).
 const inRepoAgentEvalDir = "tests/evals/agents"
 
 func (d diskAgentEvalFixtures) Load(agentName string) (evals.EvalsDoc, string, bool) {
 	if d.repoRoot == "" {
 		return evals.EvalsDoc{}, "", false
-	}
-	if matches, _ := filepath.Glob(filepath.Join(d.repoRoot, fmt.Sprintf(pluginAgentEvalGlob, agentName))); len(matches) > 0 {
-		if doc, ok := readEvalsDoc(matches[0]); ok {
-			return doc, "plugin", true
-		}
 	}
 	path := filepath.Join(d.repoRoot, inRepoAgentEvalDir, agentName+".evals.json")
 	if doc, ok := readEvalsDoc(path); ok {
@@ -418,7 +405,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	}
 	doc, home, ok := s.agentEvalFixtures.Load(ar.Agent.Name)
 	if !ok {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no eval fixture for this agent (author one under .agents/plugins/*/agents/ or tests/evals/agents/)"})
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no eval fixture for this agent (author one under tests/evals/agents/)"})
 		return
 	}
 	runnable, _ := evals.RunnableCases(doc)

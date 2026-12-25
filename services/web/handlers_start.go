@@ -383,7 +383,12 @@ func (s *server) startCreateQuestion(w http.ResponseWriter, r *http.Request) {
 		"engagement_level": "question",
 		"payload":          map[string]any{"question": question},
 	})
-	if _, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body); err != nil || status != http.StatusOK {
+	respRaw, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body)
+	if status == http.StatusConflict {
+		s.reRenderStart(w, r, "question", aclErrorReason(respRaw, "Couldn't ask the question."))
+		return
+	}
+	if err != nil || status != http.StatusOK {
 		s.reRenderStart(w, r, "question", "Couldn't ask the question right now.")
 		return
 	}
@@ -409,6 +414,10 @@ func (s *server) startCreateReview(w http.ResponseWriter, r *http.Request) {
 		"payload":          map[string]any{"topic": topic, "text": text},
 	})
 	respRaw, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/interactions", body)
+	if status == http.StatusConflict {
+		s.reRenderStart(w, r, "review", aclErrorReason(respRaw, "Couldn't start the review."))
+		return
+	}
 	if err != nil || status != http.StatusOK {
 		s.reRenderStart(w, r, "review", "Couldn't start the review right now.")
 		return

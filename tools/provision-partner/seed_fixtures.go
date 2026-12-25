@@ -1,9 +1,9 @@
 package main
 
-// seed-fixtures (ADR-0134 follow-on): seed collectives's user-facing starter plugin
-// (.agents/plugins/collective-starter) into c0's collective-owned workspace
-// (__collective__), so the same source of truth has two consumers — a
-// checkout-able Claude Code plugin AND the collective's own fixtures. The
+// seed-fixtures (ADR-0134 follow-on): seed collectives's user-facing starter
+// agents and skills (starterAgents and starterSkills, under .agents/) into c0's
+// collective-owned workspace (__collective__), so the same source of truth has two
+// consumers: the collective-guide plugin AND the collective's own fixtures. The
 // collective skills/agents seeded here then ride to every new collective via
 // provision-collective's CopyCollectiveSkills + SeedCollectiveAgents.
 //
@@ -21,8 +21,28 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
+)
+
+// starterAgents and starterSkills are exactly what seed-fixtures seeds. The
+// folders they sit in also hold contributor and Partner artifacts (ADR-0189), so
+// the seeder reads by name and never by folder. Change these lists to change what
+// a collective receives.
+var (
+	starterAgents = []string{
+		"foundation-first",
+		"pick-me-some-music",
+		"say-it-better",
+		"start-here",
+		"the-fixer",
+	}
+	starterSkills = []string{
+		"collectives-engineering-philosophy",
+		"collectives-helping-method",
+		"collectives-music-taste",
+		"collectives-voice-and-tone",
+		"collective-concepts", // referenced by start-here
+	}
 )
 
 // fixtureSkill is one parsed SKILL.md: its slug (name), the raw frontmatter as a
@@ -47,8 +67,7 @@ type fixtureAgent struct {
 	SystemPrompt   string
 }
 
-// runSeedFixtures parses .agents/plugins/collective-starter (+ collective-concepts
-// from collective-foundations, referenced by start-here) and seeds them into c0's
+// runSeedFixtures parses the starter skills and agents and seeds them into c0's
 // collective workspace.
 func runSeedFixtures(ctx context.Context, args []string) error {
 	cfg := loadConfig()
@@ -57,8 +76,7 @@ func runSeedFixtures(ctx context.Context, args []string) error {
 		dbFlag      = fs.String("database-url", cfg.databaseURL, "Postgres DATABASE_URL")
 		repoFlag    = fs.String("repo-root", "", "repo root (default: auto-detected from cwd / git)")
 		cidFlag     = fs.String("collective-id", defaultCollectiveID, "target collective UUID (default c0)")
-		pluginFlag  = fs.String("plugin", ".agents/plugins/collective-starter", "starter plugin dir (relative to repo root)")
-		conceptFlag = fs.String("concepts-skill", ".agents/plugins/collective-foundations/skills/collective-concepts", "collective-concepts skill dir (referenced by start-here)")
+		contentFlag = fs.String("content", ".agents", "dir holding skills/ and agents/ (relative to repo root)")
 	)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -77,22 +95,9 @@ func runSeedFixtures(ctx context.Context, args []string) error {
 		return fmt.Errorf("COLLECTIVE_ROOT_KEY is required to seed encrypted skill bodies (dev uses the all-zeros key)")
 	}
 
-	pluginDir := filepath.Join(repoRoot, *pluginFlag)
-	skills, err := parsePluginSkills(filepath.Join(pluginDir, "skills"))
+	skills, agents, err := loadStarterContent(filepath.Join(repoRoot, *contentFlag))
 	if err != nil {
-		return fmt.Errorf("parse plugin skills: %w", err)
-	}
-	// collective-concepts lives in the foundations plugin but start-here composes
-	// it — seed it into the collective workspace too so the attach resolves.
-	concept, err := parseSkillDir(filepath.Join(repoRoot, *conceptFlag))
-	if err != nil {
-		return fmt.Errorf("parse collective-concepts: %w", err)
-	}
-	skills = append(skills, concept)
-
-	agents, err := parsePluginAgents(filepath.Join(pluginDir, "agents"))
-	if err != nil {
-		return fmt.Errorf("parse plugin agents: %w", err)
+		return err
 	}
 
 	st, err := newStore(ctx, *dbFlag)
@@ -243,28 +248,33 @@ func (s *store) SeedFixtures(ctx context.Context, collectiveID, wsID string, roo
 
 // --- parsing ----------------------------------------------------------------
 
-// parsePluginSkills reads each <skillsDir>/<name>/SKILL.md.
-func parsePluginSkills(skillsDir string) ([]fixtureSkill, error) {
-	entries, err := os.ReadDir(skillsDir)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-	var out []fixtureSkill
-	for _, n := range names {
-		sk, err := parseSkillDir(filepath.Join(skillsDir, n))
+// loadStarterContent parses exactly starterSkills and starterAgents from
+// contentDir. A listed item that is missing, or whose frontmatter names it
+// something else, is an error: a partial seed must not look like a full one.
+func loadStarterContent(contentDir string) ([]fixtureSkill, []fixtureAgent, error) {
+	skills := make([]fixtureSkill, 0, len(starterSkills))
+	for _, name := range starterSkills {
+		sk, err := parseSkillDir(filepath.Join(contentDir, "skills", name))
 		if err != nil {
-			return nil, err
+			return nil, nil, fmt.Errorf("starter skill %q: %w", name, err)
 		}
-		out = append(out, sk)
+		if sk.Name != name {
+			return nil, nil, fmt.Errorf("starter skill %q: frontmatter names it %q", name, sk.Name)
+		}
+		skills = append(skills, sk)
 	}
-	return out, nil
+	agents := make([]fixtureAgent, 0, len(starterAgents))
+	for _, name := range starterAgents {
+		a, err := parseAgentFile(filepath.Join(contentDir, "agents", name+".md"))
+		if err != nil {
+			return nil, nil, fmt.Errorf("starter agent %q: %w", name, err)
+		}
+		if a.Name != name {
+			return nil, nil, fmt.Errorf("starter agent %q: frontmatter names it %q", name, a.Name)
+		}
+		agents = append(agents, a)
+	}
+	return skills, agents, nil
 }
 
 // parseSkillDir parses one skill directory's SKILL.md.
@@ -284,30 +294,6 @@ func parseSkillDir(dir string) (fixtureSkill, error) {
 		return fixtureSkill{}, err
 	}
 	return fixtureSkill{Name: name, Frontmatter: fmJSON, Body: body}, nil
-}
-
-// parsePluginAgents reads each <agentsDir>/<name>.md.
-func parsePluginAgents(agentsDir string) ([]fixtureAgent, error) {
-	entries, err := os.ReadDir(agentsDir)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-	var out []fixtureAgent
-	for _, n := range names {
-		a, err := parseAgentFile(filepath.Join(agentsDir, n))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, nil
 }
 
 func parseAgentFile(path string) (fixtureAgent, error) {

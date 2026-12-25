@@ -26,30 +26,22 @@ func (s *server) handleInvitationCreate(w http.ResponseWriter, r *http.Request) 
 	_ = r.ParseForm()
 	cardID := strings.TrimSpace(r.FormValue("card_id"))
 	if cardID == "" {
-		s.renderNetwork(w, r, sess, "Pick a card to bring on board.", "", "")
+		s.renderNetwork(w, r, sess, "Pick a card to bring on board.", "")
 		return
 	}
 	body, _ := json.Marshal(map[string]string{"card_id": cardID})
 	resp, status, err := s.registryCall(r.Context(), sess, http.MethodPost,
 		"/v1/workspaces/"+url.PathEscape(sess.Username)+"/invitations", body)
 	if err != nil {
-		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the invitation wasn't created.", "", "")
+		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the invitation wasn't created.", "")
 		return
 	}
 	if status != http.StatusOK {
-		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the invitation."), "", "")
+		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the invitation."), "")
 		return
 	}
-	// Surface the raw token + activation link exactly once (it's never stored plain).
-	var out struct {
-		Token string `json:"token"`
-	}
-	_ = json.Unmarshal(resp, &out)
-	join := ""
-	if out.Token != "" {
-		join = s.publicBaseFor(r) + "/public?invite=" + url.QueryEscape(out.Token)
-	}
-	s.renderNetwork(w, r, sess, "", out.Token, join)
+	// Surface the activation link exactly once (the token is never stored plain).
+	s.renderNetwork(w, r, sess, "", s.inviteURL(r, resp))
 }
 
 func (s *server) handleInvitationRevoke(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +64,7 @@ func (s *server) handleInvitationResend(w http.ResponseWriter, r *http.Request) 
 	_ = r.ParseForm()
 	cardID := strings.TrimSpace(r.FormValue("card_id"))
 	if cardID == "" {
-		s.renderNetwork(w, r, sess, "Couldn't resend — this invitation has no card on file.", "", "")
+		s.renderNetwork(w, r, sess, "Couldn't resend — this invitation has no card on file.", "")
 		return
 	}
 	// Best-effort revoke: if it already lapsed (expired/accepted elsewhere)
@@ -84,22 +76,26 @@ func (s *server) handleInvitationResend(w http.ResponseWriter, r *http.Request) 
 	resp, status, err := s.registryCall(r.Context(), sess, http.MethodPost,
 		"/v1/workspaces/"+url.PathEscape(sess.Username)+"/invitations", body)
 	if err != nil {
-		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the invitation wasn't resent.", "", "")
+		s.renderNetwork(w, r, sess, "Couldn't reach the collective — the invitation wasn't resent.", "")
 		return
 	}
 	if status != http.StatusOK {
-		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the resend."), "", "")
+		s.renderNetwork(w, r, sess, aclErrorReason(resp, "The collective refused the resend."), "")
 		return
 	}
+	s.renderNetwork(w, r, sess, "", s.inviteURL(r, resp))
+}
+
+// inviteURL is the activation link for the raw token in a create-invitation
+// answer, or "" when it carries none.
+func (s *server) inviteURL(r *http.Request, respBody []byte) string {
 	var out struct {
 		Token string `json:"token"`
 	}
-	_ = json.Unmarshal(resp, &out)
-	join := ""
-	if out.Token != "" {
-		join = s.publicBaseFor(r) + "/public?invite=" + url.QueryEscape(out.Token)
+	if json.Unmarshal(respBody, &out) != nil || out.Token == "" {
+		return ""
 	}
-	s.renderNetwork(w, r, sess, "", out.Token, join)
+	return s.publicBaseFor(r) + "/public?invite=" + url.QueryEscape(out.Token)
 }
 
 // ---- Nominations (FR63) ----------------------------------------------------

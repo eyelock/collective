@@ -1,0 +1,12 @@
+{
+  "skill_name": "collectives-music-taste",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "recommend me something to listen to while I work, with the collective's ear" },
+    { "split": "train", "should_trigger": true,  "query": "recommend a techno track for a late drive" },
+    { "split": "validation", "should_trigger": true,  "query": "what would the collective put on for a deep focus session?" },
+    { "split": "train", "should_trigger": false, "query": "help me license a track for my video" },
+    { "split": "train", "should_trigger": false, "query": "rewrite this in the collective's voice" },
+    { "split": "validation", "should_trigger": false, "query": "what port is the registry on?" }
+  ]
+}

@@ -35,6 +35,40 @@ All three show the local demo data.
 
 *A review: a conversation that can grow into a consultancy.*
 
+## Use it with your AI assistant
+
+This repository is a plugin marketplace named `eyelock-collective`. `collective-guide` is for using Collective: a front-door skill, the Partner skills and sub-agents, the platform's model and the starter agents. `collective-dev` is for working on Collective itself.
+
+```bash
+# Claude Code
+claude plugin marketplace add eyelock/collective
+claude plugin install collective-guide@eyelock-collective
+
+# GitHub Copilot CLI
+copilot plugin marketplace add eyelock/collective
+copilot plugin install collective-guide@eyelock-collective
+
+# OpenAI Codex
+codex plugin marketplace add eyelock/collective
+codex plugin add collective-guide@eyelock-collective
+```
+
+`collective-guide` replaces the `collective-partner`, `collective-foundations` and `collective-starter` plugins. If you have any of them, remove it and install `collective-guide`:
+
+```bash
+claude plugin marketplace update eyelock-collective
+claude plugin uninstall collective-partner@eyelock-collective
+claude plugin install collective-guide@eyelock-collective
+```
+
+On Copilot CLI use `copilot plugin uninstall` and `copilot plugin install`; on Codex, `codex plugin remove` and `codex plugin add`.
+
+To put only the guide skill in your own [ynh](https://github.com/eyelock/ynh) harness (pick any other skill under `.agents/skills/` the same way):
+
+```bash
+ynh include add <harness> github.com/eyelock/collective --path .agents --pick skills/collective-guide
+```
+
 ## Developer quick start
 
 ### How the pieces fit
@@ -111,7 +145,7 @@ collective/
 ├── domain/            Core domain contracts
 ├── libs/              Shared Go libraries
 ├── policy/            Shared policy bundle
-├── agents/, skills/   Platform agent + skill artifacts (seeded content)
+├── .agents/           Agent content: skills, agents and the dev harness
 ├── infra/             Docker, dev keys
 ├── tools/             Dev tooling (migrations, sensors, scripts)
 ├── tests/e2e/         Executable tutorial twins (one script per chapter)

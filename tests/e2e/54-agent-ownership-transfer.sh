@@ -107,6 +107,26 @@ ACLS=$(get "$KAI_TOKEN" "$REGISTRY_URL/v1/agents/$AGENT_ID/acls?collective_id=$C
 KEPT=$(jpython "$ACLS" "any(a.get('subject')=='open' and a.get('level')=='full' for a in d.get('acls',[]))")
 assert_eq "True" "$KEPT"
 
+step "T54.10b" "  …the collective workspace lists it as owned by the collective (the agent page reads this)"
+# No member holds a role on the collective workspace, so the listing is closed to
+# everyone today; grant Kai one for the length of this read.
+psql_exec -c "INSERT INTO role_assignments (partner_id, role_id, scope_type, scope_id, collective_id)
+  SELECT p.id, r.id, 'workspace', w.id, w.collective_id FROM partners p, roles r, workspaces w
+  WHERE p.collective_id='$CID' AND p.username='kai' AND r.slug='workspace.owner' AND r.collective_id IS NULL
+    AND w.collective_id='$CID' AND w.slug='__collective__';" >/dev/null 2>&1
+CWS=$(get "$KAI_TOKEN" "$REGISTRY_URL/v1/workspaces/__collective__/agents?collective_id=$COLLECTIVE")
+psql_exec -c "DELETE FROM role_assignments WHERE scope_id IN (SELECT id FROM workspaces WHERE collective_id='$CID' AND slug='__collective__');" >/dev/null 2>&1
+CWS_SCOPE=$(jpython "$CWS" "next((a.get('owner_scope') for a in d.get('agents',[]) if a.get('agent_id')=='$AGENT_ID'), 'MISSING')")
+assert_eq "collective" "$CWS_SCOPE"
+
+step "T54.10c" "  …a question to it is refused, not failed: there is no owner to answer"
+assert_eq "409" "$(post_status "$SAM_TOKEN" "$GATEWAY_URL/v1/interactions" \
+  "{\"agent_id\":\"$AGENT_ID\",\"engagement_level\":\"question\",\"payload\":{\"question\":\"why?\"}}")"
+
+step "T54.10d" "  …and so is a review"
+assert_eq "409" "$(post_status "$SAM_TOKEN" "$GATEWAY_URL/v1/interactions" \
+  "{\"agent_id\":\"$AGENT_ID\",\"engagement_level\":\"review\",\"payload\":{\"topic\":\"t\",\"text\":\"x\"}}")"
+
 step "T54.11" "Name-collision guard — a same-named copy of the now-collective agent can't be nominated"
 # e2e-c54-promote-me is collective-owned now (T54.7); Sam making a fresh copy of
 # that name (as the template-seed path would, ADR-0095) can't nominate it — the

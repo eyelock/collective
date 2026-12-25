@@ -1,0 +1,8 @@
+{
+  "name": "collective-dev",
+  "description": "Contribute to Collective itself: the contributor loop, infrastructure, provisioning, releases, stacked pull requests, docs, the web UI and LLM models. It also carries the user-facing skills and agents.",
+  "author": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock"
+  }
+}
