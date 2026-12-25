@@ -124,6 +124,9 @@ EVALS='{"evals":[{"id":1,"prompt":"Say hello.","expected_output":"a brief greeti
 SAVE=$(gw PUT "/v1/skills/$SKILL_ID/evals" "{\"evals\":$EVALS}")
 assert_eq "saved" "$(jpath "$SAVE" "['status']")"
 
+step "T64.2b" "Make the suite live — Gold monitors what agents run (ADR-0186)"
+assert_eq "True" "$(jpython "$(cli_as kai plugin skill make-live -skill "$SKILL_ID")" "d['changed']")"
+
 step "T64.3" "Gold enrollment is refused before the skill has ever passed Silver"
 PRECHECK=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
   -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
@@ -152,8 +155,11 @@ done
 # Without a live LLM key that run fails (no model call is answered), so seed the
 # passing Silver row Gold builds on, as T64.9 does.
 if [ "$RUN_STATUS" != "passed" ]; then
-  psql_exec -c "INSERT INTO skill_evals (skill_id, collective_id, kind, status, vendor, model)
-    VALUES ('$SKILL_ID', '$COLLECTIVE_ID', 'silver', 'passed', '', '');" >/dev/null
+  # Evidence counts for the content it examined (ADR-0186 §5), so the seeded
+  # pass carries the live version's hash.
+  psql_exec -c "INSERT INTO skill_evals (skill_id, collective_id, kind, status, vendor, model, content_hash)
+    SELECT '$SKILL_ID', '$COLLECTIVE_ID', 'silver', 'passed', '', '', v.content_hash
+    FROM skills s JOIN skill_versions v ON v.id = s.live_version_id WHERE s.id = '$SKILL_ID';" >/dev/null
 fi
 
 step "T64.5" "Enroll in Gold with one target model"
@@ -219,6 +225,7 @@ assert_eq "$BEFORE_SPEND" "$AFTER_SPEND"
 step "T64.8" "Cadence-due AND changed content: the next tick spends again"
 EVALS2='{"evals":[{"id":1,"prompt":"Say hello warmly.","expected_output":"a brief greeting","checks":[{"type":"no_error"}]}]}'
 gw PUT "/v1/skills/$SKILL_ID/evals" "{\"evals\":$EVALS2}" >/dev/null
+cli_as kai plugin skill make-live -skill "$SKILL_ID" >/dev/null
 psql_exec -c "UPDATE skill_gold_targets SET next_check_at = now() - interval '1 minute' WHERE id='$TARGET_ID';" >/dev/null
 BEFORE_GOLD_ROWS=$(psql_count "skill_evals WHERE skill_id='$SKILL_ID' AND kind='gold'")
 sweep_now >/dev/null
@@ -248,8 +255,11 @@ SKILL2=$(cli_as kai plugin skill create -plugin "$PLUGIN2_ID" -name "gold-rollup
   -frontmatter '{"description":"Rollup canary."}')
 SKILL2_ID=$(jpath "$SKILL2" "['id']")
 assert_nonempty "$SKILL2_ID"
-psql_exec -c "INSERT INTO skill_evals (skill_id, collective_id, kind, status, vendor, model)
-  VALUES ('$SKILL2_ID', '$COLLECTIVE_ID', 'silver', 'passed', '', '');" >/dev/null
+# Evidence counts for the content it examined (ADR-0186 §5), so the seeded
+# pass carries the live version's hash.
+psql_exec -c "INSERT INTO skill_evals (skill_id, collective_id, kind, status, vendor, model, content_hash)
+  SELECT '$SKILL2_ID', '$COLLECTIVE_ID', 'silver', 'passed', '', '', v.content_hash
+  FROM skills s JOIN skill_versions v ON v.id = s.live_version_id WHERE s.id = '$SKILL2_ID';" >/dev/null
 
 step "T64.10" "Enroll with TWO target models"
 gw POST "/v1/skills/$SKILL2_ID/gold/enroll" \

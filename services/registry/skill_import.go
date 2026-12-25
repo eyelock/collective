@@ -315,16 +315,19 @@ func evalImportResponse(o foreignEvalsOutcome) map[string]any {
 
 // POST /v1/workspaces/{slug}/skills/{id}/reimport — re-fetch an already-
 // imported skill from its recorded source (honesty amendment to ADR-0152 §5:
-// a manual, Partner-triggered re-fetch, distinct from the still-deferred
-// automatic upstream-change detection/polling of slice 2). Re-resolves the
-// same ref (a branch name naturally picks up the latest commit; a pinned SHA
-// or tag re-fetches the identical content, which is still a legitimate way to
-// re-run the shield against today's scanner rules) and OVERWRITES the skill's
-// content in place — this is a deliberate replace, not a new skill, so a
-// rejected re-import leaves the skill 'rejected' same as a fresh one would,
-// even though a working version existed a moment ago. That is the honest
-// behavior: this system does not keep a shadow copy of "last known good" to
-// silently fall back to.
+// a manual, Partner-triggered re-fetch). Re-resolves the same ref (a branch
+// name naturally picks up the latest commit; a pinned SHA or tag re-fetches
+// the identical content, which is still a legitimate way to re-run the shield
+// against today's scanner rules).
+//
+// For an active skill the upstream content becomes a draft version (ADR-0186
+// §7): live keeps serving what it already runs, the caller's follow-up scan
+// examines the draft, and the owner makes it live once that scan is clean. An
+// editor can do this (skill:write). The working copy is replaced, so unless
+// replace_draft is set it refuses while the working copy has changes that are
+// not live. A skill still quarantined or rejected has no good live version to
+// protect: its content is overwritten and re-quarantined as before, which
+// changes what agents run and so needs skill:publish.
 //
 // Request body optionally overrides source_ref for this one re-fetch; blank
 // (the default) re-resolves whatever ref is already on record.
@@ -348,9 +351,23 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 	if ok := s.requireWorkspaceSkillManage(w, r, cid, caller, "skill:write", wsID); !ok {
 		return
 	}
-
+	// The skill must live in the workspace the permission was checked on;
+	// otherwise skill:write in one workspace reaches another's skills.
 	if !s.requireSkillInWorkspace(w, r, skillID, wsID) {
 		return
+	}
+	importStatus, err := s.plugins.GetSkillImportStatus(r.Context(), skillID)
+	if err != nil {
+		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "skill not found"})
+		return
+	}
+	asDraft := importStatus == "active"
+	// Overwriting a quarantined or rejected skill changes what agents run,
+	// so it is a publish (ADR-0186 §4), not an edit.
+	if !asDraft {
+		if ok := s.requireWorkspaceSkillManage(w, r, cid, caller, "skill:publish", wsID); !ok {
+			return
+		}
 	}
 
 	existing, ok, err := s.plugins.GetExternalImport(r.Context(), skillID)
@@ -365,12 +382,29 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		SourceRef string `json:"source_ref"`
+		SourceRef    string `json:"source_ref"`
+		ReplaceDraft bool   `json:"replace_draft"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req) // absent/empty body = re-resolve the recorded ref
 	}
 	ref := strings.TrimSpace(req.SourceRef)
+
+	if asDraft && !req.ReplaceDraft {
+		state, err := s.skillVersions.SkillVersionState(r.Context(), skillID)
+		if err != nil {
+			s.logger.Error("reimport: load version state failed", "err", err)
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
+			return
+		}
+		if state.Unpublished {
+			respondJSON(w, http.StatusConflict, map[string]string{
+				"status": "error", "code": "unpublished_changes",
+				"reason": "this skill has changes that are not live; re-importing replaces them — resend with replace_draft to go ahead",
+			})
+			return
+		}
+	}
 
 	// Promotion (ADR-0181 §Slice 3): if the Partner didn't ask for a specific
 	// ref override — i.e. they're just taking the pending update the drift
@@ -379,7 +413,7 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 	// is byte-for-byte what installs), no re-quarantine (the skill was
 	// 'active' before and stays 'active' throughout — zero downtime), one
 	// shield scan total for this update instead of two.
-	if ref == "" {
+	if ref == "" && asDraft {
 		name, frontmatter, promoted, perr := s.plugins.TryPromoteShadowCandidate(r.Context(), skillID)
 		if perr != nil {
 			s.logger.Error("reimport: promotion attempt failed", "err", perr)
@@ -392,9 +426,12 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 				"name":        name,
 				"frontmatter": frontmatter,
 				"promoted":    true,
+				"draft":       true,
 			})
 			return
 		}
+	}
+	if ref == "" {
 		ref = existing.SourceRef
 	}
 
@@ -434,11 +471,39 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	evalsOutcome := resolveForeignEvals(fetched.EvalsJSON)
+
+	if asDraft {
+		// Foreign evals (ADR-0181 §Slice 4) only fill an empty suite — a
+		// Partner's own evals always win.
+		seq, err := s.plugins.ImportSkillDraft(r.Context(), skillID, name, fetched.Frontmatter, ct, iv, evalsOutcome.ValidJSON, caller)
+		if err != nil {
+			s.logger.Error("reimport: write draft failed", "err", err)
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
+			return
+		}
+		if err := s.plugins.RecordExternalImport(r.Context(), skillID, existing.SourceURL, ref, fetched.ResolvedCommit, existing.SkillPath, caller); err != nil {
+			s.logger.Error("reimport: record provenance failed", "err", err)
+		}
+		respondJSON(w, http.StatusOK, map[string]any{
+			"id":              skillID,
+			"name":            name,
+			"frontmatter":     fetched.Frontmatter,
+			"import_status":   importStatus,
+			"draft":           true,
+			"draft_seq":       seq,
+			"resolved_commit": fetched.ResolvedCommit,
+			"warnings":        res.Warnings(),
+			"eval_import":     evalImportResponse(evalsOutcome),
+		})
+		return
+	}
+
 	// Overwrite content, then re-quarantine — the freshly fetched content must
 	// clear the shield again before it's usable, exactly like a first import
 	// (ADR-0152 §3's "no clean shield → no install" applies just as absolutely
 	// to a re-import).
-	if err := s.plugins.UpdateSkill(r.Context(), skillID, name, fetched.Frontmatter, ct, iv, current.RuntimeMode); err != nil {
+	if err := s.plugins.UpdateSkillLive(r.Context(), skillID, name, fetched.Frontmatter, ct, iv, current.RuntimeMode, caller, "re-import "+shortSHA(fetched.ResolvedCommit)); err != nil {
 		s.logger.Error("reimport: update skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return
@@ -457,7 +522,6 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 	// authored/edited evals always win; this is the "keep mine" default
 	// (an explicit adopt-upstream choice is a further UX layer this slice
 	// does not build the diff-and-confirm surface for yet).
-	evalsOutcome := resolveForeignEvals(fetched.EvalsJSON)
 	if evalsOutcome.ValidJSON != nil {
 		if err := s.plugins.SetSkillEvalsJSONIfEmpty(r.Context(), skillID, evalsOutcome.ValidJSON); err != nil {
 			s.logger.Error("reimport: set evals failed", "err", err)

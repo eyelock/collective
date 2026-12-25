@@ -20,7 +20,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/eyelock/collective/libs/httpx"
-	"github.com/eyelock/collective/libs/skills"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
 	"github.com/eyelock/collective/services/gateway/internal/evals"
 )
@@ -143,8 +142,8 @@ type goldStore interface {
 	// MarkRunRegressed stores a regressed marker on a run; GetEnrollment reads
 	// the target's flag from its latest scored run.
 	MarkRunRegressed(ctx context.Context, runID, marker string) error
-	// HasPassingSilver reports whether the skill has ever passed Silver —
-	// enrollment's prerequisite (ADR-0146 §1).
+	// HasPassingSilver reports whether the skill's live version has passed
+	// Silver — enrollment's prerequisite (ADR-0146 §1, ADR-0186 §5).
 	HasPassingSilver(ctx context.Context, skillID, collectiveID string) (bool, error)
 	// NotifyPartner inserts one notifications row + fans it out to the
 	// partner's delivery routes (ADR-0122), mirroring the registry's direct-
@@ -156,14 +155,6 @@ type goldStore interface {
 // ---------------------------------------------------------------------------
 // Pure logic.
 // ---------------------------------------------------------------------------
-
-// skillContentHash hashes a skill's still-encrypted body + evals_json — the
-// change-detection gate (ADR-0146 §2). Deterministic, no LLM call. Delegates
-// to libs/skills.ContentHash (ADR-0148) so the hash Gold's sweep compares is
-// the exact same one grade/shield staleness compares elsewhere.
-func skillContentHash(bodyEncrypted string, evalsJSON json.RawMessage) string {
-	return skills.ContentHash([]byte(bodyEncrypted), evalsJSON)
-}
 
 // defaultRegressionDelta is the platform constant for S7 (ADR-0146 §5) — not
 // yet configurable; no signal it needs to be.
@@ -260,7 +251,7 @@ func (s *server) handleGoldEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "earn Silver first, then enroll this skill in Gold"})
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "earn Silver on the live version first, then enroll this skill in Gold"})
 		return
 	}
 

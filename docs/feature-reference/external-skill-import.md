@@ -52,24 +52,34 @@ Every surface that shows an imported skill now carries the same three facts
 
 ```
 POST /v1/workspaces/{slug}/skills/{id}/reimport
-{"source_ref": ""}   # optional override; blank re-resolves the recorded ref
+{"source_ref": "", "replace_draft": false}   # both optional
 ```
 
 Re-import re-fetches from the skill's recorded source (a branch ref
 naturally picks up the latest commit; a pinned tag/SHA re-fetches the
 identical content, which is still a legitimate way to re-run today's shield
-rules against it), re-validates statically, and — only if that passes —
-**overwrites the skill's stored content in place** and re-quarantines it
-(`import_status` back to `'scanning'`) for a fresh security scan. Provenance
+rules against it) and re-validates statically. Provenance
 (`skill_external_imports`) is updated to the new commit/ref/fetch time; a
-skill has exactly one current origin, not a history of them.
+skill has exactly one current origin, not a history of them. What happens to
+the content depends on the skill's state (ADR-0186 §7):
 
-This is a deliberate **replace**, not a new skill: if the re-fetched content
-fails the shield, the skill ends up `'rejected'` even though a working
-version existed a moment ago. There is no "last known good" shadow copy to
-silently fall back to — that would be its own kind of dishonesty. The
-recourse is the same one a fresh rejected import already has: fix the
-upstream source and re-import again.
+- **An active skill takes upstream as a draft.** The fetch is written into
+  the working copy and frozen as a new draft version; live keeps serving the
+  version it already runs, and `import_status` stays `'active'`. The
+  follow-up security scan examines the draft, and the owner (`skill:publish`)
+  makes it live once that scan is clean — an imported skill's version never
+  goes live without a clean scan of its own content, a rollback included.
+  An editor (`skill:write`) can re-import. Because the working copy is
+  replaced, re-import refuses with `409 {"code": "unpublished_changes"}`
+  while the skill has edits that are not live; `replace_draft: true` (the
+  editor's confirm, the CLI's `-replace-draft`) goes ahead. The response
+  carries `draft: true` and `draft_seq`.
+- **A skill still `'scanning'` or `'rejected'`** has no good live version to
+  protect, so its content is **overwritten in place** and re-quarantined
+  (`import_status` back to `'scanning'`) for a fresh scan, as a first import
+  is. This changes what agents run, so it needs `skill:publish`. If the
+  re-fetched content fails the shield, the skill stays `'rejected'`; the
+  recourse is to fix the upstream source and re-import again.
 
 A static-validation failure (missing frontmatter field, bad YAML, etc.)
 touches nothing — the skill's current content is untouched until the new
@@ -103,8 +113,10 @@ before it could be. Now:
 - **No upstream-change monitoring.** No polling, no webhook, no "new version
   available" surface — slice 2 (#407 item 2), not built here. Re-import is a
   manual, Partner-triggered action, not automatic.
-- **No rollback to a prior good version on a failed re-import.** Covered
-  above — an intentional honesty choice, not an oversight.
+- **No silent fallback on a failed re-import.** For an active skill a draft
+  that fails the shield simply never goes live; a quarantined or rejected
+  skill has no good version to fall back to, and the platform does not
+  pretend otherwise.
 - **No foreign eval-suite translation.** Unchanged from ADR-0152 §5 — still
   out of scope.
 

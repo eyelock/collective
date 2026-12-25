@@ -461,9 +461,12 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `PATCH /v1/plugins/{id}/primary-agent` | `plugin:write` | `{ agent_id }` |
 | `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest |
 | `GET /v1/plugins/{id}/skills` | `skill:read` | List skills (no bodies) |
-| `GET /v1/skills/{id}` | `skill:read` | Skill with decrypted body |
+| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186) |
 | `GET /v1/skills/{id}/agents` | `skill:read` | Agents the skill is attached to |
-| `PUT /v1/skills/{id}` | `skill:write` | Update |
+| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live |
+| `GET /v1/skills/{id}/versions` | `skill:read` | Versions newest first: `{ id, seq, name, parent_version_id, created_by, created_at, note, is_live, is_draft, grade }` (ADR-0139 offset pages) |
+| `GET /v1/skills/{id}/live-history` | `skill:read` | Live switches newest first: `{ from_version_id, from_seq, to_version_id, to_seq, actor_kind, actor_id, actor_username, reason, occurred_at }` |
+| `POST /v1/skills/{id}/live` | `skill:publish` (collective skill: `agent:manage_collective`) | `{ version_id?, reason? }` — no `version_id` freezes the working copy and makes it live; a `version_id` rolls back to it. → `{ live_version_id, live_seq, previous_version_id, changed }`; 404 for a version of another skill; 409 for an imported skill whose version has no clean security scan of its own content (ADR-0152 §3) |
 | `DELETE /v1/skills/{id}` | `skill:write` | Delete |
 | `GET/POST /v1/agents/{id}/skills` | `skill:read` / `skill:write` | List / attach (`{ skill_id }`) |
 | `PATCH /v1/agents/{id}/skills/{skill_id}` | `skill:write` | `{ enabled }` toggle |

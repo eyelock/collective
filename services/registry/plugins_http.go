@@ -622,6 +622,11 @@ func (s *server) handleGetSkillWithBody(w http.ResponseWriter, r *http.Request) 
 		"lifecycle":    lifecycle,
 		"grade":        lifecycle.Grade,
 	}
+	// The editor shows the working copy; this says how it relates to what
+	// agents run (ADR-0186 §2/§5).
+	if versions := s.skillVersionFields(r.Context(), cid, caller, skillID, wsID); versions != nil {
+		resp["versions"] = versions
+	}
 	if status, serr := s.plugins.GetSkillImportStatus(r.Context(), skillID); serr == nil {
 		resp["import_status"] = status
 	}

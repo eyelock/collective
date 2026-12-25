@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -16,10 +15,15 @@ type pgxGoldStore struct{ pool *pgxpool.Pool }
 
 func (s pgxGoldStore) HasPassingSilver(ctx context.Context, skillID, collectiveID string) (bool, error) {
 	var ok bool
+	// Gold monitors what agents run, so only a pass on the live version's own
+	// content counts — not a draft's, nor an earlier version's (ADR-0186 §5).
 	err := s.pool.QueryRow(ctx, `
 		SELECT EXISTS (
-			SELECT 1 FROM skill_evals
-			WHERE skill_id = $1 AND collective_id = $2 AND kind = 'silver' AND status = 'passed'
+			SELECT 1 FROM skill_evals e
+			JOIN skills sk ON sk.id = e.skill_id
+			JOIN skill_versions v ON v.id = sk.live_version_id
+			WHERE e.skill_id = $1 AND e.collective_id = $2 AND e.kind = 'silver' AND e.status = 'passed'
+			  AND e.content_hash = v.content_hash
 		)`,
 		skillID, collectiveID,
 	).Scan(&ok)
@@ -206,26 +210,25 @@ func (s pgxGoldStore) SkillContentHash(ctx context.Context, skillID, collectiveI
 	return fetchSkillContentHash(ctx, s.pool, skillID, collectiveID)
 }
 
-// fetchSkillContentHash reads a skill's current body_encrypted + evals_json
-// and hashes them (skillContentHash / libs/skills.ContentHash). Shared by
-// every writer that stamps a content_hash on its own row (Bronze/Silver/Gold
-// evals, security scans, ADR-0148) and by the grade/shield rollups that
-// compare a stored hash against "right now" — one query, one hash domain,
-// used everywhere so a write-time value is always comparable at read time.
+// fetchSkillContentHash returns the content hash of the skill's LIVE version
+// (ADR-0186): the plaintext identity computed when that version was frozen.
+// Gold and routing use it — both concern what agents run. Bronze, Silver and security
+// scans stamp the hash of the version they froze for the run instead.
 func fetchSkillContentHash(ctx context.Context, pool *pgxpool.Pool, skillID, collectiveID string) (string, bool, error) {
-	var body []byte
-	var evals []byte
+	var hash string
 	err := pool.QueryRow(ctx, `
-		SELECT body_encrypted, COALESCE(evals_json, '{}') FROM skills WHERE id = $1 AND collective_id = $2`,
+		SELECT v.content_hash
+		FROM skills s JOIN skill_versions v ON v.id = s.live_version_id
+		WHERE s.id = $1 AND s.collective_id = $2`,
 		skillID, collectiveID,
-	).Scan(&body, &evals)
+	).Scan(&hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	return skillContentHash(string(body), json.RawMessage(evals)), true, nil
+	return hash, true, nil
 }
 
 func (s pgxGoldStore) MarkTargetSkipped(ctx context.Context, targetID, skillID, collectiveID, vendor, model, hash string, cadenceDays int) error {
@@ -242,8 +245,9 @@ func (s pgxGoldStore) MarkTargetSkipped(ctx context.Context, targetID, skillID, 
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO skill_evals (skill_id, collective_id, kind, status, detail, vendor, model, content_hash)
-		VALUES ($1, $2, 'gold', 'skipped', 'unchanged since last run', $3, $4, $5)`,
+		INSERT INTO skill_evals (skill_id, collective_id, kind, status, detail, vendor, model, content_hash, skill_version_id)
+		VALUES ($1, $2, 'gold', 'skipped', 'unchanged since last run', $3, $4, $5,
+		        (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $5 ORDER BY v.seq DESC LIMIT 1))`,
 		skillID, collectiveID, vendor, model, hash,
 	)
 	if err != nil {

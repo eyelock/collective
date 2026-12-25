@@ -16,27 +16,49 @@ import (
 type fakeEvalLoader struct {
 	data evalSkillData
 	ok   bool
+	// frozen, when set, is what freezeSkillForEval returns (ok) — for
+	// handlers whose preflight read should miss while the freeze succeeds.
+	frozen *evalSkillData
+	// versions records each loadSkillVersion versionID, when non-nil.
+	versions *[]string
 }
 
 func (f fakeEvalLoader) loadSkillForEval(_ context.Context, _, _ string) (evalSkillData, bool) {
 	return f.data, f.ok
 }
 
+func (f fakeEvalLoader) freezeSkillForEval(_ context.Context, _, _, _ string) (evalSkillData, bool) {
+	if f.frozen != nil {
+		return *f.frozen, true
+	}
+	d := f.data
+	if d.VersionID == "" {
+		d.VersionID, d.ContentHash = "v-frozen", "h-frozen"
+	}
+	return d, f.ok
+}
+
+func (f fakeEvalLoader) loadSkillVersion(_ context.Context, _, _, versionID string) (evalSkillData, bool) {
+	if f.versions != nil {
+		*f.versions = append(*f.versions, versionID)
+	}
+	d := f.data
+	if versionID != "" {
+		d.VersionID = versionID
+	}
+	return d, f.ok
+}
+
 // fakeSkillEvalStore records the last insert so tests can assert persistence.
 type fakeSkillEvalStore struct {
-	id   string
-	err  error
-	row  skillEvalRow
-	hash string
+	id  string
+	err error
+	row skillEvalRow
 }
 
 func (f *fakeSkillEvalStore) InsertSkillEval(_ context.Context, row skillEvalRow) (string, error) {
 	f.row = row
 	return f.id, f.err
-}
-
-func (f *fakeSkillEvalStore) CurrentContentHash(_ context.Context, _, _ string) (string, bool, error) {
-	return f.hash, f.hash != "", nil
 }
 
 // bronzeServer wires the minimum handleSkillBronze needs.
@@ -120,6 +142,10 @@ func TestHandleSkillBronze(t *testing.T) {
 		assertBronzeStatus(t, rec, http.StatusOK, "passed")
 		if store.row.Status != "passed" {
 			t.Errorf("eval row status = %q, want passed", store.row.Status)
+		}
+		// Evidence carries the frozen version's hash (ADR-0186 §2).
+		if store.row.ContentHash != "h-frozen" {
+			t.Errorf("eval row hash = %q, want the frozen version's", store.row.ContentHash)
 		}
 		if !store.row.SkillLoaded {
 			t.Errorf("skill_loaded must be true for a sovereign skill that passed")

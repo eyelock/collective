@@ -11,13 +11,14 @@ import (
 // runGold runs one Gold check whose target last passed at 100%.
 func runGold(t *testing.T, gold *fakeGoldStore, suite string, fail func(evalModelCall) bool) *fakeSilverStore {
 	t.Helper()
-	st := &fakeSilverStore{evals: json.RawMessage(suite), evalsOK: true, hash: failTestHash}
+	st := &fakeSilverStore{evals: json.RawMessage(suite), evalsOK: true}
 	s := silverServer(st, &fakeEvalJobs{})
 	s.llm = evalModel(t, fail)
 	s.gold = gold
 	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: failSkillBody, RuntimeMode: "sovereign",
 		Frontmatter: json.RawMessage(`{"description":"greets people"}`),
+		Evals:       json.RawMessage(suite), ContentHash: failTestHash,
 	}}
 	if err := s.runSilver(context.Background(), SilverEvalArgs{
 		RunID: "run-1", SkillID: vUUID, CollectiveID: "c-uuid", CollectiveSlug: "c0", CallerID: vCaller,

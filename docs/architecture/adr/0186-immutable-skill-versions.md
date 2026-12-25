@@ -1,7 +1,7 @@
 # ADR-0186: Immutable skill versions — a live pointer, a draft beside it, and a plaintext content identity
 
 **Status:** Proposed
-**Implementation:** Not started — design-only
+**Implementation:** In progress — slices 1–6 (version table, live pointer, plaintext `ContentHash`, runtime + git endpoint read live only, evidence attributed to versions; editor drafts: saves edit the working copy, Bronze/Silver/scans freeze it as a draft, `skill:publish` makes a version live or rolls back, logged in `skill_version_transitions`; marketplace install copies the source's live version with its evals — same `content_hash` — and records `imported_from_version_id`; re-import of an active skill, and promotion of a clean drift candidate, write a draft that needs a clean scan of its own to go live; Gold enrollment needs Silver on live's own content). §6's git history is not built here: it needs agents and plugin metadata versioned too, so it moves to plugin versioning (a follow-on ADR), which replaces per-skill make-live with plugin publish
 **Date:** 2026-10-27
 **Builds on:** ADR-0062 (skills as the unit of expertise; the workspace git endpoint), ADR-0133 / 0140 / 0146 / 0156 (medallion evals that need a stable thing to grade), ADR-0148 (grade/shield staleness via `content_hash`), ADR-0147 (marketplace copy-on-approve), ADR-0152 / 0181 (external import + upstream drift), ADR-0159 (routing proofs keyed on skill content)
 **Enables:** ADR-0187 (per-skill autonomy ladder — tiers attach to a version, not a mutable row)
@@ -40,7 +40,11 @@ Moving `live_version_id` is a deliberate action by the skill owner (collective a
 
 ### 5. Evidence attaches to a version
 
-`skill_evals`, `skill_security_scans` and Gold targets gain `skill_version_id`. A skill's displayed grade is its **live** version's grade; the editor shows the draft's own grade beside it. ADR-0148 staleness becomes "the live version changed", not "the row changed".
+`skill_evals` and `skill_security_scans` gain `skill_version_id`: the latest version of the skill whose `content_hash` equals the hash the row records, so attribution always agrees with the hash. Gold targets are enrolment config, not evidence; the Gold rows they produce carry the version. A skill's displayed grade is its **live** version's grade; the editor shows the draft's own grade beside it.
+
+*Amended 2026-10-29:* ADR-0148 staleness stays on `content_hash`, not on version id. With §3's plaintext identity, the hash already means "same content", so evidence for content you return to (an edit back, or a rollback) is fresh again, where a version-id comparison would call it stale. The version id is attribution — which version earned this — and the key ADR-0187's tiers attach to. A row is unattributed (NULL) when no version holds its content: a queued Silver run, a drift candidate not yet promoted, or a row written before versions existed.
+
+*Amended 2026-10-30 (slice 3):* Bronze, Silver and security evidence counts only for the content it examined — the live badge never borrows a draft's pass, and a rollback does not inherit the grade of the version it left. ADR-0148's "stale" therefore remains for Silver's model change and for Gold, which monitors whatever is live and is stale between a switch and its next sweep. Switching live needs a new permission, `skill:publish`, held by `workspace.owner` (not `workspace.co_admin`): an editor can change and test a skill, only the owner chooses what agents run. Re-importing from upstream replaces live content, so it needs `skill:publish` too (narrowed by slice 5, §7: only when it still overwrites live).
 
 ### 6. The git endpoint serves real history
 
@@ -49,6 +53,8 @@ Each version is a commit whose parent is `parent_version_id`'s commit; `live` is
 ### 7. Copy and import preserve versions
 
 Marketplace install copies the **source's live version** (same plaintext → same `content_hash`) and records `imported_from_version_id`. External imports map each resolved upstream commit to a version, so ADR-0181 update detection becomes "a new upstream commit ⇒ a new draft version" rather than an in-place overwrite.
+
+*Amended 2026-10-30 (slice 5):* "a new upstream commit ⇒ a new draft version" is taken at re-import, not at detection: the drift sweep keeps staging and shadow-scanning candidates (ADR-0181), and the Partner's re-import turns the candidate — or a fresh fetch — into a draft. Live keeps serving, so an editor (`skill:write`) can re-import; the working copy is replaced, so re-import refuses over unpublished changes unless asked to replace them. An imported skill's version goes live only with a clean, non-shadow scan of its own content, so a promoted candidate counts only when its scan hashed exactly the draft (a skill that keeps its own evals is different content, and is re-fetched and scanned instead). A skill still quarantined or rejected has no live version worth protecting and is overwritten as before, which needs `skill:publish`.
 
 ### 8. Migration
 
@@ -61,7 +67,7 @@ Each must read or write through the version model before this ships: skill edito
 ## Tripwires
 
 - A test that the runtime-injection path reads `live_version_id` and nothing else — a draft can never reach a real interaction.
-- A test that every `skill_evals` / `skill_security_scans` row created after migration has a non-null `skill_version_id`.
+- A test that every completed, non-shadow `skill_evals` / `skill_security_scans` row with a real content hash names the version holding that content.
 - A test that the same plaintext installed into two workspaces yields equal `content_hash`.
 
 ## Consequences

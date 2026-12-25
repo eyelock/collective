@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/eyelock/collective/libs/skillversions"
 )
 
 func TestSkillCopyIntegration(t *testing.T) {
@@ -58,11 +60,22 @@ func TestSkillCopyIntegration(t *testing.T) {
 		defaultCollectiveID, srcWsID, "it-plugin-"+skillName).Scan(&pluginID); err != nil {
 		t.Fatalf("insert plugin: %v", err)
 	}
-	if err := st.pool.QueryRow(ctx, `
-		INSERT INTO skills (workspace_id, collective_id, name, body_encrypted, body_iv, frontmatter)
-		VALUES ($1,$2,$3,$4,$5,'{"description":"it"}') RETURNING id::text`,
-		srcWsID, defaultCollectiveID, skillName, ct, iv).Scan(&skillID); err != nil {
+	// A skill is written with its first version (ADR-0186), as production does.
+	tx, err := st.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO skills (workspace_id, collective_id, name, body_encrypted, body_iv, frontmatter, live_version_id)
+		VALUES ($1,$2,$3,$4,$5,'{"description":"it"}',$6) RETURNING id::text`,
+		srcWsID, defaultCollectiveID, skillName, ct, iv, skillversions.NewID()).Scan(&skillID); err != nil {
 		t.Fatalf("insert skill: %v", err)
+	}
+	if _, err := skillversions.SnapshotLive(ctx, tx, workspaceKey(srcKey), skillID, "", "seed"); err != nil {
+		t.Fatalf("first version: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
 	}
 	if _, err := st.pool.Exec(ctx, `INSERT INTO plugin_skills (plugin_id, skill_id) VALUES ($1,$2)`,
 		pluginID, skillID); err != nil {

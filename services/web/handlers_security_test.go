@@ -121,6 +121,22 @@ func TestHandleSkillGradeChipPoll(t *testing.T) {
 		}
 	})
 
+	t.Run("a draft's clean scan does not shield live", func(t *testing.T) {
+		// ADR-0186 §5: the newest scan examined a draft; live was never scanned.
+		reg := newFake().on(http.MethodGet, "/v1/skills/sk-1", http.StatusOK,
+			`{"id":"sk-1","name":"x","grade":"","lifecycle":{"shield":""}}`)
+		gw := newFake().on(http.MethodGet, "/v1/skills/sk-1/security/runs", http.StatusOK,
+			`[{"scan_id":"scan-1","status":"clean","severity":"","created_at":"2026-06-30T08:55:30Z"}]`)
+		s := newTestServer(t, reg, gw, nil)
+		rec := httptest.NewRecorder()
+		r := ctxReq(http.MethodGet, "/workspaces/kai/skills/sk-1/grade-chip", "", map[string]string{"slug": "kai", "id": "sk-1"})
+		s.handleSkillGradeChipPoll(rec, r)
+		body := rec.Body.String()
+		if strings.Contains(body, "Clean") || !strings.Contains(body, "Not yet scanned") {
+			t.Errorf("want live shown as not yet scanned, got: %s", body)
+		}
+	})
+
 	t.Run("registry error renders the chip without crashing", func(t *testing.T) {
 		reg := newFake().onErr(http.MethodGet, "/v1/skills/sk-1", errMeterDown)
 		s := newTestServer(t, reg, newFake(), nil)

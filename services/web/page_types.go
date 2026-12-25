@@ -303,6 +303,22 @@ type SkillEditorPage struct {
 	// a capture-from-use "append" draft was pre-loaded into the body textarea
 	// unsaved, so the Partner knows to review and Save. Empty on every other render.
 	Notice string
+	// Flash / FlashErr report a make-live result after its redirect.
+	Flash    string
+	FlashErr string
+	// Versions (ADR-0186). The editor holds the working copy; agents run the
+	// live version. Unpublished: the working copy differs from live. DraftSeq
+	// is the version frozen from it by an eval or scan (0 = edits not yet
+	// tested), DraftGrade/DraftShield what that content has earned. CanPublish:
+	// the caller holds skill:publish. Versions / LiveHistory back the Activity tab.
+	LiveSeq     int
+	Unpublished bool
+	DraftSeq    int
+	DraftGrade  string
+	DraftShield string
+	CanPublish  bool
+	Versions    []map[string]any
+	LiveHistory []map[string]any
 }
 
 // CapturePage backs the capture-from-use form (ADR-0158, S5): turn the current

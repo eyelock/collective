@@ -334,7 +334,9 @@ assert_eq "401" "$HTTP_CODE"
 step "T41.12a" "Export is blocked (422) when a skill is non-conformant"
 # Insert without RETURNING (its trailing INSERT command-tag would contaminate a
 # -tA capture), then read the id back by its unique name.
-psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, 'legacy-broken', '{}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
+# A skill row needs its live version (ADR-0186), and the export reads the live
+# version, so both are planted in one statement (the FKs between them defer).
+psql_exec -c "WITH src AS (SELECT * FROM skills WHERE id='$SKILL_ID'), ids AS (SELECT gen_random_uuid() AS vid), sk AS (INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, live_version_id) SELECT workspace_id, collective_id, 'legacy-broken', '{}'::jsonb, body_encrypted, body_iv, ids.vid FROM src, ids RETURNING id) INSERT INTO skill_versions (id, skill_id, collective_id, seq, name, frontmatter, body_encrypted, body_iv, content_hash) SELECT ids.vid, sk.id, src.collective_id, 1, 'legacy-broken', '{}'::jsonb, src.body_encrypted, src.body_iv, 'unhashed:e2e' FROM src, ids, sk;" >/dev/null
 BAD_SKILL_ID=$(psql_exec -c "SELECT id FROM skills WHERE name='legacy-broken' AND workspace_id='$KAI_WS_ID';" | tr -d '[:space:]')
 psql_exec -c "INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) SELECT collective_id, '$AGENT_ID', id, true FROM skills WHERE id='$BAD_SKILL_ID';" >/dev/null
 EXPORT_CODE=$(curl -s -o /dev/null -w "%{http_code}" \

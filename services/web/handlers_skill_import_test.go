@@ -175,3 +175,39 @@ func TestHandleWorkspaceSkillReimport_SecurityScanFailureStillRedirects(t *testi
 		t.Fatalf("Location = %q, want %q", got, wantLoc)
 	}
 }
+
+// ADR-0186 §7: confirming over unpublished changes sends replace_draft.
+func TestHandleWorkspaceSkillReimport_ReplaceDraft(t *testing.T) {
+	reg := newFake()
+	reg.on(http.MethodPost, "/v1/workspaces/ws1/skills/sk-1/reimport", http.StatusOK, `{"id":"sk-1","draft":true}`)
+	s := newTestServer(t, reg, newFake(), nil)
+	for form, want := range map[string]string{"replace_draft=1": `{"replace_draft":true}`, "": ""} {
+		w := httptest.NewRecorder()
+		s.handleWorkspaceSkillReimport(w, ctxReq(http.MethodPost, "/workspaces/ws1/skills/sk-1/reimport", form,
+			map[string]string{"slug": "ws1", "id": "sk-1"}))
+		if call := reg.lastTo(http.MethodPost, "/v1/workspaces/ws1/skills/sk-1/reimport"); call == nil || string(call.body) != want {
+			t.Errorf("form %q: registry body = %+v, want %q", form, call, want)
+		}
+	}
+}
+
+// The editor of an imported skill with unpublished changes confirms before a
+// re-import replaces them, and an upstream draft reads as a draft.
+func TestSkillEditor_ImportedDraft(t *testing.T) {
+	reg := newFake().on(http.MethodGet, "/v1/skills/sk-1", http.StatusOK,
+		`{"id":"sk-1","name":"law","frontmatter":"{}","body":"b","import_status":"active",
+		  "import":{"source_url":"https://example.invalid/r.git","resolved_commit_short":"abc1234","monitored":true},
+		  "versions":{"live":{"version_id":"v2","seq":2},"unpublished_changes":true,"can_publish":true,
+		    "draft":{"version_id":"v3","seq":3,"lifecycle":{"grade":"","shield":""}}}}`)
+	s := newTestServer(t, reg, nil, nil)
+	w := httptest.NewRecorder()
+	s.handleWorkspaceSkillEdit(w, ctxReq(http.MethodGet, "/workspaces/ws1/skills/sk-1/edit?reimported=1", "",
+		map[string]string{"slug": "ws1", "id": "sk-1"}))
+	body := w.Body.String()
+	for _, want := range []string{"Upstream taken as draft v3", "Agents keep running v2",
+		`name="replace_draft" value="1"`, "replaces your unpublished changes"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("editor missing %q", want)
+		}
+	}
+}
