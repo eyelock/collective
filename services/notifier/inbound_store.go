@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"log/slog"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -26,21 +28,24 @@ type inboundStore interface {
 	LookupSubjectKind(ctx context.Context, subjectID, collectiveID string) (string, error)
 
 	// FinalizeInbound records the resolved status/reason/attribution on the
-	// audit row. Returns (status, reason) so callers can return in one line.
+	// audit row. Returns (status, reason) so callers can return in one line;
+	// ("error", why) when the row could not be updated.
 	FinalizeInbound(ctx context.Context, msg inboundMessage, status, reason, sender, collective string) (string, string)
 }
 
 // pgxInboundStore is the Postgres-backed inboundStore. The SQL here is moved
-// verbatim from the former inline queries in processInbound/claimInbound/
-// finalizeInbound — behaviour is unchanged.
+// from the former inline queries in processInbound/claimInbound/
+// finalizeInbound.
 type pgxInboundStore struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	logger *slog.Logger
 }
 
 func (s pgxInboundStore) ClaimInbound(ctx context.Context, msg inboundMessage) (bool, error) {
+	// Until FinalizeInbound says otherwise, the message was not dealt with.
 	tag, err := s.pool.Exec(ctx, `
-		INSERT INTO inbound_messages (external_id, source, status)
-		VALUES ($1, $2, 'processed')
+		INSERT INTO inbound_messages (external_id, source, status, rejection_reason)
+		VALUES ($1, $2, 'error', 'outcome not recorded')
 		ON CONFLICT (external_id) DO NOTHING
 	`, msg.ExternalID, msg.Source)
 	if err != nil {
@@ -85,7 +90,12 @@ func (s pgxInboundStore) LookupSubjectKind(ctx context.Context, subjectID, colle
 }
 
 func (s pgxInboundStore) FinalizeInbound(ctx context.Context, msg inboundMessage, status, reason, sender, collective string) (string, string) {
-	_, _ = s.pool.Exec(ctx, `
+	// subject_id is a uuid column, and the value comes from a mail header.
+	var subject string
+	if id, err := uuid.Parse(msg.SubjectID); err == nil {
+		subject = id.String()
+	}
+	_, err := s.pool.Exec(ctx, `
 		UPDATE inbound_messages
 		SET status = $1,
 		    rejection_reason = NULLIF($2, ''),
@@ -94,7 +104,11 @@ func (s pgxInboundStore) FinalizeInbound(ctx context.Context, msg inboundMessage
 		    subject_id     = NULLIF($5, '')::uuid,
 		    processed_at = now()
 		WHERE external_id = $6
-	`, status, reason, sender, collective, msg.SubjectID, msg.ExternalID)
+	`, status, reason, sender, collective, subject, msg.ExternalID)
+	if err != nil {
+		s.logger.Error("inbound outcome not recorded", "external_id", msg.ExternalID, "status", status, "reason", reason, "err", err)
+		return "error", "outcome not recorded: " + err.Error()
+	}
 	return status, reason
 }
 

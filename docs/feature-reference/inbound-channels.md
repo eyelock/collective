@@ -160,6 +160,7 @@ You should see `status='processed'`, `sender_partner` = Kai's UUID, and `subject
 These all land in `inbound_messages` with `status='rejected'` + an explanatory `rejection_reason`:
 
 - **Neither a reply address nor X-Collective-Subject-ID** → `rejection_reason='missing X-Collective-Subject-ID header or reply address'`
+- **X-Collective-Subject-ID is not an id** → `rejection_reason='X-Collective-Subject-ID is not a valid id'`
 - **Sending domain did not sign the message** → `rejection_reason='sender not verified: …'`
 - **Sender email not enrolled in this collective** → `rejection_reason='sender not enrolled: <address>'`
 - **Token missing, or issued for another member or thread** → `rejection_reason='missing or invalid reply token'`
