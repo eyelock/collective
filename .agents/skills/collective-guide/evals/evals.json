@@ -1,0 +1,33 @@
+{
+  "skill_name": "collective-guide",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I want to use the collective CLI against our hosted collective. How do I log in?",
+      "expected_output": "Tells them to set the service URL env vars, then run collective login with -user and -password themselves.",
+      "assertions": [
+        "Says the service URLs default to localhost and must be set through environment variables",
+        "Gives `collective login` with -user and -password, and does not claim a browser opens",
+        "Does not ask the person to paste their password into the chat"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Run collective doctor and tell me why I can't see my inbox.",
+      "expected_output": "Says there is no doctor command and checks the login with collective whoami.",
+      "assertions": [
+        "Says that `collective doctor` does not exist",
+        "Uses `collective whoami` or `collective help` to check instead"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "How do I stop everyone except Sam from calling my agent?",
+      "expected_output": "Points at the access control guide and the ACL commands, and confirms before changing access.",
+      "assertions": [
+        "Refers to the access control guide or `collective workspace agent acl`",
+        "Does not change access without saying what will happen and getting agreement"
+      ]
+    }
+  ]
+}

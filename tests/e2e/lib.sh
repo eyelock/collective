@@ -263,7 +263,7 @@ http_status() {
   curl -s -o /dev/null -w "%{http_code}" "$@"
 }
 
-# Ensure the collective-starter fixture agents exist (ADR-0134:
+# Ensure the starter fixture agents exist (ADR-0134:
 # pick-me-some-music, say-it-better, …). They're seeded by
 # tools/provision-partner seed-fixtures (idempotent, direct-to-DB), NOT by
 # migrations — so a fresh CI database doesn't have them. Chapters that

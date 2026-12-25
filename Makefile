@@ -372,7 +372,7 @@ DEMO_SEED_DSN ?= postgres://collective:dev@localhost:5432/collective?sslmode=dis
 demo-seed:
 	cd tools/demo-seed && GOWORK=off go run . -db "$(DEMO_SEED_DSN)"
 
-# Seed the maintainer's user-facing starter plugin (plugins/collective-starter) into c0's
+# Seed the maintainer's user-facing starter agents and skills (from .agents/) into c0's
 # collective-owned workspace (__collective__) as collective skills + agents
 # (ADR-0134). Direct-to-DB + idempotent; safe to re-run. COLLECTIVE_ROOT_KEY is
 # the dev all-zeros key (matches the registry's), needed to encrypt skill bodies.
@@ -776,9 +776,9 @@ docs-check:
 e2e-order-check:
 	@./tools/e2e-order-check.sh
 
-# Validate every Claude harness artifact — both the dev harness (.agents/skills,
-# .agents/agents) and the plugins under .agents/plugins/: frontmatter, referenced
-# paths, evals, plugin manifest, and (partner) CLI-verb drift. Always runs in CI.
+# Validate every skill and agent under .agents/: frontmatter, referenced paths,
+# evals, plugin manifests, marketplaces and (user-facing) CLI-verb drift. Always
+# runs in CI.
 check-skills:
 	@./tools/skills-check.sh
 

@@ -818,7 +818,7 @@ type server struct {
 	routingCandidateSweepToken string
 	// Agent behavioural evals (ADR-0177, #501).
 	agentEvals        agentEvalStore         // agent_evals/agent_eval_cases persistence
-	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json across both fixture homes
+	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json fixtures
 	agentEvalJobs     agentEvalJobEnqueuer   // River enqueue seam for agent-eval runs
 	// interactHandler is the fully-wrapped POST /v1/interact chain
 	// (authn.Middleware(handleInteract)), captured once at boot so the

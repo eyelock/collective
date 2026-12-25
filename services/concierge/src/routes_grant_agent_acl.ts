@@ -24,7 +24,7 @@
 // Alongside, not replacing `setup-agents` (ADR-0170 open question 5): this
 // is the "quick grant while chatting" path — one subject, one level, no
 // existing-ACL browsing. `setup-agents`'s local CLI flow
-// (.agents/plugins/collective-partner/agents/setup-agents.md) remains the
+// (.agents/agents/setup-agents.md) remains the
 // power-user path with full context (listing existing agents, previewing a
 // whole proposed ACL set, seeing every current rule at once) — this tool
 // does not attempt to replicate that, it reuses the SAME preview endpoint

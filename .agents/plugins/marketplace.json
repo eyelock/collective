@@ -1,0 +1,28 @@
+{
+  "name": "eyelock-collective",
+  "interface": {
+    "displayName": "eyelock-collective"
+  },
+  "plugins": [
+    {
+      "name": "collective-guide",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    },
+    {
+      "name": "collective-dev",
+      "source": {
+        "source": "local",
+        "path": "./.agents"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    }
+  ]
+}

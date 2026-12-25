@@ -70,7 +70,7 @@ procs:
         sleep 2
       done
       sleep 2
-      echo "── seed: collective fixtures — the maintainer's starter plugin into c0's __collective__ workspace (ADR-0134)"
+      echo "── seed: collective fixtures — the maintainer's starter agents and skills into c0's __collective__ workspace (ADR-0134)"
       make seed-collective-fixtures
       echo "── seed: services ready — running demo seed"
       make demo-seed

@@ -1,0 +1,15 @@
+{
+  "skill_name": "partner-essentials",
+  "description": "Trigger evals (agentskills.io/skill-creation/optimizing-descriptions): realistic prompts labelled should_trigger, with near-misses that belong to a neighbouring skill or to none. Run via tools/skills-eval/triggers.sh (this skill alone), and against the whole plugin, where the neighbours compete.",
+  "queries": [
+    { "split": "train", "should_trigger": true,  "query": "I've just joined as a Partner, give me the primer on what I need to know" },
+    { "split": "train", "should_trigger": true,  "query": "brief me on the basics of being a Partner on this platform before we start" },
+    { "split": "validation", "should_trigger": true,  "query": "as a Partner, what actually ends up in my inbox and what do the different notifications mean?" },
+    { "split": "train", "should_trigger": true,  "query": "I'm a Partner not a developer: web UI or CLI, and what's the difference?" },
+    { "split": "train", "should_trigger": true,  "query": "which sub-agents do I have available as a Collective Partner?" },
+    { "split": "train", "should_trigger": false, "query": "what's the CLI command to check my inbox?" },
+    { "split": "train", "should_trigger": false, "query": "give me a guided tour, chapter by chapter" },
+    { "split": "validation", "should_trigger": false, "query": "design the ACLs for my three agents" },
+    { "split": "train", "should_trigger": false, "query": "I'm starting an implementation session on the collective monorepo" }
+  ]
+}

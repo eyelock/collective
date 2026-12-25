@@ -110,7 +110,7 @@ docker exec collective-postgres psql -U collective -d collective -c \
 # but the concierge fixture is ACL'd "open · full" — it never exercises the
 # "collective · every member → full" branch that c16db79 fixed (decideAccess
 # had no case for it, so every member got 403 "no policy match"). The
-# collective-starter agents (pick-me-some-music, say-it-better, ...) ARE
+# starter agents (pick-me-some-music, say-it-better, ...) ARE
 # ACL'd "collective · full", so invoking one as a non-owner member is the
 # behavioural regression guard for that exact bug class: break the collective
 # rung in decideAccess locally and this step is what turns red.
@@ -119,7 +119,7 @@ docker exec collective-postgres psql -U collective -d collective -c \
 # sure they exist before asserting against them (fresh CI DB). Idempotent.
 ensure_starter_fixtures
 
-step "T50.9" "Resolve pick-me-some-music's id (collective-starter fixture, ACL'd collective:full)"
+step "T50.9" "Resolve pick-me-some-music's id (starter fixture, ACL'd collective:full)"
 STARTER_LIST=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents?collective_id=$COLLECTIVE&q=pick-me-some-music")
 PICK_ID=$(jpython "$STARTER_LIST" "next((a.get('agent_id') for a in d if a.get('name')=='pick-me-some-music'), '')")
 assert_nonempty "$PICK_ID"

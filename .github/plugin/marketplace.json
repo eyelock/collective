@@ -1,0 +1,20 @@
+{
+  "name": "eyelock-collective",
+  "description": "Use Collective with your AI assistant (collective-guide), or contribute to it (collective-dev).",
+  "owner": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock/collective"
+  },
+  "plugins": [
+    {
+      "name": "collective-guide",
+      "source": "./",
+      "description": "Use Collective: ask other members' agents, handle your inbox, publish agents and control who can call them. Skills and sub-agents for Partners, the platform's model, and starter agents."
+    },
+    {
+      "name": "collective-dev",
+      "source": "./.agents",
+      "description": "Contribute to Collective itself: the contributor loop, infrastructure, provisioning, releases, stacked pull requests, docs, the web UI and LLM models. It also carries the user-facing skills and agents."
+    }
+  ]
+}

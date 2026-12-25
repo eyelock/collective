@@ -57,14 +57,11 @@ def confirm_spend(n_calls):
 
 
 repo_root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"]).decode().strip()
-# Same four trees as run.sh: dev harness, partner plugin, foundations plugin, starter plugin.
-SKILL_ROOTS = [os.path.join(repo_root, ".agents", "skills"),
-               os.path.join(repo_root, ".agents", "plugins", "collective-partner", "skills"),
-               os.path.join(repo_root, ".agents", "plugins", "collective-foundations", "skills"),
-               os.path.join(repo_root, ".agents", "plugins", "collective-starter", "skills")]
+# Same tree as run.sh.
+SKILL_ROOTS = [os.path.join(repo_root, ".agents", "skills")]
 
 def discover():
-    """{name: (skill_dir, triggers.json)} across all trees; first tree wins on a name clash."""
+    """{name: (skill_dir, triggers.json)} across the skill roots."""
     found = {}
     for root in SKILL_ROOTS:
         if not os.path.isdir(root):

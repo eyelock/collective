@@ -115,7 +115,7 @@ jobs:
       - name: Validate ADR numbers unique + INDEX.md current
         run: make adr-index-check
 
-  # Validate the in-repo harness artifacts (.agents/skills, .agents/agents, .agents/plugins):
+  # Validate the in-repo harness artifacts (.agents/skills, .agents/agents):
   # frontmatter + that every referenced repo path still exists. Cheap; always runs
   # (harness edits skip the heavy jobs via the changes filter, so this is their gate).
   skills-check:

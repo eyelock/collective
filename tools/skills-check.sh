@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Validate every Claude harness artifact in this repo — all skill/agent trees —
-# against the agentskills.io spec and the repo's reality. One gate, four trees:
+# Validate every skill and agent in this repo (.agents/skills, .agents/agents)
+# against the agentskills.io spec and the repo's reality, plus the plugin manifests
+# and marketplace indexes. The folders are flat (ADR-0189) and hold two kinds:
 #
-#   • dev harness        — .agents/skills + .agents/agents (developers of the platform)
-#   • partner plugin     — skills/ + agents/ (the collective-partner plugin end users install)
-#   • foundations plugin — plugins/collective-foundations/skills (the shared collective-concepts model)
-#   • starter plugin     — plugins/collective-starter (collectives's user-facing starter agents + skills;
-#                          installable from the marketplace, and the seed for a collective workspace)
+#   • contributor: named in DEV_SKILLS / DEV_AGENTS below. They reach people
+#     through the collective-dev plugin (the whole .agents/ folder) and harness.
+#   • user-facing: everything else. The collective-guide plugin (the manifests at
+#     the repository root) lists each one.
 #
-# Checks (per tree; some are tree-specific — see TREES below):
+# Checks:
 #   1. Frontmatter — every SKILL.md / agent has a valid `name` + `description`
 #      (name lowercase-hyphen, matches its dir/file, <=64 chars; description 1..1024).
 #   2. Path references — every repo path mentioned in a skill/agent/reference .md
@@ -21,17 +21,17 @@
 #      drifting out of sync with the live engine's schema: a git-shipped skill
 #      has no DB row and no eval pipeline, so nothing else re-validates it
 #      against the schema once it's merged (ADR-0148 §4).
-#   4. Manifest (plugin trees only) — every skill/agent in plugin.json + marketplace.json
-#      exists, and every present skill/agent is registered (no orphans). (ENH #318)
-#   5. CLI drift (partner tree only) — every `collective …` command written in a
-#      skill/agent maps to a live verb in clients/cli + isn't a known-removed pattern.
-#      The partner artifacts are CLI-command-heavy; this is their regression guard (#318).
-#   6. Agent-eval fixture shape (ADR-0177, #501) — every <name>.evals.json across
-#      BOTH agent-eval fixture homes (.agents/plugins/*/agents/ for plugin-seeded
-#      agents; tests/evals/agents/ for migration-seeded ones) is checked against
-#      the same case shape (unique non-zero int id, a prompt, >=1 assertion/check)
-#      the agent-eval engine enforces — not a tree-scoped check, both homes span
-#      trees this gate already covers plus in-repo-only fixtures.
+#   4. Manifest: the root plugin manifests list every user-facing skill and agent,
+#      list no contributor one, and name nothing that is missing. (ENH #318)
+#   5. CLI drift (user-facing skills and agents that are CLI-heavy): every
+#      `collective …` command written in them maps to a live verb in clients/cli
+#      and isn't a known-removed pattern (#318).
+#   6. Agent-eval fixture shape (ADR-0177, #501): every <name>.evals.json under
+#      tests/evals/agents/ (ADR-0189) is checked against the same case shape (unique non-zero int id, a prompt, >=1 assertion/check) the
+#      agent-eval engine enforces.
+#   7. Marketplaces: the four vendor indexes agree on the marketplace name and on
+#      plugin names and sources; each source has a manifest with the same plugin
+#      name; the Claude and Cursor manifests of a plugin agree.
 #
 # Legitimately-absent paths (runtime-generated, gitignored, deliberately retired)
 # go in IGNORE_PATHS — keep it short and commented so it can't hide real rot.
@@ -52,41 +52,22 @@ repo_root = sys.argv[1]
 errors = []
 def err(msg): errors.append(msg)
 
-# --- The trees this gate covers ---------------------------------------------
-# Each tree names its skills/agents dirs and which tree-specific checks apply.
-TREES = [
-    {
-        "label": "dev harness (.agents)",
-        "skills": ".agents/skills",
-        "agents": ".agents/agents",
-        "manifest": None,         # not a packaged plugin
-        "cli_drift": False,       # references build tooling/prose, not the `collective` CLI surface
-    },
-    {
-        "label": "partner plugin",
-        "skills": ".agents/plugins/collective-partner/skills",
-        "agents": ".agents/plugins/collective-partner/agents",
-        "manifest": ".agents/plugins/collective-partner/.claude-plugin/plugin.json",
-        "marketplace": ".claude-plugin/marketplace.json",
-        "cli_drift": True,        # collective-CLI-command-heavy — guard against verb drift
-    },
-    {
-        "label": "foundations plugin",
-        "skills": ".agents/plugins/collective-foundations/skills",
-        "agents": ".agents/plugins/collective-foundations/agents",
-        "manifest": ".agents/plugins/collective-foundations/.claude-plugin/plugin.json",
-        "marketplace": ".claude-plugin/marketplace.json",
-        "cli_drift": False,       # conceptual knowledge skill, not CLI-command-bearing
-    },
-    {
-        "label": "starter plugin",
-        "skills": ".agents/plugins/collective-starter/skills",
-        "agents": ".agents/plugins/collective-starter/agents",
-        "manifest": ".agents/plugins/collective-starter/.claude-plugin/plugin.json",
-        "marketplace": ".claude-plugin/marketplace.json",
-        "cli_drift": False,       # collective's user-facing starter agents/skills — not CLI-bearing
-    },
-]
+# --- What is for contributors, and what skips CLI drift -----------------------
+DEV_SKILLS = {
+    "collective-dev", "collective-docs", "collective-infra", "collective-llm-models",
+    "collective-provision", "collective-release", "collective-stacking", "collective-ux",
+}
+DEV_AGENTS = {"code-review", "pre-remote", "quality-check", "roadmap", "security-audit"}
+
+# User-facing, but conceptual or a starter persona: they name no `collective`
+# commands, so they are left out of the CLI drift check.
+NO_CLI_DRIFT = {
+    "collective-concepts", "collectives-engineering-philosophy", "collectives-helping-method",
+    "collectives-music-taste", "collectives-voice-and-tone", "foundation-first",
+    "pick-me-some-music", "say-it-better", "start-here", "the-fixer",
+}
+
+USER_MANIFEST = ".claude-plugin/plugin.json"   # the collective-guide plugin
 
 # --- Paths legitimately absent from a clean checkout (each MUST have a reason) ---
 IGNORE_PATHS = {
@@ -97,7 +78,7 @@ IGNORE_PATHS = {
 REPO_PREFIXES = (
     "services/", "adapters/", "clients/", "domain/", "libs/", "policy/",
     "tools/", "tests/", "infra/", "docs/", "cmd/",
-    ".github/", ".agents/", ".claude/", ".claude-plugin/",
+    ".github/", ".agents/", ".claude/", ".claude-plugin/", ".cursor-plugin/",
 )
 ROOT_FILES = {
     "docker-compose.yml", "Makefile", "go.work", "go.work.sum",
@@ -235,38 +216,29 @@ def check_evals(skill_dir, name):
             err(f"{rel}/evals/evals.json: case {cid} needs at least one assertion or check")
 
 
-def check_manifest(tree, present_skills, present_agents):
-    man = os.path.join(repo_root, tree["manifest"])
-    if not os.path.isfile(man):
-        err(f"{tree['manifest']}: missing"); return
-    data = json.load(open(man, encoding="utf-8"))
-    # plugin.json skill/agent paths are relative to the plugin SOURCE ROOT — the dir
-    # holding .claude-plugin/. That's the repo root for a root-sourced plugin, or
-    # plugins/<name>/ for a subdirectory-sourced one. Compare on absolute paths so
-    # both layouts validate.
-    src_root = os.path.dirname(os.path.dirname(man))
-    # A skill may be registered as its directory (idiomatic Claude Code: "./skills/foo/")
-    # or as its SKILL.md; an agent is registered as its .md file. Reduce both registered
-    # and present paths to a canonical key (the skill dir / agent file) so either form matches.
-    def art_key(path):
-        n = os.path.normpath(path)
-        return n[:-len(os.sep + "SKILL.md")] if n.endswith(os.sep + "SKILL.md") else n
-    registered = set(data.get("skills", [])) | set(data.get("agents", []))
-    reg_abs = {art_key(os.path.join(src_root, p)) for p in registered}
-    for p in registered:
-        if not os.path.exists(os.path.join(src_root, p)):
-            err(f"{tree['manifest']}: references missing path `{p}`")
-    # marketplace paths (if any) — repo-root-relative literal skill/agent .md paths
-    mk = tree.get("marketplace")
-    if mk and os.path.isfile(os.path.join(repo_root, mk)):
-        blob = open(os.path.join(repo_root, mk), encoding="utf-8").read()
-        for p in re.findall(r'"((?:skills|agents)/[^"]+\.md)"', blob):
-            if not os.path.exists(os.path.join(repo_root, p)):
-                err(f"{mk}: references missing path `{p}`")
-    # orphan scan — every present skill/agent must be registered (compare canonical keys)
-    for p in present_skills + present_agents:
-        if art_key(os.path.join(repo_root, p)) not in reg_abs:
-            err(f"{p}: present but not registered in {tree['manifest']} (won't load)")
+def check_manifest(user_skills, user_agents):
+    """The collective-guide plugin lists exactly the user-facing skills and agents."""
+    data = load_json(USER_MANIFEST)
+    if data is None:
+        return
+    for key, present, dev in (("skills", user_skills, DEV_SKILLS), ("agents", user_agents, DEV_AGENTS)):
+        listed = [os.path.normpath(p) for p in data.get(key, [])]
+        folder = f".agents/{key}"
+        want = {os.path.join(folder, n + (".md" if key == "agents" else "")) for n in present}
+        for p in sorted(want - set(listed)):
+            err(f"{p}: user-facing but not listed in {USER_MANIFEST} (won't load); "
+                f"list it, or add it to DEV_{key.upper()} if it is for contributors")
+        for p in sorted(set(listed) - want):
+            why = "is for contributors" if os.path.splitext(os.path.basename(p))[0] in dev else "does not exist"
+            err(f"{USER_MANIFEST}: lists `{p}`, which {why}")
+        if len(listed) != len(set(listed)):
+            err(f"{USER_MANIFEST}: `{key}` lists something twice")
+    for name in DEV_SKILLS:
+        if not os.path.isdir(os.path.join(repo_root, ".agents/skills", name)):
+            err(f"tools/skills-check.sh: DEV_SKILLS names `{name}`, which does not exist")
+    for name in DEV_AGENTS:
+        if not os.path.isfile(os.path.join(repo_root, ".agents/agents", name + ".md")):
+            err(f"tools/skills-check.sh: DEV_AGENTS names `{name}`, which does not exist")
 
 
 def fenced_and_inline(text):
@@ -311,52 +283,108 @@ def cli_drift(files):
                     err(f"{rel}:{ln}: removed CLI pattern `{pat.strip()}` in: {text.strip()}")
 
 
-# --- walk every tree ---------------------------------------------------------
-for tree in TREES:
-    skills_dir = os.path.join(repo_root, tree["skills"])
-    agents_dir = os.path.join(repo_root, tree["agents"])
-    drift_files, present_skills, present_agents = [], [], []
+def load_json(rel):
+    try:
+        with open(os.path.join(repo_root, rel), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        err(f"{rel}: missing or invalid JSON ({e})")
+        return None
 
-    if os.path.isdir(skills_dir):
-        for entry in sorted(os.listdir(skills_dir)):
-            sdir = os.path.join(skills_dir, entry)
-            if not os.path.isdir(sdir):
-                continue
-            skill_md = os.path.join(sdir, "SKILL.md")
-            if not os.path.isfile(skill_md):
-                err(f"{tree['skills']}/{entry}: no SKILL.md"); continue
-            present_skills.append(f"{tree['skills']}/{entry}/SKILL.md")
-            check_frontmatter(skill_md, entry, "directory")
-            check_evals(sdir, entry)
-            for root, _d, files in os.walk(sdir):
-                for fn in files:
-                    if fn.endswith(".md"):
-                        fp = os.path.join(root, fn)
-                        check_paths(fp)
-                        drift_files.append(fp)
 
-    if os.path.isdir(agents_dir):
-        for fn in sorted(os.listdir(agents_dir)):
-            if not fn.endswith(".md"):
-                continue
-            apath = os.path.join(agents_dir, fn)
-            present_agents.append(f"{tree['agents']}/{fn}")
-            check_frontmatter(apath, os.path.splitext(fn)[0], "filename")
-            check_paths(apath)
+MARKETPLACES = [
+    ".claude-plugin/marketplace.json",
+    ".cursor-plugin/marketplace.json",
+    ".github/plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",   # Codex: source is {source, path}
+]
+
+
+def check_marketplaces():
+    listed = {}
+    for rel in MARKETPLACES:
+        data = load_json(rel)
+        if data is None:
+            continue
+        plugins = []
+        for p in data.get("plugins", []):
+            src = p.get("source")
+            if isinstance(src, dict):
+                src = src.get("path")
+            plugins.append((p.get("name"), src))
+        listed[rel] = (data.get("name"), plugins)
+    reference = listed.get(MARKETPLACES[0])
+    if reference is None:
+        return
+    for rel, got in listed.items():
+        if got != reference:
+            err(f"{rel}: marketplace name, plugin names or sources differ from {MARKETPLACES[0]}")
+    for name, src in reference[1]:
+        if not name or not src:
+            err(f"{MARKETPLACES[0]}: a plugin has no name or source"); continue
+        rels = [os.path.normpath(os.path.join(src, d, "plugin.json"))
+                for d in (".claude-plugin", ".cursor-plugin")]
+        claude, cursor = (load_json(r) for r in rels)
+        if claude is None or cursor is None:
+            continue
+        for r, man in zip(rels, (claude, cursor)):
+            if man.get("name") != name:
+                err(f"{r}: name `{man.get('name')}` != marketplace entry `{name}`")
+        for key in sorted(set(claude) | set(cursor)):
+            if claude.get(key) != cursor.get(key):
+                err(f"{rels[1]}: `{key}` differs from {rels[0]}")
+        for p in claude.get("skills", []) + claude.get("agents", []):
+            if not os.path.exists(os.path.join(repo_root, src, p)):
+                err(f"{rels[0]}: references missing path `{p}`")
+
+
+# --- walk the two folders ----------------------------------------------------
+drift_files, user_skills, user_agents = [], [], []
+
+skills_dir = os.path.join(repo_root, ".agents/skills")
+for entry in sorted(os.listdir(skills_dir)):
+    sdir = os.path.join(skills_dir, entry)
+    if not os.path.isdir(sdir):
+        continue
+    skill_md = os.path.join(sdir, "SKILL.md")
+    if not os.path.isfile(skill_md):
+        err(f".agents/skills/{entry}: no SKILL.md"); continue
+    user_facing = entry not in DEV_SKILLS
+    if user_facing:
+        user_skills.append(entry)
+    check_frontmatter(skill_md, entry, "directory")
+    check_evals(sdir, entry)
+    for root, _d, files in os.walk(sdir):
+        for fn in files:
+            if fn.endswith(".md"):
+                fp = os.path.join(root, fn)
+                check_paths(fp)
+                if user_facing and entry not in NO_CLI_DRIFT:
+                    drift_files.append(fp)
+
+agents_dir = os.path.join(repo_root, ".agents/agents")
+for fn in sorted(os.listdir(agents_dir)):
+    if not fn.endswith(".md"):
+        continue
+    name = os.path.splitext(fn)[0]
+    apath = os.path.join(agents_dir, fn)
+    check_frontmatter(apath, name, "filename")
+    check_paths(apath)
+    if name not in DEV_AGENTS:
+        user_agents.append(name)
+        if name not in NO_CLI_DRIFT:
             drift_files.append(apath)
 
-    if tree.get("manifest"):
-        check_manifest(tree, present_skills, present_agents)
-    if tree.get("cli_drift"):
-        cli_drift(drift_files)
+cli_drift(drift_files)
+check_manifest(user_skills, user_agents)
+check_marketplaces()
 
 
 # --- Agent behavioural eval fixtures (ADR-0177, #501) ------------------------
-# Both fixture homes (plugin-seeded agents' sibling <name>.evals.json, and
-# migration-seeded agents' tests/evals/agents/<name>.evals.json) get the same
-# case-shape check evals/evals.json already gets above — services/gateway/
+# Every agent fixture (tests/evals/agents/<name>.evals.json) gets the same
+# case-shape check evals/evals.json already gets above: services/gateway/
 # skill_silver.go::validateEvals (reused verbatim by the agent-eval engine,
-# ADR-0177 §2) is still the one schema both paths mirror.
+# ADR-0177 §2) is still the one schema both mirror.
 def check_case_list(path_label, cases):
     if not isinstance(cases, list) or not cases:
         err(f"{path_label}: no eval cases"); return
@@ -386,13 +414,8 @@ def check_agent_evals_file(path):
     check_case_list(rel, spec.get("evals", []))
 
 
-agent_evals_files = sorted(glob.glob(os.path.join(repo_root, ".agents/plugins/*/agents/*.evals.json")))
-in_repo_agent_evals_dir = os.path.join(repo_root, "tests/evals/agents")
-if os.path.isdir(in_repo_agent_evals_dir):
-    for fn in sorted(os.listdir(in_repo_agent_evals_dir)):
-        if fn.endswith(".evals.json"):
-            agent_evals_files.append(os.path.join(in_repo_agent_evals_dir, fn))
-for p in agent_evals_files:
+agent_evals_dir = os.path.join(repo_root, "tests/evals/agents")
+for p in sorted(glob.glob(os.path.join(agent_evals_dir, "*.evals.json"))):
     check_agent_evals_file(p)
 
 if errors:
@@ -401,5 +424,5 @@ if errors:
         print("  ✗ " + e)
     sys.exit(1)
 
-print("skills-check OK — all trees: frontmatter, paths, evals, manifest, CLI verbs, and agent-eval fixtures all valid")
+print("skills-check OK: frontmatter, paths, evals, manifest, CLI verbs, agent-eval fixtures and marketplaces all valid")
 PYEOF
