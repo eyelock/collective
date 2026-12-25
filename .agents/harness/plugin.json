@@ -52,8 +52,13 @@
     },
     {
       "git": "https://github.com/eyelock/ynh",
-      "ref": "e16b50c9207dd27c5156db4e6f838785e53ec7b9",
-      "sensors": false
+      "path": ".agents",
+      "ref": "47df06aef4c8062314c1d12f6a06f07ba34651c4",
+      "pick": [
+        "skills/ynh-guide"
+      ],
+      "sensors": false,
+      "hooks": false
     }
   ],
   "hooks": {
