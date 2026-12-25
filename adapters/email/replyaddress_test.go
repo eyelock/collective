@@ -55,6 +55,12 @@ func TestRecipients(t *testing.T) {
 		"does not parse":            {"To: <<noreply+abc@example.com\r\n", nil, nil, false},
 		"automatic":                 {"Auto-Submitted: auto-replied; owner-email=\"a@x.io\"\r\n", nil, nil, true},
 		"not automatic":             {"Auto-Submitted: No\r\n", nil, nil, false},
+		"X-Autoreply":               {"X-Autoreply: yes\r\n", nil, nil, true},
+		"X-Autorespond":             {"X-Autorespond: out of office\r\n", nil, nil, true},
+		"precedence auto_reply":     {"Precedence: auto_reply\r\n", nil, nil, true},
+		"precedence bulk":           {"Precedence: Bulk\r\n", nil, nil, true},
+		"precedence junk":           {"Precedence: junk\r\n", nil, nil, true},
+		"precedence list":           {"Precedence: list\r\n", nil, nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			to, cc, auto := recipients(c.headers+"\r\n", mailbox)

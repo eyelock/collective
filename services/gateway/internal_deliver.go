@@ -115,7 +115,7 @@ func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
 			collectiveID = req.CollectiveID
 		}
 		replyToken = s.signer.ReplyToken(collectiveID, req.RecipientID, req.SubjectID)
-		if req.Adapter == "email" {
+		if req.Adapter == "email" && takesReply(req.Type) {
 			replyTo = s.replyAddress(r.Context(), collectiveID, req.RecipientID, req.SubjectID)
 		}
 	}
@@ -140,6 +140,18 @@ func (s *server) handleInternalDeliver(w http.ResponseWriter, r *http.Request) {
 		resp.Error = auth.RedactReplyTags(derr.Error())
 	}
 	httpx.RespondJSON(w, http.StatusOK, resp)
+}
+
+// takesReply reports whether a member can post a reply about this kind of
+// notification: its subject is a review, question or discussion that is waiting
+// on them. A resolved review takes no more turns, the asker cannot answer their
+// own question, and every other subject is not a thread.
+func takesReply(notificationType string) bool {
+	switch notificationType {
+	case "review_opened", "review_turn", "question_received", "discussion_message", "discussion_mention":
+		return true
+	}
+	return false
 }
 
 // replyAddress returns the Reply-To that routes this member's mail reply to the

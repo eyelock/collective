@@ -257,3 +257,19 @@ func TestInternalDeliver_ErrorCarriesNoReplyTag(t *testing.T) {
 		t.Errorf("response = %s", rec.Body)
 	}
 }
+
+func TestTakesReply(t *testing.T) {
+	for _, typ := range []string{"review_opened", "review_turn", "question_received", "discussion_message", "discussion_mention"} {
+		if !takesReply(typ) {
+			t.Errorf("takesReply(%q) = false", typ)
+		}
+	}
+	for _, typ := range []string{
+		"review_resolved", "question_answered", "consultancy_proposed", "consultancy_turn",
+		"interaction_pending_approval", "ask_answered", "ask_conversation_answered", "channel_test", "",
+	} {
+		if takesReply(typ) {
+			t.Errorf("takesReply(%q) = true", typ)
+		}
+	}
+}

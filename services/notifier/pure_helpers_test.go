@@ -63,6 +63,21 @@ func TestStripQuoted(t *testing.T) {
 			"Line one\r\nLine two\r\n> quoted",
 			"Line one\nLine two",
 		},
+		{
+			"stops at a quoted header block",
+			"Agreed.\r\n\r\nFrom: Collective <noreply@example.com>\r\nSent: Monday, 1 January 2026 10:00\r\nTo: Sam\r\nSubject: A review [ref 0123456789ab]\r\n\r\nthe original",
+			"Agreed.",
+		},
+		{
+			"drops the rule above a quoted header block",
+			"Agreed.\n\n________________________________\n*From:* Collective\n*Sent:* Monday\n*To:* Sam\n*Cc:* Kai\n*Subject:* A review\n\nthe original",
+			"Agreed.",
+		},
+		{
+			"keeps a From: line the member wrote",
+			"From: the start this was unclear.\nSubject: the rest is fine.",
+			"From: the start this was unclear.\nSubject: the rest is fine.",
+		},
 		{"empty stays empty", "", ""},
 	}
 	for _, tt := range tests {

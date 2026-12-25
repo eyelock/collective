@@ -58,15 +58,13 @@ func splitAddress(address string) (local, domain string, ok bool) {
 
 // recipients reads what a reply needs from a header block: the tags of the
 // mailbox's plus-addresses in To and in Cc, and whether a program sent it
-// (RFC 3834). To is read only when the message has exactly one.
+// (see isAutomatic). To is read only when the message has exactly one.
 func recipients(headerRaw, mailbox string) (to, cc []string, automatic bool) {
 	m, err := mail.ReadMessage(strings.NewReader(headerRaw))
 	if err != nil {
 		return nil, nil, false
 	}
-	auto, _, _ := strings.Cut(m.Header.Get("Auto-Submitted"), ";")
-	auto = strings.TrimSpace(auto)
-	automatic = auto != "" && !strings.EqualFold(auto, "no")
+	automatic = isAutomatic(m.Header)
 	if len(m.Header["To"]) == 1 {
 		to = plusTags(m.Header["To"][0], mailbox)
 	}
@@ -74,6 +72,22 @@ func recipients(headerRaw, mailbox string) (to, cc []string, automatic bool) {
 		cc = append(cc, plusTags(field, mailbox)...)
 	}
 	return to, cc, automatic
+}
+
+// isAutomatic reports whether a header block says a program wrote the message:
+// Auto-Submitted (RFC 3834), or what older auto-responders send in its place.
+func isAutomatic(h mail.Header) bool {
+	for _, name := range []string{"Auto-Submitted", "X-Autoreply", "X-Autorespond"} {
+		value, _, _ := strings.Cut(h.Get(name), ";")
+		if value = strings.TrimSpace(value); value != "" && !strings.EqualFold(value, "no") {
+			return true
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Get("Precedence"))) {
+	case "auto_reply", "bulk", "junk":
+		return true
+	}
+	return false
 }
 
 // plusTags returns the tags of mailbox's plus-addresses in an address list
