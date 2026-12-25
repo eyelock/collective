@@ -22,6 +22,8 @@ case "$*" in
   *"/collective/prod/DESIRED_VERSION"*) printf '%s' "$STUB_DESIRED" ;;
   *"/collective/edge/DESIRED_VERSION"*) printf '%s' "${STUB_EDGE:-}" ;;
   *GITHUB_DEPLOY_TOKEN*) printf 'token' ;;
+  *ALERT_TOPIC_ARN*) printf 'arn:topic' ;;
+  "sns publish"*) echo "$*" >>"$STUB_DIR/sns.log" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -55,7 +57,20 @@ if [ -n "${STUB_SIGNED_AT:-}" ]; then
 fi
 exit "${STUB_COSIGN_RC:-0}"
 STUB
-printf '#!/usr/bin/env bash\nprintf "Use%%%%\\n10%%%%\\n"\n' >"$BIN/df"
+cat >"$BIN/df" <<'STUB'
+#!/usr/bin/env bash
+case "${!#}" in
+  /) pct="${STUB_ROOT_PCT:-10}" ;;
+  */data) pct="${STUB_DATA_PCT:-10}" ;;
+  *) exit 1 ;;
+esac
+printf 'Use%%\n%s%%\n' "$pct"
+STUB
+# STUB_DATA_MOUNTED=1: the box has a data volume.
+cat >"$BIN/mountpoint" <<'STUB'
+#!/usr/bin/env bash
+[ "${STUB_DATA_MOUNTED:-0}" = 1 ]
+STUB
 chmod +x "$BIN"/*
 
 mkdir -p "$WORK/tar/top/infra/prod"
@@ -74,8 +89,14 @@ tick() {
   STUB_DIR="$WORK" STUB_DESIRED="$1" PATH="$BIN:$PATH" \
     COLLECTIVE_PROD_DIR="$WORK/prod" COLLECTIVE_AUTOUPDATE_LOG="$WORK/auto.log" \
     COLLECTIVE_BOX_ENV_FILE="$WORK/box.env" COLLECTIVE_COSIGN="$BIN/cosign" \
+    COLLECTIVE_DISKWATCH_STATE_DIR="$WORK/run" COLLECTIVE_DATA_MOUNT="$WORK/data" \
     "$HERE/autoupdate.sh" >/dev/null 2>&1 || true
 }
+mkdir -p "$WORK/run"
+# watch — one tick for the disk watch alone; pages and state carry over.
+watch() { rm -f "${WORK:?}/sns.log"; tick ""; }
+pages()  { if [ -f "$WORK/sns.log" ]; then grep -c . "$WORK/sns.log"; else echo 0; fi; }
+paged()  { grep -q -- "$1" "$WORK/sns.log" 2>/dev/null; }
 manifest() { printf '{"version":"%s","commit":"%s","images":{"web":"%s"}}' "$1" "$SHA" "$D" >"$WORK/manifest"; }
 deployed() { grep -q -- "--channel prod .*$1" "$WORK/deploy.log" 2>/dev/null; }
 fetched()  { grep -q -- "$1" "$WORK/curl.log" 2>/dev/null; }
@@ -129,6 +150,32 @@ for v in main 'v1.0.0/../x' "$SHA"; do
   tick "$v"
   check "malformed version ignored: $v" "[ ! -f $WORK/curl.log ] && [ ! -f $WORK/deploy.log ]"
 done
+
+# disk watch, box with no data volume
+STUB_ROOT_PCT=10 STUB_DATA_PCT=95 watch
+check "no data volume: only / is watched"   "[ \$(pages) = 0 ]"
+STUB_ROOT_PCT=85 STUB_DATA_PCT=95 watch
+check "no data volume: root disk pages once" "[ \$(pages) = 1 ] && paged 'root disk at 85%'"
+STUB_ROOT_PCT=85 watch
+check "no data volume: debounced"           "[ \$(pages) = 0 ]"
+STUB_ROOT_PCT=10 watch
+
+# disk watch, box with a data volume
+export STUB_DATA_MOUNTED=1
+STUB_DATA_PCT=80 watch
+check "data volume pages at the threshold"  "[ \$(pages) = 1 ] && paged 'data volume .*at 80%' && ! paged 'root disk'"
+STUB_DATA_PCT=90 watch
+check "data volume: debounced"              "[ \$(pages) = 0 ]"
+STUB_ROOT_PCT=85 STUB_DATA_PCT=90 watch
+check "root still pages while data is full" "[ \$(pages) = 1 ] && paged 'root disk at 85%'"
+STUB_ROOT_PCT=85 STUB_DATA_PCT=10 watch
+check "data recovery sends nothing"         "[ \$(pages) = 0 ]"
+STUB_ROOT_PCT=85 STUB_DATA_PCT=81 watch
+check "data volume re-arms on its own"      "[ \$(pages) = 1 ] && paged 'data volume .*at 81%'"
+STUB_DATA_PCT=10 watch
+STUB_ROOT_PCT=91 STUB_DATA_PCT=92 watch
+check "both full: one page each"            "[ \$(pages) = 2 ] && paged 'root disk at 91%' && paged 'data volume .*at 92%'"
+unset STUB_DATA_MOUNTED
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
