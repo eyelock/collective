@@ -467,10 +467,20 @@ func (s pgxWorkspaceStore) SetAgentRequiresApproval(ctx context.Context, collect
 	return tag.RowsAffected(), nil
 }
 
+// errAgentInUse says DeleteAgent was refused because records still refer to the
+// agent.
+var errAgentInUse = errors.New("agent still referenced")
+
 func (s pgxWorkspaceStore) DeleteAgent(ctx context.Context, collectiveID, agentID string) (int64, error) {
 	tag, err := s.pool.Exec(ctx,
 		`DELETE FROM agents WHERE collective_id = $1 AND id = $2`, collectiveID, agentID)
 	if err != nil {
+		// Questions, reviews and other records do not cascade from their agent,
+		// so history is not destroyed with it.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return 0, errAgentInUse
+		}
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
