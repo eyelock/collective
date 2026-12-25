@@ -23,7 +23,9 @@ if [ -z "$HOSTNAME" ]; then
 fi
 
 KC_BASE="${KEYCLOAK_BASE:-http://localhost:8080}"
-DB_URL="${DATABASE_URL:-postgres://collective:dev@localhost:5432/collective?sslmode=disable}"
+# The compose database, with no DATABASE_URL override: the member check below
+# reads that one, so converge must write to it.
+DB_URL="postgres://collective:dev@localhost:5432/collective?sslmode=disable"
 
 cd "$(git rev-parse --show-toplevel)"
 KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD:-admin}" OWNER_C1_PASSWORD=dev \
