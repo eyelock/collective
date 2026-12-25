@@ -189,14 +189,18 @@ func TestJIRAWebhook_UnknownEvent_IsNoOp(t *testing.T) {
 	}
 }
 
-// The fixtures follow Atlassian's documented shape of a comment event: the
+// The fixtures are published Jira Cloud deliveries (testdata/README.md): the
 // name has no "jira:" prefix, the author is on the comment and there is no
-// top-level user. They are not captures from a live site.
-func TestJIRAWebhook_CommentEventsAsJiraSendsThem(t *testing.T) {
+// top-level user. The deleted one is a different comment from the others.
+func TestJIRAWebhook_CapturedCommentEvents(t *testing.T) {
 	sw := &fakeTaskSpineWriter{}
 	wh := NewWebhook(jiraTestSecret, sw)
 
-	for _, name := range []string{"comment_created", "comment_updated", "comment_deleted"} {
+	for _, name := range []string{
+		"comment_created", "comment_updated",
+		"comment_created_formatted", "comment_created_by_app",
+		"comment_deleted",
+	} {
 		raw, err := os.ReadFile("testdata/" + name + ".json")
 		if err != nil {
 			t.Fatalf("read fixture: %v", err)
@@ -208,18 +212,29 @@ func TestJIRAWebhook_CommentEventsAsJiraSendsThem(t *testing.T) {
 		}
 	}
 
-	if len(sw.appended) != 1 || len(sw.amended) != 1 || len(sw.closed) != 1 {
-		t.Fatalf("appended/amended/closed = %d/%d/%d, want 1/1/1",
+	if len(sw.appended) != 3 || len(sw.amended) != 1 || len(sw.closed) != 1 {
+		t.Fatalf("appended/amended/closed = %d/%d/%d, want 3/1/1",
 			len(sw.appended), len(sw.amended), len(sw.closed))
 	}
-	got := sw.appended[0]
-	if got.AuthorExternal != "acct-author" || got.Body != "Looks good to me." {
-		t.Errorf("appended author/body = %q/%q", got.AuthorExternal, got.Body)
-	}
-	for _, ref := range []contract.ExternalRef{got.ExternalRef, sw.amended[0], sw.closed[0]} {
-		if ref.ThreadRef != "PROJ-4" || ref.MessageRef != "10042" {
-			t.Errorf("ref = %s/%s, want PROJ-4/10042", ref.ThreadRef, ref.MessageRef)
+	for i, want := range []struct{ author, message, body string }{
+		{"000000:account-1", "10206", "cmt"},
+		{"000000:account-1", "10209", "bold\n\n* b1\n* b2\n\n{{my code}} \n" +
+			"[https://example.atlassian.net/browse/KAN-10|https://example.atlassian.net/browse/KAN-10|smart-link]  "},
+		{"000000:account-2", "10210", "reply from the bot"},
+	} {
+		got := sw.appended[i]
+		if got.AuthorExternal != want.author || got.Body != want.body {
+			t.Errorf("appended[%d] author/body = %q/%q, want %q/%q", i, got.AuthorExternal, got.Body, want.author, want.body)
 		}
+		if got.ExternalRef.ThreadRef != "KAN-10" || got.ExternalRef.MessageRef != want.message {
+			t.Errorf("appended[%d] ref = %+v, want KAN-10/%s", i, got.ExternalRef, want.message)
+		}
+	}
+	if got := sw.amended[0]; got.ThreadRef != "KAN-10" || got.MessageRef != "10206" {
+		t.Errorf("amended ref = %+v, want KAN-10/10206", got)
+	}
+	if got := sw.closed[0]; got.ThreadRef != "EX-7" || got.MessageRef != "10757" {
+		t.Errorf("closed ref = %+v, want EX-7/10757", got)
 	}
 }
 
