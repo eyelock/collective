@@ -620,7 +620,8 @@ wd_agent() {
 # wd_skill <name> <agent-id>... — a copy of property-law under a new name, attached to those agents.
 wd_skill() {
   local name="$1" agent; shift
-  psql_exec -c "INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv) SELECT workspace_id, collective_id, '$name', '{\"description\":\"Bundle member test\"}'::jsonb, body_encrypted, body_iv FROM skills WHERE id='$SKILL_ID';" >/dev/null
+  # A skill and its live version, in one statement (ADR-0186).
+  psql_exec -c "WITH src AS (SELECT * FROM skills WHERE id='$SKILL_ID'), ids AS (SELECT gen_random_uuid() AS vid), sk AS (INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, live_version_id) SELECT workspace_id, collective_id, '$name', '{\"description\":\"Bundle member test\"}'::jsonb, body_encrypted, body_iv, ids.vid FROM src, ids RETURNING id) INSERT INTO skill_versions (id, skill_id, collective_id, seq, name, frontmatter, body_encrypted, body_iv, content_hash) SELECT ids.vid, sk.id, src.collective_id, 1, '$name', '{\"description\":\"Bundle member test\"}'::jsonb, src.body_encrypted, src.body_iv, 'unhashed:e2e' FROM src, ids, sk;" >/dev/null
   for agent in "$@"; do
     psql_exec -c "INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled) SELECT collective_id, '$agent', id, true FROM skills WHERE name='$name' AND workspace_id='$KAI_WS_ID';" >/dev/null
   done
