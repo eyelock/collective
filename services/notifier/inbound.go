@@ -2,8 +2,8 @@
 //
 // Closes the conversations-not-silos loop: a Partner replies to a
 // Collective email, the reply lands back in the original review thread
-// or question. Cross-channel continuity via the X-Collective-Subject-ID
-// header (added on outbound).
+// or question. Cross-channel continuity via the notification's Reply-To
+// address, or the X-Collective-Subject-ID header (both added on outbound).
 //
 // Transport: IMAP poll via drainIMAPInbound (inbound_imap.go). The
 // pipeline is decoupled from the transport — processInbound() takes a
@@ -24,6 +24,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -43,8 +44,12 @@ type inboundMessage struct {
 	From       string // sender email address (or Slack user)
 	SubjectID  string // value of X-Collective-Subject-ID
 	ReplyToken string // value of X-Collective-Reply-Token
-	Raw        []byte // the whole message, for the email signature check
-	Body       string // already-stripped reply text (no quoted history)
+	// ToTags and CcTags are the reply address tags an email was sent to; a mail
+	// app's reply carries its thread and token there, not in the two headers.
+	ToTags, CcTags []string
+	Automatic      bool   // a program sent it (RFC 3834 Auto-Submitted)
+	Raw            []byte // the whole message, for the email signature check
+	Body           string // already-stripped reply text (no quoted history)
 	// RFC 2822 threading headers — populated by the IMAP poll path (ADR-0102 §4).
 	// Empty for Slack (future) and other transports without threading headers.
 	InReplyTo  string // In-Reply-To header
@@ -59,33 +64,6 @@ func firstHeader(h map[string][]string, names ...string) string {
 		}
 	}
 	return ""
-}
-
-// stripQuoted removes common email reply artefacts (quoted history,
-// signature dividers) so only the reply's new text remains.
-func stripQuoted(body string) string {
-	lines := strings.Split(body, "\r\n")
-	if len(lines) == 1 {
-		lines = strings.Split(body, "\n")
-	}
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		trim := strings.TrimSpace(line)
-		// "On ... wrote:" attribution line ends the new reply
-		if strings.HasPrefix(trim, "On ") && strings.HasSuffix(trim, "wrote:") {
-			break
-		}
-		// "-- " signature divider (RFC 3676)
-		if trim == "--" || trim == "-- " {
-			break
-		}
-		// Quoted block
-		if strings.HasPrefix(line, ">") {
-			break
-		}
-		out = append(out, line)
-	}
-	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 // withoutReplyToken drops the reply token from a header block, folded lines
@@ -103,6 +81,27 @@ func withoutReplyToken(headers string) string {
 		}
 	}
 	return strings.Join(out, "")
+}
+
+// replyTag picks the reply address tag a message was sent to, with the thread it
+// names. The tag is "" when To holds none; several reports that To and Cc hold
+// more than one between them.
+func replyTag(to, cc []string) (tag, thread string, several bool) {
+	found := map[string]string{} // tag, in lower case, to thread
+	for _, t := range append(append([]string{}, to...), cc...) {
+		if id, ok := auth.ReplyTagThread(t); ok {
+			found[strings.ToLower(t)] = id
+		}
+	}
+	if len(found) > 1 {
+		return "", "", true
+	}
+	for _, t := range to {
+		if id, ok := found[strings.ToLower(t)]; ok {
+			return strings.ToLower(t), id, false
+		}
+	}
+	return "", "", false
 }
 
 // processInbound runs the dedupe + auth + routing pipeline for one
@@ -124,15 +123,33 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 		return "duplicate", "already processed"
 	}
 
-	// 2. Subject header required.
+	// 2. The thread is named by the reply address a mail app sent to, or by the
+	// subject header of a message that carries its token in a header.
+	var tag string
+	if msg.Source == "email" && msg.ReplyToken == "" {
+		found, thread, several := replyTag(msg.ToTags, msg.CcTags)
+		switch {
+		case several:
+			return store.FinalizeInbound(ctx, msg, "rejected", "more than one reply address", "", mailbox.CollectiveID)
+		case found == "":
+		case msg.SubjectID != "" && !strings.EqualFold(msg.SubjectID, thread):
+			return store.FinalizeInbound(ctx, msg, "rejected", "reply address and X-Collective-Subject-ID name different threads", "", mailbox.CollectiveID)
+		default:
+			tag, msg.SubjectID = found, thread
+		}
+		// An out-of-office answer to a notification is not the member writing.
+		if tag != "" && msg.Automatic {
+			return store.FinalizeInbound(ctx, msg, "rejected", "automatic reply", "", mailbox.CollectiveID)
+		}
+	}
 	if msg.SubjectID == "" {
-		return store.FinalizeInbound(ctx, msg, "rejected", "missing X-Collective-Subject-ID header", "", "")
+		return store.FinalizeInbound(ctx, msg, "rejected", "missing X-Collective-Subject-ID header or reply address", "", "")
 	}
 
 	// 3. Look up the sender among the members of the mailbox's collective.
 	senderPartner, collectiveID, err := store.LookupSender(ctx, msg.Source, msg.From, mailbox.CollectiveID)
 	if err != nil {
-		return store.FinalizeInbound(ctx, msg, "rejected", "sender not enrolled: "+msg.From, "", mailbox.CollectiveID)
+		return store.FinalizeInbound(ctx, msg, "rejected", "sender not enrolled: "+auth.RedactReplyTags(msg.From), "", mailbox.CollectiveID)
 	}
 
 	if signer == nil {
@@ -142,7 +159,16 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 	}
 
 	// 4. The reply carries the token sent to this member about this thread.
-	if msg.Source == "email" && !signer.VerifyReplyToken(msg.ReplyToken, collectiveID, senderPartner, msg.SubjectID) {
+	verified := false
+	switch {
+	case msg.Source != "email":
+		verified = true
+	case tag != "":
+		verified = signer.VerifyReplyTag(tag, collectiveID, senderPartner)
+	default:
+		verified = signer.VerifyReplyToken(msg.ReplyToken, collectiveID, senderPartner, msg.SubjectID)
+	}
+	if !verified {
 		return store.FinalizeInbound(ctx, msg, "rejected", "missing or invalid reply token", senderPartner, collectiveID)
 	}
 
@@ -150,7 +176,11 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 	// has signed the message. It comes after the token, so only a token holder
 	// can cause DNS lookups.
 	if msg.Source == "email" {
-		if err := verifySenderDomain(ctx, msg.Raw, msg.From, mailbox.LookupTXT); err != nil {
+		var byAddress string
+		if tag != "" {
+			byAddress = msg.SubjectID
+		}
+		if err := verifySenderDomain(ctx, msg.Raw, msg.From, mailbox.LookupTXT, byAddress); err != nil {
 			return store.FinalizeInbound(ctx, msg, "rejected", "sender not verified: "+err.Error(), "", mailbox.CollectiveID)
 		}
 	}
@@ -160,6 +190,14 @@ func processInbound(ctx context.Context, logger *slog.Logger, store inboundStore
 	if err != nil || kind == "unknown" {
 		return store.FinalizeInbound(ctx, msg, "rejected", "subject_id not found in this collective", senderPartner, collectiveID)
 	}
+
+	// The member's token is not posted or archived with what they wrote.
+	if tag != "" {
+		own := regexp.MustCompile("(?i)" + regexp.QuoteMeta(tag))
+		msg.Body = own.ReplaceAllString(msg.Body, "redacted")
+		msg.RawHeaders = own.ReplaceAllString(msg.RawHeaders, "redacted")
+	}
+	msg.Body = auth.RedactReplyTags(msg.Body)
 
 	// 7. Route into the gateway's internal-dispatch endpoint (ADR-0071).
 	if err := routeInbound(ctx, gatewayURL, collectiveID, kind, msg, senderPartner, signer); err != nil {
@@ -206,7 +244,7 @@ func routeInbound(ctx context.Context, gatewayURL, collectiveID, kind string, ms
 			"external_parent_id":   msg.InReplyTo,
 			"external_message_ref": msg.References,
 			"adapter_type":         msg.Source,
-			"raw_payload":          withoutReplyToken(msg.RawHeaders),
+			"raw_payload":          auth.RedactReplyTags(withoutReplyToken(msg.RawHeaders)),
 		}
 	}
 	body, _ := json.Marshal(payload)

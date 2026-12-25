@@ -46,7 +46,9 @@ From then on, every notification you'd see in the bell is also delivered there.
 
 ## Replying by email
 
-Replying to a notification from your mail app is **not supported yet**: it does not reach its thread. Answer in the web UI instead. The **View in Collective** link in a notification email takes you there.
+Where your collective has turned on [inbound mail](./email-setup.md#inbound-mail-optional), you can reply from your mail app to a notification of a review opened or a new turn on it, a question you received, or a discussion message or mention. Other notifications, such as a resolved review or an answer to your question, take no reply by email. Reply from the address you have linked as your email [identity](#identities--being-recognised-on-inbound), keep the address the reply is sent to and leave the `[ref …]` mark in the subject. Only the plain text you write is posted, without the quoted message. Otherwise, use the **View in Collective** link and answer in the web UI.
+
+Replying to a mirrored discussion message from your mail app does not reach the discussion.
 
 ---
 

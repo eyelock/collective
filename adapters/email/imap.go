@@ -24,10 +24,14 @@ type InboundMsg struct {
 	From       string // sender address; empty unless From names exactly one
 	SubjectID  string // X-Collective-Subject-ID header value
 	ReplyToken string // X-Collective-Reply-Token header value
-	Raw        []byte // the whole message as fetched, for signature checks
-	Body       string // plain text of the reply, without quoted history
-	RawHeaders string // full header block for provenance archiving
-	ReceivedAt time.Time
+	// ToTags and CcTags are the tags of the mailbox's plus-addresses the
+	// message was sent to; To is read only when there is exactly one.
+	ToTags, CcTags []string
+	Automatic      bool   // a program sent it (RFC 3834 Auto-Submitted)
+	Raw            []byte // the whole message as fetched, for signature checks
+	Body           string // plain text of the reply, without quoted history
+	RawHeaders     string // full header block for provenance archiving
+	ReceivedAt     time.Time
 }
 
 // dialIMAP opens the mailbox connection over cfg's dialer, secured as
@@ -57,10 +61,10 @@ func dialIMAP(ctx context.Context, cfg Config, addr string, tlsCfg *tls.Config) 
 }
 
 // PollIMAP fetches unseen messages from the configured IMAP mailbox.
-// Returns (nil, nil) when InboundMode != "imap_poll" or the host is empty.
+// Returns (nil, nil) unless cfg.PollsInbound.
 // Marks fetched messages as \Seen so they are not re-fetched on the next poll.
 func PollIMAP(ctx context.Context, cfg Config) ([]InboundMsg, error) {
-	if cfg.InboundMode != InboundModeIMAPPoll || cfg.IMAPHost == "" {
+	if !cfg.PollsInbound() {
 		return nil, nil
 	}
 	addr := cfg.IMAPHost + ":" + imapPort(cfg.IMAPPort)
@@ -122,6 +126,7 @@ func PollIMAP(ctx context.Context, cfg Config) ([]InboundMsg, error) {
 			ReceivedAt: time.Now().UTC(),
 		}
 		// Also try capitalised variants (headers are case-insensitive).
+		im.ToTags, im.CcTags, im.Automatic = recipients(headerRaw, cfg.FromAddress)
 		if im.MessageID == "" {
 			im.MessageID = stripAngle(parsed["Message-ID"])
 		}
@@ -243,7 +248,8 @@ func StripQuoted(body string) string {
 	out := make([]string, 0, len(lines))
 	for i, line := range lines {
 		trim := strings.TrimSpace(line)
-		if trim == "--" || trim == "-- " || strings.HasPrefix(line, ">") || startsQuote(trim, lines[i+1:]) {
+		if trim == "--" || trim == "-- " || strings.HasPrefix(line, ">") ||
+			startsQuote(trim, lines[i+1:]) || quoteHeaderBlock(trim, lines[i+1:]) {
 			break
 		}
 		out = append(out, line)
@@ -263,7 +269,8 @@ func startsQuote(line string, rest []string) bool {
 	if len(line) >= 20 && strings.Trim(line, "_") == "" {
 		for _, next := range rest {
 			if next = strings.TrimSpace(next); next != "" {
-				return strings.HasPrefix(next, "From:")
+				name, ok := headerField(next)
+				return ok && name == "from"
 			}
 		}
 		return false
@@ -280,6 +287,57 @@ func startsQuote(line string, rest []string) bool {
 	next := strings.TrimSpace(rest[0])
 	return strings.HasSuffix(next, "wrote:") && strings.ContainsAny(line, "0123456789") &&
 		addressOrTime.MatchString(line+"\n"+next)
+}
+
+// quoteHeaderBlock reports whether line, with the lines after it, opens the
+// header block a mail app puts above the message it quotes: From:, then more
+// header fields, up to a blank line, among which are the date and the subject.
+// An address or file list may wrap onto lines of its own. A "From:" the member
+// wrote is not such a block.
+func quoteHeaderBlock(line string, rest []string) bool {
+	last, ok := headerField(line)
+	if !ok || last != "from" {
+		return false
+	}
+	var dated, subject bool
+	for _, next := range rest {
+		if next = strings.TrimSpace(next); next == "" {
+			break
+		}
+		name, ok := headerField(next)
+		switch {
+		case ok && (name == "sent" || name == "date"):
+			dated, last = true, name
+		case ok && name == "subject":
+			subject, last = true, name
+		case ok && (isListField(name) || name == "importance" || name == "sensitivity"):
+			last = name
+		case isListField(last) || (last == "from" && strings.Contains(next, "@")):
+			// the rest of a wrapped line
+		default:
+			return false
+		}
+		if dated && subject {
+			return true
+		}
+	}
+	return false
+}
+
+// headerField returns the lower-cased name of a "Name: value" line, which a mail
+// app may set in bold ("*Name:* value").
+func headerField(line string) (string, bool) {
+	name, _, ok := strings.Cut(line, ":")
+	return strings.ToLower(strings.Trim(name, "*")), ok
+}
+
+// isListField reports whether a header's value is a list, long enough to wrap.
+func isListField(name string) bool {
+	switch name {
+	case "to", "cc", "bcc", "reply-to", "attachments":
+		return true
+	}
+	return false
 }
 
 // addressOrTime matches an email address or a clock time.

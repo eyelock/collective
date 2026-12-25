@@ -40,11 +40,10 @@ moving parts:
    at startup and on a configurable interval (`NOTIFIER_CREDS_REFRESH_INTERVAL`,
    default 60 s). This allows an admin to designate an instance after the
    notifier has already started. When IMAP is configured (`inbound_mode=imap_poll`),
-   the notifier also polls the inbox every 2 s. It accepts only a message that
-   carries the `X-Collective-Subject-ID` header naming a review thread or a
-   question, is DKIM-signed by the sender's domain and carries the reply token
-   from that member's notification (see [Inbound Channels](./inbound-channels.md)). Replying to a
-   notification from a mail app is not supported yet: answer in the web UI.
+   the notifier also polls the inbox every 2 s, and a notification the member
+   can answer (a review, a question received, a discussion message)
+   carries a `Reply-To` address so that they can reply from their mail app. The mailbox needs plus-addressing and the From address can have 13
+   characters or fewer before the `@` (see [Inbound Channels](./inbound-channels.md)).
 
 ## Walkthrough
 

@@ -630,7 +630,15 @@ func (d *Deps) probeAdapterCredentials(ctx context.Context, collectiveID, integr
 		if err := emailadapter.ProbeConnect(cfg); err != nil {
 			return probeError(err)
 		}
-		return probeResult{Status: "ok", Detail: "SMTP connect and AUTH succeeded."}
+		detail := "SMTP connect and AUTH succeeded."
+		// Say so here, where an admin looks: notifications still send, but a
+		// reply to one cannot find its way back.
+		if cfg.PollsInbound() {
+			if _, err := emailadapter.ReplyAddress(cfg.FromAddress, strings.Repeat("0", auth.ReplyTagLen)); err != nil {
+				detail += " Replies by email will not arrive: " + err.Error() + "."
+			}
+		}
+		return probeResult{Status: "ok", Detail: detail}
 	}
 
 	// A calendar adapter's test probe is a live fetch-and-count, not

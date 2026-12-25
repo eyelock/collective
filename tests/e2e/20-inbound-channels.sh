@@ -10,10 +10,12 @@
 #   - Dedupe: same Message-Id a second time is a no-op
 #   - Missing X-Collective-Subject-ID → rejected
 #   - Unknown sender (no identity link) → rejected
+#   - A mail app's reply finds its thread by the address it is sent to
 #   - Unknown subject_id → rejected
 #   - An unsigned reply, or one without the reply token → rejected
 # A reply is DKIM-signed (tools/dev/sign-mail.sh; the notifier needs
-# INBOUND_DKIM_RECORDS_FILE) and carries the token from Kai's notification.
+# INBOUND_DKIM_RECORDS_FILE) and carries the token from Kai's notification, in
+# a header or in the address it is sent to.
 #
 # ADR-0071: notifier mints a signed call-token (COLLECTIVE_SIGNING_KEY_PEM
 # required on both gateway and notifier); call-token is the sole auth.
@@ -180,6 +182,17 @@ DISC_TOKEN=$(reply_token "$KAI_EMAIL" "$DISC_ID") || DISC_TOKEN=""
 send_signed_reply "$KAI_EMAIL" "$INBOUND_ADDR" "e2e-20-discussion-$$" "$DISC_ID" "$DISC_TOKEN" "T20 discussion reply $$"
 poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-discussion-$$' AND status = 'processed'"
 assert_eq "1" "$(psql_count "discussion_messages WHERE discussion_id = '$DISC_ID' AND author_partner = '$KAI_ID' AND body = 'T20 discussion reply $$'")"
+
+step "T20.15" "A mail app's reply, sent to the Reply-To address with no X-Collective header, is posted"
+REPLY_TO=$(notification_header "$KAI_EMAIL" "$THREAD_ID" Reply-To) || REPLY_TO=""
+SUBJECT=$(notification_header "$KAI_EMAIL" "$THREAD_ID" Subject) || SUBJECT=""
+echo "$SUBJECT" | grep -qF "[ref ${THREAD_ID: -12}]" && pass || fail "subject was: $SUBJECT"
+# GreenMail has no plus-addressing, so the envelope names the mailbox itself.
+printf 'From: %s\nTo: %s\nSubject: Re: %s\nMessage-Id: <e2e-20-mailapp-%s@example.com>\n\nT20 mail app reply %s\n' \
+  "$KAI_EMAIL" "$REPLY_TO" "$SUBJECT" "$$" "$$" |
+  "$(dirname "$0")/../../tools/dev/sign-mail.sh" | smtp_send "$KAI_EMAIL" "$INBOUND_ADDR"
+poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20-mailapp-$$@example.com' AND status = 'processed'"
+assert_eq "1" "$(psql_count "review_turns WHERE thread_id = '$THREAD_ID' AND body = 'T20 mail app reply $$'")"
 
 # Cleanup
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/delivery-routes/$KAI_ROUTE" >/dev/null
