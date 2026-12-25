@@ -24,6 +24,14 @@ to prove they're restorable. Implements **ADR-0108** — *a box never runs
   disk-fill) and **pages** the ops SNS topic. So a misconfigured repo degrades
   loudly — it can never silently crash the box.
 
+## What the disk alarm watches
+
+Every 5 minutes `autoupdate.sh` checks the root disk and, on a box with a data
+volume mounted at `/mnt/collective-data` (where Postgres, and any WAL it cannot
+archive, then live), that volume too. Each pages the ops SNS topic once on
+reaching 80%, and re-arms when it drops below. The message says which one:
+`root disk` or `data volume`. Recovery: [disk-full.md](../incident/disk-full.md).
+
 ## Provisioning a box's backups (Terraform)
 
 1. Set `alert_email` (where the disk alarm + guardrail page). Optionally

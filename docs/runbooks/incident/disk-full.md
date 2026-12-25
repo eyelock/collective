@@ -36,8 +36,9 @@ sudo du -xhd1 /var/lib/docker/volumes/${infra}_postgres-data/_data | sort -rh | 
 #   pg_wal ≈ the whole thing, base ≈ tiny  => WAL hoarding (this runbook)
 ```
 
-A box with a separate data volume keeps Postgres there, not on the root disk, and
-the disk alarm watches only the root disk. Check the data volume too:
+A box with a separate data volume keeps Postgres there, not on the root disk. The
+disk alarm watches both, and its message says which one crossed 80% (`root disk`
+or `data volume`). Check the data volume too:
 
 ```bash
 df -h /mnt/collective-data
