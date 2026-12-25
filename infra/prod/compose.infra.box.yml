@@ -77,6 +77,14 @@ services:
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}postgres:${COLLECTIVE_IMAGE_TAG:-dev}
     user: postgres
     command: ["backup-scheduler"]
+    # backup-scheduler exits when its start-up checks fail; restarting is how it
+    # recovers once the repository is reachable again.
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     env_file: ["${INFRA_ENV_FILE:?set INFRA_ENV_FILE=/etc/collective/infra.env}"]
     environment:
       COLLECTIVE_ARCHIVE_MODE: "on"

@@ -20,7 +20,9 @@ OK_FILE=/tmp/pgbackrest-ok
 log() { printf '%s scheduler: %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
 log "waiting for postgres on the shared socket"
-until pg_isready -q 2>/dev/null; do sleep 2; done
+# Name a role and database that exist: the defaults (the OS user) do not, and
+# Postgres logs an error for every probe.
+until pg_isready -q -U collective -d postgres 2>/dev/null; do sleep 2; done
 
 # Degraded mode (ADR-0108). deploy.sh's backup gate sets COLLECTIVE_ARCHIVE_MODE=off
 # (and pages) when it could not prove the S3 repo reachable; postgres then boots
