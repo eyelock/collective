@@ -54,6 +54,10 @@ identities**, pick the JIRA integration and enter your Atlassian account id:
 in JIRA, open your profile and copy the last part of the page address, after
 `/people/`.
 
+> **Watch out:** it is not yet confirmed against a live site that this id is the
+> one Jira sends with a comment. If your comments still show as external after
+> linking, check the id first.
+
 ## Connect and verify
 
 Open a task → external bindings → pick your JIRA integration. The project

@@ -2,3 +2,12 @@ Collective
 Copyright 2026 eyelock (eyelock.net)
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The test fixtures adapters/jira/testdata/comment_*.json are modified copies of
+files from the Mattermost Jira Plugin
+(https://github.com/mattermost/mattermost-plugin-jira), Apache License 2.0:
+
+    Mattermost Jira Plugin
+    ©2017-present Mattermost, Inc. All Rights Reserved.
+
+See adapters/jira/testdata/README.md for what was changed.

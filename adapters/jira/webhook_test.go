@@ -189,10 +189,11 @@ func TestJIRAWebhook_UnknownEvent_IsNoOp(t *testing.T) {
 	}
 }
 
-// The fixtures follow Atlassian's documented shape of a comment event: the
-// name has no "jira:" prefix, the author is on the comment and there is no
-// top-level user. They are not captures from a live site.
-func TestJIRAWebhook_CommentEventsAsJiraSendsThem(t *testing.T) {
+// The fixtures are Jira Cloud deliveries captured in 2019, with identifying
+// values replaced (testdata/README.md): the name has no "jira:" prefix, the
+// author is on the comment and there is no top-level user. The deleted capture
+// is a different comment from the other two.
+func TestJIRAWebhook_CapturedCommentEvents(t *testing.T) {
 	sw := &fakeTaskSpineWriter{}
 	wh := NewWebhook(jiraTestSecret, sw)
 
@@ -213,12 +214,19 @@ func TestJIRAWebhook_CommentEventsAsJiraSendsThem(t *testing.T) {
 			len(sw.appended), len(sw.amended), len(sw.closed))
 	}
 	got := sw.appended[0]
-	if got.AuthorExternal != "acct-author" || got.Body != "Looks good to me." {
+	if got.AuthorExternal != "000000000000000000000001" || got.Body != "Added a comment" {
 		t.Errorf("appended author/body = %q/%q", got.AuthorExternal, got.Body)
 	}
-	for _, ref := range []contract.ExternalRef{got.ExternalRef, sw.amended[0], sw.closed[0]} {
-		if ref.ThreadRef != "PROJ-4" || ref.MessageRef != "10042" {
-			t.Errorf("ref = %s/%s, want PROJ-4/10042", ref.ThreadRef, ref.MessageRef)
+	for _, c := range []struct {
+		got             contract.ExternalRef
+		thread, message string
+	}{
+		{got.ExternalRef, "TES-41", "10019"},
+		{sw.amended[0], "TES-41", "10019"},
+		{sw.closed[0], "EX-7", "10757"},
+	} {
+		if c.got.ThreadRef != c.thread || c.got.MessageRef != c.message {
+			t.Errorf("ref = %s/%s, want %s/%s", c.got.ThreadRef, c.got.MessageRef, c.thread, c.message)
 		}
 	}
 }
