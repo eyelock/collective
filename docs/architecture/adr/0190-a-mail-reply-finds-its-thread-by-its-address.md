@@ -1,9 +1,11 @@
 # ADR-0190 — A mail reply finds its thread by the address it is sent to
 
-- Status: Accepted
-- Implementation: Implemented
-- Date: 2026-12-25
-- Builds on: ADR-0102 (email is an instance-typed integration), ADR-0028 (trust for inbound channels)
+**Status:** Accepted
+**Implementation:** Implemented (PR #189)
+**Date:** 2026-12-25
+**Builds on:** ADR-0102 (email is an instance-typed integration), ADR-0028 (trust for inbound channels)
+
+---
 
 ## Context
 

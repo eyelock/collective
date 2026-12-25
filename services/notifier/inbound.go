@@ -66,68 +66,6 @@ func firstHeader(h map[string][]string, names ...string) string {
 	return ""
 }
 
-// stripQuoted removes common email reply artefacts (quoted history,
-// signature dividers) so only the reply's new text remains.
-func stripQuoted(body string) string {
-	lines := strings.Split(body, "\r\n")
-	if len(lines) == 1 {
-		lines = strings.Split(body, "\n")
-	}
-	out := make([]string, 0, len(lines))
-	for i, line := range lines {
-		trim := strings.TrimSpace(line)
-		// "On ... wrote:" attribution line ends the new reply
-		if strings.HasPrefix(trim, "On ") && strings.HasSuffix(trim, "wrote:") {
-			break
-		}
-		// Outlook quotes under a header block, with no ">"
-		if quoteHeaderBlock(lines[i:]) {
-			// and may rule it off with underscores.
-			for len(out) > 0 && strings.Trim(out[len(out)-1], "_ \t\r") == "" {
-				out = out[:len(out)-1]
-			}
-			break
-		}
-		// "-- " signature divider (RFC 3676)
-		if trim == "--" || trim == "-- " {
-			break
-		}
-		// Quoted block
-		if strings.HasPrefix(line, ">") {
-			break
-		}
-		out = append(out, line)
-	}
-	return strings.TrimSpace(strings.Join(out, "\n"))
-}
-
-// quoteHeaderBlock reports whether lines open with the header block a mail app
-// puts above the message it quotes: From:, then more header fields among which
-// are the date and the subject. A "From:" the member wrote is not one.
-func quoteHeaderBlock(lines []string) bool {
-	var dated, subject bool
-	for i, line := range lines {
-		name, _, ok := strings.Cut(strings.TrimSpace(line), ":")
-		name = strings.ToLower(strings.Trim(name, "*"))
-		if i == 0 {
-			if !ok || name != "from" {
-				return false
-			}
-			continue
-		}
-		switch {
-		case ok && (name == "sent" || name == "date"):
-			dated = true
-		case ok && name == "subject":
-			subject = true
-		case ok && (name == "to" || name == "cc" || name == "importance"):
-		default:
-			return dated && subject
-		}
-	}
-	return dated && subject
-}
-
 // withoutReplyToken drops the reply token from a header block, folded lines
 // included, so the archived headers do not carry it.
 func withoutReplyToken(headers string) string {

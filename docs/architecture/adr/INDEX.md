@@ -197,4 +197,4 @@ Derived from the ADR headers in this directory (189 records). Regenerate with
 | [0187](./0187-skill-autonomy-ladder.md) | The skill autonomy ladder — per-deployment tiers earned on evidence from real work | Proposed | — | — |
 | [0188](./0188-releases-deploy-what-they-can-verify.md) | Releases build and deploy only what they can verify | Proposed | — | — |
 | [0189](./0189-one-collective-plugin-flat-folders.md) | One user plugin, flat skill and agent folders | Accepted | ADR-0132 (the plugin layout), ADR-0136 (the starter content path), ADR-0177 (the plugin-seeded fixture home) | — |
-| [0190](./0190-a-mail-reply-finds-its-thread-by-its-address.md) | A mail reply finds its thread by the address it is sent to | — | — | — |
+| [0190](./0190-a-mail-reply-finds-its-thread-by-its-address.md) | A mail reply finds its thread by the address it is sent to | Accepted | — | — |
