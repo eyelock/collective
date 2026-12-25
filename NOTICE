@@ -3,11 +3,19 @@ Copyright 2026 eyelock (eyelock.net)
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-The test fixtures adapters/jira/testdata/comment_*.json are modified copies of
-files from the Mattermost Jira Plugin
+The test fixture adapters/jira/testdata/comment_deleted.json is a modified copy
+of a file from the Mattermost Jira Plugin
 (https://github.com/mattermost/mattermost-plugin-jira), Apache License 2.0:
 
     Mattermost Jira Plugin
     ©2017-present Mattermost, Inc. All Rights Reserved.
+
+The test fixtures adapters/jira/testdata/comment_created*.json and
+comment_updated.json are modified copies of files from jira-chat-sdk-adapter
+(https://github.com/atlassian/jira-chat-sdk-adapter), MIT License (the text is
+in adapters/jira/testdata/LICENSE.jira-chat-sdk-adapter):
+
+    Copyright (c) 2026 Kyle Kincer
+    Copyright (c) 2026 Atlassian US, Inc.
 
 See adapters/jira/testdata/README.md for what was changed.
