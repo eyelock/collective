@@ -309,7 +309,7 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 | `GET /v1/agents/{id}` | member | One agent: `{ agent_id, name, description, classification, owner_scope, owner_partner, owner_username, system_prompt?, response_field, runtime_url?, hosted, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing or withdrawn, or an Associate has no share of it |
 | `GET /v1/agents/{id}/access` | member | `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }`. **The caller is resolved from the verified token** (ADR-0031). For an Associate, 404 unless the agent is shared with them or the decision allows them |
 | `PATCH /v1/agents/{id}` | `agent:write` | Update agent fields |
-| `DELETE /v1/agents/{id}` | owner | Delete agent |
+| `DELETE /v1/agents/{id}` | owner | Delete agent. **409** if it has history (questions, reviews, discussions and other records that refer to it); nothing is removed. Withdraw it instead. Also **409** while it is a scheduling front desk (schedule `confirmation_mode: agent`): change the mode to `human` or `auto` with [`PUT /v1/schedule/settings`](openapi/gateway.yaml), then delete. No withdrawal is needed for that |
 | `PUT /v1/agents/{id}/runtime` | owner | Set `runtime_url` (Partner-hosted runtime) |
 | `POST /v1/agents/{id}/withdraw` | owner | Terminal withdrawal (EU AI Act): stamps `withdrawn_at`, unpublishes, notifies callers. **202** |
 

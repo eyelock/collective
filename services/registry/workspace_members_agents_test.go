@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -270,6 +271,27 @@ func TestHandleDeleteAgent(t *testing.T) {
 		wsServer(ws, false).handleDeleteAgent(rec, req(http.MethodDelete, q, "", paths))
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("status = %d, want 403", rec.Code)
+		}
+	})
+	t.Run("agent with history → 409", func(t *testing.T) {
+		ws := happyWsStore()
+		ws.agentWsID = "w1"
+		ws.delAgentErr = errAgentInUse
+		rec := httptest.NewRecorder()
+		wsServer(ws, true).handleDeleteAgent(rec, req(http.MethodDelete, q, "", paths))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "withdraw it instead") {
+			t.Fatalf("status = %d, body %s; want 409 naming withdraw", rec.Code, rec.Body)
+		}
+	})
+	t.Run("scheduling front desk → 409 naming the setting", func(t *testing.T) {
+		ws := happyWsStore()
+		ws.agentWsID = "w1"
+		ws.delAgentErr = errAgentIsFrontDesk
+		rec := httptest.NewRecorder()
+		wsServer(ws, true).handleDeleteAgent(rec, req(http.MethodDelete, q, "", paths))
+		body := rec.Body.String()
+		if rec.Code != http.StatusConflict || !strings.Contains(body, "confirmation_mode") || strings.Contains(body, "withdraw") {
+			t.Fatalf("status = %d, body %s; want 409 naming confirmation_mode, not withdraw", rec.Code, body)
 		}
 	})
 	t.Run("delete error → 500", func(t *testing.T) {
