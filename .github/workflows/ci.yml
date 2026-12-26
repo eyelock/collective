@@ -90,6 +90,7 @@ jobs:
               - '**/go.mod'
               - '**/go.sum'
               - 'go.work'
+              - 'go.work.sum'
               - 'Makefile'
               - '.golangci.yml'
               - '.prettierignore'
@@ -655,6 +656,10 @@ jobs:
 
       - name: pnpm install
         run: pnpm install --frozen-lockfile
+
+      # Before anything that loads Go packages, which would update the file.
+      - name: go.work.sum is complete (make gowork-sum-check)
+        run: make gowork-sum-check
 
       - name: Format check (make fmt-check)
         run: make fmt-check
