@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 )
 
 // key_source values (ADR-0119 §3) — which key paid the resolved vendor. Stamped
@@ -236,7 +235,7 @@ func NewLLMClient(apiKey, model string) *LLMClient {
 		Model:    model,
 		Vendor:   anthropicVendor,
 		Endpoint: anthropicEndpoint,
-		HTTP:     &http.Client{Timeout: 30 * time.Second},
+		HTTP:     &http.Client{Timeout: modelRunTimeout},
 	}
 	c.providers = map[string]LLMProvider{
 		anthropicVendor: newAnthropicProvider(c.Endpoint, c.HTTP),

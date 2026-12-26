@@ -77,6 +77,8 @@ func (s *server) runOnRuntime(ctx context.Context, run agentRun, out *agentRunRe
 		runID = uuid.New().String()
 	}
 	inv := buildInvokeRequest(run.CollectiveID, run.CollectiveSlug, run.CallerID, "", runID, run.Agent, run.Req)
+	ctx, cancel := boundRun(ctx)
+	defer cancel()
 	ir, status, err := s.runtime.Invoke(ctx, run.Agent.RuntimeURL, inv, 0)
 	if err != nil {
 		// Non-2xx outcomes return (status, err) so we record the status; the

@@ -14,7 +14,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 const (
@@ -31,14 +30,14 @@ type openAIProvider struct {
 }
 
 // newOpenAIProvider builds the adapter, defaulting the endpoint to the real
-// Chat Completions API and the transport to a 30s client (tests inject an
-// httptest endpoint + client).
+// Chat Completions API and the transport to a client that waits as long as a
+// run may (tests inject an httptest endpoint + client).
 func newOpenAIProvider(endpoint string, hc *http.Client) *openAIProvider {
 	if endpoint == "" {
 		endpoint = openAIEndpoint
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: modelRunTimeout}
 	}
 	return &openAIProvider{endpoint: endpoint, http: hc}
 }
