@@ -59,6 +59,9 @@ type partnerCost struct {
 	Interactions int64   `json:"interactions"`
 	Cost         float64 `json:"cost"`
 	TrueCost     float64 `json:"true_cost"`
+	// UnpricedCalls counts the Partner's ledger rows with no price, so a zero
+	// cost reads "no price set", not free.
+	UnpricedCalls int64 `json:"unpriced_calls"`
 }
 
 // partnerCostRow is the per-partner bucketed true cost (Σ computed_cost) from the
@@ -76,6 +79,8 @@ type partnerCostRow struct {
 	ConciergePlatform   float64
 	ConciergeCollective float64
 	ConciergePartner    float64
+	// UnpricedCalls counts this partner's rows with priced_at IS NULL.
+	UnpricedCalls int64
 }
 
 // distributionResult is the GET /v1/usage/distribution response.
@@ -139,6 +144,7 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 		interactions int64
 		billed       float64
 		trueCost     float64
+		unpriced     int64
 	}
 	order := []string{}
 	m := map[string]*acc{}
@@ -159,6 +165,9 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 
 	for _, r := range costRows {
 		a := get(r.PartnerID, r.Username)
+		// A call's count stays with whoever it is attributed to; the even
+		// split shares money, and an unpriced call carries none.
+		a.unpriced += r.UnpricedCalls
 
 		// Agent-attributable true cost for this partner.
 		aPlat, aColl, aPart := r.AgentPlatform, r.AgentCollective, r.AgentPartner
@@ -200,6 +209,8 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 			Interactions: a.interactions,
 			Cost:         a.billed,
 			TrueCost:     a.trueCost,
+
+			UnpricedCalls: a.unpriced,
 		})
 	}
 	return out
@@ -293,7 +304,8 @@ func partnerCostSQL(method string) string {
 			COALESCE(SUM(CASE WHEN u.owner_partner IS NOT NULL AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
 			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'platform'   THEN u.computed_cost ELSE 0 END), 0)::float8,
 			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'collective' THEN u.computed_cost ELSE 0 END), 0)::float8,
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8`
+			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COUNT(*) FILTER (WHERE u.priced_at IS NULL)::bigint`
 
 	if method == "agent_owner" {
 		return `

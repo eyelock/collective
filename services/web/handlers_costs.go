@@ -50,6 +50,7 @@ type CostsPage struct {
 	YourCost         float64 // billed (your share after per-key-source markups)
 	YourTrueCost     float64 // raw vendor cost incl. your own BYOK/collective usage
 	YourCurrency     string  // currency for your-cost figure (mirrors the policy/dist currency)
+	YourUnpriced     int64   // your calls on models with no price
 	HasYourCost      bool    // a usable own-cost card was computed
 
 	// ── Per-Partner breakdown / detailed usage (ADMIN ONLY) ─────────────────
@@ -142,6 +143,7 @@ func (s *server) fillYourCost(r *http.Request, sess *session, page *CostsPage) {
 				page.YourInteractions = int64FromAny(p["interactions"], 0)
 				page.YourCost = floatFromAny(p["cost"])
 				page.YourTrueCost = floatFromAny(p["true_cost"])
+				page.YourUnpriced = int64FromAny(p["unpriced_calls"], 0)
 				page.HasYourCost = true
 				return
 			}
@@ -228,6 +230,14 @@ type TrueCostView struct {
 	TotalCost  float64              `json:"total_cost"`
 	Rows       []VendorModelCostRow `json:"by_vendor_model"`
 	Note       string
+}
+
+// UnpricedCalls totals the calls with no price across the rows.
+func (t TrueCostView) UnpricedCalls() (n int64) {
+	for _, r := range t.Rows {
+		n += r.UnpricedCalls
+	}
+	return n
 }
 
 // fillTrueCost loads the admin true-cost rollup from the meter (billing:read

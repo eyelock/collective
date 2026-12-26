@@ -28,6 +28,9 @@ const (
 type openAIProvider struct {
 	endpoint string
 	http     *http.Client
+	// operator marks the operator's own server (llm_server.go): it may need
+	// no key, and no saved key is ever sent to it.
+	operator bool
 }
 
 // newOpenAIProvider builds the adapter, defaulting the endpoint to the real
@@ -45,10 +48,22 @@ func newOpenAIProvider(endpoint string, hc *http.Client) *openAIProvider {
 
 func (p *openAIProvider) Vendor() string { return openAIVendor }
 
+// authorize adds the bearer key, when there is one.
+func authorize(req *http.Request, apiKey string) {
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+}
+
 // Validate checks a key with a no-spend auth probe: GET /v1/models. The models
 // endpoint shares the API base with chat/completions, so derive it from the
 // configured endpoint (lets tests point the probe at their httptest server).
 func (p *openAIProvider) Validate(ctx context.Context, apiKey string) error {
+	// A saved key is not used while the operator's server stands in for
+	// OpenAI, so it is not sent there to be checked either.
+	if p.operator {
+		return fmt.Errorf("this platform sends OpenAI calls to its operator's own model server, so a saved OpenAI key is not used")
+	}
 	if apiKey == "" {
 		return fmt.Errorf("openai: no API key to validate")
 	}
@@ -87,7 +102,7 @@ type openAIEmbedResp struct {
 // point it at an httptest server. The model's catalogue width is the vendor's
 // default size, so no dimensions parameter is sent; the caller checks width.
 func (p *openAIProvider) Embed(ctx context.Context, req EmbedRequest) (*EmbedResponse, error) {
-	if req.APIKey == "" {
+	if req.APIKey == "" && !p.operator {
 		return nil, fmt.Errorf("openai: no API key for this call")
 	}
 	if req.Model == "" {
@@ -105,7 +120,7 @@ func (p *openAIProvider) Embed(ctx context.Context, req EmbedRequest) (*EmbedRes
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+	authorize(httpReq, req.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := p.http.Do(httpReq)
@@ -243,7 +258,7 @@ type openAIResp struct {
 // unchanged so the dispatch wrapper / caller can fail honest. KeySource is left
 // to the dispatcher (it owns the who-pays resolution).
 func (p *openAIProvider) Complete(ctx context.Context, req LLMRequest) (*LLMResponse, error) {
-	if req.APIKey == "" {
+	if req.APIKey == "" && !p.operator {
 		return nil, fmt.Errorf("openai: no API key for this call")
 	}
 	// No implicit OpenAI default model: the platform tier is Anthropic, so an
@@ -289,7 +304,7 @@ func (p *openAIProvider) Complete(ctx context.Context, req LLMRequest) (*LLMResp
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+	authorize(httpReq, req.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := p.http.Do(httpReq)
@@ -327,11 +342,17 @@ func (p *openAIProvider) Complete(ctx context.Context, req LLMRequest) (*LLMResp
 	if uncached < 0 {
 		uncached = 0
 	}
+	// Some OpenAI-compatible servers name no model in the reply; the ledger
+	// needs one.
+	model := or.Model
+	if model == "" {
+		model = req.Model
+	}
 	return &LLMResponse{
 		Vendor:    openAIVendor,
 		ToolCalls: toolCalls,
 		Text:      or.Choices[0].Message.Content,
-		Model:     or.Model,
+		Model:     model,
 		Tokens: LLMTokenUsage{
 			Input:     uncached,
 			CacheRead: cached,

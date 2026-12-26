@@ -40,14 +40,14 @@
     <article class="card">
       <section>
       <h6>Total billed</h6>
-      <strong>{{printf "%.4f" .Dist.TotalCost}} {{.Dist.Currency}}</strong>
+      <strong>{{if noPriceSet .Dist.TotalTrueCost .Dist.UnpricedCalls}}no price set{{else}}{{printf "%.4f" .Dist.TotalCost}} {{.Dist.Currency}}{{end}}</strong>
       </section>
     </article>
     <article class="card">
       <section>
       <h6>True cost</h6>
-      <strong>{{printf "%.4f" .Dist.TotalTrueCost}} {{.Dist.Currency}}</strong>
-      <p><small>Real vendor spend. Differs from billed when own-key (BYOK) or collective-key usage isn't re-billed.</small></p>
+      <strong>{{if noPriceSet .Dist.TotalTrueCost .Dist.UnpricedCalls}}no price set{{else}}{{printf "%.4f" .Dist.TotalTrueCost}} {{.Dist.Currency}}{{end}}</strong>
+      <p><small>Real vendor spend. Differs from billed when own-key (BYOK) or collective-key usage isn't re-billed.{{if gt .Dist.UnpricedCalls 0}} Calls on a model with no price, not counted here: {{.Dist.UnpricedCalls}}.{{end}}</small></p>
       </section>
     </article>
     <article class="card">
@@ -75,7 +75,7 @@
       <section>
       <h6>Your billed cost</h6>
       {{if .HasYourCost}}
-        <strong>{{printf "%.4f" .YourCost}} {{if .YourCurrency}}{{.YourCurrency}}{{end}}</strong>
+        <strong>{{if noPriceSet .YourTrueCost .YourUnpriced}}no price set{{else}}{{printf "%.4f" .YourCost}} {{if .YourCurrency}}{{.YourCurrency}}{{end}}{{end}}</strong>
       {{else}}
         <strong>—</strong>
         <p><small>No usage attributed to you yet.</small></p>
@@ -86,8 +86,8 @@
     <article class="card">
       <section>
       <h6>Your true cost</h6>
-      <strong>{{printf "%.4f" .YourTrueCost}} {{if .YourCurrency}}{{.YourCurrency}}{{end}}</strong>
-      <p><small>What your usage really cost the vendor — including own-key (BYOK) usage you're not billed for.</small></p>
+      <strong>{{if noPriceSet .YourTrueCost .YourUnpriced}}no price set{{else}}{{printf "%.4f" .YourTrueCost}} {{if .YourCurrency}}{{.YourCurrency}}{{end}}{{end}}</strong>
+      <p><small>What your usage really cost the vendor — including own-key (BYOK) usage you're not billed for.{{if gt .YourUnpriced 0}} Calls on a model with no price, not counted here: {{.YourUnpriced}}.{{end}}</small></p>
       </section>
     </article>
     {{end}}
@@ -116,15 +116,15 @@
         <tr>
           <td>{{if .username}}{{.username}}{{else}}<small>a member</small>{{end}}</td>
           <td>{{.interactions}}</td>
-          <td>{{printf "%.4f" .cost}}</td>
-          <td>{{printf "%.4f" .true_cost}}</td>
+          <td>{{if noPriceSet .true_cost .unpriced_calls}}no price set{{else}}{{printf "%.4f" .cost}}{{end}}</td>
+          <td>{{if noPriceSet .true_cost .unpriced_calls}}no price set{{else}}{{printf "%.4f" .true_cost}}{{end}}</td>
         </tr>
         {{else}}
         <tr><td colspan="4">No usage recorded yet.</td></tr>
         {{end}}
       </tbody>
       <tfoot>
-        <tr><td>Total</td><td>{{.Dist.TotalInteractions}}</td><td>{{printf "%.4f" .Dist.TotalCost}}</td><td>{{printf "%.4f" .Dist.TotalTrueCost}}</td></tr>
+        <tr><td>Total</td><td>{{.Dist.TotalInteractions}}</td><td>{{if noPriceSet .Dist.TotalTrueCost .Dist.UnpricedCalls}}no price set{{else}}{{printf "%.4f" .Dist.TotalCost}}{{end}}</td><td>{{if noPriceSet .Dist.TotalTrueCost .Dist.UnpricedCalls}}no price set{{else}}{{printf "%.4f" .Dist.TotalTrueCost}}{{end}}</td></tr>
       </tfoot>
     </table>
     </div>
@@ -197,7 +197,7 @@
       <article class="card">
         <section>
         <h6>Total cost ({{.TrueCost.Currency}})</h6>
-        <strong>{{printf "%.4f" .TrueCost.TotalCost}}</strong>
+        <strong>{{if noPriceSet .TrueCost.TotalCost .TrueCost.UnpricedCalls}}no price set{{else}}{{printf "%.4f" .TrueCost.TotalCost}}{{end}}</strong>
         </section>
       </article>
       <article class="card">
@@ -225,7 +225,7 @@
           <td>{{.CacheWriteTokens}}</td>
           <td>{{.CacheReadTokens}}</td>
           <td>{{.OutputTokens}}</td>
-          <td>{{printf "%.4f" .Cost}}{{if gt .UnpricedCalls 0}} <small data-tooltip="calls with no price-book rate" tabindex="0">({{.UnpricedCalls}} unpriced)</small>{{end}}</td>
+          <td>{{if noPriceSet .Cost .UnpricedCalls}}no price set{{else}}{{printf "%.4f" .Cost}}{{if gt .UnpricedCalls 0}} <small data-tooltip="calls on a model with no price, not counted here" tabindex="0">({{.UnpricedCalls}} with no price set)</small>{{end}}{{end}}</td>
         </tr>
         {{end}}
       </tbody>
@@ -234,7 +234,7 @@
           <td colspan="2">Total</td>
           <td>{{.TrueCost.TotalCalls}}</td>
           <td colspan="4"></td>
-          <td>{{printf "%.4f" .TrueCost.TotalCost}}</td>
+          <td>{{if noPriceSet .TrueCost.TotalCost .TrueCost.UnpricedCalls}}no price set{{else}}{{printf "%.4f" .TrueCost.TotalCost}}{{end}}</td>
         </tr>
       </tfoot>
     </table>

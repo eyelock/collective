@@ -185,7 +185,7 @@
       <section>
       <h6>Your cost</h6>
       {{if .HasCost}}
-        <strong>{{printf "%.2f" .CostAmount}} {{if .CostCurrency}}{{.CostCurrency}}{{end}}</strong>
+        <strong>{{if .CostNoPrice}}no price set{{else}}{{printf "%.2f" .CostAmount}} {{if .CostCurrency}}{{.CostCurrency}}{{end}}{{end}}</strong>
       {{else}}
         <strong>—</strong>
         <p><small>No cost attributed to you yet.</small></p>

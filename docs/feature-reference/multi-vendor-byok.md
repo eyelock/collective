@@ -61,6 +61,14 @@ runs a cheap, no-spend auth probe (a models-list `GET`) against the vendor,
 vs *rejected* inline. A stored key can be re-checked anytime with **Test key**.
 The key never transits HTTP to the concierge.
 
+**Your own model server:** an operator who sets `OPENAI_API_BASE` on the gateway
+(an API base such as `http://localhost:11434/v1`) has every `openai` call go to
+that OpenAI-compatible server, with `OPENAI_API_KEY` or, when that is empty, no
+key. Saved OpenAI keys are not used or sent there. Add the server's models to the
+catalogue with their own rates, or with none: their usage then reads **no price
+set**, not zero
+([ADR-0119 amendment](../architecture/adr/0119-provider-adapter-multi-vendor-byok.md)).
+
 The concierge resolves its `(vendor, model)` per-collective from a keyless
 `GET /v1/llm/config` and dispatches through its own TypeScript provider adapters
 (Anthropic + OpenAI) using its per-vendor platform env keys — a decrypted key

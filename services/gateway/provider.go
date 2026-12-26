@@ -191,6 +191,12 @@ type LLMClient struct {
 	HTTP      *http.Client
 	providers map[string]LLMProvider // vendor → adapter
 
+	// openAIServer is the operator's OpenAI-compatible server standing in for
+	// the openai vendor, "" when unset; openAIServerKey is its key, if it wants
+	// one. Both are set by useOpenAIServer only.
+	openAIServer    string
+	openAIServerKey string
+
 	// Logger + the counter below back #374's platform-key health alerting. The
 	// platform key is collective-level infrastructure (unlike a partner's own
 	// BYOK key), so sustained failures on it are an operator concern. Logger is

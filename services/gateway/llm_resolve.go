@@ -142,6 +142,11 @@ func (s *server) platformFloor(ctx context.Context) (vendor, model string) {
 // routed one's key doesn't resolve) can call it twice without duplicating the
 // tier logic.
 func (s *server) resolveLLMKeyForVendor(ctx context.Context, collectiveID, callerID, vendor string) (apiKey, keySource string) {
+	// The operator's own server takes the operator's key or none: a saved
+	// OpenAI key belongs to OpenAI and is not sent elsewhere.
+	if s.llm.operatorServes(vendor) {
+		return s.llm.openAIServerKey, keySourcePlatform
+	}
 	if s.llmDispatch != nil {
 		k, src, found, err := s.llmDispatch.ResolveLLMKey(ctx, collectiveID, callerID, vendor)
 		if err != nil {
@@ -205,7 +210,7 @@ func (s *server) resolveLLM(ctx context.Context, agent registryAgent, collective
 	// overriding either (even a same-vendor, different-model pin) means the
 	// agent's explicit choice won instead (ADR-0159: agent pin always wins).
 	routingWon := skillVendor != "" && vendor == skillVendor && model == skillModel
-	if routingWon && apiKey == "" {
+	if routingWon && !s.llm.canCall(vendor, apiKey) {
 		// The routing tier won the ladder but its vendor's key doesn't
 		// resolve — fall through to the ladder exactly as if routing had
 		// never applied (ADR-0159: routing never pins, so a resolution miss
@@ -236,7 +241,7 @@ func (s *server) resolveLLM(ctx context.Context, agent registryAgent, collective
 		res.CounterfactualVendor = counterfactualVendor
 		res.CounterfactualModel = counterfactualModel
 	}
-	if apiKey == "" && pinned {
+	if !s.llm.canCall(vendor, apiKey) && pinned {
 		// A deliberately configured vendor with no usable key → fail honest
 		// (ADR-0119 §6), never the silent canned reply. (Unpinned + no platform
 		// key is the genuine "no LLM in this env" case → canned dev path.)

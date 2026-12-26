@@ -62,21 +62,22 @@ func (s *server) handleCreateLLMModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contextWindow, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("context_window")))
-	inputRate, _ := strconv.ParseFloat(strings.TrimSpace(r.FormValue("input_per_mtok")), 64)
-	outputRate, _ := strconv.ParseFloat(strings.TrimSpace(r.FormValue("output_per_mtok")), 64)
-	cacheWriteRate, _ := strconv.ParseFloat(strings.TrimSpace(r.FormValue("cache_write_per_mtok")), 64)
-	cacheReadRate, _ := strconv.ParseFloat(strings.TrimSpace(r.FormValue("cache_read_per_mtok")), 64)
-	body, _ := json.Marshal(map[string]any{
-		"vendor":               strings.TrimSpace(r.FormValue("vendor")),
-		"model":                strings.TrimSpace(r.FormValue("model")),
-		"display_name":         strings.TrimSpace(r.FormValue("display_name")),
-		"supports_tools":       r.FormValue("supports_tools") == "on",
-		"context_window":       contextWindow,
-		"input_per_mtok":       inputRate,
-		"output_per_mtok":      outputRate,
-		"cache_write_per_mtok": cacheWriteRate,
-		"cache_read_per_mtok":  cacheReadRate,
-	})
+	req := map[string]any{
+		"vendor":         strings.TrimSpace(r.FormValue("vendor")),
+		"model":          strings.TrimSpace(r.FormValue("model")),
+		"display_name":   strings.TrimSpace(r.FormValue("display_name")),
+		"supports_tools": r.FormValue("supports_tools") == "on",
+		"context_window": contextWindow,
+	}
+	// An empty rate is left out: with none, the gateway adds the model with no
+	// price, which is not the same as free.
+	for _, name := range []string{"input_per_mtok", "output_per_mtok", "cache_write_per_mtok", "cache_read_per_mtok"} {
+		if v := strings.TrimSpace(r.FormValue(name)); v != "" {
+			rate, _ := strconv.ParseFloat(v, 64)
+			req[name] = rate
+		}
+	}
+	body, _ := json.Marshal(req)
 	_, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, "/v1/llm/models", body)
 	switch {
 	case err != nil:

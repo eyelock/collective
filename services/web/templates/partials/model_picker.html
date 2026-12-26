@@ -51,9 +51,13 @@
         <td>{{.vendor}}</td>
         <td style="text-align:right">{{printf "%.0f" .context_window}}</td>
         <td>{{if .supports_tools}}✓{{else}}—{{end}}</td>
+        {{if .priced}}
         <td style="text-align:right">${{printf "%.2f" .input_per_mtok}}</td>
         <td style="text-align:right">${{printf "%.2f" .output_per_mtok}}</td>
         <td style="text-align:right">${{printf "%.2f" .cache_read_per_mtok}}</td>
+        {{else}}
+        <td colspan="3" style="text-align:right">no price set</td>
+        {{end}}
         {{if $.CanManageRetirement}}
         <td>
           <form method="post" action="/admin/llm-models/{{$row.id}}/action" class="col-inline-form">
@@ -73,7 +77,7 @@
     </tbody>
   </table>
 </div>
-<small class="col-panel-help">Prices are $ per million tokens (USD). Cache write ≈ 1.25× input. A model with no price-book entry is hidden — its cost couldn't be metered.</small>
+<small class="col-panel-help">Prices are $ per million tokens (USD). Cache write ≈ 1.25× input. A model with no price can still be run; its usage reads “no price set”.</small>
 {{else}}
 <p class="col-panel-help">No models are enabled in the catalogue yet — only the platform default is available.</p>
 {{end}}
