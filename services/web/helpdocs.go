@@ -100,6 +100,12 @@ func helpDocsHandler(docsDir string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// A folder is served only through its index page, never as a file listing.
+		dir := filepath.Join(docsDir, name)
+		if st, err := os.Stat(dir); err == nil && st.IsDir() && !fileExists(filepath.Join(dir, "index.html")) {
+			http.NotFound(w, r)
+			return
+		}
 		if p == "_sidebar.md" {
 			if user := filepath.Join(docsDir, "_sidebar.help.md"); fileExists(user) {
 				http.ServeFile(w, r, user)
