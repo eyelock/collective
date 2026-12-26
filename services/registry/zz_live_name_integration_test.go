@@ -120,8 +120,27 @@ func TestLiveNamesAndQuarantineIntegration(t *testing.T) {
 	second := mustCreate("a")
 	_, err = vs.MakeSkillLive(ctx, first, v1, partnerID, "roll back")
 	wantTaken("roll back to a taken name", err)
-	// A skill keeps saving under a working name another skill has since taken live.
+
+	// A skill keeps saving under a working name another skill has since rolled
+	// back to, and is refused only when it tries to make that name live.
 	if err := rename(second, "d", "moved on"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vs.MakeSkillLive(ctx, second, "", partnerID, "make live"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rename(other, "a", "wants the free name"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vs.MakeSkillLive(ctx, first, v1, partnerID, "roll back"); err != nil {
+		t.Fatalf("roll back to a name only a working copy holds: %v", err)
+	}
+	if err := rename(other, "a", "still saving"); err != nil {
+		t.Fatalf("saving under the working name it already has: %v", err)
+	}
+	_, err = vs.MakeSkillLive(ctx, other, "", partnerID, "make live")
+	wantTaken("make live onto a rolled-back name", err)
+	if err := rename(other, "c", "back to its own"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,8 +175,8 @@ func TestLiveNamesAndQuarantineIntegration(t *testing.T) {
 
 	// Freeze reads the workspace key on its own transaction, so more concurrent
 	// make-lives than the pool has connections all finish.
-	ids := []string{first, second, other, imported}
-	for _, n := range []string{"e", "f", "g", "h"} {
+	ids := []string{first, second, other}
+	for _, n := range []string{"e", "f", "g", "h", "i"} {
 		ids = append(ids, mustCreate(n))
 	}
 	for _, id := range ids {
@@ -166,9 +185,6 @@ func TestLiveNamesAndQuarantineIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// imported needs its scan again for this content, so it stays out.
-	ids = append(ids[:3], ids[4:]...)
-	ids = append(ids, mustCreate("i"))
 	deadline, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
