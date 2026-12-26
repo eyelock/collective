@@ -215,7 +215,7 @@ func (s pgxSecurityScanStore) FinalizeScan(ctx context.Context, scanID string) e
 	if isShadow {
 		return s.resolveShadowScan(ctx, skillID, scanID, status)
 	}
-	return s.resolveImportQuarantine(ctx, skillID, status)
+	return s.resolveImportQuarantine(ctx, skillID, scanID, status)
 }
 
 // resolveShadowScan (ADR-0181 §Slice 3) writes a shadow scan's terminal
@@ -269,21 +269,26 @@ func (s pgxSecurityScanStore) resolveShadowScan(ctx context.Context, skillID, sc
 // on (services/registry/plugin_store.go) — no new surface changes needed.
 // Still no manual override: the only way out of 'rejected' is a fresh
 // import/re-import of upstream content that passes.
-func (s pgxSecurityScanStore) resolveImportQuarantine(ctx context.Context, skillID, scanStatus string) error {
-	if scanStatus == "clean" {
-		_, err := s.pool.Exec(ctx,
-			`UPDATE skills SET import_status = 'active' WHERE id = $1 AND import_status = 'scanning'`,
-			skillID,
-		)
-		return err
-	}
+//
+// Only a verdict on the content agents would be given counts: a scan freezes
+// the working copy, so a scan of a draft says nothing about live (ADR-0186 §7)
+// and leaves import_status as it is, clean or flagged.
+func (s pgxSecurityScanStore) resolveImportQuarantine(ctx context.Context, skillID, scanID, scanStatus string) error {
 	// flagged or inconclusive — ADR-0133's "no clean shield → no install" is
 	// absolute for external imports; no manual override path. The row and its
 	// scan/findings are kept so the owner can see WHY (ADR-0152 honesty
 	// amendment) — never deleted out from under them silently.
-	_, err := s.pool.Exec(ctx,
-		`UPDATE skills SET import_status = 'rejected' WHERE id = $1 AND import_status = 'scanning'`,
-		skillID,
+	to := "rejected"
+	if scanStatus == "clean" {
+		to = "active"
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE skills s SET import_status = $3
+		FROM skill_security_scans sc, skill_versions v
+		WHERE s.id = $1 AND s.import_status = 'scanning'
+		  AND sc.id = $2 AND sc.skill_id = s.id
+		  AND v.id = s.live_version_id AND v.content_hash = sc.content_hash`,
+		skillID, scanID, to,
 	)
 	return err
 }

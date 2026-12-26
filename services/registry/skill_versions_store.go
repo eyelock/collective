@@ -230,6 +230,16 @@ func (s pgxSkillVersionStore) MakeSkillLive(ctx context.Context, skillID, versio
 		if blocked {
 			return out, errShieldNotClean
 		}
+		// What is now live has its own clean shield, so an import still in
+		// quarantine is released: a scan of a draft never does that itself.
+		if _, err := tx.Exec(ctx, `
+			UPDATE skills SET import_status = 'active'
+			WHERE id = $1 AND import_status = 'scanning'
+			  AND EXISTS (SELECT 1 FROM skill_external_imports WHERE skill_id = $1)`,
+			skillID,
+		); err != nil {
+			return out, err
+		}
 	}
 	out.LiveVersionID = versionID
 	if err := tx.QueryRow(ctx, `SELECT seq FROM skill_versions WHERE id = $1`, versionID).Scan(&out.LiveSeq); err != nil {
