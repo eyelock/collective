@@ -362,6 +362,19 @@ jobs:
       - name: Tenant FK check (ADR-0067)
         run: ./tools/tenant-fk-check.sh
 
+      # The tests that read DEMO_SEED_DSN skip without a database, so they run
+      # here, on this job's Postgres, and a skip fails the step (#41). Their own
+      # database, so they leave no rows behind for the E2E suite, and before the
+      # services start, so no notifier projects from it.
+      - name: Live-database tests
+        env:
+          DATABASE_URL: postgres://collective:dev@localhost:5432/collective_livedb?sslmode=disable
+          DEMO_SEED_DSN: postgres://collective:dev@localhost:5432/collective_livedb?sslmode=disable
+        run: |
+          docker compose exec -T postgres createdb -U collective collective_livedb
+          (cd tools/migrate && go run . up)
+          ./tools/live-db-tests.sh
+
       # Keycloak boots AFTER migrate — it now stores realms/users in the
       # `keycloak` Postgres schema (ADR-0123), which the migration above creates.
       - name: Boot Keycloak
