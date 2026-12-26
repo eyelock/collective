@@ -145,3 +145,33 @@ func TestHelpAudienceTagsCoverage(t *testing.T) {
 			len(bad), strings.Join(bad, "\n  "))
 	}
 }
+
+func TestHelpFolderWithoutIndexHasNoListing(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"guides/page.md", "guides/sub/page.md", "tutorial/index.html"} {
+		path := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(userMD), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := helpDocsHandler(dir)
+	get := func(p string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		return rec
+	}
+
+	// The root has no index page here either.
+	for _, p := range []string{"/", "/guides/", "/guides/sub/", "/guides/sub"} {
+		rec := get(p)
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "page.md") {
+			t.Errorf("%s = %d, body %q: want 404 and no listing", p, rec.Code, rec.Body.String())
+		}
+	}
+	if got := get("/tutorial/").Code; got != http.StatusOK {
+		t.Errorf("/tutorial/ = %d, want 200 (folder with an index page)", got)
+	}
+}
