@@ -15,6 +15,8 @@ const (
 	messageMaxRune = 1000
 )
 
+const bindingTakenMessage = "That reference is already bound."
+
 var pageMessages = map[string]string{
 	// Saved, done, sent.
 	"saved":                 "Saved.",
@@ -50,6 +52,7 @@ var pageMessages = map[string]string{
 	"bad_form":              "bad form",
 	"pick_agent":            "pick an agent first",
 	"designation_kept":      "couldn't remove the designation",
+	"binding_taken":         bindingTakenMessage,
 	"cancel_reason_missing": "say a word about why you're cancelling — the other party will see it",
 	"cancel_unreachable":    "couldn't reach the collective — the booking wasn't cancelled",
 }
