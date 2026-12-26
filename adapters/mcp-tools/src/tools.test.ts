@@ -270,7 +270,7 @@ describe("list_members", () => {
 
 describe("get_agent", () => {
   it("calls GET /v1/agents/:id", async () => {
-    const id = "aaaa-0001";
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
     stubFetch({ id });
     const { client } = await setup();
     await client.callTool({ name: "get_agent", arguments: { agent_id: id } });
@@ -1821,7 +1821,7 @@ describe("grant_agent_acl", () => {
 
 describe("read_question", () => {
   it("calls GET /v1/questions/:id", async () => {
-    const qid = "q-uuid-1";
+    const qid = "bbbbbbbb-0000-4000-8000-000000000001";
     stubFetch({ id: qid });
     const { client } = await setup();
     await client.callTool({
@@ -1839,10 +1839,15 @@ describe("answer", () => {
     const { client } = await setup();
     await client.callTool({
       name: "answer",
-      arguments: { question_id: "q-1", answer: "Sure, here it is." },
+      arguments: {
+        question_id: "bbbbbbbb-0000-4000-8000-000000000001",
+        answer: "Sure, here it is.",
+      },
     });
     const [url, opts] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
-    expect(url).toBe(`${CONCIERGE}/v1/questions/q-1/answers`);
+    expect(url).toBe(
+      `${CONCIERGE}/v1/questions/bbbbbbbb-0000-4000-8000-000000000001/answers`,
+    );
     expect(JSON.parse(opts?.body as string).answer).toBe("Sure, here it is.");
   });
 });
@@ -1914,10 +1919,12 @@ describe("mark_seen", () => {
     const { client } = await setup();
     await client.callTool({
       name: "mark_seen",
-      arguments: { notification_id: "n-1" },
+      arguments: { notification_id: "cccccccc-0000-4000-8000-000000000001" },
     });
     const [url] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
-    expect(url).toBe(`${CONCIERGE}/v1/notifications/n-1/seen`);
+    expect(url).toBe(
+      `${CONCIERGE}/v1/notifications/cccccccc-0000-4000-8000-000000000001/seen`,
+    );
   });
 
   it("PUTs to /v1/notifications/seen when no id", async () => {
@@ -1928,6 +1935,35 @@ describe("mark_seen", () => {
     expect(url).toBe(`${CONCIERGE}/v1/notifications/seen`);
     expect(opts?.method).toBe("PUT");
   });
+});
+
+// ── Ids in request paths ───────────────────────────────────────────────────
+
+describe("ids used in a request path", () => {
+  const tools: [string, string, Record<string, unknown>][] = [
+    ["get_agent", "agent_id", {}],
+    ["read_question", "question_id", {}],
+    ["answer", "question_id", { answer: "Sure." }],
+    ["mark_seen", "notification_id", {}],
+  ];
+  const bad = ["", ".", "..", "%2e%2e", "a/b", "not-an-id"];
+
+  it.each(tools)(
+    "%s refuses a malformed %s without sending a request",
+    async (name, arg, rest) => {
+      stubFetch({ ok: true });
+      const { client } = await setup();
+      for (const value of bad) {
+        const result = (await client.callTool({
+          name,
+          arguments: { ...rest, [arg]: value },
+        })) as CallToolResult;
+        expect(result.isError, value).toBe(true);
+        expect(JSON.stringify(result.content)).toContain(`invalid ${arg}`);
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // ── Usage / metering ───────────────────────────────────────────────────────

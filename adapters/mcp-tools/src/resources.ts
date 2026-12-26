@@ -20,6 +20,7 @@ import type {
   ServerNotification,
 } from "@modelcontextprotocol/sdk/types.js";
 import { readJson } from "./http.js";
+import { pathId } from "./ids.js";
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
@@ -128,7 +129,7 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, variables: Variables, extra: Extra) => {
-      const id = encodeURIComponent(String(variables["agent_id"]));
+      const id = pathId("agent_id", variables["agent_id"]);
       const r = await fetch(`${base}/v1/agents/${id}`, {
         headers: auth,
         signal: extra.signal,
@@ -149,7 +150,7 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, variables: Variables, extra: Extra) => {
-      const id = encodeURIComponent(String(variables["question_id"]));
+      const id = pathId("question_id", variables["question_id"]);
       const r = await fetch(`${base}/v1/questions/${id}`, {
         headers: auth,
         signal: extra.signal,
@@ -170,7 +171,7 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, variables: Variables, extra: Extra) => {
-      const id = encodeURIComponent(String(variables["discussion_id"]));
+      const id = pathId("discussion_id", variables["discussion_id"]);
       const r = await fetch(`${base}/v1/discussions/${id}`, {
         headers: auth,
         signal: extra.signal,
