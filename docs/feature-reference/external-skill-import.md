@@ -81,6 +81,11 @@ the content depends on the skill's state (ADR-0186 §7):
   re-fetched content fails the shield, the skill stays `'rejected'`; the
   recourse is to fix the upstream source and re-import again.
 
+A scan examines the working copy, and only a scan of the content that is live
+moves a `'scanning'` skill to `'active'` or `'rejected'`. A scan of an edit that
+is not live changes nothing. If that scan is clean and the owner makes the edit
+live, the skill becomes `'active'`.
+
 A static-validation failure (missing frontmatter field, bad YAML, etc.)
 touches nothing — the skill's current content is untouched until the new
 fetch is known-good, and the response names the failing field

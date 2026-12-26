@@ -28,7 +28,7 @@ Each version holds `body_encrypted`, `body_iv`, `frontmatter`, `evals_json`, a p
 
 ### 2. The `skills` row becomes identity + pointers
 
-`skills` keeps name, workspace, listing/import metadata, and gains `live_version_id` (NOT NULL) and `draft_version_id` (nullable). The editor writes to a **mutable working copy**; any act that produces evidence — Run Bronze/Silver, a security scan, enabling shadow (ADR-0187), "Save version" — first **snapshots the working copy into a new immutable version** and attaches the evidence to it. Evidence can therefore never reference content that later changes.
+`skills` keeps name, workspace, listing/import metadata, and gains `live_version_id` (NOT NULL), `draft_version_id` (nullable) and `live_name`, the live version's name. Agents and bundles know a skill by that name, so it is unique in a workspace, as the working copy's name already is: a create, rename or make-live that would give two skills one name is refused (409). The editor writes to a **mutable working copy**; any act that produces evidence — Run Bronze/Silver, a security scan, enabling shadow (ADR-0187), "Save version" — first **snapshots the working copy into a new immutable version** and attaches the evidence to it. Evidence can therefore never reference content that later changes.
 
 ### 3. Plaintext content identity
 
@@ -54,11 +54,16 @@ Each version is a commit whose parent is `parent_version_id`'s commit; `live` is
 
 Marketplace install copies the **source's live version** (same plaintext → same `content_hash`) and records `imported_from_version_id`. External imports map each resolved upstream commit to a version, so ADR-0181 update detection becomes "a new upstream commit ⇒ a new draft version" rather than an in-place overwrite.
 
-*Amended 2026-10-30 (slice 5):* "a new upstream commit ⇒ a new draft version" is taken at re-import, not at detection: the drift sweep keeps staging and shadow-scanning candidates (ADR-0181), and the Partner's re-import turns the candidate — or a fresh fetch — into a draft. Live keeps serving, so an editor (`skill:write`) can re-import; the working copy is replaced, so re-import refuses over unpublished changes unless asked to replace them. An imported skill's version goes live only with a clean, non-shadow scan of its own content, so a promoted candidate counts only when its scan hashed exactly the draft (a skill that keeps its own evals is different content, and is re-fetched and scanned instead). A skill still quarantined or rejected has no live version worth protecting and is overwritten as before, which needs `skill:publish`.
+*Amended 2026-10-30 (slice 5):* "a new upstream commit ⇒ a new draft version" is taken at re-import, not at detection: the drift sweep keeps staging and shadow-scanning candidates (ADR-0181), and the Partner's re-import turns the candidate — or a fresh fetch — into a draft. Live keeps serving, so an editor (`skill:write`) can re-import; the working copy is replaced, so re-import refuses over unpublished changes unless asked to replace them. An imported skill's version goes live only with a clean, non-shadow scan of its own content, so a promoted candidate counts only when its scan hashed exactly the draft (a skill that keeps its own evals is different content, and is re-fetched and scanned instead). A skill still quarantined or rejected has no live version worth protecting and is overwritten as before, which needs `skill:publish`. A scan moves a quarantined skill to `active` or `rejected` only when it examined the live version's content; a scan of a draft changes nothing, and a quarantined skill whose cleanly scanned draft is made live becomes `active`.
 
 ### 8. Migration
 
-One version per existing skill (`seq = 1`, `live_version_id` set), hashes recomputed over plaintext; existing eval and scan rows are linked to that version when their old ciphertext hash matches the current row, and left unlinked (and therefore stale) otherwise.
+One version per existing skill (`seq = 1`, `live_version_id` set), so agents run the same content as before. Its `content_hash` is a placeholder that no real hash can equal: the plaintext hash needs the workspace key, which a SQL migration does not have. Nothing is recomputed or backfilled, and no existing eval or scan row is linked to a version. So after the upgrade:
+
+- grades and shields earned before it read stale until re-run, with no carry-over;
+- each existing skill shows unpublished changes until its owner makes it live;
+- Gold targets see changed content and run once more;
+- an import still quarantined at the upgrade is released by making it live after a clean scan, or by re-importing it.
 
 ## Surfaces — the definition of done
 
@@ -74,7 +79,7 @@ Each must read or write through the version model before this ships: skill edito
 
 - Editing becomes free: the live version keeps serving, and keeps its grade and (ADR-0187) its tier, while a draft earns evidence.
 - Storage grows with each saved version. Versions are small, encrypted text; no pruning until volume shows a need (and pruning must never remove a version that is live, the parent of live, or referenced by evidence).
-- `ContentHash` changes meaning — every existing hash is recomputed in the migration, and ADR-0148's staleness comparison must move in the same PR.
+- `ContentHash` changes meaning. Existing hashes are not recomputed (§8), so evidence recorded before the upgrade reads stale, and ADR-0148's staleness comparison moves in the same PR.
 
 ## Rejected alternatives
 
