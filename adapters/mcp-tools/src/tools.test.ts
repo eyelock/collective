@@ -5,7 +5,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolResultSchema,
+  CreateTaskResultSchema,
+  type CallToolResult,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   InMemoryTaskStore,
   InMemoryTaskMessageQueue,
@@ -350,6 +354,98 @@ describe("ask", () => {
     const body = JSON.parse(opts?.body as string);
     expect(body.engagement_level).toBe("question");
     expect(body.payload.question).toBe("what can you do?");
+  });
+});
+
+// hangingFetch never answers by itself: it records each call's signal and
+// rejects when that signal aborts, as fetch does. answer() resolves it.
+function hangingFetch() {
+  const signals: AbortSignal[] = [];
+  let answer = () => {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signals.push(signal);
+          signal.addEventListener("abort", () => reject(signal.reason));
+          answer = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              headers: { get: () => "application/json" },
+              json: async () => ({ status: "ok" }),
+              text: async () => '{"status":"ok"}',
+            });
+        }),
+    ),
+  );
+  return { signals, answer: () => answer() };
+}
+
+describe.each([
+  { name: "interact", arguments: { agent_id: "ag-1" } },
+  { name: "ask", arguments: { agent_id: "ag-2", question: "what?" } },
+])("cancelling an $name call (#186)", (params) => {
+  async function startTask(client: Client) {
+    const { task } = await client.request(
+      { method: "tools/call", params: { ...params, task: {} } },
+      CreateTaskResultSchema,
+    );
+    return task.taskId;
+  }
+
+  it("aborts the task's backend request and no other", async () => {
+    const { signals } = hangingFetch();
+    const { client } = await setup();
+    const first = await startTask(client);
+    await startTask(client);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+
+    await client.experimental.tasks.cancelTask(first);
+
+    await vi.waitFor(() => expect(signals[0].aborted).toBe(true));
+    expect(signals[1].aborted).toBe(false);
+    const task = await client.experimental.tasks.getTask(first);
+    expect(task.status).toBe("cancelled");
+    await expect(
+      client.experimental.tasks.getTaskResult(first, CallToolResultSchema),
+    ).rejects.toThrow(/no result/);
+  });
+
+  it("stays cancelled when the backend answers before the abort", async () => {
+    const backend = hangingFetch();
+    const { client } = await setup();
+    const logged = vi.fn();
+    client.fallbackNotificationHandler = async (n) => {
+      if (n.method === "notifications/message") logged(n.params);
+    };
+    const taskId = await startTask(client);
+    await vi.waitFor(() => expect(backend.signals).toHaveLength(1));
+
+    await client.experimental.tasks.cancelTask(taskId);
+    backend.answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const task = await client.experimental.tasks.getTask(taskId);
+    expect(task.status).toBe("cancelled");
+    expect(logged).not.toHaveBeenCalledWith(
+      expect.objectContaining({ level: "error" }),
+    );
+  });
+
+  it("aborts the backend request when a call made without a task is cancelled", async () => {
+    const { signals } = hangingFetch();
+    const { client } = await setup();
+    const abort = new AbortController();
+    const call = client.callTool(params, undefined, { signal: abort.signal });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+    abort.abort();
+
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(signals[0].aborted).toBe(true));
   });
 });
 

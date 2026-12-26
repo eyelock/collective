@@ -47,6 +47,73 @@ export function brokerResultText(httpStatus: number, body: unknown): string {
   return JSON.stringify(body, null, 2);
 }
 
+// The SDK answers tasks/cancel by marking the task cancelled in its store and
+// tells the tool nothing, so the store is checked this often while the backend
+// call is open (#186).
+const CANCEL_POLL_MS = 250;
+
+type Broker = {
+  url: string;
+  headers: Record<string, string>;
+  log: LogFn;
+};
+
+// runBrokerTask makes a task's backend call and stores the outcome on the task.
+// Cancelling the task aborts the call, and nothing is stored after that.
+async function runBrokerTask(
+  tool: "interact" | "ask",
+  taskId: string,
+  { taskStore: store, signal: requestSignal }: CreateTaskRequestHandlerExtra,
+  { url, headers, log }: Broker,
+  request: Record<string, unknown>,
+): Promise<void> {
+  const taskCancel = new AbortController();
+  const isCancelled = () =>
+    store.getTask(taskId).then(
+      (t) => t.status === "cancelled",
+      () => false,
+    );
+  const watch = setInterval(async () => {
+    if (await isCancelled()) taskCancel.abort();
+  }, CANCEL_POLL_MS);
+
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(request),
+      // requestSignal covers a client without task support, whose original
+      // request stays open and is the thing it cancels.
+      signal: AbortSignal.any([requestSignal, taskCancel.signal]),
+    });
+    const body = await readJson(r);
+    await store.storeTaskResult(taskId, "completed", {
+      content: [{ type: "text", text: brokerResultText(r.status, body) }],
+    });
+  } catch (err) {
+    // Also reached when the answer arrives before the next check: the store
+    // refuses a result for a cancelled task.
+    if (await isCancelled()) return;
+    if (requestSignal.aborted) {
+      await store
+        .updateTaskStatus(taskId, "cancelled", "Cancelled by client")
+        .catch(() => {});
+    } else {
+      log("error", { tool, error: String(err) });
+      await store
+        .storeTaskResult(taskId, "failed", {
+          content: [
+            { type: "text", text: JSON.stringify({ error: String(err) }) },
+          ],
+          isError: true,
+        })
+        .catch(() => {});
+    }
+  } finally {
+    clearInterval(watch);
+  }
+}
+
 // registerBrokerageTools wires the interact and ask task-based tools onto
 // the given McpServer. Both tools resolve asynchronously via MCP task polling
 // (ADR-0064). jsonHeaders must include Authorization + Content-Type.
@@ -56,6 +123,12 @@ export function registerBrokerageTools(
   base: string,
   log: LogFn,
 ): void {
+  const broker: Broker = {
+    url: `${base}/v1/concierge/broker`,
+    headers: jsonHeaders,
+    log,
+  };
+
   server.experimental.tasks.registerToolTask(
     "interact",
     {
@@ -90,52 +163,12 @@ export function registerBrokerageTools(
           ttl: 15 * 60 * 1000,
           pollInterval: 2000,
         });
-        const store = extra.taskStore;
-        const sig = extra.signal;
 
-        void (async () => {
-          try {
-            const r = await fetch(`${base}/v1/concierge/broker`, {
-              method: "POST",
-              headers: jsonHeaders,
-              body: JSON.stringify({
-                agent_id,
-                engagement_level,
-                payload: payload ?? {},
-              }),
-              signal: sig,
-            });
-            const body = await readJson(r);
-            await store.storeTaskResult(task.taskId, "completed", {
-              content: [
-                { type: "text", text: brokerResultText(r.status, body) },
-              ],
-            });
-          } catch (err) {
-            if (sig?.aborted) {
-              await store
-                .updateTaskStatus(
-                  task.taskId,
-                  "cancelled",
-                  "Cancelled by client",
-                )
-                .catch(() => {});
-            } else {
-              log("error", { tool: "interact", error: String(err) });
-              await store
-                .storeTaskResult(task.taskId, "failed", {
-                  content: [
-                    {
-                      type: "text",
-                      text: JSON.stringify({ error: String(err) }),
-                    },
-                  ],
-                  isError: true,
-                })
-                .catch(() => {});
-            }
-          }
-        })();
+        void runBrokerTask("interact", task.taskId, extra, broker, {
+          agent_id,
+          engagement_level,
+          payload: payload ?? {},
+        });
 
         return { task };
       },
@@ -177,52 +210,12 @@ export function registerBrokerageTools(
           ttl: 15 * 60 * 1000,
           pollInterval: 2000,
         });
-        const store = extra.taskStore;
-        const sig = extra.signal;
 
-        void (async () => {
-          try {
-            const r = await fetch(`${base}/v1/concierge/broker`, {
-              method: "POST",
-              headers: jsonHeaders,
-              body: JSON.stringify({
-                agent_id,
-                engagement_level: "question",
-                payload: { question },
-              }),
-              signal: sig,
-            });
-            const body = await readJson(r);
-            await store.storeTaskResult(task.taskId, "completed", {
-              content: [
-                { type: "text", text: brokerResultText(r.status, body) },
-              ],
-            });
-          } catch (err) {
-            if (sig?.aborted) {
-              await store
-                .updateTaskStatus(
-                  task.taskId,
-                  "cancelled",
-                  "Cancelled by client",
-                )
-                .catch(() => {});
-            } else {
-              log("error", { tool: "ask", error: String(err) });
-              await store
-                .storeTaskResult(task.taskId, "failed", {
-                  content: [
-                    {
-                      type: "text",
-                      text: JSON.stringify({ error: String(err) }),
-                    },
-                  ],
-                  isError: true,
-                })
-                .catch(() => {});
-            }
-          }
-        })();
+        void runBrokerTask("ask", task.taskId, extra, broker, {
+          agent_id,
+          engagement_level: "question",
+          payload: { question },
+        });
 
         return { task };
       },
