@@ -83,8 +83,9 @@
         <option value="">(none)</option>
         {{range .Agents}}
         <option value="{{index . "agent_id"}}"
-          {{if eq (index . "agent_id") (index $.Plugin "primary_agent_id")}}selected{{end}}>
-          {{index . "name"}}
+          {{if eq (index . "agent_id") (index $.Plugin "primary_agent_id")}}selected{{end}}
+          {{if index . "left_out"}}disabled{{end}}>
+          {{index . "name"}}{{with index . "left_out"}} ({{.}}, not in the bundle){{end}}
         </option>
         {{end}}
       </select>
