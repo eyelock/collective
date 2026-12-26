@@ -258,6 +258,10 @@ func (s *server) handleImportSkillFromGit(w http.ResponseWriter, r *http.Request
 
 	sk, err := s.plugins.CreateSkill(r.Context(), wsID, cid, name, fetched.Frontmatter, ct, iv, "")
 	if err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("import: create skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return
@@ -416,6 +420,10 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 	if ref == "" && asDraft {
 		name, frontmatter, promoted, perr := s.plugins.TryPromoteShadowCandidate(r.Context(), skillID)
 		if perr != nil {
+			if isSkillNameTaken(perr) {
+				respondSkillNameTaken(w)
+				return
+			}
 			s.logger.Error("reimport: promotion attempt failed", "err", perr)
 			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 			return
@@ -478,6 +486,10 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 		// Partner's own evals always win.
 		seq, err := s.plugins.ImportSkillDraft(r.Context(), skillID, name, fetched.Frontmatter, ct, iv, evalsOutcome.ValidJSON, caller)
 		if err != nil {
+			if isSkillNameTaken(err) {
+				respondSkillNameTaken(w)
+				return
+			}
 			s.logger.Error("reimport: write draft failed", "err", err)
 			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 			return
@@ -504,6 +516,10 @@ func (s *server) handleReimportSkill(w http.ResponseWriter, r *http.Request) {
 	// (ADR-0152 §3's "no clean shield → no install" applies just as absolutely
 	// to a re-import).
 	if err := s.plugins.UpdateSkillLive(r.Context(), skillID, name, fetched.Frontmatter, ct, iv, current.RuntimeMode, caller, "re-import "+shortSHA(fetched.ResolvedCommit)); err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("reimport: update skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return

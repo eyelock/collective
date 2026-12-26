@@ -321,6 +321,34 @@ func TestHandleApproveInstallRequest_CopySucceeds(t *testing.T) {
 	}
 }
 
+// A copy whose name is already taken in the destination says so.
+func TestHandleApproveInstallRequest_NameTaken(t *testing.T) {
+	src, dst := validWsUUID(), validWsUUID()
+	ks := &testKeyStore{key: make([]byte, 32)}
+	ct, iv, err := skills.Encrypt(context.Background(), uuid.MustParse(src), []byte("skill body"), ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := &fakePluginStore{
+		getLiveSkillWithBodyFn: func(context.Context, string) (skillRow, error) {
+			return skillRow{ID: "sk-src", Name: "cool-skill", BodyEncrypted: ct, BodyIV: iv}, nil
+		},
+		createInstalledSkillFn: func(context.Context, installedSkill) (string, error) { return "", errSkillNameTaken },
+	}
+	ms := &fakeSkillMarketplaceStore{
+		getInstallReqFn: func(context.Context, string, string) (installRequestRow, error) {
+			return installRequestRow{ID: "req-1", Status: "pending", SourceSkillID: "sk-src", SourceWorkspace: src, DestWorkspace: dst}, nil
+		},
+		decideFn:     func(context.Context, string, string, string, string) error { return nil },
+		markFailedFn: func(context.Context, string, string) error { return nil },
+	}
+	r := pluginRequest("POST", "/v1/install-requests/req-1/approve", "")
+	r.SetPathValue("id", "req-1")
+	w := httptest.NewRecorder()
+	marketplaceTestServer(ps, ms).handleApproveInstallRequest(w, r)
+	wantNameTaken(t, w)
+}
+
 // GET /v1/skills/{id}/install-requests gains ADR-0139 pagination (was previously unbounded).
 func TestHandleListInstallRequestsForSkill_Pagination(t *testing.T) {
 	wsID := validWsUUID()

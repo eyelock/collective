@@ -1031,9 +1031,9 @@ func (s pgxPluginStore) TryPromoteShadowCandidate(ctx context.Context, skillID s
 	_ = json.Unmarshal(frontmatter, &fm)
 	name, _ := fm["name"].(string)
 
-	if _, err := tx.Exec(ctx, `
+	if err := writeNamed(ctx, tx, `
 		UPDATE skills SET name = $2, frontmatter = $3, body_encrypted = $4, body_iv = $5
-		WHERE id = $1`,
+		WHERE id = $1`+nameFree,
 		skillID, name, frontmatter, bodyCT, bodyIV,
 	); err != nil {
 		return "", nil, false, err
@@ -1210,10 +1210,10 @@ func (s pgxPluginStore) ImportSkillDraft(ctx context.Context, skillID, name stri
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `
+	if err := writeNamed(ctx, tx, `
 		UPDATE skills SET name = $2, frontmatter = $3, body_encrypted = $4, body_iv = $5,
 		       evals_json = CASE WHEN evals_json IS NULL THEN $6::jsonb ELSE evals_json END
-		WHERE id = $1`,
+		WHERE id = $1`+nameFree,
 		skillID, name, frontmatter, bodyEncrypted, bodyIV, evalsIfEmpty,
 	); err != nil {
 		return 0, err
@@ -1244,17 +1244,35 @@ func (s pgxPluginStore) UpdateSkillLive(ctx context.Context, skillID, name strin
 	return tx.Commit(ctx)
 }
 
-func updateWorkingCopy(ctx context.Context, db interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode string) error {
+func updateWorkingCopy(ctx context.Context, db execer, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode string) error {
 	if runtimeMode == "" {
 		runtimeMode = "sovereign"
 	}
-	_, err := db.Exec(ctx, `
+	return writeNamed(ctx, db, `
 		UPDATE skills SET name=$2, frontmatter=$3, body_encrypted=$4, body_iv=$5, runtime_mode=$6
-		WHERE id=$1`,
+		WHERE id=$1`+nameFree,
 		skillID, name, frontmatter, bodyEncrypted, bodyIV, runtimeMode,
 	)
+}
+
+// execer is the write half of a pool or a transaction.
+type execer interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+// nameFree guards a write of skills.name ($2): another skill's live name can't
+// be taken, though a skill keeps saving under the name it already has.
+const nameFree = ` AND (skills.name = $2 OR NOT EXISTS (
+	SELECT 1 FROM skills o
+	WHERE o.workspace_id = skills.workspace_id AND o.id <> skills.id AND o.live_name = $2))`
+
+// writeNamed runs a skills UPDATE ending in nameFree. The caller has already
+// found the skill, so no row written means the name is taken.
+func writeNamed(ctx context.Context, db execer, query string, args ...any) error {
+	tag, err := db.Exec(ctx, query, args...)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errSkillNameTaken
+	}
 	return err
 }
 

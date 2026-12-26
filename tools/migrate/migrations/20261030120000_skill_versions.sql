@@ -65,6 +65,25 @@ UPDATE skills s SET live_version_id = v.id
 FROM skill_versions v
 WHERE v.skill_id = s.id AND v.seq = 1;
 
+-- Agents and bundles know a skill by its LIVE version's name, which can differ
+-- from the working copy's (a rename not yet made live, a rollback), so the live
+-- name is kept on the row and is unique in a workspace too. A trigger keeps it,
+-- so every writer of skills is covered.
+ALTER TABLE skills ADD COLUMN live_name TEXT;
+UPDATE skills SET live_name = name;
+ALTER TABLE skills ALTER COLUMN live_name SET NOT NULL;
+ALTER TABLE skills ADD CONSTRAINT skills_workspace_live_name_key UNIQUE (workspace_id, live_name);
+
+CREATE FUNCTION skills_set_live_name() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  -- A new skill's first version is written after its row, from the row's name.
+  NEW.live_name := COALESCE((SELECT name FROM skill_versions WHERE id = NEW.live_version_id), NEW.name);
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER skills_live_name BEFORE INSERT OR UPDATE OF live_version_id ON skills
+  FOR EACH ROW EXECUTE FUNCTION skills_set_live_name();
+
 ALTER TABLE skills ALTER COLUMN live_version_id SET NOT NULL;
 ALTER TABLE skills ADD CONSTRAINT skills_live_version_fk
   FOREIGN KEY (collective_id, live_version_id) REFERENCES skill_versions (collective_id, id)
@@ -76,6 +95,10 @@ ALTER TABLE skills ADD CONSTRAINT skills_draft_version_fk
 
 -- +goose Down
 -- +goose StatementBegin
+DROP TRIGGER IF EXISTS skills_live_name ON skills;
+DROP FUNCTION IF EXISTS skills_set_live_name();
+ALTER TABLE skills DROP CONSTRAINT IF EXISTS skills_workspace_live_name_key;
+ALTER TABLE skills DROP COLUMN IF EXISTS live_name;
 ALTER TABLE skills DROP CONSTRAINT IF EXISTS skills_draft_version_fk;
 ALTER TABLE skills DROP CONSTRAINT IF EXISTS skills_live_version_fk;
 ALTER TABLE skills DROP COLUMN IF EXISTS draft_version_id;

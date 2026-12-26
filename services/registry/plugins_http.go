@@ -228,6 +228,10 @@ func (s *server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 
 	sk, err := s.plugins.CreateSkill(r.Context(), wsID, cid, req.Name, req.Frontmatter, ct, iv, req.RuntimeMode)
 	if err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("create skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return
@@ -779,6 +783,10 @@ func (s *server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.plugins.UpdateSkill(r.Context(), skillID, name, fm, ct, iv, runtimeMode); err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("update skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
@@ -971,6 +979,10 @@ func (s *server) handleCreateWorkspaceSkill(w http.ResponseWriter, r *http.Reque
 
 	sk, err := s.plugins.CreateSkill(r.Context(), wsID, cid, req.Name, req.Frontmatter, ct, iv, req.RuntimeMode)
 	if err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("create workspace skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return

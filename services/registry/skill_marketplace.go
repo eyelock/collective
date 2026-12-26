@@ -289,6 +289,10 @@ func (s *server) decideInstallRequest(w http.ResponseWriter, r *http.Request, ap
 	if err != nil {
 		s.logger.Error("install copy failed", "err", err, "request", reqID)
 		_ = s.marketplace.MarkFailed(r.Context(), cid, reqID)
+		if isSkillNameTaken(err) {
+			respondJSON(w, http.StatusConflict, errBody("approved, but the copy failed and the request is now marked failed: "+errSkillNameTaken.Error()))
+			return
+		}
 		respondJSON(w, http.StatusInternalServerError, errBody("approved, but the copy failed — the request is now marked failed"))
 		return
 	}

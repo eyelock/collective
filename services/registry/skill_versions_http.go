@@ -180,6 +180,10 @@ func (s *server) handleMakeSkillLive(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusNotFound, map[string]string{"status": "error", "reason": "version not found"})
 		return
 	}
+	if isSkillNameTaken(err) {
+		respondSkillNameTaken(w)
+		return
+	}
 	if err != nil {
 		s.logger.Error("make skill live failed", "err", err, "skill", skillID)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
