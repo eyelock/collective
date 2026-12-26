@@ -30,7 +30,7 @@ func securityPolicy(assets string) string {
 // handler is the service as it is served: every route, with the headers every
 // response carries.
 func (s *server) handler(mux *http.ServeMux) http.Handler {
-	return withSecurityHeaders(s.resolveCollective(mux))
+	return withReplyController(withSecurityHeaders(s.resolveCollective(mux)))
 }
 
 func withSecurityHeaders(next http.Handler) http.Handler {
