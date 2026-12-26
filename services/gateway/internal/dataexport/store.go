@@ -317,13 +317,15 @@ type exportUsageAggregate struct {
 
 // exportLLMUsage is one llm_usage row this partner triggered.
 type exportLLMUsage struct {
-	Vendor       string  `json:"vendor"`
-	Model        string  `json:"model"`
-	InputTokens  int64   `json:"input_tokens"`
-	OutputTokens int64   `json:"output_tokens"`
-	ComputedCost float64 `json:"computed_cost"`
-	Currency     string  `json:"currency"`
-	OccurredAt   string  `json:"occurred_at"`
+	Vendor       string `json:"vendor"`
+	Model        string `json:"model"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	// ComputedCost is null, with CostNote, for a model with no price.
+	ComputedCost *float64 `json:"computed_cost"`
+	CostNote     string   `json:"cost_note,omitempty"`
+	Currency     string   `json:"currency"`
+	OccurredAt   string   `json:"occurred_at"`
 }
 
 func (s PgxStore) GatherUsage(ctx context.Context, cid, partnerID string) (json.RawMessage, error) {
@@ -350,7 +352,8 @@ func (s PgxStore) GatherUsage(ctx context.Context, cid, partnerID string) (json.
 	aggRows.Close()
 
 	usageRows, err := s.Pool.Query(ctx, `
-		SELECT vendor, model, input_tokens, output_tokens, computed_cost, currency, occurred_at
+		SELECT vendor, model, input_tokens, output_tokens,
+		       CASE WHEN priced_at IS NULL THEN NULL ELSE computed_cost END, currency, occurred_at
 		FROM llm_usage
 		WHERE collective_id = $1 AND caller_partner = $2
 		ORDER BY occurred_at DESC
@@ -365,6 +368,9 @@ func (s PgxStore) GatherUsage(ctx context.Context, cid, partnerID string) (json.
 		var occurredAt time.Time
 		if err := usageRows.Scan(&u.Vendor, &u.Model, &u.InputTokens, &u.OutputTokens, &u.ComputedCost, &u.Currency, &occurredAt); err != nil {
 			return nil, err
+		}
+		if u.ComputedCost == nil {
+			u.CostNote = "no price set"
 		}
 		u.OccurredAt = occurredAt.UTC().Format(time.RFC3339)
 		llmUsage = append(llmUsage, u)

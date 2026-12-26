@@ -45,7 +45,7 @@ func invokeAgent(ctx context.Context, llm *LLMClient, logger *slog.Logger, agent
 	}
 	// A call runs when there's a system prompt AND a usable key — the resolved
 	// key (BYOK/collective/platform) or, on the nil/platform path, Available().
-	haveKey := (resolved != nil && resolved.APIKey != "") || (resolved == nil && llm.Available())
+	haveKey := (resolved != nil && llm.canCall(resolved.Vendor, resolved.APIKey)) || (resolved == nil && llm.Available())
 	if haveKey && agent.SystemPrompt != "" {
 		userMsg := extractUserMessage(payload)
 		if userMsg == "" {

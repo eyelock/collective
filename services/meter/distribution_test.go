@@ -82,6 +82,17 @@ func TestComputeDistribution(t *testing.T) {
 		{PartnerID: "p2", Username: "sam", Interactions: 2},
 	}
 
+	t.Run("calls with no price stay counted against who made them", func(t *testing.T) {
+		rows := agentRows()
+		rows[1].UnpricedCalls = 4
+		for _, method := range []string{"usage_proportional", "even"} {
+			d := computeDistribution(passThrough(method), rows, interactions)
+			if d.Partners[0].UnpricedCalls != 0 || d.Partners[1].UnpricedCalls != 4 {
+				t.Errorf("%s: unpriced calls wrong: %+v", method, d.Partners)
+			}
+		}
+	})
+
 	t.Run("usage_proportional bills each Partner their own true cost", func(t *testing.T) {
 		d := computeDistribution(passThrough("usage_proportional"), agentRows(), interactions)
 		if !approx(d.TotalCost, 0.05) || !approx(d.TotalTrueCost, 0.05) {

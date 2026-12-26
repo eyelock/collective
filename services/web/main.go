@@ -310,6 +310,8 @@ func parseTemplates() (map[string]*template.Template, error) {
 		// the BYOK key form and the catalogue "Add a model" form, so both
 		// vendor <select>s always agree with each other and with dispatch.
 		"llmVendors": llmVendorOptions,
+		// noPriceSet words a cost made only of calls with no price.
+		"noPriceSet": noPriceSet,
 		// statusPill renders the one canonical status badge — a single source of
 		// truth instead of the three inline patterns the binding/ticket/forum
 		// templates each grew. The status drives the CSS modifier (col-pill-open,

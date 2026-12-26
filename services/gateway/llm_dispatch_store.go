@@ -64,7 +64,7 @@ func (s pgxLLMDispatchStore) decryptCreds(ctx context.Context, keyID uuid.UUID, 
 // to its effective price-book rate (ADR-0117) — the display projection the web
 // pickers and the Models rate-card table consume (never a raw model string).
 // The rates are the latest effective $/MTok; Priced is false when no price-book
-// row exists (the model is then unselectable — its cost can't be metered).
+// row exists: the model can still be run, and its usage reads "no price set".
 type LLMModel struct {
 	ID            uuid.UUID `json:"id"`
 	Vendor        string    `json:"vendor"`
@@ -142,9 +142,10 @@ type llmDispatchStore interface {
 	// model's replacement pointer. Usable on an active or retired row — a
 	// successor may be pre-declared before the model is actually retired.
 	SetModelReplacement(ctx context.Context, id uuid.UUID, replacementID *uuid.UUID) error
-	// CreateLLMModel inserts a new catalogue row plus its initial price-book
-	// rate together, atomically (ADR-0119 §2 — a model with no price row is
-	// unselectable) — never a partial add. created=false means (vendor,model)
+	// CreateLLMModel inserts a new catalogue row plus, when m.Priced, its
+	// initial price-book rate, atomically — never a partial add. Without
+	// m.Priced there is no price row (ADR-0119 §2 amendment). created=false
+	// means (vendor,model)
 	// already exists and nothing was written; that's a distinct action
 	// (reprice/edit), not this one.
 	CreateLLMModel(ctx context.Context, m LLMModel) (created bool, err error)
@@ -368,16 +369,18 @@ func (s pgxLLMDispatchStore) CreateLLMModel(ctx context.Context, m LLMModel) (bo
 		return false, nil
 	}
 
-	currency := m.Currency
-	if currency == "" {
-		currency = "USD"
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO llm_price_book
-		  (vendor, model, input_per_mtok, cache_write_per_mtok, cache_read_per_mtok, output_per_mtok, currency, effective_from)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-	`, m.Vendor, m.Model, m.InputPerMTok, m.CacheWritePerMTok, m.CacheReadPerMTok, m.OutputPerMTok, currency); err != nil {
-		return false, err
+	if m.Priced {
+		currency := m.Currency
+		if currency == "" {
+			currency = "USD"
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO llm_price_book
+			  (vendor, model, input_per_mtok, cache_write_per_mtok, cache_read_per_mtok, output_per_mtok, currency, effective_from)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+		`, m.Vendor, m.Model, m.InputPerMTok, m.CacheWritePerMTok, m.CacheReadPerMTok, m.OutputPerMTok, currency); err != nil {
+			return false, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
