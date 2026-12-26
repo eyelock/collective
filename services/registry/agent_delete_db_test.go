@@ -51,6 +51,7 @@ func TestPgxWorkspaceStoreDeleteAgent(t *testing.T) {
 		VALUES ($1, $2, $3, $4, 'assistant', 'p', 'r', 'http://x') RETURNING id::text`, cid, ws, partner, name)
 	t.Cleanup(func() {
 		exec(`DELETE FROM questions WHERE agent_id = $1`, agent)
+		exec(`UPDATE schedule_settings SET confirmation_mode = 'human', agent_id = NULL WHERE agent_id = $1`, agent)
 		exec(`DELETE FROM agents WHERE id = $1`, agent)
 		exec(`DELETE FROM workspaces WHERE id = $1`, ws)
 	})
@@ -65,6 +66,16 @@ func TestPgxWorkspaceStoreDeleteAgent(t *testing.T) {
 	}
 
 	exec(`DELETE FROM questions WHERE agent_id = $1`, agent)
+	exec(`INSERT INTO schedule_settings (collective_id, partner_id, confirmation_mode, agent_id)
+		VALUES ($1, $2, 'agent', $3)
+		ON CONFLICT (collective_id, partner_id) DO UPDATE
+		  SET confirmation_mode = 'agent', agent_id = EXCLUDED.agent_id`, cid, partner, agent)
+	if _, err := store.DeleteAgent(ctx, cid, agent); !errors.Is(err, errAgentIsFrontDesk) {
+		t.Fatalf("delete of a scheduling front desk = %v; want errAgentIsFrontDesk", err)
+	}
+	// What switching the confirmation mode writes.
+	exec(`UPDATE schedule_settings SET confirmation_mode = 'human', agent_id = NULL
+		WHERE collective_id = $1 AND partner_id = $2`, cid, partner)
 	if removed, err := store.DeleteAgent(ctx, cid, agent); err != nil || removed != 1 {
 		t.Fatalf("delete of an agent without history = %d, %v; want 1, nil", removed, err)
 	}

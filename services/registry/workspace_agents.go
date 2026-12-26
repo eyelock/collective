@@ -299,8 +299,9 @@ func (s *server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 // interactions if they had an FK — they don't (intentional, so audit
 // history survives agent deletion). Records that do reference the agent without
 // cascading (questions, reviews and the like) refuse the delete with a 409;
-// withdraw takes such an agent out of use. Requires agent:delete on the agent's
-// workspace.
+// withdraw takes such an agent out of use. A scheduling front desk is also
+// refused, until the schedule's confirmation mode is changed. Requires
+// agent:delete on the agent's workspace.
 func (s *server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	cid := s.requireCollective(w, r)
 	if cid == "" {
@@ -317,6 +318,13 @@ func (s *server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	removed, err := s.workspaces.DeleteAgent(r.Context(), cid, agentID)
+	if errors.Is(err, errAgentIsFrontDesk) {
+		respondJSON(w, http.StatusConflict, map[string]string{
+			"status": "denied",
+			"reason": `agent is the scheduling front desk (schedule confirmation_mode "agent"); change the confirmation mode to "human" or "auto", then delete`,
+		})
+		return
+	}
 	if errors.Is(err, errAgentInUse) {
 		respondJSON(w, http.StatusConflict, map[string]string{
 			"status": "denied",

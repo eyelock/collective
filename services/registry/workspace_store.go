@@ -471,17 +471,29 @@ func (s pgxWorkspaceStore) SetAgentRequiresApproval(ctx context.Context, collect
 // agent.
 var errAgentInUse = errors.New("agent still referenced")
 
+// errAgentIsFrontDesk says DeleteAgent was refused because a schedule setting
+// names the agent as its front desk, which changing the setting releases.
+var errAgentIsFrontDesk = errors.New("agent is a scheduling front desk")
+
+// agentDeleteError names why the database refused to delete an agent.
+func agentDeleteError(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
+		return err
+	}
+	if pgErr.ConstraintName == "schedule_settings_agent_id_fkey" {
+		return errAgentIsFrontDesk
+	}
+	return errAgentInUse
+}
+
 func (s pgxWorkspaceStore) DeleteAgent(ctx context.Context, collectiveID, agentID string) (int64, error) {
 	tag, err := s.pool.Exec(ctx,
 		`DELETE FROM agents WHERE collective_id = $1 AND id = $2`, collectiveID, agentID)
 	if err != nil {
 		// Questions, reviews and other records do not cascade from their agent,
 		// so history is not destroyed with it.
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-			return 0, errAgentInUse
-		}
-		return 0, err
+		return 0, agentDeleteError(err)
 	}
 	return tag.RowsAffected(), nil
 }

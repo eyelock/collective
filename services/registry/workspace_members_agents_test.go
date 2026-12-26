@@ -283,6 +283,17 @@ func TestHandleDeleteAgent(t *testing.T) {
 			t.Fatalf("status = %d, body %s; want 409 naming withdraw", rec.Code, rec.Body)
 		}
 	})
+	t.Run("scheduling front desk → 409 naming the setting", func(t *testing.T) {
+		ws := happyWsStore()
+		ws.agentWsID = "w1"
+		ws.delAgentErr = errAgentIsFrontDesk
+		rec := httptest.NewRecorder()
+		wsServer(ws, true).handleDeleteAgent(rec, req(http.MethodDelete, q, "", paths))
+		body := rec.Body.String()
+		if rec.Code != http.StatusConflict || !strings.Contains(body, "confirmation_mode") || strings.Contains(body, "withdraw") {
+			t.Fatalf("status = %d, body %s; want 409 naming confirmation_mode, not withdraw", rec.Code, body)
+		}
+	})
 	t.Run("delete error → 500", func(t *testing.T) {
 		ws := happyWsStore()
 		ws.agentWsID = "w1"
