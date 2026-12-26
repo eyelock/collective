@@ -128,14 +128,17 @@ func (s pgxSkillMarketplaceStore) SetSkillListed(ctx context.Context, skillID st
 
 func (s pgxSkillMarketplaceStore) ListMarketplaceSkills(ctx context.Context, collectiveID, excludeWorkspaceID string, limit, offset int) ([]marketplaceSkillView, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT sk.id::text, sk.name, sk.frontmatter, sk.body_encrypted, sk.body_iv, sk.workspace_id::text,
+		SELECT sk.id::text, v.name, v.frontmatter, v.body_encrypted, v.body_iv, sk.workspace_id::text,
 		       p.username, w.slug, sk.listed_at,
 		       COALESCE((
 		           SELECT status FROM skill_security_scans
-		           WHERE skill_id = sk.id ORDER BY created_at DESC LIMIT 1
+		           WHERE skill_id = sk.id AND content_hash = v.content_hash AND NOT is_shadow
+		           ORDER BY created_at DESC LIMIT 1
 		       ), ''),
 		       sei.source_url, sei.resolved_commit, sei.imported_at
 		FROM skills sk
+		-- The card shows the live version (ADR-0186): an owner's draft is not listed.
+		JOIN skill_versions v ON v.id = sk.live_version_id
 		JOIN workspaces w ON w.id = sk.workspace_id
 		JOIN partners   p ON p.id = (
 			SELECT ra.partner_id FROM role_assignments ra

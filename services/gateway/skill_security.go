@@ -289,7 +289,9 @@ func (s *server) handleSecurityScanRun(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "no security scanners are configured"})
 		return
 	}
-	if _, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID); !ok {
+	// Freeze what the adapters will examine (ADR-0186 §2).
+	sk, ok := s.evalLoader.freezeSkillForEval(r.Context(), skillID, collectiveID, callerID)
+	if !ok {
 		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})
 		return
 	}
@@ -298,7 +300,7 @@ func (s *server) handleSecurityScanRun(w http.ResponseWriter, r *http.Request) {
 	for _, a := range adapters {
 		names = append(names, a.Name())
 	}
-	scanID, err := s.securityScans.InsertScan(r.Context(), skillID, collectiveID, callerID, names)
+	scanID, err := s.securityScans.InsertScan(r.Context(), skillID, collectiveID, callerID, sk.ContentHash, names)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start scan"})
 		return
@@ -306,6 +308,7 @@ func (s *server) handleSecurityScanRun(w http.ResponseWriter, r *http.Request) {
 	for _, a := range adapters {
 		if err := s.securityJobs.enqueueSecurityScan(r.Context(), SecurityScanArgs{
 			ScanID: scanID, SkillID: skillID, CollectiveID: collectiveID, Adapter: a.Name(),
+			VersionID: sk.VersionID,
 		}); err != nil {
 			s.logger.Error("security: enqueue failed", "scan", scanID, "adapter", a.Name(), "err", err)
 			_ = s.securityScans.CompleteResult(r.Context(), scanID, a.Name(), AdapterResult{Status: evals.StatusError, ErrMessage: "could not queue"})

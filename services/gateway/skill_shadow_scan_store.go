@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -49,13 +50,18 @@ func (l pgxShadowCandidateLoader) loadStagedCandidate(ctx context.Context, skill
 	return d, true
 }
 
-// pgxShadowDispatchStore is the Postgres-backed shadowDispatchStore.
-type pgxShadowDispatchStore struct{ pool *pgxpool.Pool }
+// pgxShadowDispatchStore is the Postgres-backed shadowDispatchStore. The key
+// store lets it hash each candidate's plaintext (ADR-0186 §3).
+type pgxShadowDispatchStore struct {
+	pool     *pgxpool.Pool
+	keyStore skills.KeyStore
+}
 
 func (s pgxShadowDispatchStore) ListStagedCandidates(ctx context.Context, limit int) ([]stagedCandidateRow, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT i.skill_id::text, sk.collective_id::text, i.drift_commit,
-		       i.candidate_body_encrypted, coalesce(i.candidate_evals_json, '{}')
+		SELECT i.skill_id::text, sk.collective_id::text, i.drift_commit, sk.workspace_id::text,
+		       i.candidate_body_encrypted, i.candidate_body_iv,
+		       coalesce(i.candidate_frontmatter, '{}'), i.candidate_evals_json
 		FROM skill_external_imports i
 		JOIN skills sk ON sk.id = i.skill_id
 		WHERE i.candidate_state = 'staged'
@@ -69,11 +75,22 @@ func (s pgxShadowDispatchStore) ListStagedCandidates(ctx context.Context, limit 
 	var out []stagedCandidateRow
 	for rows.Next() {
 		var r stagedCandidateRow
-		var evals []byte
-		if err := rows.Scan(&r.SkillID, &r.CollectiveID, &r.DriftCommit, &r.BodyEncrypted, &evals); err != nil {
+		var workspaceID string
+		var ct, iv, frontmatter, evals []byte
+		if err := rows.Scan(&r.SkillID, &r.CollectiveID, &r.DriftCommit, &workspaceID, &ct, &iv, &frontmatter, &evals); err != nil {
 			return nil, err
 		}
-		r.CandidateEvals = evals
+		wsUUID, err := uuid.Parse(workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		body, err := skills.Decrypt(ctx, wsUUID, ct, iv, s.keyStore)
+		if err != nil {
+			return nil, fmt.Errorf("shadow dispatch: decrypt candidate %s: %w", r.SkillID, err)
+		}
+		if r.ContentHash, err = skills.ContentHash(body, frontmatter, evals); err != nil {
+			return nil, err
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()

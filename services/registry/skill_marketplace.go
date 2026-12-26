@@ -289,6 +289,10 @@ func (s *server) decideInstallRequest(w http.ResponseWriter, r *http.Request, ap
 	if err != nil {
 		s.logger.Error("install copy failed", "err", err, "request", reqID)
 		_ = s.marketplace.MarkFailed(r.Context(), cid, reqID)
+		if isSkillNameTaken(err) {
+			respondJSON(w, http.StatusConflict, errBody("approved, but the copy failed and the request is now marked failed: "+errSkillNameTaken.Error()))
+			return
+		}
 		respondJSON(w, http.StatusInternalServerError, errBody("approved, but the copy failed — the request is now marked failed"))
 		return
 	}
@@ -300,13 +304,15 @@ func (s *server) decideInstallRequest(w http.ResponseWriter, r *http.Request, ap
 	respondJSON(w, http.StatusOK, map[string]any{"status": "ok", "installed_skill_id": newSkillID})
 }
 
-// copyInstalledSkill performs the actual cross-workspace copy: decrypt under
-// the source workspace's key, re-encrypt under the destination's, insert as a
-// new skill owned by the requester, link it into their chosen plugin, and
-// snapshot the source's current grade as an "as of import" provenance badge
-// (deliberately not a live link — the copy re-earns its own grade from here).
+// copyInstalledSkill performs the actual cross-workspace copy of the source's
+// live version: decrypt under the source workspace's key, re-encrypt under the
+// destination's, insert as a new skill owned by the requester with the same
+// evals (so the same content_hash, ADR-0186 §7), link it into their chosen
+// plugin, and record the source version and its grade as "as of import"
+// provenance (deliberately not a live link — the copy re-earns its own grade).
 func (s *server) copyInstalledSkill(ctx context.Context, req installRequestRow) (string, error) {
-	source, err := s.plugins.GetSkillWithBody(ctx, req.SourceSkillID)
+	// The live version, never the owner's unpublished working copy (ADR-0186 §7).
+	source, err := s.plugins.GetLiveSkillWithBody(ctx, req.SourceSkillID)
 	if err != nil {
 		return "", err
 	}
@@ -330,15 +336,18 @@ func (s *server) copyInstalledSkill(ctx context.Context, req installRequestRow) 
 	if gerr != nil {
 		grade = "" // best-effort provenance — a read miss doesn't block the install
 	}
-	created, err := s.plugins.CreateSkill(ctx, req.DestWorkspace, req.CollectiveID, source.Name, source.Frontmatter, ciphertext, iv, source.RuntimeMode)
+	createdID, err := s.plugins.CreateInstalledSkill(ctx, installedSkill{
+		WorkspaceID: req.DestWorkspace, CollectiveID: req.CollectiveID,
+		Name: source.Name, Frontmatter: source.Frontmatter,
+		BodyEncrypted: ciphertext, BodyIV: iv, EvalsJSON: source.EvalsJSON,
+		RuntimeMode:   source.RuntimeMode,
+		SourceSkillID: req.SourceSkillID, SourceVersionID: source.VersionID, ImportedGrade: grade,
+	})
 	if err != nil {
 		return "", err
 	}
-	if err := s.plugins.SetSkillImportProvenance(ctx, created.ID, req.SourceSkillID, grade); err != nil {
+	if err := s.plugins.AddSkillToPlugin(ctx, req.DestPluginID, createdID); err != nil {
 		return "", err
 	}
-	if err := s.plugins.AddSkillToPlugin(ctx, req.DestPluginID, created.ID); err != nil {
-		return "", err
-	}
-	return created.ID, nil
+	return createdID, nil
 }

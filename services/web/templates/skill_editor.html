@@ -13,6 +13,30 @@
 
 {{if .SkillID}}
 
+{{/* ── Live vs draft (ADR-0186) ────────────────────────────────────────────
+     The editor holds the working copy; agents run the live version until the
+     owner makes a version live. Evals and scans on the Tests tab grade the
+     edits as a draft beside live. */}}
+{{if .LiveSeq}}
+  {{if .Unpublished}}
+    <div class="alert alert-info" role="note" id="skill-version-notice">{{icon "info"}}<section>
+      <p><strong>Unpublished changes.</strong> Agents still run v{{.LiveSeq}}.
+        {{if .DraftSeq}}Your edits are draft v{{.DraftSeq}}: {{template "skill_grade_label" .DraftGrade}}{{if .DraftShield}}, shield {{.DraftShield}}{{end}}.
+        {{else}}Run Bronze, Silver or a security scan on the Tests tab to grade them before they go live.{{end}}</p>
+      {{if .CanPublish}}
+        <form method="post" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/live" style="margin:0.5rem 0 0">
+          <input type="hidden" name="plugin_id" value="{{.PluginID}}">
+          <button type="submit" class="btn-sm">{{icon "check"}} Make live</button>
+        </form>
+      {{else}}
+        <p class="col-muted">Only the workspace owner can make changes live.</p>
+      {{end}}
+    </section></div>
+  {{else}}
+    <p class="col-muted" id="skill-version-notice" style="margin:0 0 0.75rem">Live · v{{.LiveSeq}} — agents run what you see here.</p>
+  {{end}}
+{{end}}
+
 {{if .Error}}
   <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
 {{end}}
@@ -37,15 +61,22 @@
   {{end}}
   {{if .Reimported}}
     <div class="alert" role="status">{{icon "check"}}<section><p>
+    {{if eq (index .Skill "import_status") "active"}}
+      <strong>Upstream taken as draft v{{.DraftSeq}}</strong> from <code>{{index $imp "source_url"}}</code>
+      @ <code>{{index $imp "resolved_commit_short"}}</code>. Agents keep running v{{.LiveSeq}}; the draft
+      is queued for a security scan, and you can make it live once that comes back clean.
+    {{else}}
       <strong>Re-import started</strong> — the skill's content was overwritten with the latest
       fetch from <code>{{index $imp "source_url"}}</code> @ <code>{{index $imp "resolved_commit_short"}}</code>
       and is queued for a fresh security scan.
+    {{end}}
     </p></section></div>
   {{end}}
   {{if .Promoted}}
     <div class="alert" role="status">{{icon "check"}}<section><p>
-      <strong>Update taken</strong> — the previously shadow-scanned clean candidate was installed
-      directly. No re-scan was needed and the skill stayed usable throughout.
+      <strong>Update taken as draft v{{.DraftSeq}}</strong> — the upstream change was already
+      security-scanned clean, so the draft carries that scan. Agents keep running v{{.LiveSeq}}
+      until you make it live.
     </p></section></div>
   {{end}}
   {{if .Checked}}
@@ -97,12 +128,14 @@
           <p style="margin:0.5rem 0 0.75rem" class="col-muted">Monitored for upstream changes —
             not yet checked; the first scheduled check will run within the sweep interval.</p>
         {{end}}
-        <p style="margin:0 0 0.75rem" class="col-panel-help">Re-importing replaces this skill's
-          content with whatever is at the source now, re-scanned from scratch — a rejected
-          re-import replaces working content too, same as a fresh import that fails.</p>
+        <p style="margin:0 0 0.75rem" class="col-panel-help">Re-importing takes whatever is at the
+          source now as a new draft — agents keep running the live version until it has a clean
+          security scan and you make it live.</p>
       {{end}}
       <div style="display:flex;gap:0.5rem">
-        <form method="post" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/reimport" style="margin:0">
+        <form method="post" action="/workspaces/{{.Slug}}/skills/{{.SkillID}}/reimport" style="margin:0"
+              {{if .Unpublished}}onsubmit="return confirm('Re-importing replaces your unpublished changes with the upstream content. Go ahead?')"{{end}}>
+          {{if .Unpublished}}<input type="hidden" name="replace_draft" value="1">{{end}}
           <button type="submit" class="btn-sm btn-secondary">{{icon "download"}} Re-import latest</button>
         </form>
         {{if ne (index $imp "monitored") false}}
@@ -634,6 +667,73 @@
 
 <!-- ── TAB: Activity ──────────────────────────────────────────────────────── -->
 <div role="tabpanel" id="activity" aria-labelledby="skill-tab-activity" tabindex="-1" hidden>
+  {{/* Versions + the switch log (ADR-0186 §4). Rolling back is making an
+       earlier version live. */}}
+  <div class="card" style="margin-bottom:1rem">
+  <section>
+    <h3>Versions</h3>
+    <p class="col-panel-help">
+      A version is frozen whenever you run an eval or a scan, and when you make changes live.
+      Agents run the live one.
+    </p>
+    {{if .Versions}}
+    <div class="overflow-x-auto">
+    <table class="table" id="skill-versions">
+      <thead><tr><th>Version</th><th>Created</th><th>Grade</th><th></th></tr></thead>
+      <tbody>
+      {{range .Versions}}
+        <tr>
+          <td>v{{index . "seq"}}
+            {{if index . "is_live"}}<span class="badge">Live</span>{{end}}
+            {{if index . "is_draft"}}<span class="badge-secondary">Draft</span>{{end}}</td>
+          <td>{{relTime (printf "%v" (index . "created_at"))}}</td>
+          <td>{{template "skill_grade_label" (index . "grade")}}</td>
+          <td>
+            {{if and $.CanPublish (not (index . "is_live"))}}
+              <form method="post" action="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/live" style="margin:0"
+                    onsubmit="return confirm('Make v{{index . "seq"}} live? Agents switch to it on their next request.')">
+                <input type="hidden" name="plugin_id" value="{{$.PluginID}}">
+                <input type="hidden" name="version_id" value="{{index . "id"}}">
+                <button type="submit" class="btn-sm-outline">{{if index . "is_draft"}}Make live{{else}}{{icon "reset"}} Roll back to this{{end}}</button>
+              </form>
+            {{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+      <section class="empty"><header><h3>No versions to show.</h3></header></section>
+    {{end}}
+  </section>
+  </div>
+
+  <div class="card" style="margin-bottom:1rem">
+  <section>
+    <h3>Live history</h3>
+    {{if .LiveHistory}}
+    <div class="overflow-x-auto">
+    <table class="table" id="skill-live-history">
+      <thead><tr><th>When</th><th>Change</th><th>By</th><th>Reason</th></tr></thead>
+      <tbody>
+      {{range .LiveHistory}}
+        <tr>
+          <td>{{relTime (printf "%v" (index . "occurred_at"))}}</td>
+          <td>{{if index . "from_seq"}}v{{index . "from_seq"}} → {{end}}v{{index . "to_seq"}}</td>
+          <td>{{if index . "actor_username"}}{{index . "actor_username"}}{{else}}<span class="col-muted">system</span>{{end}}</td>
+          <td>{{index . "reason"}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}
+      <section class="empty"><header><h3>Live hasn't changed since this skill was created.</h3></header></section>
+    {{end}}
+  </section>
+  </div>
+
   <div class="card">
   <section>
     <h3>Usage</h3>
@@ -1578,6 +1678,9 @@
 <p class="text-muted">No runs yet — author cases above, then Run Silver.</p>
 {{end}}
 {{end}}
+
+{{/* A grade slug ("", bronze, silver, gold) as a label. */}}
+{{define "skill_grade_label"}}{{if eq (printf "%v" .) "gold"}}🥇 Gold{{else if eq (printf "%v" .) "silver"}}🥈 Silver{{else if eq (printf "%v" .) "bronze"}}🥉 Bronze{{else}}<span class="col-muted">ungraded</span>{{end}}{{end}}
 
 {{/* ── Grade + shield title chip (ADR-0138/0145) ───────────────────────────
      Self-polls while a shield scan is in flight — including the very first

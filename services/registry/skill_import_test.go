@@ -388,12 +388,54 @@ func TestHandleImportSkillFromGit_HappyPath(t *testing.T) {
 
 // --- handleReimportSkill (ADR-0152 honesty amendment) ------------------------
 
+func activeImport(context.Context, string) (string, error) { return "active", nil }
+
 func reimportRequest(t *testing.T, skillID, body string) *http.Request {
 	t.Helper()
 	r := pluginRequest(http.MethodPost, "/v1/workspaces/kai/skills/"+skillID+"/reimport", body)
 	r.SetPathValue("slug", "kai")
 	r.SetPathValue("id", skillID)
 	return r
+}
+
+// reimportWS is the workspace the reimport tests' slug resolves to and, unless
+// a test says otherwise, the one their skill lives in.
+const reimportWS = testSkillWsID
+
+func reimportServer(ps *fakePluginStore, override func(*server)) *server {
+	if ps.getSkillWsForSkillFn == nil {
+		ps.getSkillWsForSkillFn = func(context.Context, string) (string, error) { return reimportWS, nil }
+	}
+	return pluginServerWith(ps, override)
+}
+
+// A caller with skill:write in workspace A must not reach a skill of workspace
+// B through A's URL: 404, and nothing of B's is read or written.
+func TestHandleReimportSkill_SkillOfAnotherWorkspaceIs404(t *testing.T) {
+	touched := false
+	ps := &fakePluginStore{
+		getSkillWsForSkillFn:   func(context.Context, string) (string, error) { return "ws-other", nil },
+		getSkillImportStatusFn: func(context.Context, string) (string, error) { touched = true; return "active", nil },
+		getExternalImportFn: func(context.Context, string) (externalImportRow, bool, error) {
+			touched = true
+			return externalImportRow{}, false, nil
+		},
+		tryPromoteShadowFn: func(context.Context, string) (string, json.RawMessage, bool, error) {
+			touched = true
+			return "", nil, false, nil
+		},
+	}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
+	})
+	w := httptest.NewRecorder()
+	s.handleReimportSkill(w, reimportRequest(t, "sk-b", `{"replace_draft":true}`))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("want 404 for another workspace's skill, got %d: %s", w.Code, w.Body.String())
+	}
+	if touched {
+		t.Error("the other workspace's skill was read or promoted before the 404")
+	}
 }
 
 func TestHandleReimportSkill_NotAnImport(t *testing.T) {
@@ -403,8 +445,8 @@ func TestHandleReimportSkill_NotAnImport(t *testing.T) {
 			return externalImportRow{}, false, nil
 		},
 	}
-	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", ""))
@@ -434,9 +476,11 @@ func TestHandleReimportSkill_PromotesCleanShadowCandidateWithoutFetching(t *test
 			}
 			return "property-law", json.RawMessage(`{"name":"property-law"}`), true, nil
 		},
+		getSkillImportStatusFn: activeImport,
 	}
-	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
+		s.skillVersions = &fakeSkillVersionStore{}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
@@ -447,8 +491,8 @@ func TestHandleReimportSkill_PromotesCleanShadowCandidateWithoutFetching(t *test
 	if !promoteCalled {
 		t.Fatal("expected TryPromoteShadowCandidate to be attempted")
 	}
-	if !strings.Contains(w.Body.String(), `"promoted":true`) {
-		t.Errorf("response should confirm promotion: %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), `"promoted":true`) || !strings.Contains(w.Body.String(), `"draft":true`) {
+		t.Errorf("response should confirm promotion into a draft: %s", w.Body.String())
 	}
 }
 
@@ -456,29 +500,40 @@ func TestHandleReimportSkill_FallsBackWhenNothingToPromote(t *testing.T) {
 	url, commit := newLocalGitRepo(t, map[string]string{
 		"SKILL.md": "---\nname: property-law\ndescription: Property law expertise for conveyancing.\n---\n\nUpdated guidance.\n",
 	}, "")
-	var updateCalled bool
+	var draftActor, gotCommit string
+	var touchedLive bool
 	ps := &fakePluginStore{
 		getSkillWsForSkillFn: skillInValidWs,
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url, SourceRef: "", ResolvedCommit: "old-sha"}, true, nil
 		},
+		getSkillImportStatusFn: activeImport,
 		tryPromoteShadowFn: func(_ context.Context, _ string) (string, json.RawMessage, bool, error) {
 			return "", nil, false, nil // nothing eligible — no candidate, or not clean
 		},
 		getSkillWithBodyFn: func(_ context.Context, _ string) (skillRow, error) {
 			return skillRow{ID: "sk-1", RuntimeMode: "native"}, nil
 		},
-		updateSkillFn: func(_ context.Context, _, _ string, _ json.RawMessage, _, _ []byte) error {
-			updateCalled = true
+		importSkillDraftFn: func(_ context.Context, _, name string, _ json.RawMessage, actorID string) (int, error) {
+			draftActor = actorID
+			return 4, nil
+		},
+		updateSkillLiveFn: func(_ context.Context, _, _ string, _ json.RawMessage, _, _ []byte, _, _ string) error {
+			touchedLive = true
 			return nil
 		},
-		markSkillScanningFn: func(_ context.Context, _ string) error { return nil },
-		recordExternalImportFn: func(_ context.Context, _, _, _, _, _, _ string) error {
+		markSkillScanningFn: func(_ context.Context, _ string) error {
+			touchedLive = true
+			return nil
+		},
+		recordExternalImportFn: func(_ context.Context, _, _, _, resolvedCommit, _, _ string) error {
+			gotCommit = resolvedCommit
 			return nil
 		},
 	}
-	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
+		s.skillVersions = &fakeSkillVersionStore{}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
@@ -486,13 +541,60 @@ func TestHandleReimportSkill_FallsBackWhenNothingToPromote(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if !updateCalled {
-		t.Error("with nothing to promote, the fallback full reimport must still run")
+	// ADR-0186 §7: the upstream becomes a draft; live keeps serving and is not
+	// re-quarantined.
+	if draftActor != pluginTestCallerID || touchedLive {
+		t.Errorf("draft by %q, live touched %v; want a draft by the caller and live left alone", draftActor, touchedLive)
 	}
-	_ = commit
+	if gotCommit != commit {
+		t.Errorf("provenance commit = %q, want %q", gotCommit, commit)
+	}
+	var resp map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp["draft"] != true || resp["draft_seq"] != float64(4) || resp["import_status"] != "active" {
+		t.Errorf("response = %v; want draft v4 with the skill still active", resp)
+	}
 }
 
-func TestHandleReimportSkill_HappyPath(t *testing.T) {
+func TestHandleReimportSkill_RefusesToReplaceUnpublishedChanges(t *testing.T) {
+	ps := &fakePluginStore{
+		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
+			// Bogus remote: the refusal must come before any fetch.
+			return externalImportRow{SkillID: "sk-1", SourceURL: "https://bogus.invalid/repo.git"}, true, nil
+		},
+		getSkillImportStatusFn: activeImport,
+		tryPromoteShadowFn: func(_ context.Context, _ string) (string, json.RawMessage, bool, error) {
+			t.Error("promotion attempted over unpublished changes")
+			return "", nil, false, nil
+		},
+	}
+	vs := &fakeSkillVersionStore{state: skillVersionState{Unpublished: true}}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
+		s.skillVersions = vs
+	})
+	w := httptest.NewRecorder()
+	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "unpublished_changes") {
+		t.Fatalf("want 409 unpublished_changes, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// replace_draft goes ahead.
+	promoted := false
+	ps.tryPromoteShadowFn = func(_ context.Context, _ string) (string, json.RawMessage, bool, error) {
+		promoted = true
+		return "n", nil, true, nil
+	}
+	w = httptest.NewRecorder()
+	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{"replace_draft":true}`))
+	if w.Code != http.StatusOK || !promoted {
+		t.Fatalf("replace_draft: want 200 and a promotion, got %d (promoted %v): %s", w.Code, promoted, w.Body.String())
+	}
+}
+
+// A rejected import has no good live version to protect: re-import overwrites
+// it and re-quarantines, as before drafts.
+func TestHandleReimportSkill_RejectedSkillOverwritesAndRequarantines(t *testing.T) {
 	url, commit := newLocalGitRepo(t, map[string]string{
 		"SKILL.md": "---\nname: property-law\ndescription: Property law expertise for conveyancing.\n---\n\nUpdated guidance.\n",
 	}, "")
@@ -504,13 +606,18 @@ func TestHandleReimportSkill_HappyPath(t *testing.T) {
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url, SourceRef: "", ResolvedCommit: "old-sha", SkillPath: ""}, true, nil
 		},
+		getSkillImportStatusFn: func(context.Context, string) (string, error) { return "rejected", nil },
 		getSkillWithBodyFn: func(_ context.Context, _ string) (skillRow, error) {
 			return skillRow{ID: "sk-1", RuntimeMode: "native"}, nil
 		},
-		updateSkillFn: func(_ context.Context, skillID, name string, _ json.RawMessage, _, _ []byte) error {
+		updateSkillLiveFn: func(_ context.Context, skillID, name string, _ json.RawMessage, _, _ []byte, actorID, reason string) error {
 			updateCalled = true
 			if skillID != "sk-1" {
-				t.Errorf("UpdateSkill skillID = %q, want sk-1", skillID)
+				t.Errorf("UpdateSkillLive skillID = %q, want sk-1", skillID)
+			}
+			// Taking the upstream is a publish by the caller, logged as such.
+			if actorID == "" || !strings.HasPrefix(reason, "re-import ") {
+				t.Errorf("UpdateSkillLive actor %q reason %q, want the caller and a re-import reason", actorID, reason)
 			}
 			return nil
 		},
@@ -525,8 +632,8 @@ func TestHandleReimportSkill_HappyPath(t *testing.T) {
 			return nil
 		},
 	}
-	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", `{}`))
@@ -561,13 +668,13 @@ func TestHandleReimportSkill_ValidationFailureLeavesContentUntouched(t *testing.
 		getExternalImportFn: func(_ context.Context, _ string) (externalImportRow, bool, error) {
 			return externalImportRow{SkillID: "sk-1", SourceURL: url}, true, nil
 		},
-		updateSkillFn: func(_ context.Context, _, _ string, _ json.RawMessage, _, _ []byte) error {
+		updateSkillLiveFn: func(_ context.Context, _, _ string, _ json.RawMessage, _, _ []byte, _, _ string) error {
 			updateCalled = true
 			return nil
 		},
 	}
-	s := pluginServerWith(ps, func(s *server) {
-		s.workspaces = &fakeWorkspaceStore{resolveWsID: testSkillWsID, agentWsID: testSkillWsID}
+	s := reimportServer(ps, func(s *server) {
+		s.workspaces = &fakeWorkspaceStore{resolveWsID: reimportWS, agentWsID: reimportWS}
 	})
 	w := httptest.NewRecorder()
 	s.handleReimportSkill(w, reimportRequest(t, "sk-1", ""))

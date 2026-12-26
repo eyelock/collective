@@ -336,6 +336,7 @@ func (s *server) handleSkillEditorEdit(w http.ResponseWriter, r *http.Request) {
 	s.loadEvalsIntoPage(r, sess, skillID, &page)
 	s.loadSecurityIntoPage(r, sess, skillID, &page)
 	s.loadGoldIntoPage(r, sess, skillID, &page)
+	s.loadVersionsIntoPage(r, sess, skillID, &page)
 	s.renderSkillEditor(w, r, page)
 }
 
@@ -750,6 +751,7 @@ func (s *server) handleWorkspaceSkillEdit(w http.ResponseWriter, r *http.Request
 	s.loadEvalsIntoPage(r, sess, skillID, &page)
 	s.loadSecurityIntoPage(r, sess, skillID, &page)
 	s.loadGoldIntoPage(r, sess, skillID, &page)
+	s.loadVersionsIntoPage(r, sess, skillID, &page)
 	s.renderSkillEditor(w, r, page)
 }
 

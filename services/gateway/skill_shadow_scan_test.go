@@ -68,7 +68,7 @@ func TestRunShadowScanDispatch_HappyPath(t *testing.T) {
 	scanStore := &fakeSecurityScanStore{insertID: "scan-1"}
 	jobs := &fakeSecurityJobEnqueuer{}
 	dispatch := &fakeShadowDispatchStore{staged: []stagedCandidateRow{
-		{SkillID: "sk-1", CollectiveID: "col-1", DriftCommit: "new-sha", BodyEncrypted: []byte("ct")},
+		{SkillID: "sk-1", CollectiveID: "col-1", DriftCommit: "new-sha", ContentHash: "h"},
 	}}
 	s := shadowDispatchServer(scanStore, jobs, dispatch, newSkillspectorAdapter("http://fake", testSecuritySigner(t)))
 
@@ -222,6 +222,14 @@ func TestRunSecurityScan_ShadowLoadFailureIsAnError(t *testing.T) {
 type fakeEvalSkillLoaderFunc func(context.Context, string, string) (evalSkillData, bool)
 
 func (f fakeEvalSkillLoaderFunc) loadSkillForEval(ctx context.Context, skillID, collectiveID string) (evalSkillData, bool) {
+	return f(ctx, skillID, collectiveID)
+}
+
+func (f fakeEvalSkillLoaderFunc) freezeSkillForEval(ctx context.Context, skillID, collectiveID, _ string) (evalSkillData, bool) {
+	return f(ctx, skillID, collectiveID)
+}
+
+func (f fakeEvalSkillLoaderFunc) loadSkillVersion(ctx context.Context, skillID, collectiveID, _ string) (evalSkillData, bool) {
 	return f(ctx, skillID, collectiveID)
 }
 

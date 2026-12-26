@@ -80,6 +80,10 @@ RES=$(bronze)
 STATUS=$(jpath "$RES" "['status']")
 assert_nonempty "$STATUS"
 
+step "T61.2b" "The run's evidence names the live version it examined (ADR-0186 §5)"
+ATTRIBUTED=$(psql_exec -c "SELECT e.skill_version_id = s.live_version_id FROM skill_evals e JOIN skills s ON s.id = e.skill_id WHERE e.skill_id='$SKILL_ID' AND e.kind='bronze' ORDER BY e.created_at DESC LIMIT 1;" | tr -d '[:space:]')
+assert_eq "t" "$ATTRIBUTED"
+
 if [ "$STATUS" = "passed" ]; then
   echo "--- LLM path (ANTHROPIC_API_KEY set): proving Bronze ---"
 

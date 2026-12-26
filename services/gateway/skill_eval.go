@@ -94,19 +94,23 @@ type skillEvalRow struct {
 // unit-tested without Postgres.
 type skillEvalStore interface {
 	InsertSkillEval(ctx context.Context, row skillEvalRow) (string, error)
-	// CurrentContentHash reads the skill's content hash right now (ADR-0148
-	// §1) — a seam (not a direct s.db call) so Bronze stays unit-testable
-	// with a fake, matching ADR-0036.
-	CurrentContentHash(ctx context.Context, skillID, collectiveID string) (hash string, found bool, err error)
 }
 
-// evalSkillLoader loads + decrypts one skill for the Bronze eval. A seam so the
-// handler can be unit-tested without Postgres.
+// evalSkillLoader loads + decrypts one skill for the eval engine. A seam so the
+// handlers can be unit-tested without Postgres.
 type evalSkillLoader interface {
+	// loadSkillForEval reads the working copy — what the editor is drafting.
+	// For helpers that produce no evidence (suggest, improve, preflight).
 	loadSkillForEval(ctx context.Context, skillID, collectiveID string) (evalSkillData, bool)
+	// freezeSkillForEval freezes the working copy into an immutable version
+	// (ADR-0186 §2) and returns that version, so a run's evidence names
+	// content that cannot change under it. actorID is the caller.
+	freezeSkillForEval(ctx context.Context, skillID, collectiveID, actorID string) (evalSkillData, bool)
+	// loadSkillVersion reads one version; versionID "" is live.
+	loadSkillVersion(ctx context.Context, skillID, collectiveID, versionID string) (evalSkillData, bool)
 }
 
-// evalSkillData is the decrypted skill a Bronze run needs.
+// evalSkillData is the decrypted skill a run needs.
 type evalSkillData struct {
 	ID          string
 	Name        string
@@ -114,6 +118,11 @@ type evalSkillData struct {
 	WorkspaceID string
 	RuntimeMode string
 	Frontmatter json.RawMessage
+	// Set when the content came from a version: its id, its content hash
+	// (the identity evidence is stamped with) and its eval suite.
+	VersionID   string
+	ContentHash string
+	Evals       json.RawMessage
 }
 
 // smokePrompt derives a generic exercise from the skill's description, so the run
@@ -166,7 +175,7 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
+	sk, ok := s.evalLoader.freezeSkillForEval(r.Context(), skillID, collectiveID, callerID)
 	if !ok {
 		httpx.RespondJSON(w, http.StatusNotFound, BronzeResult{Status: "error", Detail: "skill not found in this collective"})
 		return
@@ -230,10 +239,8 @@ func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID,
 	if s.skillEvals == nil {
 		return ""
 	}
-	hash, _, herr := s.skillEvals.CurrentContentHash(ctx, sk.ID, collectiveID)
-	if herr != nil {
-		s.logger.Warn("eval: content hash lookup failed", "err", herr, "skill", sk.Name)
-	}
+	// The frozen version's hash: exactly the content this run examined.
+	hash := sk.ContentHash
 	id, err := s.skillEvals.InsertSkillEval(ctx, skillEvalRow{
 		SkillID: sk.ID, CollectiveID: collectiveID, Kind: "bronze",
 		Status: out.Status, SkillLoaded: out.SkillLoaded, Prompt: prompt,

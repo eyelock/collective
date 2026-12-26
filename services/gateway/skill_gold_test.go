@@ -183,27 +183,6 @@ func TestGoldRegressed(t *testing.T) {
 	}
 }
 
-// ---- skillContentHash (pure) --------------------------------------------------
-
-func TestSkillContentHash_DeterministicAndSensitive(t *testing.T) {
-	h1 := skillContentHash("body-a", json.RawMessage(`{"evals":[]}`))
-	h2 := skillContentHash("body-a", json.RawMessage(`{"evals":[]}`))
-	if h1 != h2 {
-		t.Error("same input must hash the same")
-	}
-	if h1 == "" {
-		t.Error("hash must not be empty")
-	}
-	h3 := skillContentHash("body-b", json.RawMessage(`{"evals":[]}`))
-	if h1 == h3 {
-		t.Error("different body must hash differently")
-	}
-	h4 := skillContentHash("body-a", json.RawMessage(`{"evals":[1]}`))
-	if h1 == h4 {
-		t.Error("different evals_json must hash differently")
-	}
-}
-
 // ---- handlers -----------------------------------------------------------------
 
 func goldServer(gold goldStore) *server {

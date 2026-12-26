@@ -119,6 +119,8 @@ SKILL_ID=$(jpath "$SKILL" "['id']")
 assert_nonempty "$SKILL_ID"
 SAVE=$(gw PUT "/v1/skills/$SKILL_ID/evals" "{\"evals\":$EVALS}")
 assert_eq "saved" "$(jpath "$SAVE" "['status']")"
+# Saved evals are a draft until made live (ADR-0186); candidates are live skills' suites.
+cli_as kai plugin skill make-live -skill "$SKILL_ID" >/dev/null
 
 AGENT=$(cli_as kai workspace agent create -name "routing-hot-agent" -prompt "Greeter." -response-field answer)
 AGENT_ID=$(jpython "$AGENT" "d.get('agent_id') or d.get('id')")
@@ -198,6 +200,7 @@ assert_nonempty "$AGENT2_ID"
 ATTACH2=$(cli_as kai plugin skill attach -agent "$AGENT2_ID" -skill "$SKILL2_ID")
 assert_eq "ok" "$(jpath "$ATTACH2" "['status']")"
 gw PUT "/v1/skills/$SKILL2_ID/evals" "{\"evals\":$EVALS}" >/dev/null
+cli_as kai plugin skill make-live -skill "$SKILL2_ID" >/dev/null
 
 SUB=$(gw POST "/v1/skills/$SKILL2_ID/evals/runs?bypass=1" '{"tier":"silver"}')
 RUN_ID=$(jpath "$SUB" "['run_id']")
@@ -224,8 +227,10 @@ assert_eq "pre_classify" "$FIDELITY"
 ACCEPTED_EVAL=$(psql_exec -c "SELECT routing_eval_id FROM skills WHERE id='$SKILL2_ID';" | tr -d '[:space:]')
 assert_eq "$RUN_ID" "$ACCEPTED_EVAL"
 
-step "T74.11" "Editing the skill invalidates the proof (content_hash changes) — the sweep tick makes it VISIBLE"
+step "T74.11" "Making an edit live invalidates the proof (content_hash changes) — the sweep tick makes it VISIBLE"
 gw PUT "/v1/skills/$SKILL2_ID/evals" '{"evals":{"evals":[{"id":1,"prompt":"Say hello differently.","checks":[{"type":"no_error"}]}]}}' >/dev/null
+# An unpublished edit leaves the proof standing; making it live is what moves the hash (ADR-0186).
+cli_as kai plugin skill make-live -skill "$SKILL2_ID" >/dev/null
 sweep_now >/dev/null
 STALE_FIDELITY=""
 for _ in $(seq 1 20); do

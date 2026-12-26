@@ -156,10 +156,13 @@ func (s pgxAgentEvalStore) EvalMemberID(ctx context.Context, collectiveID string
 }
 
 func (s pgxAgentEvalStore) AgentSkillContentHashes(ctx context.Context, agentID, collectiveID string) ([]string, error) {
+	// The agent runs its skills' live versions (ADR-0186), so its definition
+	// is built from their plaintext content hashes.
 	rows, err := s.pool.Query(ctx, `
-		SELECT sk.body_encrypted, COALESCE(sk.evals_json, '{}')
+		SELECT v.content_hash
 		FROM agent_skills ags
 		JOIN skills sk ON sk.id = ags.skill_id
+		JOIN skill_versions v ON v.id = sk.live_version_id
 		WHERE ags.agent_id = $1 AND ags.enabled = true AND sk.collective_id = $2`,
 		agentID, collectiveID,
 	)
@@ -169,11 +172,11 @@ func (s pgxAgentEvalStore) AgentSkillContentHashes(ctx context.Context, agentID,
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
-		var body, evals []byte
-		if err := rows.Scan(&body, &evals); err != nil {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
 			return nil, err
 		}
-		out = append(out, skillContentHash(string(body), json.RawMessage(evals)))
+		out = append(out, hash)
 	}
 	return out, rows.Err()
 }

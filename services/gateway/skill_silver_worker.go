@@ -51,19 +51,21 @@ func (w *SilverEvalWorker) Work(ctx context.Context, job *river.Job[SilverEvalAr
 func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	_ = s.silver.UpdateRunStatus(ctx, args.RunID, evals.StatusRunning)
 
-	sk, ok := s.evalLoader.loadSkillForEval(ctx, args.SkillID, args.CollectiveID)
+	// Silver examines the version frozen at submit; Gold monitors what agents
+	// run, so it reads live (ADR-0186). Both take the evals from that version.
+	versionID := args.VersionID
+	if args.RunKind == "gold" {
+		versionID = ""
+	}
+	sk, ok := s.evalLoader.loadSkillVersion(ctx, args.SkillID, args.CollectiveID, versionID)
 	if !ok {
-		s.logger.Error("silver: skill load failed", "run", args.RunID, "skill", args.SkillID)
+		s.logger.Error("silver: skill load failed", "run", args.RunID, "skill", args.SkillID, "version", versionID)
 		return s.failSilver(ctx, args)
 	}
-	raw, ok, err := s.silver.GetEvalsJSON(ctx, args.SkillID, args.CollectiveID)
-	if err != nil {
-		return err // transient — let River retry
-	}
-	if !ok || len(raw) == 0 {
+	if len(sk.Evals) == 0 {
 		return s.failSilver(ctx, args)
 	}
-	doc, cerrs, verr := evals.ValidateEvals(raw)
+	doc, cerrs, verr := evals.ValidateEvals(sk.Evals)
 	if verr != nil || len(cerrs) > 0 {
 		return s.failSilver(ctx, args)
 	}
@@ -173,15 +175,10 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	// Partner supplied an optional target — either way, an explicit pin is
 	// immune to the collective default changing under it (ADR-0148 §2).
 	modelPinned := args.TargetVendor != "" || args.TargetModel != ""
-	// Recomputed fresh at completion, not reused from args.GoldContentHash
-	// (Gold's enqueue-time value) — a completion-time hash is strictly more
-	// correct: it reflects the skill as it stands right now, even in the rare
-	// case content changed again mid-run (ADR-0148 §1).
-	contentHash, _, herr := s.silver.CurrentContentHash(ctx, args.SkillID, args.CollectiveID)
-	if herr != nil {
-		s.logger.Warn("silver: content hash lookup failed", "run", args.RunID, "err", herr)
-	}
-	if err := s.silver.CompleteRun(ctx, args.RunID, grade, resolved.Vendor, resolved.Model, contentHash, modelPinned, benchJSON); err != nil {
+	// The hash of the version this run loaded, not Gold's enqueue-time value
+	// (args.GoldContentHash): a version cannot change, so this is exactly the
+	// content the cases ran against (ADR-0148 §1, ADR-0186 §2).
+	if err := s.silver.CompleteRun(ctx, args.RunID, grade, resolved.Vendor, resolved.Model, sk.ContentHash, modelPinned, benchJSON); err != nil {
 		return err // transient — retry the finalise
 	}
 	s.logger.Info("silver: run complete", "run", args.RunID, "kind", args.RunKind, "grade", grade,

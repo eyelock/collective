@@ -274,12 +274,15 @@ func TestHandleApproveInstallRequest_CopySucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encrypt fixture: %v", err)
 	}
+	var got installedSkill
 	ps := &fakePluginStore{
-		getSkillWithBodyFn: func(_ context.Context, _ string) (skillRow, error) {
-			return skillRow{ID: "sk-src", Name: "cool-skill", BodyEncrypted: ct, BodyIV: iv, Frontmatter: []byte(`{}`)}, nil
+		getLiveSkillWithBodyFn: func(_ context.Context, _ string) (skillRow, error) {
+			return skillRow{ID: "sk-src", Name: "cool-skill", BodyEncrypted: ct, BodyIV: iv, Frontmatter: []byte(`{}`),
+				EvalsJSON: []byte(`[{"prompt":"p"}]`), VersionID: "ver-live"}, nil
 		},
-		createSkillFn: func(_ context.Context, _, _, name string, fm json.RawMessage, _, _ []byte) (skillRow, error) {
-			return skillRow{ID: "sk-new", Name: name, Frontmatter: fm}, nil
+		createInstalledSkillFn: func(_ context.Context, in installedSkill) (string, error) {
+			got = in
+			return "sk-new", nil
 		},
 		addSkillToPluginFn: func(_ context.Context, _, _ string) error { return nil },
 	}
@@ -307,6 +310,43 @@ func TestHandleApproveInstallRequest_CopySucceeds(t *testing.T) {
 	if markedInstalledID != "sk-new" {
 		t.Fatalf("expected MarkInstalled with the new skill id, got %q", markedInstalledID)
 	}
+	// ADR-0186 §7: the copy is the source's live version, evals included (so the
+	// same content_hash), and it records which version that was.
+	if got.SourceSkillID != "sk-src" || got.SourceVersionID != "ver-live" || string(got.EvalsJSON) != `[{"prompt":"p"}]` {
+		t.Errorf("installed copy = source %q version %q evals %s; want sk-src, ver-live and the source's evals",
+			got.SourceSkillID, got.SourceVersionID, got.EvalsJSON)
+	}
+	if got.WorkspaceID != dstWsID || got.Name != "cool-skill" {
+		t.Errorf("installed copy into %q as %q", got.WorkspaceID, got.Name)
+	}
+}
+
+// A copy whose name is already taken in the destination says so.
+func TestHandleApproveInstallRequest_NameTaken(t *testing.T) {
+	src, dst := validWsUUID(), validWsUUID()
+	ks := &testKeyStore{key: make([]byte, 32)}
+	ct, iv, err := skills.Encrypt(context.Background(), uuid.MustParse(src), []byte("skill body"), ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := &fakePluginStore{
+		getLiveSkillWithBodyFn: func(context.Context, string) (skillRow, error) {
+			return skillRow{ID: "sk-src", Name: "cool-skill", BodyEncrypted: ct, BodyIV: iv}, nil
+		},
+		createInstalledSkillFn: func(context.Context, installedSkill) (string, error) { return "", errSkillNameTaken },
+	}
+	ms := &fakeSkillMarketplaceStore{
+		getInstallReqFn: func(context.Context, string, string) (installRequestRow, error) {
+			return installRequestRow{ID: "req-1", Status: "pending", SourceSkillID: "sk-src", SourceWorkspace: src, DestWorkspace: dst}, nil
+		},
+		decideFn:     func(context.Context, string, string, string, string) error { return nil },
+		markFailedFn: func(context.Context, string, string) error { return nil },
+	}
+	r := pluginRequest("POST", "/v1/install-requests/req-1/approve", "")
+	r.SetPathValue("id", "req-1")
+	w := httptest.NewRecorder()
+	marketplaceTestServer(ps, ms).handleApproveInstallRequest(w, r)
+	wantNameTaken(t, w)
 }
 
 // GET /v1/skills/{id}/install-requests gains ADR-0139 pagination (was previously unbounded).

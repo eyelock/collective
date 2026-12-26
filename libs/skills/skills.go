@@ -19,7 +19,6 @@ import (
 	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
@@ -29,21 +28,6 @@ import (
 
 	"github.com/google/uuid"
 )
-
-// ContentHash hashes a skill's still-encrypted body + evals_json — the
-// change-detection signal shared by grade/shield staleness (ADR-0148) and
-// Gold's re-run gate (ADR-0146 §2). Hashed over ciphertext deliberately: the
-// ciphertext changes iff the plaintext does (same key, fresh IV per save), so
-// this is an equally valid change signal without a decrypt round-trip on
-// every grade/shield read. One implementation shared by every caller
-// (gateway's eval/scan writers, registry's grade/shield reads) so a hash
-// computed at write time is always comparable to one computed at read time.
-func ContentHash(bodyEncrypted, evalsJSON []byte) string {
-	h := sha256.New()
-	h.Write(bodyEncrypted)
-	h.Write(evalsJSON)
-	return hex.EncodeToString(h.Sum(nil))
-}
 
 // KeyStore resolves and persists per-workspace encryption keys.
 // The Postgres-backed implementation lives in services/registry.

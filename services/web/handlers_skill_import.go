@@ -87,15 +87,22 @@ func (s *server) handleWorkspaceSkillImport(w http.ResponseWriter, r *http.Reque
 // POST /workspaces/{slug}/skills/{id}/reimport — re-fetch an already-imported
 // skill from its recorded source (ADR-0152 honesty amendment: a manual,
 // Partner-triggered re-fetch of the same git source, re-resolving HEAD/ref).
-// Same two-hop shape as a fresh import: registry does the fetch/validate/
-// re-quarantine, this handler follows up with the gateway scan trigger.
+// Same two-hop shape as a fresh import: registry does the fetch/validate and
+// writes a draft (or, for a rejected import, re-quarantines), this handler
+// follows up with the gateway scan trigger, which scans the draft.
 func (s *server) handleWorkspaceSkillReimport(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	slug := r.PathValue("slug")
 	skillID := r.PathValue("id")
 
+	// replace_draft is set by the editor's confirm when the working copy has
+	// unpublished changes the re-import will replace (ADR-0186 §7).
+	var reqBody []byte
+	if r.FormValue("replace_draft") == "1" {
+		reqBody = []byte(`{"replace_draft":true}`)
+	}
 	respBody, status, err := s.registryCall(r.Context(), sess, http.MethodPost,
-		"/v1/workspaces/"+url.PathEscape(slug)+"/skills/"+url.PathEscape(skillID)+"/reimport", nil)
+		"/v1/workspaces/"+url.PathEscape(slug)+"/skills/"+url.PathEscape(skillID)+"/reimport", reqBody)
 	if err != nil || status >= 400 {
 		page := SkillEditorPage{
 			basePage: basePage{Title: "Edit skill", Me: sess, Section: "skills"},
@@ -107,8 +114,8 @@ func (s *server) handleWorkspaceSkillReimport(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// A promoted response (ADR-0181 §Slice 3) already installed a shadow-
-	// scanned-clean candidate — no scan to trigger, no quarantine to wait out.
+	// A promoted response (ADR-0181 §Slice 3) took a shadow-scanned-clean
+	// candidate into a draft with that scan attached — no scan to trigger.
 	var result struct {
 		Promoted bool `json:"promoted"`
 	}

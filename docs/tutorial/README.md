@@ -13,6 +13,7 @@ If you are completely new, start with **Your first session** and follow the arc 
 |----------|------------------|
 | [Your first session](./your-first-session.md) | Log in, find your way around, talk to an agent |
 | [Build your first agent](./build-your-first-agent.md) | Create an agent, set a system prompt, open access, and test it |
+| [Change a skill safely](./change-a-skill-safely.md) | Edit a skill as a draft, make it live, roll it back |
 | [Have your first conversation](./have-your-first-conversation.md) | Send a question, open a review thread, reply as the owner |
 | [Invite someone to your collective](./invite-someone.md) | Send an invitation, walk through activation, confirm they're in |
 | [Share your availability and book time](./share-availability-and-book-time.md) | Open weekly availability, book a slot, confirm the hold, cancel it |
