@@ -142,7 +142,7 @@ describe("members resource", () => {
 
 describe("agent template", () => {
   it("reads from GET /v1/agents/:id", async () => {
-    const id = "aaaa-0001";
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
     stubFetch({ id });
     const { client } = await setup();
     await client.readResource({ uri: `collective://agents/${id}` });
@@ -153,7 +153,7 @@ describe("agent template", () => {
 
 describe("question template", () => {
   it("reads from GET /v1/questions/:id", async () => {
-    const id = "q-uuid-1";
+    const id = "bbbbbbbb-0000-4000-8000-000000000001";
     stubFetch({ id });
     const { client } = await setup();
     await client.readResource({ uri: `collective://questions/${id}` });
@@ -164,12 +164,46 @@ describe("question template", () => {
 
 describe("forum discussion template", () => {
   it("reads from GET /v1/forums/discussions/:id", async () => {
-    const id = "discussion-uuid-1";
+    const id = "dddddddd-0000-4000-8000-000000000001";
     stubFetch({ id, messages: [] });
     const { client } = await setup();
     await client.readResource({ uri: `collective://forums/discussions/${id}` });
     const [url] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
     expect(url).toBe(`${CONCIERGE}/v1/discussions/${id}`);
+  });
+});
+
+describe("ids used in a request path", () => {
+  const templates: [string, string][] = [
+    ["collective://agents/", "agent_id"],
+    ["collective://questions/", "question_id"],
+    ["collective://forums/discussions/", "discussion_id"],
+  ];
+
+  it.each(templates)(
+    "%s refuses a malformed %s without sending a request",
+    async (prefix, name) => {
+      stubFetch({});
+      const { client } = await setup();
+      for (const value of ["a%2Fb", "%252e%252e", "not-an-id"]) {
+        await expect(
+          client.readResource({ uri: `${prefix}${value}` }),
+        ).rejects.toThrow(`invalid ${name}`);
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  // The URI parser resolves dot segments, so these never match a template.
+  it.each(templates)("%s refuses a dot segment", async (prefix) => {
+    stubFetch({});
+    const { client } = await setup();
+    for (const value of [".", "..", "%2e%2e"]) {
+      await expect(
+        client.readResource({ uri: `${prefix}${value}` }),
+      ).rejects.toThrow();
+    }
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
