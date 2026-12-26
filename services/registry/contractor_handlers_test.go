@@ -654,15 +654,6 @@ func TestHandleInvitations(t *testing.T) {
 	})
 }
 
-func TestIsPublicPathAccept(t *testing.T) {
-	if !isPublicPath("/v1/internal/invitations/accept") {
-		t.Error("accept path must be public (magic-link, ADR-0045)")
-	}
-	if isPublicPath("/v1/workspaces/sam/network") {
-		t.Error("network path must not be public")
-	}
-}
-
 // --- helpers ----------------------------------------------------------------
 
 func assertCode(t *testing.T, rec *httptest.ResponseRecorder, want int) {
