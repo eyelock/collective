@@ -27,6 +27,16 @@ var (
 	ErrVersionNotFound = errors.New("skillversions: version not found")
 )
 
+// TxKeyStore is a skills.KeyStore that can also read on a transaction the caller
+// already holds. A store backed by the same pool as the caller must be one:
+// Freeze needs the workspace key while it holds its transaction, and taking a
+// second connection for it deadlocks the pool once every connection is held by
+// a Freeze.
+type TxKeyStore interface {
+	skills.KeyStore
+	OnTx(tx pgx.Tx) skills.KeyStore
+}
+
 // NewID returns an id for a new skill's first version. A skill is inserted with
 // live_version_id already set to it (the foreign key is deferred), and
 // SnapshotLive in the same transaction creates the version under that id.
@@ -70,6 +80,9 @@ func Freeze(ctx context.Context, tx pgx.Tx, keys skills.KeyStore, skillID, actor
 		return "", fmt.Errorf("skillversions: read working copy: %w", err)
 	}
 
+	if txKeys, ok := keys.(TxKeyStore); ok {
+		keys = txKeys.OnTx(tx)
+	}
 	wsID, err := uuid.Parse(workspaceID)
 	if err != nil {
 		return "", fmt.Errorf("skillversions: workspace id: %w", err)
