@@ -12,12 +12,13 @@ on:
 jobs:
   dco:
     name: DCO sign-off
-    # A release pull request (develop or release/* into main) carries no new authorship:
+    # A release pull request (this repository's develop or release/* into main) carries no new authorship:
     # every commit in it was checked when it entered develop, and its range holds commits
     # from before sign-off was required plus GitHub squash-merge commits. Skip it there.
     # A hotfix/* pull request into main is still checked: its commits never passed develop.
+    # A branch in any other repository is always checked, whatever its name.
     # A skipped job reports success to a required check, so main may require this name.
-    if: ${{ !(github.base_ref == 'main' && (github.head_ref == 'develop' || startsWith(github.head_ref, 'release/'))) }}
+    if: ${{ !(github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'develop' || startsWith(github.head_ref, 'release/'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
