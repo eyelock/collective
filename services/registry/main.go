@@ -497,7 +497,7 @@ func (s *server) requireCollective(w http.ResponseWriter, r *http.Request) strin
 // endpoint (marketplace.json, partner marketplace.json, agent bundle): the
 // verified-JWT slug when the caller happens to be signed in, otherwise the
 // ?collective_id= the anonymous consumer (YNH) names. These endpoints are in
-// isPublicPath — they have no JWT to derive a tenant from and serve only
+// publicRoutes — they have no JWT to derive a tenant from and serve only
 // published, public data, so the query param is the legitimate routing handle,
 // not a tenant override (sibling of handlePublicCollective). Authed/mutating
 // endpoints use requireCollective, which never reads the query.
