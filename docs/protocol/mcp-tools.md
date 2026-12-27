@@ -30,7 +30,7 @@ All errors come back as JSON-RPC `error` objects (code, message). Tool-level "no
 
 ## Async task mode (ADR-0064)
 
-`interact` and `ask` are registered as MCP **task tools**: the call returns immediately with a task handle (`taskId`, `status: "submitted"`); a background coroutine drives the upstream HTTP call; the client polls `tasks/get` until a terminal state (`completed` / `failed` / `cancelled`), then fetches the result via `tasks/result`. Tasks live in an in-memory store with a **15-minute TTL**. An approval-gated interaction (FR31) completes the *task* with `status: "pending_approval"` in the payload — the calling agent decides whether to re-poll the interaction or surface the approval to the user. See the [async-tasks tutorial](../feature-reference/async-tasks.md).
+`interact` and `ask` are registered as MCP **task tools**: the call returns immediately with a task handle (`taskId`, `status: "working"`); a background coroutine drives the upstream HTTP call; the client polls `tasks/get` until a terminal state (`completed` / `failed` / `cancelled`), then fetches the result via `tasks/result`. Tasks live in an in-memory store with a **15-minute TTL**. An approval-gated interaction (FR31) completes the *task* with `status: "pending_approval"` in the payload — the calling agent decides whether to re-poll the interaction or surface the approval to the user. See the [async-tasks tutorial](../feature-reference/async-tasks.md).
 
 ## Pagination
 
