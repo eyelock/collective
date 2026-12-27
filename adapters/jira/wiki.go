@@ -243,7 +243,7 @@ func wikiInline(s string) string {
 			if end < 0 {
 				end = len(rest)
 			}
-			url := strings.TrimRight(rest[:end], ".,;:!?)*_-")
+			url := trimAddress(rest[:end])
 			b.WriteString("<" + url + ">")
 			i += len(url)
 			continue
@@ -271,15 +271,41 @@ func wikiInline(s string) string {
 // s[open] opens none: Jira wants no word around the pair and no space inside it.
 func closingDelimiter(s string, open int) int {
 	d := s[open]
-	if wordBefore(s, open) || open+1 >= len(s) || s[open+1] == ' ' || s[open+1] == d {
+	if wordBefore(s, open) || open+1 >= len(s) || s[open+1] == ' ' || s[open+1] == d || partOfDashes(s, open) {
 		return 0
 	}
 	for i := open + 2; i < min(len(s), open+maxSpan); i++ {
-		if s[i] == d && s[i-1] != ' ' && s[i-1] != '\\' && !wordAt(s, i+1) {
+		if s[i] == d && s[i-1] != ' ' && s[i-1] != '\\' && !wordAt(s, i+1) && !partOfDashes(s, i) {
 			return i
 		}
 	}
 	return 0
+}
+
+// partOfDashes reports whether the '-' at s[i] belongs to a longer dash or an
+// arrow, so that it never strikes text through.
+func partOfDashes(s string, i int) bool {
+	if s[i] != '-' {
+		return false
+	}
+	return i > 0 && (s[i-1] == '-' || s[i-1] == '<') ||
+		i+1 < len(s) && (s[i+1] == '-' || s[i+1] == '>')
+}
+
+// trimAddress drops the punctuation that follows a bare address. A closing
+// bracket stays when the address opened it.
+func trimAddress(url string) string {
+	unopened := strings.Count(url, ")") - strings.Count(url, "(")
+	for url != "" {
+		switch last := url[len(url)-1]; {
+		case last == ')' && unopened > 0:
+			unopened--
+		case !strings.ContainsRune(".,;:!?*_-", rune(last)):
+			return url
+		}
+		url = url[:len(url)-1]
+	}
+	return url
 }
 
 func wordBefore(s string, i int) bool {
