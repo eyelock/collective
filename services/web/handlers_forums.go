@@ -31,6 +31,7 @@ type ForumDetailPage struct {
 	IsAnnouncement        bool             // surfaces in the new-announcements check
 	NotificationsEnabled  bool             // this Partner's forum.{id}.notifications toggle (#365)
 	Error                 string
+	FlashErr              string // why the last action was refused (toast)
 }
 
 // ForumNewPage backs the dedicated create page (GET /forums/new). The create
@@ -179,6 +180,7 @@ func (s *server) handleForumDetail(w http.ResponseWriter, r *http.Request) {
 	page := ForumDetailPage{
 		basePage: basePage{Title: "Forum", Me: sess, Section: "forums"},
 		ForumID:  forumID,
+		FlashErr: s.pageMessage(w, r, "err"),
 	}
 	resp, err := s.gatewayGetJSON(r.Context(), sess, "/v1/forums/"+url.PathEscape(forumID))
 	if err != nil {
