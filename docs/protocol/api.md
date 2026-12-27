@@ -616,7 +616,7 @@ Joined with `partners.username` and `agents.name` for human-readable rows. All f
 |---|---|---|
 | `GET /v1/errors/recent` | JWT | The caller's own 20 most recent non-`ok` interactions |
 | `GET /v1/analytics/agents[?since=&to=]` | JWT | Per-agent analytics (escalation rate, recognition inputs) |
-| `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`; the response carries `total_cost` (billed), `total_true_cost`, `unattributed_cost` / `unattributed_true_cost` (the part of those totals that no partner row carries, from usage that names no member), the policy markups + `concierge_cost_allocation` |
+| `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`, `unpriced_calls` (their calls on a model with no price); the response carries `total_cost` (billed), `total_true_cost`, `unpriced_calls`, `unattributed_cost` / `unattributed_true_cost` (the part of those totals that no partner row carries, from usage that names no member), the policy markups + `concierge_cost_allocation`. An unpriced call adds 0 to the JSON costs; where that leaves a figure at zero, the Costs page reads **no price set** |
 
 ## Notifier (`:7400`)
 

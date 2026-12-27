@@ -170,14 +170,15 @@ curl -s -H "Authorization: Bearer $KAI_TOKEN" http://localhost:7300/v1/usage/dis
   "total_interactions": 5,
   "total_cost": 0.0111,
   "total_true_cost": 0.0148,
+  "unpriced_calls": 0,
   "partners": [
-    {"partner_id": "…0001", "username": "kai", "interactions": 3, "cost": 0.0111, "true_cost": 0.0111},
-    {"partner_id": "…0003", "username": "sam", "interactions": 2, "cost": 0.0,    "true_cost": 0.0037}
+    {"partner_id": "…0001", "username": "kai", "interactions": 3, "cost": 0.0111, "true_cost": 0.0111, "unpriced_calls": 0},
+    {"partner_id": "…0003", "username": "sam", "interactions": 2, "cost": 0.0,    "true_cost": 0.0037, "unpriced_calls": 0}
   ]
 }
 ```
 
-Each Partner row carries their `interactions` (still from `usage_aggregates`, the volume signal for a side-by-side sanity check), their billed `cost` (after markups), and their `true_cost` (raw vendor spend). Here sam's calls ran on her own BYOK key, so they bill `0` but her `true_cost` shows what they really cost. `total_cost` is the billed total; `total_true_cost` is the raw spend. Usage that names no member is never dropped: an even split shares it between the Partners, and otherwise it is reported as `unattributed_cost` and `unattributed_true_cost`, which are included in the totals. With no priced usage you get zeros (unpriced rows are honest-zero, never fabricated — ADR-0117).
+Each Partner row carries their `interactions` (still from `usage_aggregates`, the volume signal for a side-by-side sanity check), their billed `cost` (after markups), and their `true_cost` (raw vendor spend). Here sam's calls ran on her own BYOK key, so they bill `0` but her `true_cost` shows what they really cost. `total_cost` is the billed total; `total_true_cost` is the raw spend. Usage that names no member is never dropped: an even split shares it between the Partners, and otherwise it is reported as `unattributed_cost` and `unattributed_true_cost`, which are included in the totals. A call on a model with no price is never given a made-up cost (ADR-0117): it adds 0 to the JSON costs and is counted in `unpriced_calls`, on each Partner row and on the response. Where that leaves a figure at zero, the Costs page reads **no price set** instead of 0.
 
 Like the policy itself, this needs **`billing:read`** — the meter enforces it by asking the registry (ADR-0037), so a non-admin gets `403`. The figures are true cost; settlement still happens out of band (no invoicing).
 

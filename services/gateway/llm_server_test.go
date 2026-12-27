@@ -203,6 +203,40 @@ func TestUseOpenAIServer_RefusesAnUnusableAddress(t *testing.T) {
 	}
 }
 
+func TestOperatorServer_EmbedMeteredWithNoKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		vectors, _ := json.Marshal(vec(1536))
+		_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":` + string(vectors) + `}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	ob := &fakeOutboxStore{}
+	s := &server{logger: quietLogger(), outbox: ob, llm: localLLM(t, srv.URL+"/v1", ""), llmDispatch: fakeLLMDispatchStore{models: []LLMModel{embSmall}}}
+
+	resp, err := s.embedMetered(context.Background(), "c1", "caller-1", openAIVendor, embSmall.Model, []string{"fork"})
+
+	if err != nil || len(resp.Vectors) != 1 || resp.KeySource != keySourcePlatform {
+		t.Fatalf("embedMetered: %v %+v", err, resp)
+	}
+	if len(ob.events) != 1 {
+		t.Errorf("events %+v, want the call metered", ob.events)
+	}
+}
+
+// A keyless operator server is not a missing key, so a failure there keeps its
+// own result and is not reported as an agent that is not set up.
+func TestOperatorServer_FailureIsNotReportedAsAMissingKey(t *testing.T) {
+	agent := setupAgent("", "").Agent
+	agent.SystemPrompt = "You set tables."
+	s := &server{logger: quietLogger(), llm: localLLM(t, "http://models.example/v1", "")}
+	in := json.RawMessage(`{"error":"down"}`)
+
+	result, reason := s.explainSetupGap(context.Background(), agent, "c-uuid", vSlug, setupOwner, &resolvedLLM{Vendor: openAIVendor}, in, "error")
+
+	if reason != "" || string(result) != string(in) {
+		t.Errorf("reason %q result %s, want the result untouched", reason, result)
+	}
+}
+
 // Without the operator's server, a keyless openai call still fails honestly.
 func TestNoOperatorServer_OpenAINeedsAKey(t *testing.T) {
 	s := &server{logger: quietLogger(), llm: NewLLMClient("", ""), llmDispatch: fakeLLMDispatchStore{}}
