@@ -21,10 +21,12 @@ independently. GATEWAY_URL (single) remains as the one-stack/dev spelling.
 
 POST /scan  {"skill_id": str, "files": {"<relative path>": "<content>", ...}}
             -> the parsed `skillspector scan --no-llm --format json` verdict.
+            A malformed request is a 400 with the reason in "error".
             (skill_id identifies the caller's skill; the scan does not use it.)
 GET  /health -> 200 once the skillspector CLI is importable.
 """
 
+import errno
 import json
 import os
 import shutil
@@ -88,22 +90,48 @@ def verify_call_token(auth_header):
     return False, last_err
 
 
+class BadRequest(Exception):
+    """The request cannot be scanned; the message is the reason for the caller."""
+
+
+def write_bundle(root, files):
+    """Writes the request's files below root, which must be a resolved path."""
+    for rel_path, content in files.items():
+        if not isinstance(content, str):
+            raise BadRequest(f"file content must be text: {rel_path}")
+        if "\0" in rel_path:
+            raise BadRequest("file name contains a NUL character")
+        try:
+            # The bundle is untrusted input: every file must resolve to a
+            # location below the scan directory.
+            dest = os.path.realpath(os.path.join(root, rel_path))
+            if not dest.startswith(root + os.sep):
+                raise BadRequest(f"invalid path in bundle: {rel_path}")
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "w", encoding="utf-8") as f:
+                f.write(content)
+        except UnicodeEncodeError:
+            raise BadRequest(f"file name or content is not valid Unicode: {rel_path}") from None
+        except (FileExistsError, IsADirectoryError, NotADirectoryError):
+            raise BadRequest(f"name is used as both a file and a folder: {rel_path}") from None
+        except OSError as e:
+            if e.errno != errno.ENAMETOOLONG:
+                raise  # the service's fault, not the request's
+            raise BadRequest(f"file name is too long: {rel_path}") from None
+
+
 def run_scan(files):
+    if files is not None and not isinstance(files, dict):
+        return {"error": "files must be an object of name to content"}, 400
     if not files:
         return {"error": "no files provided"}, 400
 
     tmpdir = tempfile.mkdtemp(prefix="scan-")
     try:
-        root = os.path.realpath(tmpdir)
-        for rel_path, content in files.items():
-            # The bundle is untrusted input: every file must resolve to a
-            # location below the scan directory.
-            dest = os.path.realpath(os.path.join(root, rel_path))
-            if not dest.startswith(root + os.sep):
-                return {"error": f"invalid path in bundle: {rel_path}"}, 400
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with open(dest, "w", encoding="utf-8") as f:
-                f.write(content)
+        try:
+            write_bundle(os.path.realpath(tmpdir), files)
+        except BadRequest as e:
+            return {"error": str(e)}, 400
 
         try:
             proc = subprocess.run(
@@ -141,6 +169,24 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _read_body(self):
+        header = self.headers.get("Content-Length", "0").strip()
+        # int() alone takes "-1", and reading -1 bytes waits for the caller to hang up.
+        if not (header.isascii() and header.isdigit()):
+            raise BadRequest("invalid Content-Length header")
+        try:
+            length = int(header)
+            raw = self.rfile.read(length) if length else b""
+        except (ValueError, OverflowError, MemoryError):
+            raise BadRequest("invalid Content-Length header") from None
+        try:
+            body = json.loads(raw or b"{}")
+        except (ValueError, RecursionError):  # ValueError covers bad UTF-8 too
+            raise BadRequest("invalid JSON body") from None
+        if not isinstance(body, dict):
+            raise BadRequest("body must be a JSON object")
+        return body
+
     def do_GET(self):
         if self.path == "/health":
             self._write_json(200, {"status": "ok"})
@@ -155,14 +201,12 @@ class Handler(BaseHTTPRequestHandler):
         if not ok:
             self._write_json(401, {"error": "unauthorized: " + err})
             return
-        length = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(length) if length else b""
         try:
-            body = json.loads(raw or b"{}")
-        except json.JSONDecodeError:
-            self._write_json(400, {"error": "invalid JSON body"})
+            body = self._read_body()
+        except BadRequest as e:
+            self._write_json(400, {"error": str(e)})
             return
-        result, status = run_scan(body.get("files") or {})
+        result, status = run_scan(body.get("files"))
         self._write_json(status, result)
 
     def log_message(self, fmt, *args):

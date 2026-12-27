@@ -109,10 +109,10 @@ This adds a `Signed-off-by: Your Name <you@example.com>` trailer, using your `us
 `git commit --amend -s` (or `git rebase --signoff develop` for several), then force-push your own
 branch. A pull request whose commits are not all signed off cannot be merged.
 
-The DCO check is skipped on a release pull request, one into `main` from `develop` or `release/*`:
-every commit in it was checked when it entered `develop`, and its range includes commits from
-before sign-off was required. A `hotfix/*` pull request into `main` is still checked, because its
-commits never went through `develop`.
+The DCO check is skipped on a release pull request, one into `main` from this repository's `develop`
+or `release/*` branch: every commit in it was checked when it entered `develop`, and its range includes
+commits from before sign-off was required. Every other pull request has its commits checked, including
+a `hotfix/*` pull request into `main`, because its commits never went through `develop`.
 
 ## Releases
 

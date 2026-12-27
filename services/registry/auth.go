@@ -7,10 +7,9 @@
 //
 // Three route classes:
 //   - /health          — no auth.
-//   - public marketplace/bundle (YNH fetches these anonymously) — OPTIONAL
-//     auth: a token, if present, is verified and its collective stamped;
-//     absent, the request falls through (collective then comes from the
-//     ?collective_id= query, as before).
+//   - the routes in publicRoutes — OPTIONAL auth: a token, if present, is
+//     verified and its collective stamped; absent, the request falls through
+//     (collective then comes from the ?collective_id= query, as before).
 //   - everything else  — auth REQUIRED; caller + collective come from the token.
 package main
 
@@ -196,31 +195,53 @@ func NewAuthenticator(ctx context.Context, issuers []string, audience string, me
 	return &Authenticator{inner: inner, members: members, logger: logger}, nil
 }
 
-// isPublicPath reports whether a path is an anonymous marketplace/bundle read
-// (YNH consumes these without a partner token).
-func isPublicPath(path string) bool {
-	switch {
-	case path == "/v1/marketplace.json":
-		return true
-	case strings.HasPrefix(path, "/v1/partners/") && strings.HasSuffix(path, "/marketplace.json"):
-		return true
-	case strings.HasPrefix(path, "/v1/agents/") && strings.HasSuffix(path, "/bundle"):
-		return true
-	case path == "/v1/internal/invitations/accept" || path == "/v1/invitations/describe":
-		// The magic-link path: the invitee has no partner JWT yet — the single-use
-		// invite token in the body is the credential, validated by the handler
-		// (ADR-0045). Describe is the read-only peek the gateway uses before
-		// creating the Keycloak login (ADR-0120).
-		return true
-	case strings.HasPrefix(path, "/git/"):
-		// Git smart HTTP + ZIP download use HTTP Basic auth (PAT), not JWTs.
-		// Auth is handled inside the handler via LookupToken.
-		return true
-	case path == "/v1/public/collective":
-		// FR71 — unauthenticated collective capability profile.
-		return true
+// publicRoutes lists every route served without a token, each with its method.
+// Every other route asks for one. Public here does not mean unchecked: the
+// invitation and git handlers verify their own credential.
+var publicRoutes = []string{
+	"GET /health",
+
+	// Marketplace and bundle reads: YNH consumes these without a partner token.
+	"GET /v1/marketplace.json",
+	"GET /v1/partners/{username}/marketplace.json",
+	"GET /v1/agents/{id}/bundle",
+
+	// The magic-link path: the invitee has no partner JWT yet, so the single-use
+	// invite token in the body is the credential, validated by the handler
+	// (ADR-0045). Describe is the read-only peek the gateway uses before
+	// creating the Keycloak login (ADR-0120).
+	"POST /v1/internal/invitations/accept",
+	"POST /v1/invitations/describe",
+
+	// FR71 — unauthenticated collective capability profile.
+	"GET /v1/public/collective",
+
+	// Git smart HTTP + ZIP download use HTTP Basic auth (PAT), not JWTs. Auth is
+	// handled inside the handler via LookupToken.
+	"GET /git/.well-known/signing-key",
+	"GET /git/{collective}/{slug}/{plugin_id}/info/refs",
+	"POST /git/{collective}/{slug}/{plugin_id}/git-upload-pack",
+	"GET /git/{collective}/{slug}/{plugin_id}",
+	"GET /git/{collective}/{slug}/info/refs",
+	"POST /git/{collective}/{slug}/git-upload-pack",
+	"GET /git/{collective}/{slug}",
+}
+
+// publicMux matches a request against publicRoutes with the same rules the
+// router uses. Its handlers are never called.
+var publicMux = func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, pattern := range publicRoutes {
+		mux.Handle(pattern, http.NotFoundHandler())
 	}
-	return false
+	return mux
+}()
+
+// isPublicRoute reports whether the request's method and path are listed in
+// publicRoutes.
+func isPublicRoute(r *http.Request) bool {
+	_, pattern := publicMux.Handler(r)
+	return pattern != ""
 }
 
 // Middleware enforces the route-class auth policy and stamps the verified
@@ -233,7 +254,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 		}
 		header := r.Header.Get("Authorization")
 		if header == "" {
-			if isPublicPath(r.URL.Path) {
+			if isPublicRoute(r) {
 				next.ServeHTTP(w, r) // anonymous public read
 				return
 			}

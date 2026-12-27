@@ -31,6 +31,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -91,7 +92,8 @@ func parseAudience(docsDir, name string) string {
 // the sidebar for the user-facing _sidebar.help.md when it exists, so in-app
 // navigation matches what is actually reachable.
 func helpDocsHandler(docsDir string) http.Handler {
-	files := http.FileServer(http.Dir(docsDir))
+	root := http.Dir(docsDir)
+	files := http.FileServer(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		// A trailing slash is how a directory is asked for.
@@ -99,6 +101,14 @@ func helpDocsHandler(docsDir string) http.Handler {
 		if (p != "" && !fs.ValidPath(name)) || !helpAllowed(p) {
 			http.NotFound(w, r)
 			return
+		}
+		// A folder is served only through its index page, never as a file listing.
+		// Looked up through the same root the file server reads.
+		if isDir, ok := helpStat(root, name); ok && isDir {
+			if isDir, ok := helpStat(root, path.Join(name, "index.html")); !ok || isDir {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		if p == "_sidebar.md" {
 			if user := filepath.Join(docsDir, "_sidebar.help.md"); fileExists(user) {
@@ -122,6 +132,21 @@ func helpDocsHandler(docsDir string) http.Handler {
 		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+// helpStat reports whether name under root is a folder; ok is false when it
+// cannot be opened.
+func helpStat(root http.FileSystem, name string) (isDir, ok bool) {
+	f, err := root.Open(name)
+	if err != nil {
+		return false, false
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return false, false
+	}
+	return st.IsDir(), true
 }
 
 func fileExists(p string) bool {

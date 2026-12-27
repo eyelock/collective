@@ -52,6 +52,9 @@ type Distribution struct {
 	TotalTrueCost       float64
 	UnpricedCalls       int64
 	Partners            []map[string]any
+	// The part of the totals no Partner row carries.
+	UnattributedCost     float64
+	UnattributedTrueCost float64
 }
 
 // decodeResults pulls the `results` array out of a meter JSON response.
@@ -97,6 +100,9 @@ func decodeDistribution(body []byte) Distribution {
 		TotalCost:           floatFromAny(m["total_cost"]),
 		TotalTrueCost:       floatFromAny(m["total_true_cost"]),
 		UnpricedCalls:       int64FromAny(m["unpriced_calls"], 0),
+
+		UnattributedCost:     floatFromAny(m["unattributed_cost"]),
+		UnattributedTrueCost: floatFromAny(m["unattributed_true_cost"]),
 	}
 	if arr, ok := m["partners"].([]any); ok {
 		for _, p := range arr {

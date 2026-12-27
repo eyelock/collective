@@ -233,3 +233,61 @@ func TestComputeDistribution(t *testing.T) {
 		}
 	})
 }
+
+// A ledger row that names nobody comes back with an empty PartnerID. Its cost
+// stays in the totals under every policy and never becomes a Partner row.
+func TestComputeDistributionUnattributed(t *testing.T) {
+	rows := []partnerCostRow{
+		{PartnerID: "", AgentPlatform: 4, ConciergePlatform: 6},
+		{PartnerID: "p1", Username: "kai", AgentPlatform: 3},
+		{PartnerID: "p2", Username: "sam", AgentPlatform: 1},
+	}
+	cases := []struct {
+		name, method, concierge string
+		kai, unattributed       float64
+	}{
+		{"nothing pooled", "usage_proportional", "per_caller", 3, 10},
+		{"concierge pooled", "usage_proportional", "even", 6, 4},
+		{"agent pool only", "even", "per_caller", 4, 6},
+		{"everything pooled", "even", "even", 7, 0},
+		{"by owner", "agent_owner", "per_caller", 3, 10},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := passThrough(tc.method)
+			p.ConciergeAllocation = tc.concierge
+			p.MarkupMultiplier = 2
+			d := computeDistribution(p, rows, nil)
+			if len(d.Partners) != 2 || !approx(d.Partners[0].TrueCost, tc.kai) {
+				t.Fatalf("partners = %+v, want two with kai at %v", d.Partners, tc.kai)
+			}
+			if !approx(d.UnattributedTrueCost, tc.unattributed) || !approx(d.UnattributedCost, 2*tc.unattributed) {
+				t.Errorf("unattributed = %v true %v billed, want %v", d.UnattributedTrueCost, d.UnattributedCost, tc.unattributed)
+			}
+			if !approx(d.TotalTrueCost, 14) || !approx(d.TotalCost, 28) {
+				t.Errorf("totals = %v true %v billed, want 14 and 28", d.TotalTrueCost, d.TotalCost)
+			}
+		})
+	}
+}
+
+// With nobody to share it, even a pooled cost is reported, not dropped.
+func TestComputeDistributionOnlyUnattributed(t *testing.T) {
+	d := computeDistribution(passThrough("even"),
+		[]partnerCostRow{{AgentCollective: 1, AgentPartner: 2, ConciergePlatform: 5}}, nil)
+	if len(d.Partners) != 0 || !approx(d.TotalTrueCost, 8) || !approx(d.UnattributedTrueCost, 8) || !approx(d.TotalCost, 5) {
+		t.Errorf("got %+v", d)
+	}
+}
+
+// NULL does not scan into a string, so neither query may return one.
+func TestDistributionSQLNeverReturnsNullPartner(t *testing.T) {
+	for _, m := range []string{"even", "usage_proportional", "agent_owner"} {
+		if q := partnerCostSQL(m); !strings.Contains(q, "'') AS partner_id") {
+			t.Errorf("method %q: cost partner_id can be NULL:\n%s", m, q)
+		}
+	}
+	if q := partnerUsageSQL("agent_owner"); !strings.Contains(q, "COALESCE(a.owner_partner, ua.owner_partner)::text") {
+		t.Errorf("agent_owner usage does not fall back for a collective-owned agent:\n%s", q)
+	}
+}

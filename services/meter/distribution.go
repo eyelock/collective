@@ -68,6 +68,7 @@ type partnerCost struct {
 // llm_usage ledger, split by call site (agent-attributable owner_partner NOT
 // NULL vs concierge owner_partner NULL, ADR-0117 §5) and key_source (ADR-0119).
 // computeDistribution turns these into billed + true figures per the policy.
+// An empty PartnerID collects the rows that name nobody to attribute to.
 type partnerCostRow struct {
 	PartnerID string
 	Username  string
@@ -100,6 +101,11 @@ type distributionResult struct {
 	// for usage we simply couldn't price (mirrors costResult.UnpricedCalls).
 	UnpricedCalls int64         `json:"unpriced_calls"`
 	Partners      []partnerCost `json:"partners"`
+	// UnattributedCost / UnattributedTrueCost are the part of TotalCost /
+	// TotalTrueCost that no Partner row carries: ledger rows naming nobody to
+	// bill (partnerCostRow.PartnerID empty) that no even split shared out.
+	UnattributedCost     float64 `json:"unattributed_cost"`
+	UnattributedTrueCost float64 `json:"unattributed_true_cost"`
 }
 
 // conciergeAllocationOrDefault normalises the dial; anything but the explicit
@@ -123,14 +129,20 @@ func conciergeAllocationOrDefault(s string) string {
 //     Σ computed_cost surfaced regardless of markup (BYOK/collective transparency).
 //
 // Participating Partners (the even-split divisor) are those with any ledger
-// attribution this period — the partners returned in costRows.
+// attribution this period — the partners returned in costRows. A row with an
+// empty PartnerID is cost nobody can be billed for: it is not a participant, an
+// even split shares its pool among those who are, and otherwise it is reported
+// as unattributed, so it is never dropped from the totals.
 func computeDistribution(p distributionPolicy, costRows []partnerCostRow, interactions []partnerCost) distributionResult {
-	n := len(costRows)
+	n := 0
 
-	// Pools (Σ over participants), per call-site bucket — the even divisors.
+	// Pools (Σ over all rows), per call-site bucket — what an even split shares.
 	var agentPlat, agentColl, agentPart float64
 	var concPlat, concColl, concPart float64
 	for _, r := range costRows {
+		if r.PartnerID != "" {
+			n++
+		}
 		agentPlat += r.AgentPlatform
 		agentColl += r.AgentCollective
 		agentPart += r.AgentPartner
@@ -163,7 +175,25 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 	even := p.Method == "even"
 	conciergeEven := conciergeAllocationOrDefault(p.ConciergeAllocation) == "even"
 
+	var unattributedBilled, unattributedTrue float64
+	bill := func(plat, coll, part float64) float64 {
+		return plat*p.MarkupMultiplier + coll*p.CollectiveKeyMarkup + part*p.PartnerKeyMarkup
+	}
+
 	for _, r := range costRows {
+		if r.PartnerID == "" {
+			// A pool that is split evenly has already reached the participants.
+			var plat, coll, part float64
+			if !even || n == 0 {
+				plat, coll, part = r.AgentPlatform, r.AgentCollective, r.AgentPartner
+			}
+			if !conciergeEven || n == 0 {
+				plat, coll, part = plat+r.ConciergePlatform, coll+r.ConciergeCollective, part+r.ConciergePartner
+			}
+			unattributedTrue += plat + coll + part
+			unattributedBilled += bill(plat, coll, part)
+			continue
+		}
 		a := get(r.PartnerID, r.Username)
 		// A call's count stays with whoever it is attributed to; the even
 		// split shares money, and an unpriced call carries none.
@@ -182,7 +212,7 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 
 		plat, coll, part := aPlat+cPlat, aColl+cColl, aPart+cPart
 		a.trueCost += plat + coll + part
-		a.billed += plat*p.MarkupMultiplier + coll*p.CollectiveKeyMarkup + part*p.PartnerKeyMarkup
+		a.billed += bill(plat, coll, part)
 	}
 
 	for _, ir := range interactions {
@@ -197,6 +227,11 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 		ConciergeAllocation: conciergeAllocationOrDefault(p.ConciergeAllocation),
 		Currency:            p.Currency,
 		Partners:            make([]partnerCost, 0, len(order)),
+
+		TotalCost:            unattributedBilled,
+		TotalTrueCost:        unattributedTrue,
+		UnattributedCost:     unattributedBilled,
+		UnattributedTrueCost: unattributedTrue,
 	}
 	for _, id := range order {
 		a := m[id]
@@ -249,16 +284,19 @@ type distributionStore interface {
 // Partner who introduced them, resolved at query time over the network_membership
 // edge, so the per-actor usage_aggregates rows stay truthful). agent_owner is
 // unaffected: an Associate calling a Partner's shared agent already bills that
-// owner. Pure (no DB) so the branch is unit-tested; the execution is E2E-covered.
+// owner. A collective-owned agent has no owner (ADR-0094), so its usage takes the
+// owner stamped on the aggregate, which is the caller, as its cost does in the
+// ledger. Pure (no DB) so the branch is unit-tested; the execution is E2E-covered.
 func partnerUsageSQL(method string) string {
 	if method == "agent_owner" {
 		return `
-			SELECT a.owner_partner::text, COALESCE(p.username, ''), SUM(ua.interaction_count)::bigint
+			SELECT COALESCE(a.owner_partner, ua.owner_partner)::text,
+			       COALESCE(p.username, ''), SUM(ua.interaction_count)::bigint
 			FROM usage_aggregates ua
 			JOIN agents a       ON a.id = ua.agent_id
-			LEFT JOIN partners p ON p.id = a.owner_partner
+			LEFT JOIN partners p ON p.id = COALESCE(a.owner_partner, ua.owner_partner)
 			WHERE ua.collective_id = $1::uuid
-			GROUP BY a.owner_partner, p.username
+			GROUP BY COALESCE(a.owner_partner, ua.owner_partner), p.username
 			ORDER BY SUM(ua.interaction_count) DESC`
 	}
 	return `
@@ -285,6 +323,9 @@ func partnerUsageSQL(method string) string {
 //   - usage_proportional / even: every row attributes to the caller (the even
 //     split is applied in Go over the per-caller rows).
 //
+// A row can name nobody (the ledger's owner and caller columns are nullable); its
+// partner_id comes back empty, never NULL, so the row is still summed.
+//
 // In both, an Associate's caller-attributed usage folds into their introducing
 // Partner (ADR-0046/0049). Pure (no DB) so the shape is unit-tested; the
 // execution in pgxDistributionStore is E2E-covered.
@@ -310,9 +351,9 @@ func partnerCostSQL(method string) string {
 	if method == "agent_owner" {
 		return `
 			SELECT
-				(CASE WHEN u.owner_partner IS NULL
+				COALESCE((CASE WHEN u.owner_partner IS NULL
 				      THEN COALESCE(nm.introducer_partner_id, u.caller_partner)
-				      ELSE u.owner_partner END)::text AS partner_id,
+				      ELSE u.owner_partner END)::text, '') AS partner_id,
 				COALESCE(p.username, ''),` + buckets + `
 			FROM llm_usage u
 			LEFT JOIN network_membership nm
@@ -328,7 +369,7 @@ func partnerCostSQL(method string) string {
 	}
 	return `
 			SELECT
-				COALESCE(nm.introducer_partner_id, u.caller_partner)::text AS partner_id,
+				COALESCE(COALESCE(nm.introducer_partner_id, u.caller_partner)::text, '') AS partner_id,
 				COALESCE(p.username, ''),` + buckets + `
 			FROM llm_usage u
 			LEFT JOIN network_membership nm

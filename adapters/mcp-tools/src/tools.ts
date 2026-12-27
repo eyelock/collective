@@ -18,6 +18,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { registerBrokerageTools } from "./tools_brokerage.js";
 import { readJson } from "./http.js";
+import { pathId } from "./ids.js";
 import type { MyContextCache } from "./context_cache.js";
 import {
   ProfileEditTokenStore,
@@ -461,7 +462,7 @@ export function registerTools(
       try {
         log("debug", { tool: "get_agent", agent_id });
         const r = await fetch(
-          `${base}/v1/agents/${encodeURIComponent(agent_id)}`,
+          `${base}/v1/agents/${pathId("agent_id", agent_id)}`,
           { headers: auth, signal: extra?.signal },
         );
         return ok(await readJson(r));
@@ -1410,7 +1411,7 @@ export function registerTools(
       try {
         log("debug", { tool: "read_question", question_id });
         const r = await fetch(
-          `${base}/v1/questions/${encodeURIComponent(question_id)}`,
+          `${base}/v1/questions/${pathId("question_id", question_id)}`,
           { headers: auth, signal: extra?.signal },
         );
         return ok(await readJson(r));
@@ -1439,7 +1440,7 @@ export function registerTools(
       try {
         log("info", { tool: "answer", question_id });
         const r = await fetch(
-          `${base}/v1/questions/${encodeURIComponent(question_id)}/answers`,
+          `${base}/v1/questions/${pathId("question_id", question_id)}/answers`,
           {
             method: "POST",
             headers: json,
@@ -1535,11 +1536,13 @@ export function registerTools(
           tool: "mark_seen",
           notification_id: notification_id ?? "all",
         });
-        const url = notification_id
-          ? `${base}/v1/notifications/${encodeURIComponent(notification_id)}/seen`
+        // Only an omitted id means "mark all": an empty one is refused.
+        const one = notification_id !== undefined;
+        const url = one
+          ? `${base}/v1/notifications/${pathId("notification_id", notification_id)}/seen`
           : `${base}/v1/notifications/seen`;
         const r = await fetch(url, {
-          method: notification_id ? "POST" : "PUT",
+          method: one ? "POST" : "PUT",
           headers: json,
           signal: extra?.signal,
         });

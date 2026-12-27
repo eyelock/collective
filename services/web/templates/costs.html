@@ -120,7 +120,15 @@
           <td>{{if noPriceSet .true_cost .unpriced_calls}}no price set{{else}}{{printf "%.4f" .true_cost}}{{end}}</td>
         </tr>
         {{else}}
-        <tr><td colspan="4">No usage recorded yet.</td></tr>
+        {{if not .Dist.UnattributedTrueCost}}<tr><td colspan="4">No usage recorded yet.</td></tr>{{end}}
+        {{end}}
+        {{if .Dist.UnattributedTrueCost}}
+        <tr>
+          <td><small>Unattributed (no member recorded)</small></td>
+          <td>&ndash;</td>
+          <td>{{printf "%.4f" .Dist.UnattributedCost}}</td>
+          <td>{{printf "%.4f" .Dist.UnattributedTrueCost}}</td>
+        </tr>
         {{end}}
       </tbody>
       <tfoot>
