@@ -70,8 +70,8 @@ A tool call's fingerprint is its tool name plus its arguments, canonicalised (JS
 
 A stopped run never returns a partial answer as if it were finished. The gateway returns a typed status with a reason code (`limit_steps`, `limit_tool_calls`, `limit_time`, `limit_tokens`, `limit_cost`, `loop_detected`) on `apitypes.InteractResponse`, beside the `stopped` status the kill switch will give, and then:
 
-- **When the ask has a human fallback** (an agent with an owner, which is every agent), it is handed to a human the way the kill switch ([collective #53](https://github.com/eyelock/collective/issues/53)) will hand on a stopped agent: the ask becomes a question-engagement item in the owner's inbox, with the reason and the partial work attached for the owner only, and the asker is told a human will answer. This is the ladder's `off` behaviour (ADR-0187 §1), as for budget exhaustion (ADR-0187 §8).
-- **When it has none** (eval and harness runs, the MCP `interact` tool with no human behind it), it fails honest: the typed reason and a readable message, never the canned reply. Eval runs score a limit stop as a failure of the run, not an error of the harness.
+- **When the ask has a human fallback** (an agent a partner owns), it is handed to a human the way the kill switch ([collective #53](https://github.com/eyelock/collective/issues/53)) will hand on a stopped agent: the ask becomes a question-engagement item in the owner's inbox, with the reason and the partial work attached for the owner only, and the asker is told a human will answer. This is the ladder's `off` behaviour (ADR-0187 §1), as for budget exhaustion (ADR-0187 §8).
+- **When it has none** (an agent the collective owns, which has no individual owner and takes no questions (ADR-0094); eval and harness runs; the MCP `interact` tool with no human behind it), it fails honest: the typed reason and a readable message, never the canned reply. Eval runs score a limit stop as a failure of the run, not an error of the harness.
 
 Every model call already made keeps its ledger row (the loop already hands back a partial response for that).
 
