@@ -253,6 +253,14 @@ fastify.post<{ Body: BrokerRequest }>(
       return { status: "denied", reason: "missing agent_id" };
     }
 
+    // Our request to the gateway ends when our own caller leaves. The caller may
+    // already have left (during auth), when "close" has fired and won't again.
+    const callerGone = new AbortController();
+    reply.raw.once("close", () => {
+      if (!reply.raw.writableFinished) callerGone.abort();
+    });
+    if (reply.raw.destroyed) callerGone.abort();
+
     // Classification only applies to a real dispatch (assistant) — probe/
     // question/consultancy never reach the skill-routing tier.
     const primarySkillId =
@@ -265,22 +273,29 @@ fastify.post<{ Body: BrokerRequest }>(
           )
         : undefined;
 
-    const gatewayRes = await fetch(`${GATEWAY_URL}/v1/interactions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${req.rawToken}`,
-      },
-      body: JSON.stringify({
-        agent_id,
-        engagement_level,
-        payload,
-        ...(primarySkillId ? { primary_skill_id: primarySkillId } : {}),
-      }),
-    });
-    const body = await gatewayRes.json();
-    reply.code(gatewayRes.status);
-    return body;
+    try {
+      const gatewayRes = await fetch(`${GATEWAY_URL}/v1/interactions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${req.rawToken}`,
+        },
+        body: JSON.stringify({
+          agent_id,
+          engagement_level,
+          payload,
+          ...(primarySkillId ? { primary_skill_id: primarySkillId } : {}),
+        }),
+        signal: callerGone.signal,
+      });
+      const body = await gatewayRes.json();
+      reply.code(gatewayRes.status);
+      return body;
+    } catch (err) {
+      if (!callerGone.signal.aborted) throw err;
+      req.log.info("broker caller disconnected; gateway request ended");
+      return reply.hijack();
+    }
   },
 );
 
