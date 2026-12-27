@@ -130,4 +130,4 @@ graph TD
 3. **Two independent JWT validations**: Concierge + Gateway both validate the same token against Keycloak JWKS.
 4. **Single registry hop per interaction**: Gateway resolves agent metadata + ACL in one call.
 5. **Safeguards at the gateway**: AI declaration, guidance disclaimer, source attribution, escalation path — enforced for every assistant-level interaction, bypass-proof.
-6. **Restart-safe consumers**: Logger (`processed_at`), Meter (`meter_checkpoint`), Notifier (`notifier_checkpoint`) — never double-count.
+6. **Restart-safe consumers**: Logger (`processed_at`), Meter (`meter_checkpoint`), Notifier (`notifier_checkpoint`; `notified_at` per row for bookings) — never double-count.
