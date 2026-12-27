@@ -177,7 +177,7 @@ curl -s -H "Authorization: Bearer $KAI_TOKEN" http://localhost:7300/v1/usage/dis
 }
 ```
 
-Each Partner row carries their `interactions` (still from `usage_aggregates`, the volume signal for a side-by-side sanity check), their billed `cost` (after markups), and their `true_cost` (raw vendor spend). Here sam's calls ran on her own BYOK key, so they bill `0` but her `true_cost` shows what they really cost. `total_cost` is the billed total; `total_true_cost` is the raw spend. With no priced usage you get zeros (unpriced rows are honest-zero, never fabricated — ADR-0117).
+Each Partner row carries their `interactions` (still from `usage_aggregates`, the volume signal for a side-by-side sanity check), their billed `cost` (after markups), and their `true_cost` (raw vendor spend). Here sam's calls ran on her own BYOK key, so they bill `0` but her `true_cost` shows what they really cost. `total_cost` is the billed total; `total_true_cost` is the raw spend. Usage that names no member is never dropped: an even split shares it between the Partners, and otherwise it is reported as `unattributed_cost` and `unattributed_true_cost`, which are included in the totals. With no priced usage you get zeros (unpriced rows are honest-zero, never fabricated — ADR-0117).
 
 Like the policy itself, this needs **`billing:read`** — the meter enforces it by asking the registry (ADR-0037), so a non-admin gets `403`. The figures are true cost; settlement still happens out of band (no invoicing).
 
