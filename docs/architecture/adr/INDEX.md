@@ -4,7 +4,7 @@
      Source of truth is each ADR's own header; this is a derived view.
      This is the authoritative ADR ledger — README.md holds process/guardrails only. -->
 
-Derived from the ADR headers in this directory (189 records). Regenerate with
+Derived from the ADR headers in this directory (190 records). Regenerate with
 `make adr-index`; CI fails (`make adr-index-check`) on a duplicate number or a stale index.
 
 | # | Title | Status | Supersedes | Superseded by |
@@ -198,3 +198,4 @@ Derived from the ADR headers in this directory (189 records). Regenerate with
 | [0188](./0188-releases-deploy-what-they-can-verify.md) | Releases build and deploy only what they can verify | Proposed | — | — |
 | [0189](./0189-one-collective-plugin-flat-folders.md) | One user plugin, flat skill and agent folders | Accepted | ADR-0132 (the plugin layout), ADR-0136 (the starter content path), ADR-0177 (the plugin-seeded fixture home) | — |
 | [0190](./0190-a-mail-reply-finds-its-thread-by-its-address.md) | A mail reply finds its thread by the address it is sent to | Accepted | — | — |
+| [0194](./0194-run-control-per-run-limits.md) | Run control — per-run limits and loop detection for agent answers | Accepted | — | — |
