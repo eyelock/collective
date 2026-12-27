@@ -4,6 +4,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,7 @@ func TestAgentBundleFragment_ShowsInstallForPluginlessAgent(t *testing.T) {
 		on(http.MethodPost, "/v1/agents/ag-1/plugin/ensure", http.StatusOK, `{"status":"ok","plugin_id":"pl-new"}`).
 		// No co-bundled agents and a single workspace agent (this one).
 		on(http.MethodGet, "/v1/agents/ag-1/bundle/members", http.StatusOK, `{"agents":[]}`).
-		on(http.MethodGet, "/v1/workspaces/alice/agents", http.StatusOK, `{"agents":[{"id":"ag-1","name":"poet"}]}`)
+		on(http.MethodGet, "/v1/workspaces/alice/agents", http.StatusOK, `{"agents":[{"agent_id":"ag-1","name":"poet"}]}`)
 	s := newTestServer(t, reg, nil, nil)
 
 	rec := httptest.NewRecorder()
@@ -100,7 +101,7 @@ func TestAgentBundleFragment_OmitsInstallWhenEnsureFails(t *testing.T) {
 	reg := newFake().
 		on(http.MethodPost, "/v1/agents/ag-1/plugin/ensure", http.StatusForbidden, `{"status":"denied"}`).
 		on(http.MethodGet, "/v1/agents/ag-1/bundle/members", http.StatusOK, `{"agents":[]}`).
-		on(http.MethodGet, "/v1/workspaces/alice/agents", http.StatusOK, `{"agents":[{"id":"ag-1","name":"poet"}]}`)
+		on(http.MethodGet, "/v1/workspaces/alice/agents", http.StatusOK, `{"agents":[{"agent_id":"ag-1","name":"poet"}]}`)
 	s := newTestServer(t, reg, nil, nil)
 
 	rec := httptest.NewRecorder()
@@ -202,4 +203,67 @@ func TestAgentBundleRemove_CallsTheMemberAddress(t *testing.T) {
 		}
 	}
 	t.Errorf("no DELETE %s among the registry calls: %v", want, reg.seen)
+}
+
+// Both pickers offer only agents worth picking. The rows are keyed agent_id, as
+// the registry sends them; the bundle members are keyed id.
+func TestAgentPickers_OfferOnlyAgentsWorthPicking(t *testing.T) {
+	const agents = `{"agents":[
+		{"agent_id":"ag-1","name":"self"},
+		{"agent_id":"ag-2","name":"member"},
+		{"agent_id":"ag-3","name":"free"},
+		{"agent_id":"ag-4","name":"gone","withdrawn_at":"2026-01-01T00:00:00Z"},
+		{"agent_id":"ag-5","name":"shy","hidden_at":"2026-01-01T00:00:00Z"}]}`
+	const all = "ag-1 ag-2 ag-3 ag-4 ag-5"
+
+	for _, tc := range []struct {
+		page, primary string
+		want          []string
+		current       string // the option shown but not pickable
+	}{
+		{page: "add to bundle", want: []string{"ag-3"}},
+		{page: "primary agent, none set", want: []string{"ag-1", "ag-2", "ag-3"}},
+		{page: "primary agent, a live one", primary: "ag-2", want: []string{"ag-1", "ag-2", "ag-3"}},
+		{page: "primary agent, a withdrawn one", primary: "ag-4",
+			want: []string{"ag-1", "ag-2", "ag-3", "ag-4"}, current: "gone (withdrawn, not in the bundle)"},
+		{page: "primary agent, a hidden one", primary: "ag-5",
+			want: []string{"ag-1", "ag-2", "ag-3", "ag-5"}, current: "shy (hidden, not in the bundle)"},
+	} {
+		t.Run(tc.page, func(t *testing.T) {
+			plugin := `{"id":"pl-1","name":"poetry","version":"0.1.0"}`
+			if tc.primary != "" {
+				plugin = `{"id":"pl-1","name":"poetry","version":"0.1.0","primary_agent_id":"` + tc.primary + `"}`
+			}
+			reg := newFake().
+				on(http.MethodPost, "/v1/agents/ag-1/plugin/ensure", http.StatusOK, `{"status":"ok","plugin_id":"pl-1"}`).
+				on(http.MethodGet, "/v1/agents/ag-1/bundle/members", http.StatusOK, `{"agents":[{"id":"ag-2","name":"member"}]}`).
+				on(http.MethodGet, "/v1/plugins/pl-1", http.StatusOK, plugin).
+				on(http.MethodGet, "/v1/workspaces/alice/agents", http.StatusOK, agents)
+			s := newTestServer(t, reg, nil, nil)
+
+			handle := s.handlePluginDetail
+			if tc.page == "add to bundle" {
+				handle = s.handleAgentBundleFragment
+			}
+			rec := httptest.NewRecorder()
+			handle(rec, ctxReq(http.MethodGet, "/", "",
+				map[string]string{"slug": "alice", "id": "ag-1", "plugin_id": "pl-1"}))
+			body := rec.Body.String()
+
+			for _, id := range strings.Fields(all) {
+				offered := strings.Contains(body, `<option value="`+id+`"`)
+				if want := slices.Contains(tc.want, id); offered != want {
+					t.Errorf("%s offered = %v, want %v", id, offered, want)
+				}
+			}
+			words := strings.Join(strings.Fields(body), " ")
+			if tc.current == "" {
+				if strings.Contains(words, "disabled>") {
+					t.Errorf("no option should be disabled; body:\n%s", body)
+				}
+			} else if !strings.Contains(words, "selected disabled> "+tc.current) {
+				t.Errorf("want the current primary shown, selected and disabled, as %q; body:\n%s", tc.current, body)
+			}
+		})
+	}
 }
