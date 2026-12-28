@@ -56,9 +56,14 @@ func (s *server) handleCreateForumBinding(w http.ResponseWriter, r *http.Request
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	_, _, _ = s.gatewayCall(r.Context(), sess, "POST",
+	_, status, _ := s.gatewayCall(r.Context(), sess, "POST",
 		"/v1/forums/"+url.PathEscape(forumID)+"/bindings", bindingBody(r))
-	http.Redirect(w, r, "/forums/"+forumID, http.StatusSeeOther)
+	dest := "/forums/" + forumID
+	if status == http.StatusConflict {
+		// The form lives on the Spines tab, so return there.
+		dest = s.messageURL(w, r, dest+"#integrations", "err", bindingTakenMessage)
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 func (s *server) handleCreateDiscussionBinding(w http.ResponseWriter, r *http.Request) {
@@ -89,10 +94,14 @@ func (s *server) handleCreateTaskBinding(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	_, _, _ = s.gatewayCall(r.Context(), sess, "POST",
+	_, status, _ := s.gatewayCall(r.Context(), sess, "POST",
 		"/v1/tickets/"+url.PathEscape(ticketID)+"/bindings", bindingBody(r))
 	// Tasks render through the collab lens — the old /tickets/{id} page is gone.
-	http.Redirect(w, r, "/collab/task/"+ticketID, http.StatusSeeOther)
+	dest := "/collab/task/" + ticketID
+	if status == http.StatusConflict {
+		dest = s.messageURL(w, r, dest, "err", bindingTakenMessage)
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 func (s *server) handleDeleteTaskBinding(w http.ResponseWriter, r *http.Request) {

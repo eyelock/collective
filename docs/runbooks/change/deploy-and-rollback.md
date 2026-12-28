@@ -305,7 +305,7 @@ rules (required reviewers / a wait timer) to turn the environment into a **deplo
 - **Watching a deploy:** the box pulls asynchronously, so the workflow goes green when the version is
   *set*, not when the deploy *lands*. Watch the real deploy with
   `aws logs tail /collective/prod/box --follow` (if log shipping is on, ADR-0125 Observe) or, via
-  Support·Operate, `journalctl -u collective-autoupdate` /
+  Support·Operate, `journalctl -u collective-update` /
   `tail -f /var/log/collective/autoupdate.log`.
 - **If the box doesn't pull:** autoupdate may be wedged. Fall back to a manual deploy on the box
   (Support·Operate): `sudo /opt/collective/deploy.sh --channel prod <tag>`.

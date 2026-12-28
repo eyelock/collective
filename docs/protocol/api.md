@@ -291,7 +291,7 @@ Suggests creating a project when the caller's recent work spans ≥ `min` (defau
 
 ## Registry (`:7101`)
 
-Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`), the `/git/*` endpoints (HTTP Basic + PAT), and `/v1/internal/*` (call-token, verified in-handler).
+Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`; the two listings and the bundle also read a token when one is sent), the `/git/*` endpoints (HTTP Basic + PAT), and `/v1/internal/*` (call-token, verified in-handler).
 
 Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<slug>`). Permission slugs below are checked via the RBAC store at a scope (`collective`, `workspace`, `project`, `channel`).
 
@@ -302,6 +302,8 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 ### Agents
 
 **Who gets `system_prompt` and `runtime_url`.** Only a member who can edit the agent: a Partner who owns it, or holds `agent:edit` on its workspace, or, for a collective-owned agent, holds `agent:manage_collective`. Being allowed to ask an agent does not give either. Everyone else gets neither key (not an empty string). `hosted` says whether the agent runs on its own runtime, without saying where. The gateway reads both through the [internal agent read](#internal-agent-read).
+
+**Who gets `system_prompt` in a published bundle.** The same members who can edit the agent. Everyone else gets no `system_prompt` key. The bundle carries no access list.
 
 | Route | Auth | Behaviour |
 |---|---|---|
@@ -482,9 +484,9 @@ The gateway's skill routes (evals, description improvement, Gold, routing candid
 | Route | Auth | Behaviour |
 |---|---|---|
 | `POST /v1/agents/{id}/publish` / `…/unpublish` | owner | Marketplace visibility toggle |
-| `GET /v1/agents/{id}/bundle` | **none** | The agent's publishable bundle metadata |
-| `GET /v1/marketplace.json` | **none** | The collective's marketplace index |
-| `GET /v1/partners/{username}/marketplace.json` | **none** | One Partner's published plugins |
+| `GET /v1/agents/{id}/bundle` | optional | The agent's bundle. `system_prompt` only for a member who can edit the agent. **404** `agent not published` when unpublished or withdrawn; also, except to those members, when hidden, when the owner is deactivated, and signed out when the owner's profile is not `public` |
+| `GET /v1/marketplace.json` | optional | The collective's marketplace index, without hidden agents or deactivated owners' agents. Signed out, only owners with a `public` profile |
+| `GET /v1/partners/{username}/marketplace.json` | optional | One Partner's published agents, under the same rules. A Partner not shown to the caller lists nothing, like an unknown username |
 
 ### PATs + git (ADR-0062)
 
@@ -616,7 +618,7 @@ Joined with `partners.username` and `agents.name` for human-readable rows. All f
 |---|---|---|
 | `GET /v1/errors/recent` | JWT | The caller's own 20 most recent non-`ok` interactions |
 | `GET /v1/analytics/agents[?since=&to=]` | JWT | Per-agent analytics (escalation rate, recognition inputs) |
-| `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`; the response carries `total_cost` (billed), `total_true_cost`, the policy markups + `concierge_cost_allocation` |
+| `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`; the response carries `total_cost` (billed), `total_true_cost`, `unattributed_cost` / `unattributed_true_cost` (the part of those totals that no partner row carries, from usage that names no member), the policy markups + `concierge_cost_allocation` |
 
 ## Notifier (`:7400`)
 

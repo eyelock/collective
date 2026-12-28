@@ -210,16 +210,13 @@ Expected: `{'allowed': True, 'level': 'full', 'reason': 'open full'}`
 
 Wave 1 C2 adds four endpoints that let you inspect and demonstrate the ACL model without changing it. These complement the `/access` decision endpoint with audit and what-if querying.
 
-```bash
-JOKE_ID=10000000-0000-0000-0000-000000000001
-SECRET_ID=10000000-0000-0000-0000-000000000002
-KAI_ID=00000000-0000-0000-0000-000000000001
-```
+These examples are Kai looking at his own agents: each one sends Kai's token and uses the ids from 2E.
 
 ### T2.18: Effective ACL — who can call this agent, and why
 
 ```bash
-curl -s "http://localhost:7101/v1/agents/$JOKE_ID/acls/effective?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$KAI_JOKE_ID/acls/effective" | python3 -m json.tool
 ```
 
 Expected: every Partner appears with their effective `level` and the `reason` (`open full`, `owner`, etc.) that produced their decision. T2.18 asserts Sam's `level == "full"`.
@@ -227,7 +224,8 @@ Expected: every Partner appears with their effective `level` and the `reason` (`
 ### T2.19–T2.20: Effective ACL on the restricted agent
 
 ```bash
-curl -s "http://localhost:7101/v1/agents/$SECRET_ID/acls/effective?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$KAI_SECRET_ID/acls/effective" | python3 -m json.tool
 ```
 
 Expected: Sam's `level == "denied"` (T2.19), Kai's `reason == "owner"` (T2.20) — the owner override fires because Kai is the agent's owner and there's no `partner:` row for him.
@@ -235,9 +233,9 @@ Expected: Sam's `level == "denied"` (T2.19), Kai's `reason == "owner"` (T2.20) �
 ### T2.21: Preview a proposed change
 
 ```bash
-curl -s -X POST -H 'Content-Type: application/json' \
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"denied"}]}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/acls/preview?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+  "http://localhost:7101/v1/agents/$KAI_JOKE_ID/acls/preview" | python3 -m json.tool
 ```
 
 Expected: a `diff` array. Sam has `changed: true` because the proposed change would flip him from `full` to `denied`. **No data is modified** — this is a what-if query.
@@ -245,9 +243,9 @@ Expected: a `diff` array. Sam has `changed: true` because the proposed change wo
 ### T2.22–T2.23: Explained access decision
 
 ```bash
-curl -s -X POST -H 'Content-Type: application/json' \
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
   -d '{"caller_username":"sam"}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/access/test?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+  "http://localhost:7101/v1/agents/$KAI_JOKE_ID/access/test" | python3 -m json.tool
 ```
 
 Expected: `allowed: true`, plus a `path` array walking the resolution rules — partner-specific (not matched) → owner override (not matched) → open ACL (matched, `level: full`). The decision-path makes the security model **explainable**, not just observed.
@@ -256,7 +254,7 @@ Tutorial 12 walks through the full "edit ACL → next call reflects it without r
 
 ## 2G — Who reads an agent's prompt and runtime address
 
-`system_prompt` and `runtime_url` go to members who can edit the agent. The by-id reads give everyone else neither key, and the list gives them to nobody. Every view carries `hosted`, which says whether the agent runs on its owner's runtime.
+`system_prompt` and `runtime_url` go to members who can edit the agent. The by-id reads give everyone else neither key, and the list gives them to nobody. A published agent's [bundle](./ynh-export.md) follows the same rule for `system_prompt`. Every view carries `hosted`, which says whether the agent runs on its owner's runtime.
 
 This helper prints which of the two keys a response carries. It uses the ids from 2E:
 
@@ -293,6 +291,19 @@ read_fields "$SAM_TOKEN" "/v1/agents/$KAI_JOKE_ID/access"
 ```
 
 Expected, for each: `[]`
+
+The bundle of a published agent keeps the prompt in the same way. Publish one as Kai, then read it as each of them:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents/$KAI_JOKE_ID/publish"
+for TOKEN in "$KAI_TOKEN" "$SAM_TOKEN"; do
+  curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:7101/v1/agents/$KAI_JOKE_ID/bundle" \
+    | python3 -c "import json,sys; print('system_prompt' in json.load(sys.stdin)['collective_agent']['behaviour'])"
+done
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents/$KAI_JOKE_ID/unpublish"
+```
+
+Expected from the loop: `True` for Kai, `False` for Sam.
 
 ### T2.27: The list carries neither, even for the owner
 

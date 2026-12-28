@@ -188,3 +188,41 @@ func TestHandleListIntegrationContainers_Proxies(t *testing.T) {
 		t.Errorf("query string not forwarded to gateway: %+v", call)
 	}
 }
+
+// ---- "already bound" (409) is shown, not dropped -----------------------------
+
+const boundConflict = `{"status":"denied","reason":"this external_ref is already bound"}`
+
+func TestForumBindingAlreadyBoundIsShown(t *testing.T) {
+	gw := newFake().
+		on(http.MethodPost, "/v1/forums/f1/bindings", http.StatusConflict, boundConflict).
+		on(http.MethodGet, "/v1/forums/f1", http.StatusOK, `{"name":"General","can_manage":true}`)
+	srv := newTestServer(t, nil, gw, nil)
+	rec := run(t, srv.handleCreateForumBinding, ctxReq(http.MethodPost, "/forums/f1/bindings",
+		"adapter_type=slack&container_id=C1", map[string]string{"id": "f1"}))
+	loc := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther || loc != "/forums/f1?err=binding_taken#integrations" {
+		t.Fatalf("code = %d, Location = %q", rec.Code, loc)
+	}
+	path, _, _ := strings.Cut(loc, "#")
+	page := run(t, srv.handleForumDetail, ctxReq(http.MethodGet, path, "", map[string]string{"id": "f1"}))
+	if !strings.Contains(page.Body.String(), bindingTakenMessage) {
+		t.Errorf("forum page does not say the reference is already bound")
+	}
+}
+
+func TestTaskBindingAlreadyBoundIsShown(t *testing.T) {
+	gw := newFake().on(http.MethodPost, "/v1/tickets/t1/bindings", http.StatusConflict, boundConflict)
+	srv := newTestServer(t, nil, gw, nil)
+	rec := run(t, srv.handleCreateTaskBinding, ctxReq(http.MethodPost, "/tickets/t1/bindings",
+		"adapter_type=github-issues&container_id=acme/platform", map[string]string{"id": "t1"}))
+	loc := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther || loc != "/collab/task/t1?err=binding_taken" {
+		t.Fatalf("code = %d, Location = %q", rec.Code, loc)
+	}
+	page := run(t, srv.handleCollabDetail, ctxReq(http.MethodGet, loc, "",
+		map[string]string{"kind": "task", "id": "t1"}))
+	if !strings.Contains(page.Body.String(), bindingTakenMessage) {
+		t.Errorf("task page does not say the reference is already bound")
+	}
+}

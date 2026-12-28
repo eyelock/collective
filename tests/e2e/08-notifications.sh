@@ -24,7 +24,7 @@ NOOR_TOKEN=$(acquire_token noor dev)
 JOKE_ID=$(agent_id_by_name "$KAI_TOKEN" kai tell-me-a-joke)
 
 step "T8.1" "Notifier service is healthy"
-body=$(curl -s --max-time 2 http://localhost:7400/health)
+body=$(curl -s --max-time 2 "$NOTIFIER_URL/health")
 assert_eq "ok" "$(jpath "$body" "['status']" 2>/dev/null || echo missing)"
 
 # ---------------------------------------------------------------------------

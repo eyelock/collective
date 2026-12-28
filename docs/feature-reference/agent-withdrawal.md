@@ -82,8 +82,8 @@ The joke agent UUID should be absent from the results list.
 
 ```bash
 # Marketplace bundle returns 404.
-curl -s -o /dev/null -w "%{http_code}" \
-  "http://localhost:7101/v1/agents/$JOKE_ID/bundle?collective_id=c0"
+curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$JOKE_ID/bundle"
 # → 404
 
 # Gateway rejects new interactions.

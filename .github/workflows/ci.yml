@@ -90,6 +90,7 @@ jobs:
               - '**/go.mod'
               - '**/go.sum'
               - 'go.work'
+              - 'go.work.sum'
               - 'Makefile'
               - '.golangci.yml'
               - '.prettierignore'
@@ -184,6 +185,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate collective.css selector count against the committed baseline
         run: make check-collective-css-regrow
+
+  # The security scanner is the one Python service. Runs on drafts too, like
+  # unit-test. Python and PyJWT follow services/security-scanner/Dockerfile.
+  python-test:
+    name: python tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - run: pip install "PyJWT[crypto]"
+      - run: python -m unittest discover -s services/security-scanner
 
   # Live read of the `strict` (up-to-date-before-merge) flag on develop's
   # ruleset ("Develop Branch Protection", infra/terraform/github-repo). The
@@ -656,6 +673,10 @@ jobs:
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
+      # Before anything that loads Go packages, which would update the file.
+      - name: go.work.sum is complete (make gowork-sum-check)
+        run: make gowork-sum-check
+
       - name: Format check (make fmt-check)
         run: make fmt-check
 
@@ -670,7 +691,7 @@ jobs:
   all-clear:
     name: All Clear
     runs-on: ubuntu-latest
-    needs: [changes, docs-check, skills-check, adr-check, api-lint, gateway-domain-check, e2e-order-check, abstraction-check, css-regrow-check, strict-check, unit-test, e2e-test, coverage, quality]
+    needs: [changes, docs-check, skills-check, adr-check, api-lint, gateway-domain-check, e2e-order-check, abstraction-check, css-regrow-check, strict-check, unit-test, e2e-test, coverage, quality, python-test]
     if: always()
     steps:
       - name: Check results

@@ -49,9 +49,16 @@ func bundleURL(baseURL, agentID string) string {
 }
 
 // buildBundle assembles the YNH plugin.json shape for a published agent from
-// its metadata + current ACL snapshot. The acl_contract is a point-in-time
-// snapshot; live access is always re-gated by the source collective.
-func buildBundle(b bundleRow, acls []aclRow, agentID, baseURL string) map[string]any {
+// its metadata. withPrompt adds the system prompt; without it the key is left
+// out, so that it never reads as "none set".
+func buildBundle(b bundleRow, withPrompt bool, agentID, baseURL string) map[string]any {
+	behaviour := map[string]any{
+		"response_field": b.ResponseField,
+		"classification": b.Classification,
+	}
+	if withPrompt {
+		behaviour["system_prompt"] = b.SystemPrompt
+	}
 	return map[string]any{
 		"$schema":     ynhPluginSchema,
 		"name":        b.Name,
@@ -66,12 +73,7 @@ func buildBundle(b bundleRow, acls []aclRow, agentID, baseURL string) map[string
 				"owner_username":  b.OwnerUsername,
 				"published_at":    b.PublishedAt.UTC().Format(time.RFC3339),
 			},
-			"behaviour": map[string]any{
-				"system_prompt":  b.SystemPrompt,
-				"response_field": b.ResponseField,
-				"classification": b.Classification,
-			},
-			"acl_contract": acls,
+			"behaviour": behaviour,
 		},
 	}
 }

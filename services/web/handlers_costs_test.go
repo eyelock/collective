@@ -135,6 +135,25 @@ func TestHandleCosts_adminSeesBreakdownReadOnlyPolicyAndUsage(t *testing.T) {
 	}
 }
 
+// Cost that names no member has no Partner row, so the breakdown shows it on its
+// own line, and a split with nothing else does not read as "no usage".
+func TestHandleCosts_adminSeesUnattributedCost(t *testing.T) {
+	only := `{"method":"usage_proportional","currency":"USD","total_cost":2,"total_true_cost":2.5,"unattributed_cost":2,"unattributed_true_cost":2.5,"partners":[]}`
+	for body, want := range map[string]bool{only: true, distJSON: false} {
+		meter := newFake().on(http.MethodGet, "/v1/usage/distribution", http.StatusOK, body)
+		s := newTestServer(t, newFake(), nil, meter)
+		rec := httptest.NewRecorder()
+		s.handleCosts(rec, adminCtxReq(http.MethodGet, "/costs", "", nil))
+		page := rec.Body.String()
+		if got := strings.Contains(page, "Unattributed (no member recorded)"); got != want {
+			t.Errorf("unattributed row shown = %v, want %v", got, want)
+		}
+		if want && (!strings.Contains(page, "2.5000") || strings.Contains(page, "No usage recorded yet.</td>")) {
+			t.Errorf("breakdown should carry the unattributed cost and not claim there is no usage")
+		}
+	}
+}
+
 // ADR-0159 §6's regression guard: the admin Costs tab must label every routed
 // skill's saving figure "projected saving" VERBATIM — never a bare "saving" —
 // so the honesty requirement can't silently regress under future edits.

@@ -13,13 +13,15 @@ import (
 // couldn't get to manifest by hand: a tab left open, doing nothing but
 // reconnecting its SSE streams (browser tab-refocus / backgrounding /
 // retry-on-drop, no real clicks), across a session whose hard TTL
-// (session.Expires, standing in for the realm's idle timeout — 1h in dev,
-// compressed here to a few hundred ms) eventually elapses.
+// (session.Expires, standing in for the realm's idle timeout — 1h in dev)
+// eventually elapses. The test never waits for that: it gives the session an
+// hour, then moves Expires into the past, so a slow machine can't change the
+// outcome.
 //
 // It proves, through the real mux (srv.routes), not direct handler calls:
-//  1. Stream reconnects succeed and keep working right up to the boundary,
-//     and never call the token endpoint (they must not silently renew
-//     Expires — that's the bug fixed by routing streams through
+//  1. Stream reconnects succeed while the session is alive, leave Expires
+//     where it was, and never call the token endpoint (they must not silently
+//     renew Expires — that's the bug fixed by routing streams through
 //     requireAuthNoRefresh instead of requireAuth).
 //  2. Once Expires has actually passed, /session/ping (the idle-tab
 //     liveness poll) notices on its next 60s-simulated tick and both
@@ -39,10 +41,10 @@ func TestIdleSessionLifecycle_TabLeftOpen(t *testing.T) {
 	s.issuer = keycloak.URL + "/realms/c0"
 	s.clientID = "collective-platform"
 
-	const idleTTL = 300 * time.Millisecond
 	staleAccess := mintFakeJWT(time.Now().Add(5 * time.Second)) // access token itself is near-expiry the whole test
+	expires := time.Now().Add(time.Hour)
 	sessID := s.newSession(staleAccess, "old-refresh-token", tPartner, tUser, tCollective,
-		time.Now().Add(5*time.Second), time.Now().Add(idleTTL))
+		time.Now().Add(5*time.Second), expires)
 
 	mux := s.routes("")
 
@@ -61,24 +63,23 @@ func TestIdleSessionLifecycle_TabLeftOpen(t *testing.T) {
 
 	// Reconnect the streams a few times while the session is still alive —
 	// mimics a tab idly reconnecting for a while before the TTL elapses.
-	deadline := time.Now().Add(idleTTL - 50*time.Millisecond)
-	reconnects := 0
-	for time.Now().Before(deadline) {
+	for range 3 {
 		if !streamOnce() {
 			t.Fatal("stream reconnect failed before the session's TTL elapsed — should still be alive")
 		}
-		reconnects++
-		time.Sleep(40 * time.Millisecond)
 	}
-	if reconnects < 2 {
-		t.Fatalf("only managed %d reconnects before deadline, test timing too tight", reconnects)
-	}
-	if sess := s.getSession(sessID); sess == nil || sess.AccessToken != staleAccess {
+	sess := s.getSession(sessID)
+	if sess == nil || sess.AccessToken != staleAccess {
 		t.Fatal("session's access token was refreshed by a stream reconnect — Expires may have been silently renewed")
+	}
+	if !sess.Expires.Equal(expires) {
+		t.Fatalf("stream reconnect moved Expires from %v to %v", expires, sess.Expires)
 	}
 
 	// Cross the TTL boundary.
-	time.Sleep(idleTTL)
+	s.mu.Lock()
+	sess.Expires = time.Now().Add(-time.Second)
+	s.mu.Unlock()
 
 	// The idle-tab liveness poll fires next (hx-trigger="every 60s" in
 	// production; here it's just the next simulated tick) and must catch it.
@@ -91,7 +92,12 @@ func TestIdleSessionLifecycle_TabLeftOpen(t *testing.T) {
 	if loc := pingRec.Header().Get("HX-Redirect"); loc == "" {
 		t.Fatalf("HX-Redirect header = %q, want a /login redirect once the TTL has elapsed", loc)
 	}
-	if sess := s.getSession(sessID); sess != nil {
+	// Read the map itself: getSession would delete an expired session, hiding a
+	// ping that left it behind.
+	s.mu.Lock()
+	_, kept := s.sessions[sessID]
+	s.mu.Unlock()
+	if kept {
 		t.Error("session should be gone server-side once its TTL has elapsed")
 	}
 

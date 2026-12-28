@@ -28,6 +28,8 @@ type CollabDetailPage struct {
 	// labels are NAMES (no UUID shown).
 	People []NameOption
 	Agents []NameOption
+	// FlashErr is why the last action was refused (toast).
+	FlashErr string
 }
 
 // collabIDFromPath maps a readable {kind}/{id} URL back to the internal
@@ -70,6 +72,7 @@ func (s *server) handleCollabDetail(w http.ResponseWriter, r *http.Request) {
 		basePage: basePage{Title: title, Me: sess, Section: "home"},
 		Detail:   detail,
 		Notes:    notes,
+		FlashErr: s.pageMessage(w, r, "err"),
 	}
 	// Assignee name-picker for the "Add task" form — only for kinds that spawn
 	// linked tasks (review/consultancy/discussion). People + my agents, like Start.
