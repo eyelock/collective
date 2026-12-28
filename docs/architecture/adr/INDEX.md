@@ -4,7 +4,7 @@
      Source of truth is each ADR's own header; this is a derived view.
      This is the authoritative ADR ledger — README.md holds process/guardrails only. -->
 
-Derived from the ADR headers in this directory (190 records). Regenerate with
+Derived from the ADR headers in this directory (191 records). Regenerate with
 `make adr-index`; CI fails (`make adr-index-check`) on a duplicate number or a stale index.
 
 | # | Title | Status | Supersedes | Superseded by |
