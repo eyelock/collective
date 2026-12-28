@@ -50,7 +50,7 @@ collective usage -partner 00000000-0000-0000-0000-000000000001
 
 ```
 KEYCLOAK_URL           default http://localhost:8080
-REALM                  default collective
+REALM                  default c0
 CLIENT_ID              default collective-platform
 CONCIERGE_URL          default http://localhost:7200
 METER_URL              default http://localhost:7300

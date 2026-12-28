@@ -63,13 +63,10 @@ In a second terminal, in the same checkout:
 
 ```bash
 make build-cli
-export REALM=c0
 ./bin/collective login --user kai
 ./bin/collective workspace agent create -name local-helper \
   -prompt "You are a helpful assistant. Answer in one short sentence."
 ```
-
-`REALM=c0` points the CLI at the dev stack's sign-in realm. Without it, `login` answers `Realm does not exist`.
 
 The last command prints the new agent. Copy its `agent_id`, then ask it:
 

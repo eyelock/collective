@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultKeycloakURL = "http://localhost:8080"
-	defaultRealm       = "collective"
+	defaultRealm       = "c0" // the development stack's realm; realms are named per collective
 	defaultClientID    = "collective-platform"
 	defaultConcierge   = "http://localhost:7200"
 	defaultMeter       = "http://localhost:7300"

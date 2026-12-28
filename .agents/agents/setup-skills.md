@@ -36,7 +36,7 @@ Before you start, the Partner needs:
    There is no browser step: the CLI sends the username and password to Keycloak and caches the token in
    `~/.collective/token`. Without flags it logs in as the local development user (`kai`, `dev`). The CLI reads
    no config file. For anything but a local stack, set `KEYCLOAK_URL`, `REALM` and `CLIENT_ID` (defaults
-   `http://localhost:8080`, `collective`, `collective-platform`) and `GATEWAY_URL` (default `http://localhost:7100`).
+   `http://localhost:8080`, `c0`, `collective-platform`) and `GATEWAY_URL` (default `http://localhost:7100`).
    Ask the Partner to run this command themselves, so their password does not enter the conversation.
 
 4. **Smoke test.** Walk one quick flow:
