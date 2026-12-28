@@ -270,7 +270,7 @@ assert 'kai' in diff.lower(), f"agent owner 'kai' not named in diff: {diff}"
 PY
 
 step "T40.25" "POST /v1/concierge/proposals/invite-or-assign-role (assign_role) names the affected member"
-SAM_ONLY_MEMBER=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "http://localhost:7101/v1/workspaces/sam/members" \
+SAM_ONLY_MEMBER=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v1/workspaces/sam/members" \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['members'][0]['username'])")
 RESP=$(curl -s -X POST "$CONCIERGE_URL/v1/concierge/proposals/invite-or-assign-role" \
   -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" \

@@ -36,6 +36,9 @@ GET /v1/members
 returns every `public`/`collective` Partner, but hides `private` Partners from everyone except
 themselves and admins.
 
+A `public` profile also lists that member's [published agents](./ynh-export.md) to people who are
+not signed in. With any other value, only signed-in members see them.
+
 ## The public showcase (FR71)
 
 Public showcase page of the collective.

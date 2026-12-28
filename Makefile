@@ -1,4 +1,4 @@
-.PHONY: help dev dev-deps dev-infra dev-detached dev-web dev-down dev-reset dev-keys dev-seeded dev-fresh dev-c1 seed-c1-dev build images factory-image split split-down vendor-assets concierge-deps collective-mcp-deps build-cli install-cli uninstall-cli test migrate-status migrate-down migrate-create erd fk-preflight diff-cover inspect-mcp-stdio inspect-mcp-http test-e2e test-e2e-00 test-e2e-01 test-e2e-02 test-e2e-03 test-e2e-11 test-e2e-12 test-e2e-13 test-e2e-15 test-e2e-16 test-e2e-17 test-e2e-18 test-e2e-19 test-e2e-20 test-e2e-21 test-e2e-22 test-e2e-23 test-e2e-24 test-e2e-25 test-e2e-26 test-e2e-27 test-e2e-28 test-e2e-29 test-e2e-30 test-e2e-31 test-e2e-32 test-e2e-33 test-e2e-34 test-e2e-35 test-e2e-36 test-e2e-37 test-e2e-38 test-e2e-39 test-e2e-40 test-e2e-44 test-e2e-45 test-e2e-46 test-e2e-47 test-e2e-48 test-e2e-51 test-e2e-52 test-e2e-53 test-e2e-54 test-e2e-55 test-e2e-56 test-e2e-57 test-e2e-58 test-e2e-59 test-e2e-60 test-e2e-61 test-e2e-62 test-e2e-63 test-e2e-64 test-e2e-65 test-e2e-66 test-e2e-67 test-e2e-68 test-e2e-70 test-e2e-71 test-e2e-72 test-e2e-73 test-e2e-74 test-e2e-75 test-e2e-76 test-e2e-W0 test-reset test-status e2e-order-check ci smoke ps psql interactions usage reconcile-llm-usage docs docs-check check-skills adr-index adr-index-check api-lint check-aws-abstraction check-collective-css-regrow generate-api-spec clean install fmt format fmt-check lint check hooks demo-seed seed-c0 prod-shim-tests node-dist-smoke tenant-fk-check
+.PHONY: help dev dev-deps dev-infra dev-detached dev-web dev-down dev-reset dev-keys dev-seeded dev-fresh dev-c1 seed-c1-dev build images factory-image split split-down vendor-assets concierge-deps collective-mcp-deps build-cli install-cli uninstall-cli test migrate-status migrate-down migrate-create erd fk-preflight diff-cover inspect-mcp-stdio inspect-mcp-http test-e2e test-e2e-00 test-e2e-01 test-e2e-02 test-e2e-03 test-e2e-11 test-e2e-12 test-e2e-13 test-e2e-15 test-e2e-16 test-e2e-17 test-e2e-18 test-e2e-19 test-e2e-20 test-e2e-21 test-e2e-22 test-e2e-23 test-e2e-24 test-e2e-25 test-e2e-26 test-e2e-27 test-e2e-28 test-e2e-29 test-e2e-30 test-e2e-31 test-e2e-32 test-e2e-33 test-e2e-34 test-e2e-35 test-e2e-36 test-e2e-37 test-e2e-38 test-e2e-39 test-e2e-40 test-e2e-44 test-e2e-45 test-e2e-46 test-e2e-47 test-e2e-48 test-e2e-51 test-e2e-52 test-e2e-53 test-e2e-54 test-e2e-55 test-e2e-56 test-e2e-57 test-e2e-58 test-e2e-59 test-e2e-60 test-e2e-61 test-e2e-62 test-e2e-63 test-e2e-64 test-e2e-65 test-e2e-66 test-e2e-67 test-e2e-68 test-e2e-70 test-e2e-71 test-e2e-72 test-e2e-73 test-e2e-74 test-e2e-75 test-e2e-76 test-e2e-W0 test-reset test-status e2e-order-check ci smoke ps psql interactions usage reconcile-llm-usage docs docs-check check-skills adr-index adr-index-check api-lint check-aws-abstraction check-collective-css-regrow generate-api-spec clean install fmt format fmt-check lint gowork-sum-check check hooks demo-seed seed-c0 prod-shim-tests node-dist-smoke tenant-fk-check
 
 # Make `go install`-managed tools (air, mprocs-via-go, etc.) reachable from
 # every recipe and any subshell we spawn (mprocs, pnpm scripts, …) without
@@ -512,7 +512,19 @@ lint: collective-mcp-deps
 	@echo "✓ lint clean"
 
 # Local rehearsal of the CI quality gates (no infra needed).
-check: fmt-check lint test
+check: gowork-sum-check fmt-check lint test
+
+# go.work.sum must already hold every checksum a workspace build asks for, or
+# any go command appends the missing lines and they ride along in unrelated
+# commits. Loading every module's packages shows it. It comes first in `check`:
+# lint would update the file before the check looked.
+gowork-sum-check:
+	@before=$$(git hash-object go.work.sum); \
+	mods=$$(go list -m -f '{{.Dir}}/...') || exit 1; \
+	go list -deps -test $$mods >/dev/null || exit 1; \
+	[ "$$before" = "$$(git hash-object go.work.sum)" ] || { \
+		echo "✗ go.work.sum was incomplete and Go has updated it. Commit it with the change that needs it."; \
+		git --no-pager diff -- go.work.sum; exit 1; }
 
 # Install the version-controlled git hooks (pre-commit → fmt-check). Idempotent.
 hooks:

@@ -1,6 +1,6 @@
 # Tutorial 16: Downloadable plugins (YNH export)
 
-Take an agent you've built in Collective and turn it into a YNH plugin that another Partner — or any YNH user anywhere — can install. The original ACL contract travels with the bundle. Discovery happens via a `marketplace.json` endpoint at the collective root.
+Take an agent you've built in Collective and turn it into a YNH plugin. Publishing makes the agent findable through a `marketplace.json` endpoint at the collective root; it does not hand over how the agent works. You export the plugin and pass it on to whoever should install it.
 
 The point of the export: **agents you build in Collective aren't trapped there**. They become first-class plugins in the broader YNH ecosystem.
 
@@ -9,9 +9,18 @@ The point of the export: **agents you build in Collective aren't trapped there**
 Two surfaces:
 
 1. **`agent_publications` table** — one row per agent that's marketplace-visible. Lightweight; just makes the agent discoverable.
-2. **Bundle materialised on demand** — the `plugin.json` is generated fresh each time someone hits `/v1/agents/{id}/bundle`, reading from the live agent + its current ACLs. We don't store bundle bytes.
+2. **Bundle materialised on demand** — the `plugin.json` is generated fresh each time someone hits `/v1/agents/{id}/bundle`, reading from the live agent. We don't store bundle bytes.
 
-The ACL contract in the bundle is a **snapshot at fetch time**. A YNH user who installs the bundle sees the contract as it was, but actual access remains gated by the live collective's `agent_acls` — the bundle is a documentation artefact + routing manifest, not a sovereign permission.
+What a caller is given depends on who they are:
+
+| Caller | Listings | Bundle |
+|---|---|---|
+| Not signed in, owner's profile public | listed | details |
+| Not signed in, any other profile | not listed | 404 |
+| Signed in, cannot edit the agent | listed | details |
+| Signed in, can edit the agent | listed | details and system prompt |
+
+*Details* are the name, description, owner's username, publish date and link, and in the bundle the agent's id, type and response field. Without the prompt the `system_prompt` key is absent. Hidden agents and agents of deactivated owners are not listed, and their bundle answers 404 except to members who can edit the agent. Unpublished and withdrawn agents answer 404 to everyone. The bundle carries no access list: the live collective decides access on every call.
 
 ## Walkthrough
 
@@ -65,15 +74,18 @@ curl -s "http://localhost:7101/v1/marketplace.json?collective_id=c0" | jq
 curl -s "http://localhost:7101/v1/partners/kai/marketplace.json?collective_id=c0" | jq
 ```
 
-Both endpoints are **unauthenticated** — by definition, anything in the marketplace is discoverable.
+Both endpoints work without a token. Signed out, they list only agents whose owner's [profile is public](./public-profile.md); send a token to see every published agent.
 
 ### 3. Fetch the bundle
 
 ```bash
-curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000001/bundle?collective_id=c0" | jq
+TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -d "grant_type=password&client_id=collective-platform&username=kai&password=dev" | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000001/bundle" | jq
 ```
 
-You'll see the bundle as JSON, shaped like a ynh manifest with one extra block:
+As the owner, you'll see the bundle as JSON, shaped like a ynh manifest with one extra block:
 
 ```json
 {
@@ -94,10 +106,7 @@ You'll see the bundle as JSON, shaped like a ynh manifest with one extra block:
       "system_prompt": "Tell programming jokes.",
       "response_field": "joke",
       "classification": "assistant"
-    },
-    "acl_contract": [
-      { "subject": "open", "level": "full" }
-    ]
+    }
   }
 }
 ```
@@ -122,7 +131,7 @@ You get:
 │   └── harness/
 │       └── plugin.json      # ynh's manifest: name, version, description, author
 ├── AGENTS.md                # the agent's system prompt, where ynh reads instructions
-├── collective-agent.json    # the collective_agent block: origin, behaviour, ACL contract
+├── collective-agent.json    # the collective_agent block: origin and behaviour
 └── README.md
 ```
 
@@ -131,6 +140,9 @@ Install it with released ynh:
 ```bash
 ynh install ./bundles/tell-me-a-joke
 ```
+
+`publish -out` signs in to fetch the bundle. If you can publish the agent but not edit it, the
+bundle has no system prompt and nothing is written.
 
 An agent whose name ynh would refuse is written under a converted name (`My Agent` becomes
 `my-agent`). ynh does not read `collective-agent.json`; the file travels with the harness for
@@ -147,7 +159,7 @@ collective marketplace -url http://collective.example.com
 #     - ...
 ```
 
-This is the cross-collective discovery story. A YNH user can follow specific Partners they trust without registering an account on every collective.
+This is the cross-collective discovery story. A YNH user can follow specific Partners they trust without registering an account on every collective. No token is sent to that address, so it lists only agents whose owner's profile is public.
 
 ### 6. Unpublish
 
@@ -156,14 +168,14 @@ collective unpublish 10000000-…
 # → Unpublished 10000000-….
 ```
 
-The agent disappears from `marketplace.json`. The bundle URL returns 404. **Anyone who already installed the bundle keeps it** — they have their snapshot. If they try to invoke back to the source collective, the live `agent_acls` is what gates them; the snapshot in their installed bundle doesn't grant access.
+The agent disappears from `marketplace.json`. The bundle URL returns 404. **Anyone who already installed the bundle keeps it** — they have their snapshot. If they try to invoke back to the source collective, the live `agent_acls` is what gates them.
 
 ## Manual test plan
 
 1. **Publish round-trip.** Publish an agent. Confirm `agent_publications` has one row. Confirm `marketplace.json` lists it.
 2. **Per-Partner filtering.** Publish from two different Partners. Confirm `partners/X/marketplace.json` shows only X's plugins.
 3. **Bundle shape.** Fetch the bundle. Confirm `$schema`, `name`, `version`, `author`, and `collective_agent` are all present and well-formed.
-4. **ACL contract travels.** Set a non-trivial ACL set on an agent (e.g. `open=bounded` + `partner:<sam>=full`). Publish. Fetch the bundle. Confirm both ACL rows appear in `collective_agent.acl_contract`.
+4. **Who gets the prompt.** Fetch the bundle as the owner and confirm `system_prompt` is there. Fetch it as Sam, and signed out with the owner's profile public: confirm the key is absent. With the profile not public, confirm the signed-out fetch returns 404. No response has `acl_contract`.
 5. **Re-publish is idempotent.** Publish twice; confirm there's still one row in `agent_publications` and `published_at` has advanced.
 6. **Non-owner can't publish.** As Sam, try to publish one of Kai's agents. Expect 403.
 7. **Unpublish drops listings.** Unpublish. Confirm `marketplace.json` no longer includes it and the bundle URL returns 404.
@@ -180,11 +192,11 @@ The E2E (`tests/e2e/16-ynh-export.sh`) covers all of these automatically.
 ## Under the hood
 
 - **Schema:** `agent_publications(id, collective_id, agent_id, owner_partner, published_at)` with `UNIQUE (collective_id, agent_id)` so re-publish updates rather than duplicates.
-- **Registry:** `services/registry/agent_publications.go` — 5 endpoints (3 unauthenticated read, 2 owner-gated write).
+- **Registry:** `services/registry/agent_publications.go` — 5 endpoints (3 reads with an optional token, 2 owner-gated writes).
 - **CLI:** `clients/cli/publish.go` — `publish`, `unpublish`, `marketplace` verbs.
 
 ## Where to go next
 
 - [Tutorial 15](./agent-builder.md) — build an agent via the wizard, then publish it via this flow.
 - [Tutorial 11](./workspace-management.md) — the workspace + ACL primitives behind every agent.
-- [ADR-0014](../architecture/adr/0014-multi-collective-tenant-isolation-in-code.md), [ADR-0019](../architecture/adr/0019-acl-audit-snapshots-not-diffs.md) — fail-closed ACLs + audit snapshots; both underpin why "ACL travels with bundle" is honest at publish time.
+- [ADR-0191](../architecture/adr/0191-publishing-lists-an-agent-its-prompt-stays-with-its-editors.md) — why publishing lists an agent without handing over its prompt.

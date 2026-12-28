@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-05-22
+Accepted — 2026-05-22. Superseded **in part** by [ADR-0191](./0191-publishing-lists-an-agent-its-prompt-stays-with-its-editors.md) — the bundle gives the prompt only to members who can edit the agent and no longer carries the ACL contract; building on YNH stands.
 
 The manifest named `.ynh-plugin/plugin.json` below is now written as `.agents/harness/plugin.json`,
 by `collective publish` and by the bundle download.

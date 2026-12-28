@@ -118,8 +118,33 @@ assert_approx "$(total "$RESP" total_cost)" 6.0
 step "T58.10" "a plain partner CAN now read the distribution (200, #327)"
 assert_eq "200" "$(http_status -H "Authorization: Bearer $SAM_TOKEN" "$METER_URL/v1/usage/distribution")"
 
+# ── 5. rows that name nobody are still counted, never a 500 ────────────────
+step "T58.11" "a ledger row with neither owner nor caller is reported as unattributed, and stays in the totals"
+assert_eq "200" "$(http_status -X PUT -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"method":"usage_proportional","markup_multiplier":1.0,"collective_key_markup":0,"partner_key_markup":0,"concierge_cost_allocation":"per_caller","currency":"USD"}' \
+  "$REGISTRY_URL/v1/billing/policy")"
+NOBODY=$(psql_exec -c "SELECT gen_random_uuid();" | tr -d ' ')
+psql_exec -c "INSERT INTO llm_usage (outbox_id, collective_id, source, vendor, model, computed_cost, occurred_at)
+  SELECT '$NOBODY', id, 'gateway', 'anthropic', 'e2e-c58-nobody', 2, now() FROM collectives WHERE slug='c0';" >/dev/null
+RESP=$(get "$KAI_TOKEN" "$METER_URL/v1/usage/distribution")
+assert_approx "$(total "$RESP" unattributed_true_cost)" 2.0
+assert_approx "$(total "$RESP" total_true_cost)" 11.0
+
+step "T58.12" "agent_owner: use of a collective-owned agent (no owner, ADR-0094) still answers 200"
+assert_eq "200" "$(http_status -X PUT -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"method":"agent_owner","markup_multiplier":1.0,"concierge_cost_allocation":"per_caller","currency":"USD"}' \
+  "$REGISTRY_URL/v1/billing/policy")"
+# A day far in the past keeps the row apart from anything the meter projects.
+psql_exec -c "INSERT INTO usage_aggregates (collective_id, caller_partner, agent_id, owner_partner, engagement_level, period_day, status, interaction_count)
+  SELECT a.collective_id, p.id, a.id, p.id, 'answer', DATE '2000-01-01', 'ok', 1
+  FROM agents a JOIN collectives c ON c.id = a.collective_id AND c.slug='c0'
+  JOIN partners p ON p.collective_id = c.id AND p.username='kai'
+  WHERE a.owner_partner IS NULL LIMIT 1;" >/dev/null
+assert_eq "200" "$(http_status -H "Authorization: Bearer $KAI_TOKEN" "$METER_URL/v1/usage/distribution")"
+
 # ── Tidy-up: remove this chapter's ledger rows + reset the policy ──────────
-psql_exec -c "DELETE FROM llm_usage WHERE outbox_id IN ('$KAI_PLAT','$SAM_BYOK','$SAM_COLL');" >/dev/null 2>&1
+psql_exec -c "DELETE FROM llm_usage WHERE outbox_id IN ('$KAI_PLAT','$SAM_BYOK','$SAM_COLL','$NOBODY');" >/dev/null 2>&1
+psql_exec -c "DELETE FROM usage_aggregates WHERE period_day = DATE '2000-01-01';" >/dev/null 2>&1
 put "$KAI_TOKEN" "$REGISTRY_URL/v1/billing/policy" \
   '{"method":"usage_proportional","markup_multiplier":1.0,"concierge_cost_allocation":"even","currency":"USD"}' >/dev/null 2>&1
 

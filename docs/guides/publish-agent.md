@@ -103,7 +103,7 @@ The detail page is your agent's home: tabs for **Setup**, **Engage**, **Skills**
 
 To talk to it, open the **Concierge** (the **Ask the Concierge** button, top right) and start your message with `@your-agent-name` — that routes it straight to your agent. If you set a system prompt, your LLM responds; if you left it blank, the platform returns a canned stub — that's fine for checking the plumbing works.
 
-> **What about publishing?** Your agent already appears on the collective's Discover page — anyone you gave access can find and engage it right now. *Publishing* is a further, optional step: `collective publish <agent-id>` packages the agent's skills as a bundle other Partners can download and run in their own AI tools. It's one CLI command — the only part of the flow that hasn't made it into the web UI yet.
+> **What about publishing?** Your agent already appears on the collective's Discover page — anyone you gave access can find and engage it right now. *Publishing* is a further, optional step: `collective publish <agent-id>` adds your agent to the collective's marketplace listing. Other members see its name, description and your username, not its system prompt; people who are not signed in see it only if your profile is public. To give someone a copy they can run in their own AI tools, export it with `collective publish <agent-id> -out <dir>` and pass it on. Publishing is one CLI command — the only part of the flow that hasn't made it into the web UI yet.
 
 ---
 

@@ -358,9 +358,11 @@ collective bundle verify <agent-id>
 
 Or by hand:
 
+The signature covers the response you were given, so sign in with your own token:
+
 ```bash
-curl -s -D bundle.headers -o bundle.json \
-  "https://<registry-host>/v1/agents/<agent-id>/bundle?collective_id=<collective>"
+curl -s -D bundle.headers -o bundle.json -H "Authorization: Bearer $TOKEN" \
+  "https://<registry-host>/v1/agents/<agent-id>/bundle"
 grep -i '^x-collective-signature' bundle.headers | cut -d' ' -f2 | tr -d '\r' \
   | base64 -d > bundle.sig
 { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'

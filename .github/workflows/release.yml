@@ -340,4 +340,4 @@ jobs:
           aws ssm put-parameter \
             --name "$SSM_PREFIX/DESIRED_VERSION" \
             --value "$TAG" --type String --overwrite
-          echo "::notice title=Desired version set::DESIRED_VERSION=$TAG — the box's autoupdate timer pulls + deploys within ~5 min. Watch it with 'aws logs tail $SSM_PREFIX/box --follow' (if log shipping is on), or via Support·Operate (journalctl -u collective-autoupdate / tail /var/log/collective/autoupdate.log). If it does not pull, run deploy.sh on the box as a fallback."
+          echo "::notice title=Desired version set::DESIRED_VERSION=$TAG — the box's autoupdate timer pulls + deploys within ~5 min. Watch it with 'aws logs tail $SSM_PREFIX/box --follow' (if log shipping is on), or via Support·Operate (journalctl -u collective-update / tail /var/log/collective/autoupdate.log). If it does not pull, run deploy.sh on the box as a fallback."

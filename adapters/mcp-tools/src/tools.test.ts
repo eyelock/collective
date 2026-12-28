@@ -5,7 +5,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolResultSchema,
+  CreateTaskResultSchema,
+  type CallToolResult,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   InMemoryTaskStore,
   InMemoryTaskMessageQueue,
@@ -270,7 +274,7 @@ describe("list_members", () => {
 
 describe("get_agent", () => {
   it("calls GET /v1/agents/:id", async () => {
-    const id = "aaaa-0001";
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
     stubFetch({ id });
     const { client } = await setup();
     await client.callTool({ name: "get_agent", arguments: { agent_id: id } });
@@ -350,6 +354,98 @@ describe("ask", () => {
     const body = JSON.parse(opts?.body as string);
     expect(body.engagement_level).toBe("question");
     expect(body.payload.question).toBe("what can you do?");
+  });
+});
+
+// hangingFetch never answers by itself: it records each call's signal and
+// rejects when that signal aborts, as fetch does. answer() resolves it.
+function hangingFetch() {
+  const signals: AbortSignal[] = [];
+  let answer = () => {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signals.push(signal);
+          signal.addEventListener("abort", () => reject(signal.reason));
+          answer = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              headers: { get: () => "application/json" },
+              json: async () => ({ status: "ok" }),
+              text: async () => '{"status":"ok"}',
+            });
+        }),
+    ),
+  );
+  return { signals, answer: () => answer() };
+}
+
+describe.each([
+  { name: "interact", arguments: { agent_id: "ag-1" } },
+  { name: "ask", arguments: { agent_id: "ag-2", question: "what?" } },
+])("cancelling an $name call (#186)", (params) => {
+  async function startTask(client: Client) {
+    const { task } = await client.request(
+      { method: "tools/call", params: { ...params, task: {} } },
+      CreateTaskResultSchema,
+    );
+    return task.taskId;
+  }
+
+  it("aborts the task's backend request and no other", async () => {
+    const { signals } = hangingFetch();
+    const { client } = await setup();
+    const first = await startTask(client);
+    await startTask(client);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+
+    await client.experimental.tasks.cancelTask(first);
+
+    await vi.waitFor(() => expect(signals[0].aborted).toBe(true));
+    expect(signals[1].aborted).toBe(false);
+    const task = await client.experimental.tasks.getTask(first);
+    expect(task.status).toBe("cancelled");
+    await expect(
+      client.experimental.tasks.getTaskResult(first, CallToolResultSchema),
+    ).rejects.toThrow(/no result/);
+  });
+
+  it("stays cancelled when the backend answers before the abort", async () => {
+    const backend = hangingFetch();
+    const { client } = await setup();
+    const logged = vi.fn();
+    client.fallbackNotificationHandler = async (n) => {
+      if (n.method === "notifications/message") logged(n.params);
+    };
+    const taskId = await startTask(client);
+    await vi.waitFor(() => expect(backend.signals).toHaveLength(1));
+
+    await client.experimental.tasks.cancelTask(taskId);
+    backend.answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const task = await client.experimental.tasks.getTask(taskId);
+    expect(task.status).toBe("cancelled");
+    expect(logged).not.toHaveBeenCalledWith(
+      expect.objectContaining({ level: "error" }),
+    );
+  });
+
+  it("aborts the backend request when a call made without a task is cancelled", async () => {
+    const { signals } = hangingFetch();
+    const { client } = await setup();
+    const abort = new AbortController();
+    const call = client.callTool(params, undefined, { signal: abort.signal });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+    abort.abort();
+
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(signals[0].aborted).toBe(true));
   });
 });
 
@@ -1821,7 +1917,7 @@ describe("grant_agent_acl", () => {
 
 describe("read_question", () => {
   it("calls GET /v1/questions/:id", async () => {
-    const qid = "q-uuid-1";
+    const qid = "bbbbbbbb-0000-4000-8000-000000000001";
     stubFetch({ id: qid });
     const { client } = await setup();
     await client.callTool({
@@ -1839,10 +1935,15 @@ describe("answer", () => {
     const { client } = await setup();
     await client.callTool({
       name: "answer",
-      arguments: { question_id: "q-1", answer: "Sure, here it is." },
+      arguments: {
+        question_id: "bbbbbbbb-0000-4000-8000-000000000001",
+        answer: "Sure, here it is.",
+      },
     });
     const [url, opts] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
-    expect(url).toBe(`${CONCIERGE}/v1/questions/q-1/answers`);
+    expect(url).toBe(
+      `${CONCIERGE}/v1/questions/bbbbbbbb-0000-4000-8000-000000000001/answers`,
+    );
     expect(JSON.parse(opts?.body as string).answer).toBe("Sure, here it is.");
   });
 });
@@ -1914,10 +2015,12 @@ describe("mark_seen", () => {
     const { client } = await setup();
     await client.callTool({
       name: "mark_seen",
-      arguments: { notification_id: "n-1" },
+      arguments: { notification_id: "cccccccc-0000-4000-8000-000000000001" },
     });
     const [url] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
-    expect(url).toBe(`${CONCIERGE}/v1/notifications/n-1/seen`);
+    expect(url).toBe(
+      `${CONCIERGE}/v1/notifications/cccccccc-0000-4000-8000-000000000001/seen`,
+    );
   });
 
   it("PUTs to /v1/notifications/seen when no id", async () => {
@@ -1928,6 +2031,58 @@ describe("mark_seen", () => {
     expect(url).toBe(`${CONCIERGE}/v1/notifications/seen`);
     expect(opts?.method).toBe("PUT");
   });
+
+  it("sends no Content-Type, since it sends no body", async () => {
+    stubFetch({ ok: true });
+    const { client } = await setup();
+    await client.callTool({ name: "mark_seen", arguments: {} });
+    const [, opts] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
+    expect(opts?.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+  });
+
+  it.each([
+    [{ status: "denied", reason: "notification not found" }, "not found"],
+    [{ statusCode: 400, message: "Body cannot be empty" }, "cannot be empty"],
+    [{}, "mark_seen failed (400)"],
+  ])("returns the refusal %o as an error", async (body, said) => {
+    stubFetch(body, 400);
+    const { client } = await setup();
+    const result = (await client.callTool({
+      name: "mark_seen",
+      arguments: {},
+    })) as CallToolResult;
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(said);
+  });
+});
+
+// ── Ids in request paths ───────────────────────────────────────────────────
+
+describe("ids used in a request path", () => {
+  const tools: [string, string, Record<string, unknown>][] = [
+    ["get_agent", "agent_id", {}],
+    ["read_question", "question_id", {}],
+    ["answer", "question_id", { answer: "Sure." }],
+    ["mark_seen", "notification_id", {}],
+  ];
+  const bad = ["", ".", "..", "%2e%2e", "a/b", "not-an-id"];
+
+  it.each(tools)(
+    "%s refuses a malformed %s without sending a request",
+    async (name, arg, rest) => {
+      stubFetch({ ok: true });
+      const { client } = await setup();
+      for (const value of bad) {
+        const result = (await client.callTool({
+          name,
+          arguments: { ...rest, [arg]: value },
+        })) as CallToolResult;
+        expect(result.isError, value).toBe(true);
+        expect(JSON.stringify(result.content)).toContain(`invalid ${arg}`);
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // ── Usage / metering ───────────────────────────────────────────────────────

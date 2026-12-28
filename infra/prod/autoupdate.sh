@@ -182,6 +182,8 @@ reconcile_manifest_if_changed() {
 # that has one mounted, the data volume (where Postgres then lives). Pages the
 # ops SNS topic on crossing the threshold; a /run state file per disk debounces
 # so you are not paged every 5 minutes, and clears when it recovers (re-arm).
+# The state file is written only once the page is sent, so a topic that cannot be
+# read or a publish that fails is tried again on the next tick.
 DISK_THRESHOLD=80
 DISK_STATE_DIR="${COLLECTIVE_DISKWATCH_STATE_DIR:-/run}"
 DATA_MOUNT="${COLLECTIVE_DATA_MOUNT:-/mnt/collective-data}"
@@ -198,9 +200,12 @@ watch_disk() {
   msg="Collective box $name at ${pct}% (threshold ${DISK_THRESHOLD}%). $hint See runbooks/incident/disk-full.md."
   log "DISK ALERT: $msg"
   topic=$(ssm "$BOX_SSM_PREFIX" ALERT_TOPIC_ARN || true)
-  [ -n "$topic" ] && aws sns publish --region "$REGION" --topic-arn "$topic" \
-    --subject "$subject ${pct}%" --message "$msg" >/dev/null 2>&1 || true
-  touch "$state"
+  if [ -n "$topic" ] && aws sns publish --region "$REGION" --topic-arn "$topic" \
+    --subject "$subject ${pct}%" --message "$msg" >/dev/null 2>&1; then
+    touch "$state"
+  else
+    log "DISK ALERT not sent for $name — will try again next tick"
+  fi
 }
 
 watch_disk / "$DISK_STATE_DIR/collective-diskwatch.alerted" "root disk" "Collective: disk" \
