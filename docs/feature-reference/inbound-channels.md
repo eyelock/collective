@@ -167,12 +167,12 @@ These all land in `inbound_messages` with `status='rejected'` + an explanatory `
 - **Neither a reply address nor X-Collective-Subject-ID** → `rejection_reason='missing X-Collective-Subject-ID header or reply address'`
 - **X-Collective-Subject-ID is not an id** → `rejection_reason='X-Collective-Subject-ID is not a valid id'`
 - **Sending domain did not sign the message, or its signature does not cover the two headers and `Message-ID`** → `rejection_reason='sender not verified: …'`
-- **One of the two headers or `Message-ID` is missing or appears twice** → `rejection_reason='sender not verified: headers must hold one X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID'`
+- **One of the two headers or `Message-ID` appears twice** → `rejection_reason='sender not verified: headers must hold one X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID'`
 - **Sender email not enrolled in this collective** → `rejection_reason='sender not enrolled: <address>'`
 - **Token missing, or issued for another member or thread** → `rejection_reason='missing or invalid reply token'`
 - **Subject ID doesn't match any review, question or discussion** → `rejection_reason='subject_id not found in this collective'`
 
-Every inbound is audited — even rejections. Posting the same `Message-Id` twice is a no-op past the first claim.
+Every inbound is audited — even rejections. The exception is a message with no `Message-ID`: it is skipped and leaves no row. Posting the same `Message-Id` twice is a no-op past the first claim.
 
 ### Loop prevention
 
