@@ -28,6 +28,9 @@ type eventPayload struct {
 			Status      struct {
 				Name string `json:"name"`
 			} `json:"status"`
+			Assignee *jiraUser `json:"assignee"`
+			Reporter *jiraUser `json:"reporter"`
+			Creator  *jiraUser `json:"creator"`
 		} `json:"fields"`
 	} `json:"issue"`
 	Comment *struct {
@@ -136,12 +139,12 @@ func (wh *Webhook) handleIssueEvent(ctx context.Context, p eventPayload) error {
 			AuthorStatus:   "unmapped",
 			Title:          p.Issue.Fields.Summary,
 			BodyKind:       "full",
-			Body:           extractText(p.Issue.Fields.Description),
+			Body:           extractText(p.Issue.Fields.Description, p.names()),
 			Status:         mapJIRAStatus(p.Issue.Fields.Status.Name),
 		})
 	case "jira:issue_updated":
 		summary := p.Issue.Fields.Summary
-		body := extractText(p.Issue.Fields.Description)
+		body := extractText(p.Issue.Fields.Description, p.names())
 		status := mapJIRAStatus(p.Issue.Fields.Status.Name)
 		return wh.sw.AmendTaskStub(ctx,
 			contract.ExternalRef{Adapter: "jira", ThreadRef: threadRef, MessageRef: issueKey},
@@ -174,10 +177,10 @@ func (wh *Webhook) handleCommentEvent(ctx context.Context, p eventPayload) error
 			AuthorExternal: authorFromUser(p.Comment.Author),
 			AuthorStatus:   "unmapped",
 			BodyKind:       "full",
-			Body:           extractText(p.Comment.Body),
+			Body:           extractText(p.Comment.Body, p.names()),
 		})
 	case "comment_updated":
-		body := extractText(p.Comment.Body)
+		body := extractText(p.Comment.Body, p.names())
 		return wh.sw.AmendTaskStub(ctx, ref, task.UpdateTaskRequest{
 			ExternalRef: ref,
 			Body:        &body,
@@ -189,19 +192,67 @@ func (wh *Webhook) handleCommentEvent(ctx context.Context, p eventPayload) error
 	return nil
 }
 
-// extractText pulls plain text from an ADF description/body or returns the
-// value directly if it is already a string.
-func extractText(v any) string {
-	if v == nil {
+// names maps account ids to display names, for everyone the delivery names.
+func (p eventPayload) names() map[string]string {
+	users := []*jiraUser{p.User}
+	if p.Comment != nil {
+		users = append(users, p.Comment.Author, p.Comment.UpdateAuthor)
+	}
+	if p.Issue != nil {
+		users = append(users, p.Issue.Fields.Assignee, p.Issue.Fields.Reporter, p.Issue.Fields.Creator)
+	}
+	names := map[string]string{}
+	for _, u := range users {
+		if u != nil && u.AccountID != "" && u.DisplayName != "" {
+			names[u.AccountID] = u.DisplayName
+		}
+	}
+	return names
+}
+
+// extractText returns a description or comment body as Markdown. A webhook
+// sends wiki markup; an Atlassian Document Format body keeps only its text.
+func extractText(v any, names map[string]string) string {
+	if s, ok := v.(string); ok {
+		return wikiToMarkdown(s, names)
+	}
+	return strings.TrimSpace(adfText(v, names))
+}
+
+// adfText reads the text and mentions of an Atlassian Document Format node.
+func adfText(v any, names map[string]string) string {
+	node, ok := v.(map[string]any)
+	if !ok {
 		return ""
 	}
-	if s, ok := v.(string); ok {
-		return s
+	attrs, _ := node["attrs"].(map[string]any)
+	switch node["type"] {
+	case "text":
+		s, _ := node["text"].(string)
+		return escapeMarkdown(s)
+	case "hardBreak":
+		return "  \n"
+	case "mention":
+		id, _ := attrs["id"].(string)
+		name := names[id]
+		if name == "" {
+			text, _ := attrs["text"].(string)
+			name = strings.TrimPrefix(text, "@")
+		}
+		if name == "" || name == id {
+			name = unknownMention
+		}
+		return "@" + escapeMarkdown(name)
 	}
-	// Best-effort extraction from ADF: re-encode to JSON and use as-is.
-	// A proper ADF walker is out of scope for Slice 3.
-	b, _ := json.Marshal(v)
-	return string(b)
+	var b strings.Builder
+	content, _ := node["content"].([]any)
+	for _, child := range content {
+		b.WriteString(adfText(child, names))
+	}
+	if node["type"] == "paragraph" || node["type"] == "heading" || node["type"] == "codeBlock" {
+		b.WriteString("\n\n")
+	}
+	return b.String()
 }
 
 // authorFromUser returns the sender's account id. A display name is not
