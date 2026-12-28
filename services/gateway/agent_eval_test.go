@@ -98,9 +98,10 @@ func oneCaseDoc() evals.EvalsDoc {
 // --- submit handler ------------------------------------------------------------
 
 type fakeAgentEvalStore struct {
-	evalMemberID string
-	memberFound  bool
-	completed    []string
+	evalMemberID  string
+	memberFound   bool
+	completed     []string
+	skillVersions []agentEvalSkillVersion
 }
 
 func (f *fakeAgentEvalStore) InsertAgentEvalRun(context.Context, agentEvalRunRow) (string, error) {
