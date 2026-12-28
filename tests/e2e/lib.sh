@@ -21,7 +21,7 @@
 #
 # Environment overrides (all defaulted for local dev):
 #   KEYCLOAK_URL  REALM  CLIENT_ID
-#   GATEWAY_URL  REGISTRY_URL  CONCIERGE_URL  METER_URL
+#   GATEWAY_URL  REGISTRY_URL  CONCIERGE_URL  METER_URL  NOTIFIER_URL
 #   POSTGRES_SERVICE
 
 : "${KEYCLOAK_URL:=http://localhost:8080}"
@@ -31,6 +31,7 @@
 : "${REGISTRY_URL:=http://localhost:7101}"
 : "${CONCIERGE_URL:=http://localhost:7200}"
 : "${METER_URL:=http://localhost:7300}"
+: "${NOTIFIER_URL:=http://localhost:7400}"
 : "${POSTGRES_SERVICE:=postgres}"
 
 # Counters and identity
