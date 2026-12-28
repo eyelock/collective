@@ -152,6 +152,7 @@ Two promotion paths, both ending at prod. The operator runbook `docs/runbooks/ch
 
 - **Feature release:** cut `vX.Y.Z-rc.N` off **develop** → edge/c0 validate → stable `vX.Y.Z` from **main** → prod/c1.
 - **Hotfix:** cut `vX.Y.Z-rc.N` off a **hotfix branch** → edge/c0 validate → hotfix release from main → prod/c1.
+- **Security advisory fix:** the advisory's merge button is blocked by the branch rulesets. Follow `docs/runbooks/change/security-advisory-merge.md`; a human approves every loosening.
 
 ## Monitoring the deploy
 
