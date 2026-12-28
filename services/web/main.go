@@ -1306,6 +1306,7 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/frontmatter", srv.requireAuth(srv.handleWorkspaceSkillUpdateFrontmatter))
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/body", srv.requireAuth(srv.handleWorkspaceSkillUpdateBody))
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/delete", srv.requireAuth(srv.handleWorkspaceSkillDelete))
+	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/live", srv.requireAuth(srv.handleSkillMakeLive))
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/bronze", srv.requireAuth(srv.handleSkillBronzeRun))
 	// Silver eval surfaces (ADR-0140) — author, run, poll, history.
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/evals", srv.requireAuth(srv.handleSkillEvalsSave))

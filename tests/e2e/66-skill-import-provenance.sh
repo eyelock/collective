@@ -169,17 +169,42 @@ git -C "$FIXTURE_DIR" commit -q -m "v2"
 COMMIT_V2=$(git -C "$FIXTURE_DIR" rev-parse HEAD)
 [ "$COMMIT_V2" != "$COMMIT_V1" ] && pass || fail "fixture commit did not advance"
 
-step "T66.11" "collective plugin skill reimport re-fetches, re-quarantines (response reports import_status='scanning')"
+# An active skill (its first scan came back clean) takes upstream as a draft
+# beside live (ADR-0186 §7); one still quarantined is overwritten and
+# re-quarantined, since there is no good live version to protect.
+PRE_STATUS=$(psql_exec -c "SELECT import_status FROM skills WHERE id='$SKILL_ID';" | tr -d '[:space:]')
+if [ "$PRE_STATUS" = "active" ]; then
+  step "T66.11" "collective plugin skill reimport re-fetches into a draft; the skill stays active and live does not move"
+else
+  step "T66.11" "collective plugin skill reimport re-fetches, re-quarantines (response reports import_status='scanning')"
+fi
 # stdout is pure JSON (the human warning goes to stderr) so this parses cleanly.
 REIMPORT_OUT=$(cli_as kai plugin skill reimport -skill "$SKILL_ID" 2>/dev/null)
-assert_eq "scanning" "$(jpath "$REIMPORT_OUT" "['import_status']")"
+if [ "$PRE_STATUS" = "active" ]; then
+  assert_eq "active|True" "$(jpython "$REIMPORT_OUT" "'%s|%s' % (d.get('import_status'), d.get('draft'))")"
+else
+  assert_eq "scanning" "$(jpath "$REIMPORT_OUT" "['import_status']")"
+fi
 
 step "T66.12" "  …provenance now points at the NEW commit (deterministic — set by the handler, not the scan)"
 NEW_PROV_COMMIT=$(psql_exec -c "SELECT resolved_commit FROM skill_external_imports WHERE skill_id='$SKILL_ID';" | tr -d '[:space:]')
 assert_eq "$COMMIT_V2" "$NEW_PROV_COMMIT"
 
-step "T66.13" "  …and the re-scan round trip resolves the re-quarantined skill back to a usable state"
-if [ "$SCANNER_OK" = "1" ]; then
+if [ "$PRE_STATUS" = "active" ]; then
+  step "T66.13" "  …the draft's scan comes back clean, and the owner makes it live"
+  DRAFT_SHIELD=""
+  for _ in $(seq 1 60); do
+    DRAFT_SHIELD=$(jpython "$(curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID" -H "Authorization: Bearer $KAI_TOKEN")" \
+      "((d.get('versions') or {}).get('draft') or {}).get('lifecycle',{}).get('shield','')")
+    [ "$DRAFT_SHIELD" = "clean" ] && break
+    sleep 1
+  done
+  assert_eq "clean" "$DRAFT_SHIELD"
+  LIVE_OUT=$(curl -s -X POST "$REGISTRY_URL/v1/skills/$SKILL_ID/live" -H "Authorization: Bearer $KAI_TOKEN" \
+    -H "Content-Type: application/json" -d '{}')
+  assert_eq "True" "$(jpython "$LIVE_OUT" "d.get('changed')==True")"
+elif [ "$SCANNER_OK" = "1" ]; then
+  step "T66.13" "  …and the re-scan round trip resolves the re-quarantined skill back to a usable state"
   # v2 content is clean (NARWHAL, no scripts) → the re-quarantined skill should
   # promote back to 'active'. Poll to a terminal import_status (the CLI reimport
   # already kicked the scan); a bare DB read here would race the async job.
@@ -191,6 +216,7 @@ if [ "$SCANNER_OK" = "1" ]; then
   done
   assert_eq "active" "$RESOLVED"
 else
+  step "T66.13" "  …and the re-scan round trip resolves the re-quarantined skill back to a usable state"
   skip "no scanner — re-quarantine already proven by the reimport response (T66.11); can't observe the re-scan resolve without the sidecar"
 fi
 

@@ -81,7 +81,7 @@ GET  /v1/skills/{id}/evals/runs/{run_id} → poll; benchmark + cases at terminal
 | **Threshold** | Collective floor (default 60%), which a Partner may raise — never lower. The applied value is snapshotted onto the run so the grade is auditable. |
 | **Cost** | Partner-billed; each model call is a `source=eval` `llm.usage` event. The button shows the estimate (`~3 × case_count` calls). |
 | **Storage** | Cases unencrypted in `skills.evals_json`; the run summary in `skill_evals.benchmark`; per-case scorecards in `skill_eval_cases`. |
-| **Grade** | Live-derived from `skill_evals` (the highest passing rung) — Silver outranks Bronze. |
+| **Grade** | Live-derived from `skill_evals` (the highest passing rung) — Silver outranks Bronze. A grade belongs to the content it examined (ADR-0186): the run grades a frozen version of your edits, and the skill's own grade is its **live** version's. |
 
 The authored suite also materialises into the workspace git bundle as
 `skills/<name>/evals/evals.json` (ADR-0062), so a Partner who clones their
@@ -131,9 +131,24 @@ curl "$GATEWAY/v1/skills/<id>/evals/runs/<run_id>" -H "Authorization: Bearer $TO
 #    "cases":[{"case_id":1,"results":{"dispatch_error":"the model call failed with the skill and without the skill (baseline)", …}}]}
 ```
 
-On a pass the **"Ungraded"** chip becomes **🥈 Silver**, and the scorecard shows
-the delta headline, the applied threshold, and per-case PASS/FAIL chips with
-evidence excerpts. The **Eval history** panel tracks runs across iterations.
+Saving evals edits the skill's working copy; agents keep running the live
+version. The run freezes your edits into a **draft** version and grades that —
+the editor shows *"Unpublished changes — agents still run v1. Your edits are
+draft v2: 🥈 Silver"*, and the scorecard shows the delta headline, the applied
+threshold, and per-case PASS/FAIL chips with evidence excerpts. The **Eval
+history** panel tracks runs across iterations.
+
+When you are happy, **Make live** (the workspace owner's call — it needs
+`skill:publish`) switches agents to the draft, and its grade comes with it:
+
+```bash
+collective plugin skill make-live -skill <id>
+# → {"live_version_id":"…","live_seq":2,"previous_version_id":"…","changed":true}
+```
+
+The skill's chip now reads **🥈 Silver**. Every switch is logged on the
+**Activity** tab, which also lists versions with a **Roll back to this** on
+each earlier one (`make-live -version <version_id>`).
 
 ---
 

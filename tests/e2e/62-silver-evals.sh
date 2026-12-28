@@ -36,8 +36,16 @@ step "T62.0" "Registry + gateway reachable"
 step "T62.0b" "Build the collective CLI"
 if (cd "$ROOT/clients/cli" && go build -o "$BIN" .) 2>/dev/null; then pass; else fail "go build failed"; print_summary; exit 1; fi
 
+NOOR_ID="00000000-0000-0000-0000-000000000002"
+drop_noor_coadmin() {
+  psql_exec -c "DELETE FROM role_assignments WHERE scope_type = 'workspace'
+                AND scope_id = (SELECT id FROM workspaces WHERE slug = 'kai')
+                AND partner_id = '$NOOR_ID';" >/dev/null
+}
+
 # Deterministic re-runs.
 KAI_WS_ID=$(psql_exec -c "SELECT id FROM workspaces WHERE slug='kai';" | tr -d '[:space:]')
+drop_noor_coadmin
 if [ -n "$KAI_WS_ID" ]; then
   psql_exec -c "DELETE FROM skills WHERE workspace_id='$KAI_WS_ID' AND name='silver-canary';" >/dev/null
   psql_exec -c "UPDATE agents SET plugin_id=NULL WHERE plugin_id IN (SELECT id FROM plugins WHERE name='silver-advisor' AND workspace_id='$KAI_WS_ID');" >/dev/null
@@ -128,15 +136,54 @@ else
   assert_eq "True" "$(jpython "$POLL" "bool(d['cases'][0]['results']['check_results'][0]['passed'])")"
 fi
 
-step "T62.6" "Derived grade flips to silver when run passes (live from skill_evals)"
-GRADE=$(jpath "$(curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID" -H "Authorization: Bearer $KAI_TOKEN")" "['grade']")
+# ---- Versions (ADR-0186): the run graded a draft; making it live is separate --
+skill_json() { curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID" -H "Authorization: Bearer $1"; }
+
+step "T62.6" "Saving evals left v1 live: the Silver run graded the edits as draft v2"
+SK=$(skill_json "$KAI_TOKEN")
+assert_eq "True" "$(jpython "$SK" "d['versions']['unpublished_changes']")"
+assert_eq "1" "$(jpython "$SK" "d['versions']['live']['seq']")"
+assert_eq "2" "$(jpython "$SK" "d['versions']['draft']['seq']")"
 if [ "$RUN_STATUS" = "passed" ]; then
-  assert_eq "silver" "$GRADE"
+  assert_eq "silver" "$(jpython "$SK" "d['versions']['draft']['lifecycle']['grade']")"
+  step "T62.6b" "  …and live is not graded by the draft's pass"
+  assert_eq "" "$(jpath "$SK" "['grade']")"
 else
-  [ "$GRADE" != "silver" ] && pass || fail "a run that did not pass earned silver"
+  skip "run status=$RUN_STATUS (no LLM key in CI) — draft grade not asserted"
 fi
 
-step "T62.7" "GET /v1/skills/{id}/evals/runs lists the run, newest first"
+step "T62.6c" "A co-admin can edit but cannot make changes live (skill:publish is the owner's)"
+curl -s -X POST -H 'Content-Type: application/json' \
+  -d '{"username":"noor","role_slug":"workspace.co_admin"}' \
+  -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/workspaces/kai/members" >/dev/null
+NOOR_TOKEN=$(acquire_token noor dev)
+assert_eq "False" "$(jpython "$(skill_json "$NOOR_TOKEN")" "d['versions']['can_publish']")"
+assert_eq "403" "$(http_status -X POST -H "Authorization: Bearer $NOOR_TOKEN" "$REGISTRY_URL/v1/skills/$SKILL_ID/live")"
+drop_noor_coadmin
+
+step "T62.7" "Kai makes the draft live: v2 is live, the switch is logged"
+assert_eq "True" "$(jpython "$(cli_as kai plugin skill make-live -skill "$SKILL_ID")" "d['changed']")"
+SK=$(skill_json "$KAI_TOKEN")
+assert_eq "2" "$(jpython "$SK" "d['versions']['live']['seq']")"
+assert_eq "False" "$(jpython "$SK" "d['versions']['unpublished_changes']")"
+HIST=$(curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID/live-history" -H "Authorization: Bearer $KAI_TOKEN")
+assert_eq "1->2 kai" "$(jpython "$HIST" "f\"{d[0]['from_seq']}->{d[0]['to_seq']} {d[0]['actor_username']}\"")"
+
+step "T62.7b" "  …and the grade comes with it: same content, same evidence"
+if [ "$RUN_STATUS" = "passed" ]; then
+  assert_eq "silver" "$(jpath "$SK" "['grade']")"
+else
+  [ "$(jpath "$SK" "['grade']")" != "silver" ] && pass || fail "a run that did not pass earned silver"
+fi
+
+step "T62.8" "Rolling back points live at v1 again, with v1's own (empty) grade"
+V1=$(jpython "$(cli_as kai plugin skill versions -skill "$SKILL_ID")" "[v['id'] for v in d if v['seq']==1][0]")
+cli_as kai plugin skill make-live -skill "$SKILL_ID" -version "$V1" -reason "e2e rollback" >/dev/null
+SK=$(skill_json "$KAI_TOKEN")
+assert_eq "1" "$(jpython "$SK" "d['versions']['live']['seq']")"
+assert_eq "" "$(jpath "$SK" "['grade']")"
+
+step "T62.9" "GET /v1/skills/{id}/evals/runs lists the run, newest first"
 LIST=$(gw GET "/v1/skills/$SKILL_ID/evals/runs")
 assert_eq "silver" "$(jpython "$LIST" "d[0]['kind']")"
 

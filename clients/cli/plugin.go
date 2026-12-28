@@ -8,7 +8,7 @@
 //	collective plugin skill attach  --agent <id> --skill <id>
 //	collective plugin skill detach  --agent <id> --skill <id>
 //	collective plugin skill import  --url <git-url> [--ref <ref>] [--path <dir>]
-//	collective plugin skill reimport --skill <id> [--ref <ref>]
+//	collective plugin skill reimport --skill <id> [--ref <ref>] [--replace-draft]
 //	collective plugin skill check-update --skill <id>
 package main
 
@@ -118,7 +118,7 @@ func cmdPluginSetAgent(args []string) error {
 
 func cmdPluginSkill(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: collective plugin skill <create|list|attach|detach|import|reimport|check-update>")
+		fmt.Fprintln(os.Stderr, "usage: collective plugin skill <create|list|attach|detach|import|reimport|check-update|versions|make-live>")
 		return fmt.Errorf("subcommand required")
 	}
 	sub, rest := args[0], args[1:]
@@ -137,6 +137,10 @@ func cmdPluginSkill(args []string) error {
 		return cmdPluginSkillReimport(rest)
 	case "check-update":
 		return cmdPluginSkillCheckUpdate(rest)
+	case "versions":
+		return cmdPluginSkillVersions(rest)
+	case "make-live":
+		return cmdPluginSkillMakeLive(rest)
 	default:
 		return fmt.Errorf("unknown plugin skill subcommand: %s", sub)
 	}
@@ -191,6 +195,7 @@ func cmdPluginSkillReimport(args []string) error {
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
 	skillID := fs.String("skill", "", "skill ID to re-import (required)")
 	sourceRef := fs.String("ref", "", "override ref for this re-fetch; blank = re-resolve the recorded ref")
+	replaceDraft := fs.Bool("replace-draft", false, "go ahead even though the skill has changes that are not live (they are replaced)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -205,24 +210,33 @@ func cmdPluginSkillReimport(args []string) error {
 	if err != nil {
 		return err
 	}
-	body, _ := json.Marshal(map[string]string{"source_ref": *sourceRef})
+	body, _ := json.Marshal(map[string]any{"source_ref": *sourceRef, "replace_draft": *replaceDraft})
 	req, _ := http.NewRequest("POST", registryURL()+"/v1/workspaces/"+wsSlug+"/skills/"+*skillID+"/reimport", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	_, promoted, err := doAndPrintCapturingID(req)
+	res, err := doAndPrintCapturing(req)
 	if err != nil {
+		if res.Code == "unpublished_changes" {
+			fmt.Fprintln(os.Stderr, "NOTE: this skill has changes that are not live; re-run with -replace-draft to replace them with upstream.")
+		}
 		return err
 	}
-	if promoted {
-		// Zero-downtime promotion (ADR-0181 §Slice 3): the installed content
-		// was already shadow-scanned clean before this call — nothing new to
-		// scan, so skip the trigger the fallback path below still needs.
-		fmt.Fprintln(os.Stderr, "NOTE: a previously shadow-scanned clean candidate was installed directly — no new scan needed.")
+	// Human notes to STDERR so stdout stays pure JSON a caller can parse.
+	if res.Promoted {
+		// ADR-0181 §Slice 3: the content was already shadow-scanned clean
+		// before this call — nothing new to scan.
+		fmt.Fprintln(os.Stderr, "NOTE: the upstream change was already scanned clean; it is now a draft carrying that scan."+
+			" Agents keep running the live version until you run `collective plugin skill make-live`.")
 		return nil
 	}
-	// Human warning to STDERR so stdout stays pure JSON a caller can parse.
-	fmt.Fprintln(os.Stderr, "NOTE: content was overwritten with the new fetch and re-queued for a security scan;"+
-		" a rejected re-import replaces this skill's working content too, same as a fresh import that fails.")
+	if res.Draft {
+		// ADR-0186 §7: upstream became a draft; live keeps serving.
+		fmt.Fprintln(os.Stderr, "NOTE: the new fetch is a draft and is queued for a security scan."+
+			" Agents keep running the live version; make the draft live once the scan comes back clean.")
+	} else {
+		fmt.Fprintln(os.Stderr, "NOTE: content was overwritten with the new fetch and re-queued for a security scan;"+
+			" a rejected re-import replaces this skill's working content too, same as a fresh import that fails.")
+	}
 	return kickSecurityScan(token, *skillID)
 }
 
@@ -250,6 +264,51 @@ func cmdPluginSkillCheckUpdate(args []string) error {
 	}
 	req, _ := http.NewRequest("POST", registryURL()+"/v1/workspaces/"+wsSlug+"/skills/"+*skillID+"/check-update", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
+	return doAndPrint(req)
+}
+
+// cmdPluginSkillVersions lists a skill's versions, newest first (ADR-0186),
+// each flagged is_live / is_draft with the grade its content earned.
+func cmdPluginSkillVersions(args []string) error {
+	fs := flag.NewFlagSet("plugin skill versions", flag.ContinueOnError)
+	skillID := fs.String("skill", "", "skill ID (required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *skillID == "" {
+		return fmt.Errorf("-skill is required")
+	}
+	token, err := loadToken()
+	if err != nil {
+		return err
+	}
+	req, _ := http.NewRequest("GET", registryURL()+"/v1/skills/"+*skillID+"/versions", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	return doAndPrint(req)
+}
+
+// cmdPluginSkillMakeLive chooses what agents run (ADR-0186 §4). Without
+// -version it makes the skill's current edits live; with one it rolls back
+// (or forward) to that version. Needs skill:publish — the workspace owner.
+func cmdPluginSkillMakeLive(args []string) error {
+	fs := flag.NewFlagSet("plugin skill make-live", flag.ContinueOnError)
+	skillID := fs.String("skill", "", "skill ID (required)")
+	versionID := fs.String("version", "", "version ID to make live; blank = the current edits")
+	reason := fs.String("reason", "", "why, recorded in the skill's live history")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *skillID == "" {
+		return fmt.Errorf("-skill is required")
+	}
+	token, err := loadToken()
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"version_id": *versionID, "reason": *reason})
+	req, _ := http.NewRequest("POST", registryURL()+"/v1/skills/"+*skillID+"/live", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
 	return doAndPrint(req)
 }
 
@@ -282,10 +341,25 @@ func kickSecurityScan(token, skillID string) error {
 // trigger without a second round trip or re-parsing stdout — and skip that
 // trigger entirely when promoted:true means there is nothing new to scan.
 func doAndPrintCapturingID(req *http.Request) (id string, promoted bool, err error) {
+	res, err := doAndPrintCapturing(req)
+	return res.ID, res.Promoted, err
+}
+
+// printedResult is what the import/reimport callers read from a response
+// they have already printed.
+type printedResult struct {
+	ID       string `json:"id"`
+	Promoted bool   `json:"promoted"`
+	Draft    bool   `json:"draft"`
+	Code     string `json:"code"`
+}
+
+func doAndPrintCapturing(req *http.Request) (printedResult, error) {
+	var decoded printedResult
 	client := &http.Client{}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", false, err
+		return decoded, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
@@ -296,15 +370,11 @@ func doAndPrintCapturingID(req *http.Request) (id string, promoted bool, err err
 		_, _ = os.Stdout.Write(body)
 	}
 	fmt.Println()
-	var decoded struct {
-		ID       string `json:"id"`
-		Promoted bool   `json:"promoted"`
-	}
 	_ = json.Unmarshal(body, &decoded)
 	if resp.StatusCode >= 400 {
-		return decoded.ID, decoded.Promoted, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return decoded, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return decoded.ID, decoded.Promoted, nil
+	return decoded, nil
 }
 
 func cmdPluginSkillCreate(args []string) error {

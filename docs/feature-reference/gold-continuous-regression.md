@@ -47,7 +47,7 @@ run:
 | Sweep finds | Result |
 |---|---|
 | **Unchanged** | Writes a zero-cost `skill_evals` row (`kind=gold`, `status=skipped`) and advances the schedule. No model call. |
-| **Changed** (edited skill/evals, or a target's first-ever check) | Enqueues a real run — Silver's engine, pinned to that target's model. |
+| **Changed** (a new version made live, or a target's first-ever check) | Enqueues a real run — Silver's engine, pinned to that target's model. Gold watches the **live** version (ADR-0186): edits in the editor are a draft until made live, so they never trigger Gold. |
 | **Changed, but the skill's monthly Gold cap is exhausted** | Skips the run and notifies the enrolling Partner (`skill.gold.cap_reached`) instead of silently overspending. |
 
 The eval-history table shows `skipped` rows explicitly — "checked on schedule,
@@ -101,8 +101,10 @@ DELETE /v1/skills/{id}/gold/targets/{target_id}
 GET    /v1/skills/{id}/gold                         → {enrollment, targets:[{vendor,model,next_check_at,last_status,last_pass_rate,regressed}]}
 ```
 
-Enrollment requires a prior passing Silver row — Gold has nothing to build on
-otherwise. Every eval run at every tier (Bronze/Silver/Gold) now records which
+Enrollment requires a passing Silver run on the skill's **live version** —
+Gold monitors what agents run, so a draft's pass, or an earlier version's,
+doesn't count (ADR-0186 §5); after a rollback to an unproven version, earn
+Silver on it again before enrolling. Every eval run at every tier (Bronze/Silver/Gold) now records which
 `vendor`/`model` produced it, so the shared eval-history table can tell runs
 against different models apart.
 

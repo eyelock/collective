@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eyelock/collective/libs/skills"
+	"github.com/eyelock/collective/libs/skillversions"
 )
 
 // pluginRow holds the data needed to assemble a YNH bundle.
@@ -46,6 +48,24 @@ type skillRow struct {
 	// EvalsJSON is the skill's authored eval cases (ADR-0140), unencrypted JSONB.
 	// nil when the skill has no evals — the bundle then ships no evals/evals.json.
 	EvalsJSON json.RawMessage
+	// VersionID is the version the content was read from. Set only by
+	// GetLiveSkillWithBody (the live version, ADR-0186).
+	VersionID string
+}
+
+// installedSkill is a marketplace copy (ADR-0133 §4/S8): the source's live
+// version re-encrypted for the destination workspace, plus display-only
+// provenance — never a live link back to the source.
+type installedSkill struct {
+	WorkspaceID, CollectiveID string
+	Name                      string
+	Frontmatter               json.RawMessage
+	BodyEncrypted, BodyIV     []byte
+	EvalsJSON                 json.RawMessage
+	RuntimeMode               string
+	SourceSkillID             string
+	SourceVersionID           string // the source's live version at install (ADR-0186 §7)
+	ImportedGrade             string
 }
 
 // externalImportRow is one skill_external_imports row (ADR-0152, drift
@@ -118,7 +138,8 @@ type pluginStore interface {
 	// first: those linked to the plugin and neither withdrawn nor hidden.
 	ListPluginAgents(ctx context.Context, pluginID string) ([]agentRow, error)
 
-	// ListEnabledSkillsForAgent returns all enabled skills for an agent, in order.
+	// ListEnabledSkillsForAgent returns all enabled skills for an agent, in order,
+	// with each skill's LIVE version content (ADR-0186) — never the working copy.
 	ListEnabledSkillsForAgent(ctx context.Context, agentID string) ([]skillRow, error)
 
 	// GetWorkspaceID returns the workspace UUID for a given workspace slug + collective.
@@ -148,6 +169,7 @@ type pluginStore interface {
 
 	// ListSkillsForPluginWithBody is ListSkillsForPlugin plus the encrypted body —
 	// the extra plugin_skills that ship in the bundle alongside agent skills.
+	// Content is each skill's live version (ADR-0186).
 	ListSkillsForPluginWithBody(ctx context.Context, pluginID string) ([]skillRow, error)
 
 	// ListAgentSkillsForPlugin returns every enabled skill of the bundle's agents
@@ -157,10 +179,11 @@ type pluginStore interface {
 	// AddSkillToPlugin links a skill to a plugin via the junction table.
 	AddSkillToPlugin(ctx context.Context, pluginID, skillID string) error
 
-	// SetSkillImportProvenance stamps a freshly-copied skill (marketplace
-	// install, ADR-0133 §4/S8) with a display-only "installed from X, was
-	// graded Y at import" badge — never a live link back to the source.
-	SetSkillImportProvenance(ctx context.Context, skillID, sourceSkillID, importedGrade string) error
+	// CreateInstalledSkill inserts a marketplace copy with its first (live)
+	// version and its "installed from X at version N, was graded Y" provenance,
+	// in one transaction. The copy carries the source's evals, so its
+	// content_hash equals the source version's (ADR-0186 §7).
+	CreateInstalledSkill(ctx context.Context, in installedSkill) (string, error)
 
 	// RemoveSkillFromPlugin removes a skill-plugin link. Returns rows affected.
 	RemoveSkillFromPlugin(ctx context.Context, pluginID, skillID string) (int64, error)
@@ -187,12 +210,28 @@ type pluginStore interface {
 	// SetPrimaryAgent sets the primary_agent_id for a plugin.
 	SetPrimaryAgent(ctx context.Context, pluginID, agentID string) error
 
-	// GetSkillWithBody returns the full skill row including body_encrypted and body_iv.
+	// GetSkillWithBody returns the skill's working copy (what the editor shows)
+	// including body_encrypted and body_iv.
 	GetSkillWithBody(ctx context.Context, skillID string) (skillRow, error)
 
-	// SkillGrade returns the skill's earned Medallion rung (ADR-0138), derived
-	// LIVE from skill_evals (the highest rung with a passing eval). Empty string
-	// = Ungraded. No denormalised column — the grade is always read fresh.
+	// GetLiveSkillWithBody returns the skill's live version (ADR-0186) in the
+	// same shape — what agents run and what a marketplace install copies.
+	GetLiveSkillWithBody(ctx context.Context, skillID string) (skillRow, error)
+
+	// ImportSkillDraft writes freshly fetched upstream content into the working
+	// copy — keeping the skill's runtime mode, adopting evalsIfEmpty only when
+	// the skill has none — and freezes it as a draft version (ADR-0186 §7).
+	// Live keeps serving until the owner makes the draft live.
+	ImportSkillDraft(ctx context.Context, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, evalsIfEmpty json.RawMessage, actorID string) (draftSeq int, err error)
+
+	// UpdateSkillLive writes the working copy and makes it live in one step,
+	// logged with reason. Only a re-import uses it: the owner taking the
+	// upstream's content is a publish, not a draft edit.
+	UpdateSkillLive(ctx context.Context, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode, actorID, reason string) error
+
+	// SkillGrade returns the earned Medallion rung (ADR-0138) of the skill's
+	// live version (ADR-0186 §5), derived fresh from skill_evals — never a
+	// draft's. Empty string = Ungraded. No denormalised column.
 	SkillGrade(ctx context.Context, skillID string) (string, error)
 
 	// SkillLifecycle returns grade + shield together with a `stale` flag on
@@ -241,10 +280,12 @@ type pluginStore interface {
 	SetSkillEvalsJSONIfEmpty(ctx context.Context, skillID string, evalsJSON json.RawMessage) error
 
 	// TryPromoteShadowCandidate attempts the ADR-0181 §Slice 3 promotion path:
-	// install a still-valid clean shadow candidate onto the live skill without
-	// re-fetching or re-scanning. promoted=false (no error) means there is
-	// nothing eligible to promote (no candidate, not yet resolved, or the
-	// scan's verdict wasn't clean) — the caller falls back to a full reimport.
+	// take a still-valid clean shadow candidate into the working copy as a
+	// draft version (ADR-0186 §7), its scan attached, without re-fetching or
+	// re-scanning. Live is untouched until the owner makes the draft live.
+	// promoted=false (no error) means there is nothing eligible to promote (no
+	// candidate, not yet resolved, or the scan's verdict wasn't clean) — the
+	// caller falls back to a full reimport.
 	TryPromoteShadowCandidate(ctx context.Context, skillID string) (name string, frontmatter json.RawMessage, promoted bool, err error)
 
 	// GetRejectionFindings returns the findings from the scan that most
@@ -297,7 +338,12 @@ type pluginStore interface {
 	DetachAgentFromBundle(ctx context.Context, agentID, otherID string) (bool, error)
 }
 
-type pgxPluginStore struct{ pool *pgxpool.Pool }
+// pgxPluginStore needs the key store only to hash a skill's plaintext when a
+// write freezes a new version (libs/skillversions, ADR-0186).
+type pgxPluginStore struct {
+	pool     *pgxpool.Pool
+	keyStore skills.KeyStore
+}
 
 func (s pgxPluginStore) GetWorkspacePlugin(ctx context.Context, workspaceID, pluginID string) (pluginRow, error) {
 	var p pluginRow
@@ -341,9 +387,10 @@ func (s pgxPluginStore) ListPluginAgents(ctx context.Context, pluginID string) (
 
 func (s pgxPluginStore) ListEnabledSkillsForAgent(ctx context.Context, agentID string) ([]skillRow, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT sk.id::text, sk.name, sk.body_encrypted, sk.body_iv,
-		       coalesce(sk.frontmatter, '{}') AS frontmatter, sk.evals_json
+		SELECT sk.id::text, v.name, v.body_encrypted, v.body_iv,
+		       v.frontmatter, v.evals_json
 		FROM skills sk
+		JOIN skill_versions v ON v.id = sk.live_version_id
 		JOIN agent_skills ags ON ags.skill_id = sk.id
 		JOIN agents a ON a.id = ags.agent_id AND a.workspace_id = sk.workspace_id
 		WHERE ags.agent_id = $1 AND ags.enabled = true
@@ -427,14 +474,25 @@ func (s pgxPluginStore) CreateSkill(ctx context.Context, workspaceID, collective
 	if runtimeMode == "" {
 		runtimeMode = "sovereign"
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return skillRow{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var sk skillRow
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, runtime_mode)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	err = tx.QueryRow(ctx, `
+		INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, runtime_mode, live_version_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id::text, name, frontmatter, runtime_mode`,
-		workspaceID, collectiveID, name, frontmatter, bodyEncrypted, bodyIV, runtimeMode,
+		workspaceID, collectiveID, name, frontmatter, bodyEncrypted, bodyIV, runtimeMode, skillversions.NewID(),
 	).Scan(&sk.ID, &sk.Name, &sk.Frontmatter, &sk.RuntimeMode)
-	return sk, err
+	if err != nil {
+		return skillRow{}, err
+	}
+	if _, err := skillversions.SnapshotLive(ctx, tx, s.keyStore, sk.ID, "", "created"); err != nil {
+		return skillRow{}, err
+	}
+	return sk, tx.Commit(ctx)
 }
 
 func (s pgxPluginStore) ListSkillsForPlugin(ctx context.Context, pluginID string) ([]skillRow, error) {
@@ -468,9 +526,10 @@ func (s pgxPluginStore) ListSkillsForPlugin(ctx context.Context, pluginID string
 // into SKILL.md at bundle-assembly time.
 func (s pgxPluginStore) ListSkillsForPluginWithBody(ctx context.Context, pluginID string) ([]skillRow, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT sk.id::text, sk.name, sk.body_encrypted, sk.body_iv,
-		       coalesce(sk.frontmatter, '{}') AS frontmatter, sk.evals_json
+		SELECT sk.id::text, v.name, v.body_encrypted, v.body_iv,
+		       v.frontmatter, v.evals_json
 		FROM skills sk
+		JOIN skill_versions v ON v.id = sk.live_version_id
 		JOIN plugin_skills psk ON psk.skill_id = sk.id
 		JOIN plugins pl ON pl.id = psk.plugin_id AND pl.workspace_id = sk.workspace_id
 		WHERE psk.plugin_id = $1
@@ -578,35 +637,8 @@ func (s pgxPluginStore) SetPrimaryAgent(ctx context.Context, pluginID, agentID s
 }
 
 func (s pgxPluginStore) SkillGrade(ctx context.Context, skillID string) (string, error) {
-	// Gold requires EVERY currently-enrolled target model's most recent
-	// non-skipped run to be passing (ADR-0146 §5) — a stronger claim than "any
-	// one row passed": a skill watched against three models must not read Gold
-	// while silently broken on two of them. Falls back to the highest rung
-	// with a passing eval otherwise (silver > bronze); empty when none.
-	var grade string
-	err := s.pool.QueryRow(ctx, `
-		SELECT CASE WHEN
-		  EXISTS (SELECT 1 FROM skill_gold_targets WHERE skill_id = $1)
-		  AND NOT EXISTS (
-		        SELECT 1 FROM skill_gold_targets t
-		        WHERE t.skill_id = $1
-		          AND (SELECT status FROM skill_evals se
-		               WHERE se.skill_id = $1 AND se.kind = 'gold'
-		                 AND se.vendor = t.vendor AND se.model = t.model
-		                 AND se.status IN ('passed', 'failed')
-		               ORDER BY se.created_at DESC LIMIT 1) IS DISTINCT FROM 'passed'
-		      )
-		THEN 'gold'
-		ELSE COALESCE(
-		  (SELECT kind FROM skill_evals
-		   WHERE skill_id = $1 AND status = 'passed' AND kind IN ('silver', 'bronze')
-		   ORDER BY CASE kind WHEN 'silver' THEN 2 WHEN 'bronze' THEN 1 ELSE 0 END DESC,
-		            created_at DESC
-		   LIMIT 1), '')
-		END`,
-		skillID,
-	).Scan(&grade)
-	return grade, err
+	lc, err := s.SkillLifecycle(ctx, skillID)
+	return lc.Grade, err
 }
 
 // SkillLifecycle is grade + shield with a staleness flag on each (ADR-0148
@@ -617,35 +649,61 @@ type SkillLifecycle struct {
 	GradeStale       bool   `json:"grade_stale"`
 	GradeStaleReason string `json:"grade_stale_reason,omitempty"`
 	Shield           string `json:"shield"`
-	ShieldStale      bool   `json:"shield_stale"`
+	ShieldStale      bool   `json:"shield_stale"` // always false since ADR-0186: a shield is per content; kept for response compatibility
 }
 
+// SkillLifecycle is the LIVE version's grade + shield (ADR-0186 §5): what
+// agents run is what the badge describes.
 func (s pgxPluginStore) SkillLifecycle(ctx context.Context, skillID string) (SkillLifecycle, error) {
-	var out SkillLifecycle
-	grade, err := s.SkillGrade(ctx, skillID)
-	if err != nil {
-		return out, err
-	}
-	out.Grade = grade
-
-	var bodyEnc, evalsJSON []byte
-	var collectiveID string
-	err = s.pool.QueryRow(ctx,
-		`SELECT body_encrypted, COALESCE(evals_json, '{}'), collective_id::text FROM skills WHERE id = $1`,
+	var liveHash, collectiveID string
+	err := s.pool.QueryRow(ctx, `
+		SELECT v.content_hash, s.collective_id::text
+		FROM skills s JOIN skill_versions v ON v.id = s.live_version_id
+		WHERE s.id = $1`,
 		skillID,
-	).Scan(&bodyEnc, &evalsJSON, &collectiveID)
+	).Scan(&liveHash, &collectiveID)
 	if err != nil {
-		return out, err
+		return SkillLifecycle{}, err
 	}
-	currentHash := skills.ContentHash(bodyEnc, evalsJSON)
+	return s.lifecycleFor(ctx, skillID, collectiveID, liveHash, true)
+}
 
-	if grade != "" {
-		if grade == "gold" {
-			// Stale if ANY enrolled target's most recent passing row predates
-			// the skill's current content — SkillGrade's own rollup already
-			// requires every target passing; this adds "and with today's
-			// content," closing the up-to-an-hour window between an edit and
-			// the next Gold sweep tick (ADR-0148 §Context 1).
+// lifecycleFor rolls up the evidence for one content hash.
+//
+// Bronze, Silver and scans count only for the content they examined
+// (ADR-0186 §5): a draft's pass says nothing about what agents run, and a
+// rollback does not inherit the grade of the version it left. Staleness is
+// therefore Silver's model change (ADR-0148 §2) and Gold's: Gold monitors
+// whatever is live, so after a switch its last runs examined other content
+// until the next sweep — flagged stale meanwhile. live=false (a draft) skips
+// Gold.
+func (s pgxPluginStore) lifecycleFor(ctx context.Context, skillID, collectiveID, hash string, live bool) (SkillLifecycle, error) {
+	var out SkillLifecycle
+
+	if live {
+		// Gold requires EVERY currently-enrolled target model's most recent
+		// non-skipped run to be passing (ADR-0146 §5) — a skill watched against
+		// three models must not read Gold while silently broken on two of them.
+		// Stale if any target's latest passing row predates the live content,
+		// closing the up-to-an-hour window before the next Gold sweep tick.
+		var gold bool
+		err := s.pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM skill_gold_targets WHERE skill_id = $1)
+			   AND NOT EXISTS (
+			        SELECT 1 FROM skill_gold_targets t
+			        WHERE t.skill_id = $1
+			          AND (SELECT status FROM skill_evals se
+			               WHERE se.skill_id = $1 AND se.kind = 'gold'
+			                 AND se.vendor = t.vendor AND se.model = t.model
+			                 AND se.status IN ('passed', 'failed')
+			               ORDER BY se.created_at DESC LIMIT 1) IS DISTINCT FROM 'passed')`,
+			skillID,
+		).Scan(&gold)
+		if err != nil {
+			return out, err
+		}
+		if gold {
+			out.Grade = "gold"
 			err = s.pool.QueryRow(ctx, `
 				SELECT EXISTS (
 				  SELECT 1 FROM skill_gold_targets t
@@ -654,78 +712,78 @@ func (s pgxPluginStore) SkillLifecycle(ctx context.Context, skillID string) (Ski
 				         WHERE se.skill_id = $1 AND se.kind = 'gold'
 				           AND se.vendor = t.vendor AND se.model = t.model AND se.status = 'passed'
 				         ORDER BY se.created_at DESC LIMIT 1) IS DISTINCT FROM $2
-				)`, skillID, currentHash,
+				)`, skillID, hash,
 			).Scan(&out.GradeStale)
-		} else {
-			// bronze | silver: compare the latest passing row for that exact
-			// kind — a stale Silver row must not be masked by an older,
-			// still-hash-matching Bronze pass, or vice versa.
-			var rowHash, rowVendor, rowModel string
-			var pinned bool
-			err = s.pool.QueryRow(ctx, `
-				SELECT content_hash, vendor, model, model_pinned FROM skill_evals
-				WHERE skill_id = $1 AND kind = $2 AND status = 'passed'
-				ORDER BY created_at DESC LIMIT 1`,
-				skillID, grade,
-			).Scan(&rowHash, &rowVendor, &rowModel, &pinned)
 			if err != nil {
 				return out, err
 			}
-			if rowHash != currentHash {
-				out.GradeStale = true
+			if out.GradeStale {
 				out.GradeStaleReason = "content_changed"
-			} else if grade == "silver" && !pinned && rowVendor != "" {
-				// Model-change staleness (ADR-0148 §2) applies ONLY to a
-				// default-chain Silver row (not pinned, Bronze makes no model
-				// claim, Gold's explicit pins are handled above). Scoped to
-				// the COLLECTIVE tier of ADR-0119's resolution chain only —
-				// registry has no visibility into the partner-tier default or
-				// the platform-env floor the gateway's resolveLLM also
-				// consults, so this can miss a drift caused by those tiers.
-				// A conservative false negative (not flagging something that
-				// might have drifted) beats a false positive here.
-				var defVendor, defModel string
-				derr := s.pool.QueryRow(ctx,
-					`SELECT COALESCE(default_vendor, ''), COALESCE(default_model, '')
-					 FROM collective_llm_defaults WHERE collective_id = $1`,
-					collectiveID,
-				).Scan(&defVendor, &defModel)
-				if derr != nil && !errors.Is(derr, pgx.ErrNoRows) {
-					return out, derr
-				}
-				if defVendor != "" && (defVendor != rowVendor || (defModel != "" && defModel != rowModel)) {
-					out.GradeStale = true
-					out.GradeStaleReason = "model_changed"
-				}
 			}
 		}
-		if err != nil {
+	}
+
+	if out.Grade == "" {
+		// The highest rung with a passing Bronze/Silver row for this content.
+		var vendor, model string
+		var pinned bool
+		err := s.pool.QueryRow(ctx, `
+			SELECT kind, vendor, model, model_pinned FROM skill_evals
+			WHERE skill_id = $1 AND status = 'passed' AND kind IN ('silver', 'bronze') AND content_hash = $2
+			ORDER BY CASE kind WHEN 'silver' THEN 2 ELSE 1 END DESC, created_at DESC
+			LIMIT 1`, skillID, hash,
+		).Scan(&out.Grade, &vendor, &model, &pinned)
+		switch {
+		case err == nil:
+			if out.Grade == "silver" && !pinned && vendor != "" {
+				drifted, derr := s.defaultModelDrifted(ctx, collectiveID, vendor, model)
+				if derr != nil {
+					return out, derr
+				}
+				if drifted {
+					out.GradeStale, out.GradeStaleReason = true, "model_changed"
+				}
+			}
+		case !errors.Is(err, pgx.ErrNoRows):
 			return out, err
-		}
-		if grade == "gold" && out.GradeStale {
-			out.GradeStaleReason = "content_changed"
 		}
 	}
 
 	// AND NOT is_shadow (ADR-0181 §Slice 3): a shadow scan examines a staged
-	// UPDATE candidate, never the live skill — its clean verdict must never
-	// satisfy the live skill's own "audited-clean" rollup before that update
-	// is actually taken.
-	var shieldStatus, shieldHash string
-	err = s.pool.QueryRow(ctx, `
-		SELECT status, content_hash FROM skill_security_scans
-		WHERE skill_id = $1 AND status IN ('clean', 'flagged', 'inconclusive') AND NOT is_shadow
-		ORDER BY created_at DESC LIMIT 1`,
-		skillID,
-	).Scan(&shieldStatus, &shieldHash)
+	// UPDATE candidate, never the skill itself — its clean verdict must never
+	// satisfy the "audited-clean" rollup before that update is actually taken.
+	err := s.pool.QueryRow(ctx, `
+		SELECT status FROM skill_security_scans
+		WHERE skill_id = $1 AND status IN ('clean', 'flagged', 'inconclusive') AND NOT is_shadow AND content_hash = $2
+		ORDER BY created_at DESC LIMIT 1`, skillID, hash,
+	).Scan(&out.Shield)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return out, err
 	}
-	out.Shield = shieldStatus
-	if shieldStatus != "" {
-		out.ShieldStale = shieldHash != currentHash
-	}
 	return out, nil
+}
+
+// defaultModelDrifted reports whether the collective's default model moved
+// off the one a default-chain Silver row ran on (ADR-0148 §2). Scoped to the
+// COLLECTIVE tier of ADR-0119's resolution chain only — registry has no
+// visibility into the partner-tier default or the platform-env floor the
+// gateway's resolveLLM also consults, so this can miss a drift caused by those
+// tiers. A conservative false negative (not flagging something that might have
+// drifted) beats a false positive here.
+func (s pgxPluginStore) defaultModelDrifted(ctx context.Context, collectiveID, vendor, model string) (bool, error) {
+	var defVendor, defModel string
+	err := s.pool.QueryRow(ctx,
+		`SELECT COALESCE(default_vendor, ''), COALESCE(default_model, '')
+		 FROM collective_llm_defaults WHERE collective_id = $1`,
+		collectiveID,
+	).Scan(&defVendor, &defModel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return defVendor != "" && (defVendor != vendor || (defModel != "" && defModel != model)), nil
 }
 
 func (s pgxPluginStore) MarkSkillScanning(ctx context.Context, skillID string) error {
@@ -911,11 +969,26 @@ func (s pgxPluginStore) StageStaticFailure(ctx context.Context, skillID, collect
 }
 
 func (s pgxPluginStore) SetSkillEvalsJSONIfEmpty(ctx context.Context, skillID string, evalsJSON json.RawMessage) error {
-	_, err := s.pool.Exec(ctx,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx,
 		`UPDATE skills SET evals_json = $2 WHERE id = $1 AND evals_json IS NULL`,
 		skillID, evalsJSON,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	// Evals adopted from the upstream repo are part of the imported content,
+	// not a partner's draft, so they go live with it.
+	if tag.RowsAffected() > 0 {
+		if _, err := skillversions.SnapshotLive(ctx, tx, s.keyStore, skillID, "", "imported evals"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // TryPromoteShadowCandidate implements ADR-0181 §Slice 3's promotion path.
@@ -958,9 +1031,9 @@ func (s pgxPluginStore) TryPromoteShadowCandidate(ctx context.Context, skillID s
 	_ = json.Unmarshal(frontmatter, &fm)
 	name, _ := fm["name"].(string)
 
-	if _, err := tx.Exec(ctx, `
+	if err := writeNamed(ctx, tx, `
 		UPDATE skills SET name = $2, frontmatter = $3, body_encrypted = $4, body_iv = $5
-		WHERE id = $1`,
+		WHERE id = $1`+nameFree,
 		skillID, name, frontmatter, bodyCT, bodyIV,
 	); err != nil {
 		return "", nil, false, err
@@ -976,12 +1049,6 @@ func (s pgxPluginStore) TryPromoteShadowCandidate(ctx context.Context, skillID s
 	); err != nil {
 		return "", nil, false, err
 	}
-	// Re-admit this scan to the shield rollup as the skill's scan-of-record —
-	// it examined exactly the content now live, so is_shadow=false is now
-	// literally true, not a fiction (ADR-0181 §Slice 3).
-	if _, err := tx.Exec(ctx, `UPDATE skill_security_scans SET is_shadow = false WHERE id = $1`, scanID); err != nil {
-		return "", nil, false, err
-	}
 	// Foreign eval-suite interop (ADR-0181 §Slice 4) — never clobber: adopt
 	// the candidate's evals only if the skill currently has none at all.
 	if len(candidateEvals) > 0 {
@@ -991,6 +1058,39 @@ func (s pgxPluginStore) TryPromoteShadowCandidate(ctx context.Context, skillID s
 		); err != nil {
 			return "", nil, false, err
 		}
+	}
+	// The promoted content becomes a draft version; the owner makes it live
+	// (ADR-0186 §7).
+	draftID, err := skillversions.Freeze(ctx, tx, s.keyStore, skillID, "")
+	if err != nil {
+		return "", nil, false, err
+	}
+	// The scan vouches for the content it hashed. When the skill keeps its own
+	// evals rather than the candidate's, the draft is different content: roll
+	// back and let the caller fetch it again and scan what it will run.
+	var same bool
+	if err := tx.QueryRow(ctx, `
+		SELECT v.content_hash = sc.content_hash
+		FROM skill_versions v, skill_security_scans sc
+		WHERE v.id::text = $1 AND sc.id::text = $2`,
+		draftID, scanID,
+	).Scan(&same); err != nil {
+		return "", nil, false, err
+	}
+	if !same {
+		return "", nil, false, nil
+	}
+	// Re-admit this scan as a real scan of the draft — it examined exactly the
+	// draft's content, so is_shadow=false is now literally true, not a fiction
+	// (ADR-0181 §Slice 3) — naming the version it examined, matched by content
+	// (ADR-0186 §5). It counts for the live shield once that version is live.
+	if _, err := tx.Exec(ctx, `
+		UPDATE skill_security_scans sc SET is_shadow = false,
+		       skill_version_id = (SELECT v.id FROM skill_versions v
+		                           WHERE v.skill_id = sc.skill_id AND v.content_hash = sc.content_hash
+		                           ORDER BY v.seq DESC LIMIT 1)
+		WHERE sc.id = $1`, scanID); err != nil {
+		return "", nil, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", nil, false, err
@@ -1085,15 +1185,94 @@ func (s pgxPluginStore) GetSkillWithBody(ctx context.Context, skillID string) (s
 	return sk, err
 }
 
+func (s pgxPluginStore) GetLiveSkillWithBody(ctx context.Context, skillID string) (skillRow, error) {
+	var sk skillRow
+	err := s.pool.QueryRow(ctx, `
+		SELECT s.id::text, v.name, coalesce(v.frontmatter, '{}'), v.body_encrypted, v.body_iv, s.runtime_mode,
+		       v.evals_json, v.id::text
+		FROM skills s JOIN skill_versions v ON v.id = s.live_version_id
+		WHERE s.id = $1`,
+		skillID,
+	).Scan(&sk.ID, &sk.Name, &sk.Frontmatter, &sk.BodyEncrypted, &sk.BodyIV, &sk.RuntimeMode,
+		&sk.EvalsJSON, &sk.VersionID)
+	return sk, err
+}
+
 func (s pgxPluginStore) UpdateSkill(ctx context.Context, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode string) error {
+	// The working copy only: agents keep running the live version until the
+	// owner makes this content live (ADR-0186 §2/§4).
+	return updateWorkingCopy(ctx, s.pool, skillID, name, frontmatter, bodyEncrypted, bodyIV, runtimeMode)
+}
+
+func (s pgxPluginStore) ImportSkillDraft(ctx context.Context, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, evalsIfEmpty json.RawMessage, actorID string) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := writeNamed(ctx, tx, `
+		UPDATE skills SET name = $2, frontmatter = $3, body_encrypted = $4, body_iv = $5,
+		       evals_json = CASE WHEN evals_json IS NULL THEN $6::jsonb ELSE evals_json END
+		WHERE id = $1`+nameFree,
+		skillID, name, frontmatter, bodyEncrypted, bodyIV, evalsIfEmpty,
+	); err != nil {
+		return 0, err
+	}
+	versionID, err := skillversions.Freeze(ctx, tx, s.keyStore, skillID, actorID)
+	if err != nil {
+		return 0, err
+	}
+	var seq int
+	if err := tx.QueryRow(ctx, `SELECT seq FROM skill_versions WHERE id = $1`, versionID).Scan(&seq); err != nil {
+		return 0, err
+	}
+	return seq, tx.Commit(ctx)
+}
+
+func (s pgxPluginStore) UpdateSkillLive(ctx context.Context, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode, actorID, reason string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := updateWorkingCopy(ctx, tx, skillID, name, frontmatter, bodyEncrypted, bodyIV, runtimeMode); err != nil {
+		return err
+	}
+	if _, err := skillversions.SnapshotLive(ctx, tx, s.keyStore, skillID, actorID, reason); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func updateWorkingCopy(ctx context.Context, db execer, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode string) error {
 	if runtimeMode == "" {
 		runtimeMode = "sovereign"
 	}
-	_, err := s.pool.Exec(ctx, `
+	return writeNamed(ctx, db, `
 		UPDATE skills SET name=$2, frontmatter=$3, body_encrypted=$4, body_iv=$5, runtime_mode=$6
-		WHERE id=$1`,
+		WHERE id=$1`+nameFree,
 		skillID, name, frontmatter, bodyEncrypted, bodyIV, runtimeMode,
 	)
+}
+
+// execer is the write half of a pool or a transaction.
+type execer interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+// nameFree guards a write of skills.name ($2): another skill's live name can't
+// be taken, though a skill keeps saving under the name it already has.
+const nameFree = ` AND (skills.name = $2 OR NOT EXISTS (
+	SELECT 1 FROM skills o
+	WHERE o.workspace_id = skills.workspace_id AND o.id <> skills.id AND o.live_name = $2))`
+
+// writeNamed runs a skills UPDATE ending in nameFree. The caller has already
+// found the skill, so no row written means the name is taken.
+func writeNamed(ctx context.Context, db execer, query string, args ...any) error {
+	tag, err := db.Exec(ctx, query, args...)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errSkillNameTaken
+	}
 	return err
 }
 
@@ -1280,13 +1459,37 @@ func (s pgxPluginStore) AddSkillToPlugin(ctx context.Context, pluginID, skillID 
 	return err
 }
 
-func (s pgxPluginStore) SetSkillImportProvenance(ctx context.Context, skillID, sourceSkillID, importedGrade string) error {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE skills SET imported_from_skill_id = $2, imported_grade = $3, imported_at = now()
-		WHERE id = $1`,
-		skillID, sourceSkillID, importedGrade,
-	)
-	return err
+func (s pgxPluginStore) CreateInstalledSkill(ctx context.Context, in installedSkill) (string, error) {
+	if in.RuntimeMode == "" {
+		in.RuntimeMode = "sovereign"
+	}
+	var sourceVersion any
+	if in.SourceVersionID != "" {
+		sourceVersion = in.SourceVersionID
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var id string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, evals_json,
+		                    runtime_mode, live_version_id,
+		                    imported_from_skill_id, imported_from_version_id, imported_grade, imported_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+		RETURNING id::text`,
+		in.WorkspaceID, in.CollectiveID, in.Name, in.Frontmatter, in.BodyEncrypted, in.BodyIV, in.EvalsJSON,
+		in.RuntimeMode, skillversions.NewID(),
+		in.SourceSkillID, sourceVersion, in.ImportedGrade,
+	).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if _, err := skillversions.SnapshotLive(ctx, tx, s.keyStore, id, "", "installed from marketplace"); err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
 }
 
 func (s pgxPluginStore) RemoveSkillFromPlugin(ctx context.Context, pluginID, skillID string) (int64, error) {

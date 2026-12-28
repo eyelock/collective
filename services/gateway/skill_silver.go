@@ -123,10 +123,6 @@ type silverStore interface {
 	// chain — only a non-pinned row can go stale when the collective's
 	// default model changes (ADR-0148 §2).
 	CompleteRun(ctx context.Context, runID, status, vendor, model, contentHash string, modelPinned bool, bench json.RawMessage) error
-	// CurrentContentHash reads the skill's content hash right now (ADR-0148
-	// §1) — a seam (not a direct s.db call) so runSilver stays unit-testable
-	// with a fake, matching ADR-0036.
-	CurrentContentHash(ctx context.Context, skillID, collectiveID string) (hash string, found bool, err error)
 	InsertEvalCase(ctx context.Context, runID string, c evalCaseRow) error
 	ListRuns(ctx context.Context, skillID, collectiveID string) ([]runListItem, error)
 	GetRun(ctx context.Context, skillID, runID, collectiveID string) (runDetail, bool, error)
@@ -152,6 +148,9 @@ type SilverEvalArgs struct {
 	// trigger). Named RunKind, not Kind, because River's job-type
 	// discriminator already owns the Kind() method name on this type.
 	RunKind string `json:"run_kind,omitempty"`
+	// VersionID is the version a Silver run examines, frozen from the working
+	// copy at submit (ADR-0186 §2). Gold leaves it empty and runs live.
+	VersionID string `json:"version_id,omitempty"`
 	// TargetVendor/TargetModel optionally pin the eval harness to a specific
 	// model (ADR-0146 §3) instead of inheriting the ADR-0119 default chain.
 	// Silver: an optional per-run override. Gold: always set, from the
@@ -469,6 +468,14 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Freeze what this run will examine, so an edit while it is queued or
+	// running cannot change it (ADR-0186 §2).
+	frozen, ok := s.evalLoader.freezeSkillForEval(r.Context(), skillID, collectiveID, callerID)
+	if !ok {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not snapshot the skill"})
+		return
+	}
+
 	runID, err := s.silver.InsertSilverRun(r.Context(), silverRunRow{
 		SkillID: skillID, CollectiveID: collectiveID, RunBy: callerID, AppliedThreshold: applied,
 	})
@@ -480,6 +487,7 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 		RunID: runID, SkillID: skillID, CollectiveID: collectiveID,
 		CollectiveSlug: collectiveSlug, CallerID: callerID, AppliedThreshold: applied,
 		TargetVendor: pin.TargetVendor, TargetModel: pin.TargetModel,
+		VersionID: frozen.VersionID,
 	}); err != nil {
 		// The row exists but the job didn't enqueue — mark it errored so the UI
 		// surfaces a failure rather than a run that never moves.

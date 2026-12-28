@@ -82,8 +82,16 @@ KAI_TOKEN=$(acquire_token kai dev)
 check_update() {
   curl -s -X POST "$REGISTRY_URL/v1/workspaces/kai/skills/$1/check-update" -H "Authorization: Bearer $KAI_TOKEN"
 }
+# reimport <skill> [json-body]
 reimport() {
+  local body='{}'
+  [ -n "${2:-}" ] && body="$2"
   curl -s -X POST "$REGISTRY_URL/v1/workspaces/kai/skills/$1/reimport" \
+    -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" -d "$body"
+}
+# make_live <skill> — the owner makes the working copy live (ADR-0186 §4).
+make_live() {
+  curl -s -X POST "$REGISTRY_URL/v1/skills/$1/live" \
     -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" -d '{}'
 }
 dispatch_now() {
@@ -222,9 +230,9 @@ EOF
   LIVE_SHIELD=$(curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID" -H "Authorization: Bearer $KAI_TOKEN")
   assert_eq "clean" "$(jpython "$LIVE_SHIELD" "d.get('lifecycle',{}).get('shield','')")"
 
-  step "T70.9" "Re-import PROMOTES the clean candidate — response says promoted:true"
+  step "T70.9" "Re-import PROMOTES the clean candidate into a draft — response says promoted:true, draft:true (ADR-0186 §7)"
   PROMO=$(reimport "$SKILL_ID")
-  assert_eq "True" "$(jpython "$PROMO" "d.get('promoted')==True")"
+  assert_eq "True" "$(jpython "$PROMO" "d.get('promoted')==True and d.get('draft')==True")"
 
   step "T70.10" "  …resolved_commit now = v2, drift/candidate/shadow_scan_id all cleared"
   assert_eq "$COMMIT_V2|||" "$(psql_exec -c "SELECT resolved_commit||'|'||drift_commit||'|'||candidate_state||'|'||coalesce(shadow_scan_id::text,'') FROM skill_external_imports WHERE skill_id='$SKILL_ID';" | tr -d '[:space:]')"
@@ -235,9 +243,17 @@ EOF
   step "T70.12" "  …the promoted scan is re-admitted as scan-of-record: is_shadow flipped to false"
   assert_eq "f" "$(psql_exec -c "SELECT is_shadow FROM skill_security_scans WHERE id='$SHADOW_ID';" | tr -d '[:space:]')"
 
-  step "T70.13" "  …the skill's actual content is the promoted candidate's, byte for byte (no re-fetch at promotion)"
+  step "T70.13" "  …the skill's working copy is the promoted candidate's, byte for byte (no re-fetch at promotion)"
   BODY=$(curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID" -H "Authorization: Bearer $KAI_TOKEN")
-  echo "$BODY" | grep -qi "Version 2 - drifted content" && pass || fail "live content is not the promoted candidate's"
+  echo "$BODY" | grep -qi "Version 2 - drifted content" && pass || fail "working copy is not the promoted candidate's"
+
+  step "T70.13b" "  …agents still run v1: the update is draft v2, carrying its clean scan, until the owner makes it live"
+  assert_eq "1|2|True|clean" "$(jpython "$BODY" "'%s|%s|%s|%s' % (d['versions']['live']['seq'], d['versions']['draft']['seq'], d['versions']['unpublished_changes'], d['versions']['draft']['lifecycle'].get('shield',''))")"
+
+  step "T70.13c" "  …make live: v2 is live and the live shield is the promoted scan's clean verdict"
+  assert_eq "2" "$(jpython "$(make_live "$SKILL_ID")" "d.get('live_seq')")"
+  BODY=$(curl -s "$REGISTRY_URL/v1/skills/$SKILL_ID" -H "Authorization: Bearer $KAI_TOKEN")
+  assert_eq "clean|False" "$(jpython "$BODY" "'%s|%s' % (d.get('lifecycle',{}).get('shield',''), d['versions']['unpublished_changes'])")"
 
   # ---- Decay: drift twice before acting; the FIRST shadow scan must never
   # attach to the SECOND drift. ---------------------------------------------
@@ -277,6 +293,7 @@ EOF
   PROMO2=$(reimport "$SKILL_ID")
   assert_eq "True" "$(jpython "$PROMO2" "d.get('promoted')==True")"
   assert_eq "$COMMIT_V4" "$(resolved_commit_of "$SKILL_ID")"
+  assert_eq "2" "$(jpython "$(make_live "$SKILL_ID")" "d.get('live_seq')-1")"
 
   # ---- Static-failure short-circuit: a candidate that can't even pass
   # skillspec never reaches the shield, and never becomes promotable. -------
@@ -384,7 +401,9 @@ cat > "$CLOBBER_FIXTURE/evals/evals.json" <<'EOF'
 EOF
 git -C "$CLOBBER_FIXTURE" add evals/evals.json
 git -C "$CLOBBER_FIXTURE" commit -q -m "upstream evals added"
-reimport "$CLOBBER_ID" >/dev/null
+# replace_draft: on an active skill the authored evals are an unpublished edit,
+# and this re-import goes ahead over it on purpose — evals still never clobber.
+reimport "$CLOBBER_ID" '{"replace_draft":true}' >/dev/null
 CLOBBER_FINAL=$(psql_exec -c "SELECT evals_json FROM skills WHERE id='$CLOBBER_ID';")
 echo "$CLOBBER_FINAL" | grep -q "partner authored this" && pass || fail "Partner's authored evals were overwritten: $CLOBBER_FINAL"
 

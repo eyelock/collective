@@ -51,8 +51,13 @@ func TestPgxPluginStoreStaysInWorkspace(t *testing.T) {
 	}
 	mine, theirs, far := workspace(cid, "mine"), workspace(cid, "theirs"), workspace(otherCid, "far")
 	skill := func(collectiveID, wsID, name, status string) string {
-		return one(`INSERT INTO skills (collective_id, workspace_id, name, body_encrypted, body_iv, import_status)
-			VALUES ($1, $2, $3, 'x', 'x', $4) RETURNING id::text`, collectiveID, wsID, "db-own-"+name+"-"+stamp, status)
+		// A skill and its live version, in one statement (ADR-0186).
+		return one(`WITH s AS (
+			INSERT INTO skills (collective_id, workspace_id, name, body_encrypted, body_iv, import_status, live_version_id)
+			VALUES ($1, $2, $3, 'x', 'x', $4, gen_random_uuid()) RETURNING id, live_version_id)
+			INSERT INTO skill_versions (id, skill_id, collective_id, seq, name, body_encrypted, body_iv, content_hash)
+			SELECT live_version_id, id, $1, 1, $3, 'x', 'x', 'x' FROM s RETURNING skill_id::text`,
+			collectiveID, wsID, "db-own-"+name+"-"+stamp, status)
 	}
 	agent := func(wsID, name string) string {
 		return one(`INSERT INTO agents (collective_id, workspace_id, owner_partner, name, classification,

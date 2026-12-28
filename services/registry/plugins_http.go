@@ -228,6 +228,10 @@ func (s *server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 
 	sk, err := s.plugins.CreateSkill(r.Context(), wsID, cid, req.Name, req.Frontmatter, ct, iv, req.RuntimeMode)
 	if err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("create skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return
@@ -622,6 +626,11 @@ func (s *server) handleGetSkillWithBody(w http.ResponseWriter, r *http.Request) 
 		"lifecycle":    lifecycle,
 		"grade":        lifecycle.Grade,
 	}
+	// The editor shows the working copy; this says how it relates to what
+	// agents run (ADR-0186 §2/§5).
+	if versions := s.skillVersionFields(r.Context(), cid, caller, skillID, wsID); versions != nil {
+		resp["versions"] = versions
+	}
 	if status, serr := s.plugins.GetSkillImportStatus(r.Context(), skillID); serr == nil {
 		resp["import_status"] = status
 	}
@@ -774,6 +783,10 @@ func (s *server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.plugins.UpdateSkill(r.Context(), skillID, name, fm, ct, iv, runtimeMode); err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("update skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "store failed"})
 		return
@@ -966,6 +979,10 @@ func (s *server) handleCreateWorkspaceSkill(w http.ResponseWriter, r *http.Reque
 
 	sk, err := s.plugins.CreateSkill(r.Context(), wsID, cid, req.Name, req.Frontmatter, ct, iv, req.RuntimeMode)
 	if err != nil {
+		if isSkillNameTaken(err) {
+			respondSkillNameTaken(w)
+			return
+		}
 		s.logger.Error("create workspace skill failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return
