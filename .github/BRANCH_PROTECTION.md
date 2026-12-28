@@ -3,7 +3,8 @@
 Collective follows gitflow: `develop` is the default branch and takes feature PRs; `main` takes PRs
 only from `develop`, `release/*` and `hotfix/*`. Each is protected by one repository ruleset. There
 is no classic branch protection: the rulesets are the single source of truth. They are managed in
-Terraform (`infra/terraform/github-repo/branches.tf`), not by hand.
+Terraform (`infra/terraform/github-repo/branches.tf`), not by hand, except the one on
+[`hotfix/*`](#hotfix-branch-protection-hotfix), which is not in Terraform.
 
 ## Required checks
 
@@ -34,6 +35,13 @@ Everything above for `main`, plus:
 - Merge commits are the only method allowed on `main`. Release and hotfix PRs are merge commits, so the back-merge into `develop` is clean
 
 A third ruleset, "Never Delete Main or Develop", blocks deletion and force-push on both branches with no bypass actor.
+
+## "Hotfix Branch Protection" (hotfix/*)
+
+- All Clear and DCO sign-off must pass (not enforced when the branch is created)
+- Force pushes and branch deletion blocked
+- Nobody can bypass it
+- Not in Terraform, so no plan shows a change to it
 
 ## Security advisory merges
 

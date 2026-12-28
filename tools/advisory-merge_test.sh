@@ -35,6 +35,8 @@ case "$method $path" in
     # FAIL_PUT=<id>:<mode>: refuse to write that bypass mode ("none" is an empty list).
     mode=$(jq -r '.bypass_actors[0].bypass_mode // "none"' <<<"$body")
     [ "${FAIL_PUT:-}" != "$id:$mode" ] || exit 1
+    # IGNORE_PUT=<id>:<mode>: report success for that write but change nothing.
+    [ "${IGNORE_PUT:-}" != "$id:$mode" ] || exit 0
     jq --argjson b "$body" '. + $b | .updated_at = "later"' "$STUB/$id.json" >"$STUB/$id.new"
     mv "$STUB/$id.new" "$STUB/$id.json" ;;
   "GET compare/"*)
@@ -147,6 +149,18 @@ check "failed restore: exit 1 and says so" eval '[ "$STATUS" = 1 ] && grep -q "N
 check "failed restore: still restores the other" test "$(bypass 2)" = '[]'
 run none --restore "$STUB/state"
 check "--restore puts it back" eval '[ "$STATUS" = 0 ] && normal'
+
+fresh ignored; IGNORE_PUT=1:pull_request run enter develop
+check "restore accepted but not applied: exit 1 and says so" \
+  eval '[ "$STATUS" = 1 ] && grep -q "NOT RESTORED: ruleset 1" <<<"$OUT"'
+
+for bad in abc 1.5 -1 ""; do
+  fresh "timeout-$bad"; run none --timeout "$bad" develop
+  check "--timeout '$bad': refused, changes nothing" eval '[ "$STATUS" = 1 ] && [ "$(puts)" = 0 ]'
+done
+
+fresh zeros; run enter --timeout 08 develop
+check "--timeout 08: minutes, not octal" eval '[ "$STATUS" = 2 ] && grep -q "up to 8 minutes" <<<"$OUT" && normal'
 
 fresh left
 jq '.bypass_actors[0].bypass_mode = "always"' "$STUB/1.json" >"$STUB/x" && mv "$STUB/x" "$STUB/1.json"

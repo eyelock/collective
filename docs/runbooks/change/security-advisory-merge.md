@@ -80,10 +80,17 @@ For each ruleset in the table. Keep the saved copies outside the repository.
 id=30308534
 dir=$(mktemp -d); echo "$dir"
 
-# 1. Save the normal state.
+# 1. Save the current state.
 gh api "repos/eyelock/collective/rulesets/$id" > "$dir/$id.json"
 jq -c .bypass_actors "$dir/$id.json"
+```
 
+**Stop here and compare** the printed list with [Normal state](#normal-state). If it differs, an
+earlier loosening was not restored, and step 5 would call that loose state `restored`. Put the
+ruleset back to its normal state first (in the web UI, below), then run step 1 again. Go on only
+when they match, in the same shell:
+
+```bash
 # 2. Loosen, only after a human says yes: repository admins (role 5) bypass "always".
 jq '{bypass_actors: ([.bypass_actors[] | select(.actor_type != "RepositoryRole" or .actor_id != 5)]
      + [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always"}])}' "$dir/$id.json" |
@@ -95,7 +102,7 @@ jq '{bypass_actors: ([.bypass_actors[] | select(.actor_type != "RepositoryRole" 
 jq '{bypass_actors}' "$dir/$id.json" |
   gh api -X PUT "repos/eyelock/collective/rulesets/$id" --input -
 
-# 5. Check: no output and "restored" means the ruleset is as it was.
+# 5. Check: no output and "restored" means the ruleset is as step 1 saved it.
 strip='del(.updated_at, .current_user_can_bypass, ._links)'
 diff <(jq -S "$strip" "$dir/$id.json") \
      <(gh api "repos/eyelock/collective/rulesets/$id" | jq -S "$strip") && echo restored
@@ -134,6 +141,8 @@ left loose.
   gh api "repos/eyelock/collective/rulesets/rule-suites?ref=refs/heads/develop&time_period=day"
   gh api repos/eyelock/collective/rulesets/rule-suites/<id>
   ```
+
+  For a merge into `main` or `hotfix/<name>`, change the `ref` to match.
 
 - CI first sees the fix on the push to the target branch. Watch that run.
 

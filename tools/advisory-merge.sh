@@ -40,7 +40,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --also) ALSO+=("${2:?--also needs a ruleset id}"); shift ;;
-    --timeout) TIMEOUT_MIN="${2:?--timeout needs minutes}"; shift ;;
+    # Checked here, before any change. 10# stops 08 being read as octal.
+    --timeout) [[ "${2:-}" =~ ^[0-9]+$ ]] || die "--timeout needs a whole number of minutes, not '${2:-}'"
+      TIMEOUT_MIN=$((10#$2)); shift ;;
     --repo) REPO="${2:?--repo needs OWNER/NAME}"; shift ;;
     --restore) RESTORE_DIR="${2:?--restore needs a state directory}"; shift ;;
     -h|--help) usage; exit 0 ;;
