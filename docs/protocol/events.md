@@ -69,6 +69,16 @@ For an agent the collective owns, `source_attribution.owner_partner` and `owner_
 
 Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed) or `stopped`.
 
+#### assistant — `status="cancelled"`
+
+The caller left while the agent was running ([ADR-0195](../architecture/adr/0195-a-cancelled-interaction-is-recorded.md)).
+
+```json
+"response_payload": { "error": "cancelled before the agent answered", "model": "…", "tokens": { "input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 100, "total_tokens": 1000 }, "calls": [ { "model": "…", "tokens": { "input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 100, "total_tokens": 1000 }, "tools": ["…"] } ] }
+```
+
+`model`, `tokens` and `calls` are present only when a tool loop had finished model calls; otherwise the payload is `error` alone. There is no `safeguards` block.
+
 #### probe — `status="ok"`
 
 ```json

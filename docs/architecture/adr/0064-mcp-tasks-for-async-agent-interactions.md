@@ -1,11 +1,11 @@
 # ADR-0064: MCP Tasks for Async Agent Interactions
 
-**Status:** Accepted
+**Status:** Accepted. Superseded **in part** by [ADR-0195](./0195-a-cancelled-interaction-is-recorded.md) — a cancelled request is now recorded (Cancellation section); the rest stands.
 **Implementation:** Implemented
 **Date:** 2026-05-27  
 **Deciders:** Maintainers  
 **Supersedes:** —  
-**Superseded by:** —
+**Superseded by:** ADR-0195 **in part** — the Cancellation section: a cancelled request is recorded.
 
 ## Context
 
