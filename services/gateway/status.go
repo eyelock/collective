@@ -1,8 +1,9 @@
 // Service-health status surface (ADR-0174, #555) — GET /v1/status fans out to
 // every key internal service's own GET /health (plus a direct Postgres ping
 // and a Keycloak liveness probe) and shapes the response by caller identity:
-// an anonymous or non-admin caller gets bare OK/Bad per service; a
-// collective:admin caller (ADR-0015 permission slug) gets full detail.
+// an anonymous or non-admin caller gets bare OK/Bad per service, from a recent
+// result shared between such callers; a collective:admin caller (ADR-0015
+// permission slug) gets full detail from a live check.
 package main
 
 import (
@@ -21,6 +22,18 @@ import (
 // dependency can't stall the whole endpoint — checks run in parallel, so the
 // endpoint's worst case is one timeout, not the sum of all of them.
 const statusCheckTimeout = 2 * time.Second
+
+// statusShareFor is how long one round of checks answers callers who are not
+// collective admins before the next such call starts a new round.
+const statusShareFor = 5 * time.Second
+
+// sharedStatus holds the latest round of checks run for callers who are not
+// collective admins. The zero value is ready to use.
+type sharedStatus struct {
+	mu        sync.Mutex
+	results   []serviceCheck
+	checkedAt time.Time
+}
 
 // serviceCheck is one key service's health-check result. Every field is
 // populated regardless of tier; handleStatus decides at render time which
@@ -75,6 +88,21 @@ func (s *server) checkAllServices(ctx context.Context) []serviceCheck {
 	}
 	wg.Wait()
 	return results
+}
+
+// sharedChecks returns the shared result, running a new round first when it is
+// older than statusShareFor. The lock is held for the round, so calls arriving
+// together wait for it rather than each starting one. The round does not stop
+// when the call that started it is cancelled, because other callers read its
+// result; each check still has its own statusCheckTimeout.
+func (s *server) sharedChecks(ctx context.Context) []serviceCheck {
+	s.shared.mu.Lock()
+	defer s.shared.mu.Unlock()
+	if s.shared.results == nil || time.Since(s.shared.checkedAt) >= statusShareFor {
+		s.shared.results = s.checkAllServices(context.WithoutCancel(ctx))
+		s.shared.checkedAt = time.Now()
+	}
+	return s.shared.results
 }
 
 // httpProbe GETs url and reports reachability by 2xx status, discarding the
@@ -153,12 +181,12 @@ func (s *server) checkKeycloak(ctx context.Context) serviceCheck {
 }
 
 // handleStatus serves GET /v1/status (ADR-0174). Auth is optional — an
-// anonymous or non-admin caller gets bare OK/Bad; a collective:admin caller
-// gets full detail. Both tiers run the exact same fan-out check.
+// anonymous or non-admin caller gets bare OK/Bad from the shared result; a
+// collective:admin caller gets full detail from a check run for that call. Both
+// tiers run the same fan-out check.
 func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	results := s.checkAllServices(r.Context())
-
 	if !s.callerIsCollectiveAdmin(r) {
+		results := s.sharedChecks(r.Context())
 		anon := make(map[string]string, len(results))
 		for _, c := range results {
 			anon[c.Name] = c.okBad()
@@ -167,6 +195,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	results := s.checkAllServices(r.Context())
 	type detail struct {
 		Service    string `json:"service"`
 		Status     string `json:"status"`

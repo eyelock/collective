@@ -73,6 +73,9 @@ if [ "$SCANNER_WAS_RUNNING" = "true" ]; then
   assert_eq "True" "$(jpython "$RESP_DOWN" "any(r['service']=='security-scanner' and not r['reachable'] and r.get('error') for r in d)")"
 
   step "T69.10" "anonymous tier reflects the same outage as a bare Bad, still no detail leaked"
+  # Callers who are not admins read a result up to a few seconds old, so the
+  # anonymous answer may take that long to show the outage.
+  poll_until 15 "Bad" bash -c "curl -s \"$GATEWAY_URL/v1/status\" | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"security-scanner\"])'"
   RESP_ANON_DOWN=$(curl -s "$GATEWAY_URL/v1/status")
   assert_eq "Bad" "$(jpython "$RESP_ANON_DOWN" "d['security-scanner']")"
 

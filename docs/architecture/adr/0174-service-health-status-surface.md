@@ -20,12 +20,14 @@ two auth tiers see, and push vs. poll for the live panel.
 ### 1. One endpoint, two response shapes gated by caller identity
 
 `GET /v1/status` on the gateway. No separate anonymous/admin paths — the handler
-always runs the same fan-out health check, then shapes the response based on whether
-the caller resolves to a `collective:admin` (ADR-0015 permission slug, checked via
-`s.perms.HasPermission`, never a local role-name comparison). This keeps the two tiers
-provably the same underlying data (no drift between "what admin sees" and "what the
-live check actually found") while still fail-closed: an unauthenticated or non-admin
-caller — including a token that fails verification — gets the anonymous shape, never a
+first resolves whether the caller is a `collective:admin` (ADR-0015 permission slug,
+checked via `s.perms.HasPermission`, never a local role-name comparison), then runs
+the same fan-out health check for both tiers and shapes the response. An admin gets a
+live check on every call. Every other caller is answered from one recent result,
+shared between them and reused for 5 seconds; calls that arrive together wait for one
+round of checks (section 6). The tiers therefore report the same checks, though the
+shared answer can be a few seconds behind an admin's. Resolution is still fail-closed:
+an unauthenticated or non-admin caller — including a token that fails verification — gets the anonymous shape, never a
 500 or a partial-detail leak.
 
 Auth on this endpoint is **optional, not required** (unlike every other `authn.Middleware`-
@@ -88,11 +90,22 @@ the SSE hub's job of fanning out real domain events to many open connections.
   with the other eight services' real results — a dead dependency must never make the
   status page itself unavailable.
 
+### 6. A shared result for callers who are not admins
+
+The status of the installation is the same for every caller who is not an admin, so
+one round of checks can answer many of them. The gateway keeps the latest round in
+memory and runs a new one on the first such call after it is 5 seconds old. A round
+is not cancelled when the call that started it goes away, since other calls read its
+result. Each gateway process keeps its own result. 5 seconds is well inside the
+`/about` panel's 30-second poll.
+
 ## Consequences
 
 - A service silently dropped from a channel's env is visible on
   `/about` within 30 seconds of the page being open, to both an anonymous visitor
-  (OK/Bad) and an admin (which service, what error).
+  (OK/Bad, up to 5 seconds later) and an admin (which service, what error).
+- A change in a service's health can take up to 5 seconds to reach callers who are
+  not admins.
 - Nine outbound HTTP calls per status check; bounded by the 2s per-check timeout and
   parallelized (fan-out, not serial), so the endpoint's worst-case latency is ~2s
   (slowest single check), not ~18s (sum of all nine).
