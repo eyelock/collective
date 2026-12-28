@@ -4,7 +4,7 @@
      Source of truth is each ADR's own header; this is a derived view.
      This is the authoritative ADR ledger — README.md holds process/guardrails only. -->
 
-Derived from the ADR headers in this directory (192 records). Regenerate with
+Derived from the ADR headers in this directory (193 records). Regenerate with
 `make adr-index`; CI fails (`make adr-index-check`) on a duplicate number or a stale index.
 
 | # | Title | Status | Supersedes | Superseded by |
@@ -201,3 +201,4 @@ Derived from the ADR headers in this directory (192 records). Regenerate with
 | [0191](./0191-publishing-lists-an-agent-its-prompt-stays-with-its-editors.md) | Publishing lists an agent; its prompt stays with its editors | Accepted | ADR-0025 **in part** — the prompt in every exported bundle, and the ACL bridge (Decision, point 2). Building on ynh, the export and the marketplace endpoint stand. | — |
 | [0194](./0194-run-control-per-run-limits.md) | Run control — per-run limits and loop detection for agent answers | Accepted | — | — |
 | [0195](./0195-a-cancelled-interaction-is-recorded.md) | A cancelled interaction is recorded with the usage it had | Accepted | ADR-0064 **in part** — what the gateway records when a request is cancelled (the Cancellation section). The task tools, the task states and `tasks/cancel` aborting the upstream call stand. | — |
+| [0196](./0196-an-approval-or-mention-cut-short-is-recorded.md) | An approved run or a forum reply cut short is recorded | Accepted | — | — |
