@@ -317,6 +317,10 @@ func cmdUsage(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	token, err := loadToken()
+	if err != nil {
+		return err
+	}
 	q := url.Values{}
 	if *partner != "" {
 		q.Set("partner", *partner)
@@ -335,6 +339,7 @@ func cmdUsage(args []string) error {
 		u += "?" + q.Encode()
 	}
 	req, _ := http.NewRequest("GET", u, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
 	return doAndPrint(req)
 }
 
