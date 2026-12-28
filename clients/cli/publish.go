@@ -41,18 +41,23 @@ func cmdPublish(args []string) error {
 	var resp map[string]any
 	_ = json.Unmarshal(body, &resp)
 	bundleURL, _ := resp["bundle_url"].(string)
-	fmt.Printf("Published %s.\n  Marketplace entry visible at /v1/marketplace.json\n  Bundle: %s\n", agentID, bundleURL)
+	fmt.Printf("Published %s.\n  Marketplace entry: /v1/marketplace.json\n  Bundle: %s\n"+
+		"  Members can see it. People who are not signed in see it only if the owner's profile is public.\n", agentID, bundleURL)
 
 	if *out == "" {
 		return nil
 	}
-	// A registry reached on one host for every collective needs to be told
-	// which, as for bundle verify; on a collective's own host it is ignored.
-	_, cid, err := cliIdentity()
+	// The prompt is only given to a signed-in editor, so fetch from our own
+	// registry with the token rather than from bundle_url, which may name
+	// another host.
+	bundle, status, err := regCall(http.MethodGet, "/v1/agents/"+url.PathEscape(agentID)+"/bundle", nil, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("bundle fetch failed: %w", err)
 	}
-	return materialiseBundle(bundleURL+"?collective_id="+url.QueryEscape(cid), *out)
+	if status != http.StatusOK {
+		return fmt.Errorf("bundle fetch failed (status %d): %s", status, string(bundle))
+	}
+	return materialiseBundle(bundle, *out)
 }
 
 func cmdUnpublish(args []string) error {
@@ -87,19 +92,22 @@ func cmdMarketplace(args []string) error {
 		path = "/v1/partners/" + url.PathEscape(*partner) + "/marketplace.json"
 	}
 
-	// Marketplace endpoints are unauthenticated; still pass collective_id when
-	// hitting our own registry so the cache resolves. External taps pass
-	// nothing — the remote collective owns its own scoping.
-	full := base + path
+	// Our own registry lists more to a signed-in member, so send the token
+	// there. External taps send nothing — the remote collective owns its own
+	// scoping, and our token is not theirs to see.
+	full, token := base+path, ""
 	if *urlFlag == "" {
 		_, cid, err := cliIdentity()
 		if err != nil {
 			return err
 		}
+		if token, err = loadToken(); err != nil {
+			return err
+		}
 		full += "?collective_id=" + url.QueryEscape(cid)
 	}
 
-	resp, err := http.Get(full)
+	resp, err := getWithToken(full, token)
 	if err != nil {
 		return fmt.Errorf("fetch failed: %w", err)
 	}
@@ -125,7 +133,7 @@ func cmdMarketplace(args []string) error {
 }
 
 // collectiveDataFile holds Collective's own block of a bundle (origin,
-// behaviour, ACL contract), beside the manifest: ynh refuses any manifest field
+// behaviour), beside the manifest: ynh refuses any manifest field
 // it does not know.
 const collectiveDataFile = "collective-agent.json"
 
@@ -165,27 +173,16 @@ type collectiveAgent struct {
 		AgentID string `json:"agent_id"`
 	} `json:"origin"`
 	Behaviour struct {
-		SystemPrompt string `json:"system_prompt"`
+		// Nil when the caller is not given the prompt; empty when none is set.
+		SystemPrompt *string `json:"system_prompt"`
 	} `json:"behaviour"`
 }
 
-// materialiseBundle fetches the bundle JSON from bundleURL and writes a ynh
-// harness under outDir/<name>/: the manifest, the system prompt as AGENTS.md
-// (where ynh reads instructions), Collective's data file and a README.
-func materialiseBundle(bundleURL, outDir string) error {
-	resp, err := http.Get(bundleURL)
-	if err != nil {
-		return fmt.Errorf("bundle fetch failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("bundle read failed: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("bundle fetch failed (status %d): %s", resp.StatusCode, string(body))
-	}
-
+// materialiseBundle writes the bundle JSON as a ynh harness under
+// outDir/<name>/: the manifest, the system prompt as AGENTS.md (where ynh reads
+// instructions), Collective's data file and a README. A bundle without the
+// prompt writes nothing.
+func materialiseBundle(body []byte, outDir string) error {
 	var bundle publishedBundle
 	var fields map[string]json.RawMessage
 	var agent collectiveAgent
@@ -203,6 +200,9 @@ func materialiseBundle(bundleURL, outDir string) error {
 			return fmt.Errorf("bundle collective_agent block: %w", err)
 		}
 	}
+	if agent.Behaviour.SystemPrompt == nil {
+		return fmt.Errorf("the bundle has no system prompt: only members who can edit the agent are given it, so nothing was written")
+	}
 	name := harnessName(bundle.Name, agent.Origin.AgentID)
 
 	manifest := map[string]any{}
@@ -217,7 +217,7 @@ func materialiseBundle(bundleURL, outDir string) error {
 		return fmt.Errorf("encode plugin.json failed: %w", err)
 	}
 
-	instructions := agent.Behaviour.SystemPrompt
+	instructions := *agent.Behaviour.SystemPrompt
 	if instructions == "" {
 		instructions = "# " + bundle.Name + "\n\n" + bundle.Description
 	}
@@ -229,7 +229,7 @@ func materialiseBundle(bundleURL, outDir string) error {
 	files := map[string][]byte{
 		filepath.Join(".agents", "harness", "plugin.json"): manifestJSON,
 		"AGENTS.md": []byte(strings.TrimRight(instructions, "\n") + "\n"),
-		"README.md": fmt.Appendf(nil, "# %s\n\n%s\n\nPublished from a Collective. Install it with `ynh install <this directory>`. The agent's system prompt is in `AGENTS.md`; where it came from and its ACL contract are in `%s`.\n",
+		"README.md": fmt.Appendf(nil, "# %s\n\n%s\n\nPublished from a Collective. Install it with `ynh install <this directory>`. The agent's system prompt is in `AGENTS.md`; where it came from is in `%s`.\n",
 			bundle.Name, bundle.Description, collectiveDataFile),
 	}
 	if len(bundle.CollectiveAgent) > 0 {
@@ -247,4 +247,16 @@ func materialiseBundle(bundleURL, outDir string) error {
 
 	fmt.Printf("Wrote bundle to %s/\n", root)
 	return nil
+}
+
+// getWithToken is a GET that signs in with token, or anonymous when it is empty.
+func getWithToken(address, token string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return http.DefaultClient.Do(req)
 }

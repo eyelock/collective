@@ -17,9 +17,11 @@ type pgxRoutingCandidateStore struct{ pool *pgxpool.Pool }
 // documented over-count approximation this feeds.
 func (s pgxRoutingCandidateStore) CandidateUniverse(ctx context.Context) ([]routingSkillRef, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT s.id::text, s.collective_id::text, jsonb_array_length(COALESCE(s.evals_json->'evals', '[]'::jsonb))
+		SELECT s.id::text, s.collective_id::text, jsonb_array_length(COALESCE(v.evals_json->'evals', '[]'::jsonb))
 		FROM skills s
-		WHERE s.evals_json IS NOT NULL
+		-- The live version's suite (ADR-0186): routing proves what agents run.
+		JOIN skill_versions v ON v.id = s.live_version_id
+		WHERE v.evals_json IS NOT NULL
 		  AND EXISTS (SELECT 1 FROM agent_skills ags WHERE ags.skill_id = s.id AND ags.enabled)
 	`)
 	if err != nil {

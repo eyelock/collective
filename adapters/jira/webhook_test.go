@@ -20,6 +20,7 @@ import (
 type fakeTaskSpineWriter struct {
 	appended []task.TaskStub
 	amended  []contract.ExternalRef
+	bodies   []string // amended bodies
 	closed   []contract.ExternalRef
 }
 
@@ -27,8 +28,11 @@ func (f *fakeTaskSpineWriter) AppendTaskStub(_ context.Context, s task.TaskStub)
 	f.appended = append(f.appended, s)
 	return nil
 }
-func (f *fakeTaskSpineWriter) AmendTaskStub(_ context.Context, ref contract.ExternalRef, _ task.UpdateTaskRequest) error {
+func (f *fakeTaskSpineWriter) AmendTaskStub(_ context.Context, ref contract.ExternalRef, req task.UpdateTaskRequest) error {
 	f.amended = append(f.amended, ref)
+	if req.Body != nil {
+		f.bodies = append(f.bodies, *req.Body)
+	}
 	return nil
 }
 func (f *fakeTaskSpineWriter) CloseTaskStub(_ context.Context, ref contract.ExternalRef, _ contract.PartnerRef) error {
@@ -218,8 +222,7 @@ func TestJIRAWebhook_CapturedCommentEvents(t *testing.T) {
 	}
 	for i, want := range []struct{ author, message, body string }{
 		{"000000:account-1", "10206", "cmt"},
-		{"000000:account-1", "10209", "bold\n\n* b1\n* b2\n\n{{my code}} \n" +
-			"[https://example.atlassian.net/browse/KAN-10|https://example.atlassian.net/browse/KAN-10|smart-link]  "},
+		{"000000:account-1", "10209", "bold\n\n- b1\n- b2\n\n`my code`  \n<https://example.atlassian.net/browse/KAN-10>"},
 		{"000000:account-2", "10210", "reply from the bot"},
 	} {
 		got := sw.appended[i]
@@ -232,6 +235,10 @@ func TestJIRAWebhook_CapturedCommentEvents(t *testing.T) {
 	}
 	if got := sw.amended[0]; got.ThreadRef != "KAN-10" || got.MessageRef != "10206" {
 		t.Errorf("amended ref = %+v, want KAN-10/10206", got)
+	}
+	// The delivery does not name the mentioned account.
+	if want := "cmt @unknown Jira user"; len(sw.bodies) != 1 || sw.bodies[0] != want {
+		t.Errorf("amended bodies = %q, want %q", sw.bodies, want)
 	}
 	if got := sw.closed[0]; got.ThreadRef != "EX-7" || got.MessageRef != "10757" {
 		t.Errorf("closed ref = %+v, want EX-7/10757", got)
@@ -278,5 +285,20 @@ func TestJIRAWebhook_EmptySecretRefused(t *testing.T) {
 	NewWebhook("", sw).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)))
 	if rec.Code != http.StatusUnauthorized || len(sw.closed) != 0 {
 		t.Errorf("status = %d, closed = %d; want 401 and none", rec.Code, len(sw.closed))
+	}
+}
+
+func TestJIRAWebhook_MentionShowsNameTheDeliveryCarries(t *testing.T) {
+	raw, err := os.ReadFile("testdata/comment_updated.json")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	// The captured edit, changed to mention its own author, whom it names.
+	raw = bytes.Replace(raw, []byte("[~accountid:000000:account-2]"), []byte("[~accountid:000000:account-1]"), 1)
+	sw := &fakeTaskSpineWriter{}
+	rec := httptest.NewRecorder()
+	NewWebhook(jiraTestSecret, sw).ServeHTTP(rec, jiraSignedRequest(t, json.RawMessage(raw)))
+	if rec.Code != http.StatusOK || len(sw.bodies) != 1 || sw.bodies[0] != "cmt @User 1" {
+		t.Errorf("status = %d, bodies = %q, want cmt @User 1", rec.Code, sw.bodies)
 	}
 }

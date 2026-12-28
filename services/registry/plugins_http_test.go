@@ -35,6 +35,10 @@ type fakePluginStore struct {
 	setPrimaryAgentFn            func(ctx context.Context, pluginID, agentID string) error
 	getSkillWithBodyFn           func(ctx context.Context, skillID string) (skillRow, error)
 	updateSkillFn                func(ctx context.Context, skillID, name string, fm json.RawMessage, ct, iv []byte) error
+	updateSkillLiveFn            func(ctx context.Context, skillID, name string, fm json.RawMessage, ct, iv []byte, actorID, reason string) error
+	getLiveSkillWithBodyFn       func(ctx context.Context, skillID string) (skillRow, error)
+	createInstalledSkillFn       func(ctx context.Context, in installedSkill) (string, error)
+	importSkillDraftFn           func(ctx context.Context, skillID, name string, evals json.RawMessage, actorID string) (int, error)
 	deleteSkillFn                func(ctx context.Context, skillID string) (int64, error)
 	listAgentSkillsFn            func(ctx context.Context, agentID, workspaceID string) ([]agentSkillRow, error)
 	ensureAgentPluginFn          func(ctx context.Context, collectiveID, workspaceID, agentID string) (string, error)
@@ -93,8 +97,11 @@ func (f *fakePluginStore) AddSkillToPlugin(ctx context.Context, pluginID, skillI
 	}
 	return nil
 }
-func (f *fakePluginStore) SetSkillImportProvenance(ctx context.Context, skillID, sourceSkillID, importedGrade string) error {
-	return nil
+func (f *fakePluginStore) CreateInstalledSkill(ctx context.Context, in installedSkill) (string, error) {
+	if f.createInstalledSkillFn != nil {
+		return f.createInstalledSkillFn(ctx, in)
+	}
+	return "", errors.New("CreateInstalledSkill not configured")
 }
 func (f *fakePluginStore) RemoveSkillFromPlugin(ctx context.Context, pluginID, skillID string) (int64, error) {
 	if f.removeSkillFromPluginFn != nil {
@@ -162,6 +169,25 @@ func (f *fakePluginStore) GetSkillWithBody(ctx context.Context, skillID string) 
 		return f.getSkillWithBodyFn(ctx, skillID)
 	}
 	return skillRow{}, errors.New("GetSkillWithBody not configured")
+}
+func (f *fakePluginStore) GetLiveSkillWithBody(ctx context.Context, skillID string) (skillRow, error) {
+	if f.getLiveSkillWithBodyFn != nil {
+		return f.getLiveSkillWithBodyFn(ctx, skillID)
+	}
+	// Without drafts in play the live version is the working copy.
+	return f.GetSkillWithBody(ctx, skillID)
+}
+func (f *fakePluginStore) UpdateSkillLive(ctx context.Context, skillID, name string, fm json.RawMessage, ct, iv []byte, _, actorID, reason string) error {
+	if f.updateSkillLiveFn != nil {
+		return f.updateSkillLiveFn(ctx, skillID, name, fm, ct, iv, actorID, reason)
+	}
+	return errors.New("UpdateSkillLive not configured")
+}
+func (f *fakePluginStore) ImportSkillDraft(ctx context.Context, skillID, name string, fm json.RawMessage, ct, iv []byte, evals json.RawMessage, actorID string) (int, error) {
+	if f.importSkillDraftFn != nil {
+		return f.importSkillDraftFn(ctx, skillID, name, evals, actorID)
+	}
+	return 0, errors.New("ImportSkillDraft not configured")
 }
 func (f *fakePluginStore) SkillGrade(_ context.Context, _ string) (string, error) {
 	return "", f.skillGradeErr

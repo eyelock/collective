@@ -22,6 +22,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/eyelock/collective/libs/skillversions"
 )
 
 // starterAgents and starterSkills are exactly what seed-fixtures seeds. The
@@ -167,16 +169,19 @@ func (s *store) SeedFixtures(ctx context.Context, collectiveID, wsID string, roo
 		}
 		var id string
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, live_version_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (workspace_id, name) DO UPDATE
 			  SET frontmatter    = EXCLUDED.frontmatter,
 			      body_encrypted = EXCLUDED.body_encrypted,
 			      body_iv        = EXCLUDED.body_iv,
 			      updated_at     = now()
 			RETURNING id::text
-		`, wsID, collectiveID, sk.Name, fm, ct, iv).Scan(&id); err != nil {
+		`, wsID, collectiveID, sk.Name, fm, ct, iv, skillversions.NewID()).Scan(&id); err != nil {
 			return res, fmt.Errorf("seed skill %s: %w", sk.Name, err)
+		}
+		if _, err := skillversions.SnapshotLive(ctx, tx, workspaceKey(wsKey), id, "", "seed"); err != nil {
+			return res, fmt.Errorf("seed skill %s: version: %w", sk.Name, err)
 		}
 		skillID[sk.Name] = id
 		res.skills = append(res.skills, sk.Name)

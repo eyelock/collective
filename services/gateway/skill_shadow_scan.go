@@ -12,7 +12,6 @@ package main
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,12 +34,12 @@ type shadowCandidateLoader interface {
 // stagedCandidateRow is one skill_external_imports row with a candidate ready
 // to dispatch (candidate_state = 'staged').
 type stagedCandidateRow struct {
-	SkillID        string
-	CollectiveID   string
-	DriftCommit    string
-	BodyEncrypted  []byte
-	BodyIV         []byte
-	CandidateEvals json.RawMessage
+	SkillID      string
+	CollectiveID string
+	DriftCommit  string
+	// ContentHash is the candidate's plaintext identity (libs/skills.ContentHash),
+	// computed by the store, which holds the key to decrypt it.
+	ContentHash string
 }
 
 // shadowDispatchStore is the dispatch job's storage seam.
@@ -114,8 +113,7 @@ func (s *server) runShadowScanDispatch(ctx context.Context) error {
 		s.logger.Error("shadow dispatch: list staged failed", "err", err)
 	}
 	for _, c := range candidates {
-		hash := skillContentHash(string(c.BodyEncrypted), c.CandidateEvals)
-		scanID, err := s.securityScans.InsertShadowScan(ctx, c.SkillID, c.CollectiveID, c.DriftCommit, hash, names)
+		scanID, err := s.securityScans.InsertShadowScan(ctx, c.SkillID, c.CollectiveID, c.DriftCommit, c.ContentHash, names)
 		if err != nil {
 			s.logger.Error("shadow dispatch: insert scan failed", "skill", c.SkillID, "err", err)
 			continue

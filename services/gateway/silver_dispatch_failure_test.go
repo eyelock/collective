@@ -89,7 +89,7 @@ func (r completedRunsRouting) RoutingCandidateRows(context.Context, []string, st
 
 func runRoutingSweep(t *testing.T, llm *LLMClient) (*fakeSilverStore, *fakeRoutingCandidateStore) {
 	t.Helper()
-	st := &fakeSilverStore{evals: json.RawMessage(failSuite), evalsOK: true, hash: failTestHash}
+	st := &fakeSilverStore{evals: json.RawMessage(failSuite), evalsOK: true}
 	rc := &fakeRoutingCandidateStore{sweepTotal: 1, stateFound: true}
 	s := silverServer(st, &fakeEvalJobs{})
 	s.llm = llm
@@ -101,6 +101,7 @@ func runRoutingSweep(t *testing.T, llm *LLMClient) (*fakeSilverStore, *fakeRouti
 	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: failSkillBody, RuntimeMode: "sovereign",
 		Frontmatter: json.RawMessage(`{"description":"greets people"}`),
+		Evals:       json.RawMessage(failSuite), ContentHash: failTestHash,
 	}}
 	// The threshold is low on purpose: one good case out of two clears it, so
 	// only the failed call can stop the run from passing.
@@ -189,6 +190,7 @@ func TestRunSilver_FailedCallIsReported(t *testing.T) {
 			s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 				ID: vUUID, Name: "greeter", Body: failSkillBody, RuntimeMode: "sovereign",
 				Frontmatter: json.RawMessage(`{"description":"greets people"}`),
+				Evals:       json.RawMessage(tc.suite), ContentHash: failTestHash,
 			}}
 			// A threshold of zero: only the failed call can fail the run.
 			if err := s.runSilver(context.Background(), SilverEvalArgs{

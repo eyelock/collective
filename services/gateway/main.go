@@ -224,11 +224,11 @@ func main() {
 		routingCandidates:   pgxRoutingCandidateStore{pool: pool},
 		skillEvals:          pgxSkillEvalStore{pool: pool},
 		evalLoader:          pgxEvalSkillLoader{pool: pool, keyStore: keyStore, logger: logger},
-		silver:              pgxSilverStore{pool: pool},
+		silver:              pgxSilverStore{pool: pool, keyStore: keyStore},
 		gold:                pgxGoldStore{pool: pool},
 		securityScans:       pgxSecurityScanStore{pool: pool},
 		shadowCandidates:    pgxShadowCandidateLoader{pool: pool, keyStore: keyStore, logger: logger},
-		shadowDispatch:      pgxShadowDispatchStore{pool: pool},
+		shadowDispatch:      pgxShadowDispatchStore{pool: pool, keyStore: keyStore},
 		securityScanner:     newSkillspectorAdapter(getenv("SECURITY_SCANNER_URL", ""), signer),
 		invites:             registry,
 		llm:                 llm,
@@ -659,12 +659,7 @@ func main() {
 	mux.Handle("GET /v1/suggestions", authn.Middleware(http.HandlerFunc(demandDeps.HandleSuggestions)))
 	mux.Handle("GET /v1/projects/suggestions", authn.Middleware(http.HandlerFunc(projectSuggestDeps.HandleProjectSuggestions)))
 
-	httpSrv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      withRequestLogging(logger, mux),
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-	}
+	httpSrv := newHTTPServer(":"+port, logger, mux)
 
 	go func() {
 		logger.Info("gateway listening", "port", port)
@@ -1237,6 +1232,17 @@ func (s *server) logInboundEvent(ctx context.Context, collectiveID, adapterType,
 	}
 	if err := s.inboundLog.Record(ctx, collectiveID, adapterType, deliveryID, payload); err != nil {
 		s.logger.Warn("inbound event log failed", "err", err, "adapter", adapterType)
+	}
+}
+
+// newHTTPServer is the gateway as it is served: its timeouts and the wrappers
+// every request goes through.
+func newHTTPServer(addr string, logger *slog.Logger, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:         addr,
+		Handler:      withRequestLogging(logger, withRunDeadlines(h)),
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 10 * time.Second,
 	}
 }
 

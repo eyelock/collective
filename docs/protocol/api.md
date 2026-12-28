@@ -291,7 +291,7 @@ Suggests creating a project when the caller's recent work spans ≥ `min` (defau
 
 ## Registry (`:7101`)
 
-Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`), the `/git/*` endpoints (HTTP Basic + PAT), and `/v1/internal/*` (call-token, verified in-handler).
+Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`; the two listings and the bundle also read a token when one is sent), the `/git/*` endpoints (HTTP Basic + PAT), and `/v1/internal/*` (call-token, verified in-handler).
 
 Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<slug>`). Permission slugs below are checked via the RBAC store at a scope (`collective`, `workspace`, `project`, `channel`).
 
@@ -302,6 +302,8 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 ### Agents
 
 **Who gets `system_prompt` and `runtime_url`.** Only a member who can edit the agent: a Partner who owns it, or holds `agent:edit` on its workspace, or, for a collective-owned agent, holds `agent:manage_collective`. Being allowed to ask an agent does not give either. Everyone else gets neither key (not an empty string). `hosted` says whether the agent runs on its own runtime, without saying where. The gateway reads both through the [internal agent read](#internal-agent-read).
+
+**Who gets `system_prompt` in a published bundle.** The same members who can edit the agent. Everyone else gets no `system_prompt` key. The bundle carries no access list.
 
 | Route | Auth | Behaviour |
 |---|---|---|
@@ -459,11 +461,14 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | `GET /v1/plugins/{id}` | `plugin:read` | Includes `primary_agent_id` |
 | `PUT /v1/plugins/{id}` | `plugin:write` | Update name/description/version |
 | `PATCH /v1/plugins/{id}/primary-agent` | `plugin:write` | `{ agent_id }` |
-| `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest |
+| `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest. A skill's name is unique in its workspace, both its working copy's and its live version's: every create, rename, import, install or make-live that would repeat one answers 409 (ADR-0186 §2) |
 | `GET /v1/plugins/{id}/skills` | `skill:read` | List skills (no bodies) |
-| `GET /v1/skills/{id}` | `skill:read` | Skill with decrypted body |
+| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186) |
 | `GET /v1/skills/{id}/agents` | `skill:read` | Agents the skill is attached to |
-| `PUT /v1/skills/{id}` | `skill:write` | Update |
+| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live. 409 `name_taken` for a rename onto another skill's name |
+| `GET /v1/skills/{id}/versions` | `skill:read` | Versions newest first: `{ id, seq, name, parent_version_id, created_by, created_at, note, is_live, is_draft, grade }` (ADR-0139 offset pages) |
+| `GET /v1/skills/{id}/live-history` | `skill:read` | Live switches newest first: `{ from_version_id, from_seq, to_version_id, to_seq, actor_kind, actor_id, actor_username, reason, occurred_at }` |
+| `POST /v1/skills/{id}/live` | `skill:publish` (collective skill: `agent:manage_collective`) | `{ version_id?, reason? }` — no `version_id` freezes the working copy and makes it live; a `version_id` rolls back to it. → `{ live_version_id, live_seq, previous_version_id, changed }`; 404 for a version of another skill; 409 for an imported skill whose version has no clean security scan of its own content (ADR-0152 §3), or `name_taken` when another skill of the workspace holds that version's name |
 | `DELETE /v1/skills/{id}` | `skill:write` | Delete |
 | `GET/POST /v1/agents/{id}/skills` | `skill:read` / `skill:write` | List / attach (`{ skill_id }`) |
 | `PATCH /v1/agents/{id}/skills/{skill_id}` | `skill:write` | `{ enabled }` toggle |
@@ -482,9 +487,9 @@ The gateway's skill routes (evals, description improvement, Gold, routing candid
 | Route | Auth | Behaviour |
 |---|---|---|
 | `POST /v1/agents/{id}/publish` / `…/unpublish` | owner | Marketplace visibility toggle |
-| `GET /v1/agents/{id}/bundle` | **none** | The agent's publishable bundle metadata |
-| `GET /v1/marketplace.json` | **none** | The collective's marketplace index |
-| `GET /v1/partners/{username}/marketplace.json` | **none** | One Partner's published plugins |
+| `GET /v1/agents/{id}/bundle` | optional | The agent's bundle. `system_prompt` only for a member who can edit the agent. **404** `agent not published` when unpublished or withdrawn; also, except to those members, when hidden, when the owner is deactivated, and signed out when the owner's profile is not `public` |
+| `GET /v1/marketplace.json` | optional | The collective's marketplace index, without hidden agents or deactivated owners' agents. Signed out, only owners with a `public` profile |
+| `GET /v1/partners/{username}/marketplace.json` | optional | One Partner's published agents, under the same rules. A Partner not shown to the caller lists nothing, like an unknown username |
 
 ### PATs + git (ADR-0062)
 

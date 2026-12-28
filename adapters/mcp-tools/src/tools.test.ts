@@ -2031,6 +2031,29 @@ describe("mark_seen", () => {
     expect(url).toBe(`${CONCIERGE}/v1/notifications/seen`);
     expect(opts?.method).toBe("PUT");
   });
+
+  it("sends no Content-Type, since it sends no body", async () => {
+    stubFetch({ ok: true });
+    const { client } = await setup();
+    await client.callTool({ name: "mark_seen", arguments: {} });
+    const [, opts] = vi.mocked(fetch).mock.calls[0] as FetchArgs;
+    expect(opts?.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+  });
+
+  it.each([
+    [{ status: "denied", reason: "notification not found" }, "not found"],
+    [{ statusCode: 400, message: "Body cannot be empty" }, "cannot be empty"],
+    [{}, "mark_seen failed (400)"],
+  ])("returns the refusal %o as an error", async (body, said) => {
+    stubFetch(body, 400);
+    const { client } = await setup();
+    const result = (await client.callTool({
+      name: "mark_seen",
+      arguments: {},
+    })) as CallToolResult;
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(said);
+  });
 });
 
 // ── Ids in request paths ───────────────────────────────────────────────────

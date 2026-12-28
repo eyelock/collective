@@ -220,6 +220,8 @@ Indexes:
 
 Same shape as `meter_checkpoint`, separate table because the consumers should be independently advanceable.
 
+The booking feed, `schedule_events`, is not read by watermark: the notifier sets `schedule_events.notified_at` (TIMESTAMPTZ, empty until handled) on each row it has handled (ADR-0137).
+
 ## Schema evolution
 
 - **Source of truth**: the goose migrations under `tools/migrate/migrations/` (ADR-0053). `make dev-infra` applies pending migrations against the running Postgres; the e2e suite and CI do the same after Postgres is healthy.

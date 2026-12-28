@@ -24,6 +24,9 @@ type SecurityScanArgs struct {
 	CollectiveID string `json:"collective_id"`
 	Adapter      string `json:"adapter"`
 	IsShadow     bool   `json:"is_shadow,omitempty"`
+	// VersionID is the version the scan examines, frozen at request time
+	// (ADR-0186 §2); empty only for a shadow scan.
+	VersionID string `json:"version_id,omitempty"`
 }
 
 // Kind is River's job-type discriminator.
@@ -82,7 +85,7 @@ func (s *server) runSecurityScan(ctx context.Context, args SecurityScanArgs) err
 		// would install, not what's currently running.
 		sk, ok = s.shadowCandidates.loadStagedCandidate(ctx, args.SkillID)
 	} else {
-		sk, ok = s.evalLoader.loadSkillForEval(ctx, args.SkillID, args.CollectiveID)
+		sk, ok = s.evalLoader.loadSkillVersion(ctx, args.SkillID, args.CollectiveID, args.VersionID)
 	}
 	if !ok {
 		s.logger.Error("security: skill load failed", "scan", args.ScanID, "skill", args.SkillID, "shadow", args.IsShadow)

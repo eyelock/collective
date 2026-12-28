@@ -8,7 +8,8 @@
 #   demand_signals      — Phase 3 #7 gap-awareness signals (tutorial 21)
 #   usage_aggregates    — meter projections
 #   meter_checkpoint    — re-zero so meter re-projects from scratch
-#   notifier_checkpoint — re-zero so notifier re-projects from scratch
+#   notifier_checkpoint — re-zero so notifier re-projects from scratch (not the
+#                         booking feed, which marks each schedule_events row)
 #   questions           — Wave 1 transient (tutorials 7, 8, 13 + UI testing)
 #   notifications       — Wave 1 transient
 #   review_threads      — Wave 1 transient (cascades to review_turns)

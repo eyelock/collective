@@ -52,7 +52,7 @@ type securityScanDetail struct {
 // securityScanStore is the persistence seam for the scan fan-out/join
 // lifecycle (ADR-0036 seam: SQL impl below is E2E-covered, not unit tests).
 type securityScanStore interface {
-	InsertScan(ctx context.Context, skillID, collectiveID, runBy string, adapters []string) (scanID string, err error)
+	InsertScan(ctx context.Context, skillID, collectiveID, runBy, contentHash string, adapters []string) (scanID string, err error)
 	// InsertShadowScan inserts an is_shadow scan against a staged import
 	// candidate (ADR-0181 §Slice 3) — same fan-out shape as InsertScan, but
 	// contentHash is the CALLER's hash of the staged candidate content, not
@@ -70,24 +70,17 @@ type securityScanStore interface {
 // pgxSecurityScanStore is the Postgres-backed securityScanStore.
 type pgxSecurityScanStore struct{ pool *pgxpool.Pool }
 
-func (s pgxSecurityScanStore) InsertScan(ctx context.Context, skillID, collectiveID, runBy string, adapters []string) (string, error) {
+func (s pgxSecurityScanStore) InsertScan(ctx context.Context, skillID, collectiveID, runBy, hash string, adapters []string) (string, error) {
 	var runByArg any
 	if runBy != "" {
 		runByArg = runBy
 	}
-	// Stamped at request time, not completion — the shield's staleness check
-	// (ADR-0148 §1) compares this against the skill's current hash; a scan
-	// still asks "was the skill this shape when I asked for a scan," and a
-	// scan's few-second runtime makes request-time vs. completion-time an
-	// immaterial difference (unlike Silver, where a scan can run for minutes).
-	hash, _, err := fetchSkillContentHash(ctx, s.pool, skillID, collectiveID)
-	if err != nil {
-		return "", err
-	}
+	// hash is the version frozen for this scan at request time (ADR-0186 §2),
+	// which the shield rollup compares against (ADR-0148 §1).
 	var scanID string
 	if err := s.pool.QueryRow(ctx, `
-		INSERT INTO skill_security_scans (skill_id, collective_id, status, run_by, content_hash)
-		VALUES ($1, $2, 'queued', $3, $4)
+		INSERT INTO skill_security_scans (skill_id, collective_id, status, run_by, content_hash, skill_version_id)
+		VALUES ($1, $2, 'queued', $3, $4, (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $4 ORDER BY v.seq DESC LIMIT 1))
 		RETURNING id::text`,
 		skillID, collectiveID, runByArg, hash,
 	).Scan(&scanID); err != nil {
@@ -112,8 +105,8 @@ func (s pgxSecurityScanStore) InsertScan(ctx context.Context, skillID, collectiv
 func (s pgxSecurityScanStore) InsertShadowScan(ctx context.Context, skillID, collectiveID, candidateCommit, contentHash string, adapters []string) (string, error) {
 	var scanID string
 	if err := s.pool.QueryRow(ctx, `
-		INSERT INTO skill_security_scans (skill_id, collective_id, status, content_hash, is_shadow, candidate_commit)
-		VALUES ($1, $2, 'queued', $3, true, $4)
+		INSERT INTO skill_security_scans (skill_id, collective_id, status, content_hash, is_shadow, candidate_commit, skill_version_id)
+		VALUES ($1, $2, 'queued', $3, true, $4, (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $3 ORDER BY v.seq DESC LIMIT 1))
 		RETURNING id::text`,
 		skillID, collectiveID, contentHash, candidateCommit,
 	).Scan(&scanID); err != nil {
@@ -222,7 +215,7 @@ func (s pgxSecurityScanStore) FinalizeScan(ctx context.Context, scanID string) e
 	if isShadow {
 		return s.resolveShadowScan(ctx, skillID, scanID, status)
 	}
-	return s.resolveImportQuarantine(ctx, skillID, status)
+	return s.resolveImportQuarantine(ctx, skillID, scanID, status)
 }
 
 // resolveShadowScan (ADR-0181 §Slice 3) writes a shadow scan's terminal
@@ -276,21 +269,26 @@ func (s pgxSecurityScanStore) resolveShadowScan(ctx context.Context, skillID, sc
 // on (services/registry/plugin_store.go) — no new surface changes needed.
 // Still no manual override: the only way out of 'rejected' is a fresh
 // import/re-import of upstream content that passes.
-func (s pgxSecurityScanStore) resolveImportQuarantine(ctx context.Context, skillID, scanStatus string) error {
-	if scanStatus == "clean" {
-		_, err := s.pool.Exec(ctx,
-			`UPDATE skills SET import_status = 'active' WHERE id = $1 AND import_status = 'scanning'`,
-			skillID,
-		)
-		return err
-	}
+//
+// Only a verdict on the content agents would be given counts: a scan freezes
+// the working copy, so a scan of a draft says nothing about live (ADR-0186 §7)
+// and leaves import_status as it is, clean or flagged.
+func (s pgxSecurityScanStore) resolveImportQuarantine(ctx context.Context, skillID, scanID, scanStatus string) error {
 	// flagged or inconclusive — ADR-0133's "no clean shield → no install" is
 	// absolute for external imports; no manual override path. The row and its
 	// scan/findings are kept so the owner can see WHY (ADR-0152 honesty
 	// amendment) — never deleted out from under them silently.
-	_, err := s.pool.Exec(ctx,
-		`UPDATE skills SET import_status = 'rejected' WHERE id = $1 AND import_status = 'scanning'`,
-		skillID,
+	to := "rejected"
+	if scanStatus == "clean" {
+		to = "active"
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE skills s SET import_status = $3
+		FROM skill_security_scans sc, skill_versions v
+		WHERE s.id = $1 AND s.import_status = 'scanning'
+		  AND sc.id = $2 AND sc.skill_id = s.id
+		  AND v.id = s.live_version_id AND v.content_hash = sc.content_hash`,
+		skillID, scanID, to,
 	)
 	return err
 }

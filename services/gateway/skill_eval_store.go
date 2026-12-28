@@ -12,15 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eyelock/collective/libs/skills"
+	"github.com/eyelock/collective/libs/skillversions"
 )
 
 // pgxSkillEvalStore is the Postgres-backed skillEvalStore (ADR-0036 seam:
 // SQL covered by E2E chapter 61, not unit tests).
 type pgxSkillEvalStore struct{ pool *pgxpool.Pool }
-
-func (s pgxSkillEvalStore) CurrentContentHash(ctx context.Context, skillID, collectiveID string) (string, bool, error) {
-	return fetchSkillContentHash(ctx, s.pool, skillID, collectiveID)
-}
 
 func (s pgxSkillEvalStore) InsertSkillEval(ctx context.Context, row skillEvalRow) (string, error) {
 	var runBy any
@@ -34,8 +31,9 @@ func (s pgxSkillEvalStore) InsertSkillEval(ctx context.Context, row skillEvalRow
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO skill_evals
-		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
+		        (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $14 ORDER BY v.seq DESC LIMIT 1))
 		RETURNING id::text`,
 		row.SkillID, row.CollectiveID, kind, row.Status, row.SkillLoaded,
 		row.Prompt, row.Output, row.Detail, row.TotalTokens, row.KeySource, runBy,
@@ -77,9 +75,70 @@ func (s pgxEvalSkillLoader) loadSkillForEval(ctx context.Context, skillID, colle
 	return d, true
 }
 
+func (s pgxEvalSkillLoader) freezeSkillForEval(ctx context.Context, skillID, collectiveID, actorID string) (evalSkillData, bool) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		s.logger.Warn("eval: freeze begin failed", "skill", skillID, "err", err)
+		return evalSkillData{}, false
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var inCollective bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM skills WHERE id = $1 AND collective_id = $2)`,
+		skillID, collectiveID,
+	).Scan(&inCollective); err != nil || !inCollective {
+		return evalSkillData{}, false
+	}
+	versionID, err := skillversions.Freeze(ctx, tx, s.keyStore, skillID, actorID)
+	if err != nil {
+		s.logger.Warn("eval: freeze failed", "skill", skillID, "err", err)
+		return evalSkillData{}, false
+	}
+	if err := tx.Commit(ctx); err != nil {
+		s.logger.Warn("eval: freeze commit failed", "skill", skillID, "err", err)
+		return evalSkillData{}, false
+	}
+	return s.loadSkillVersion(ctx, skillID, collectiveID, versionID)
+}
+
+func (s pgxEvalSkillLoader) loadSkillVersion(ctx context.Context, skillID, collectiveID, versionID string) (evalSkillData, bool) {
+	var d evalSkillData
+	var ct, iv, evalsRaw []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT s.id::text, v.name, v.body_encrypted, v.body_iv, s.workspace_id::text, s.runtime_mode,
+		       coalesce(v.frontmatter, '{}'), v.id::text, v.content_hash, v.evals_json
+		FROM skills s
+		JOIN skill_versions v ON v.skill_id = s.id
+		 AND v.id = COALESCE(NULLIF($3, '')::uuid, s.live_version_id)
+		WHERE s.id = $1 AND s.collective_id = $2`,
+		skillID, collectiveID, versionID,
+	).Scan(&d.ID, &d.Name, &ct, &iv, &d.WorkspaceID, &d.RuntimeMode, &d.Frontmatter,
+		&d.VersionID, &d.ContentHash, &evalsRaw)
+	if err != nil {
+		return evalSkillData{}, false
+	}
+	wsUUID, err := uuid.Parse(d.WorkspaceID)
+	if err != nil {
+		return evalSkillData{}, false
+	}
+	body, err := skills.Decrypt(ctx, wsUUID, ct, iv, s.keyStore)
+	if err != nil {
+		s.logger.Warn("eval: version decrypt failed", "skill", d.Name, "err", err)
+		return evalSkillData{}, false
+	}
+	d.Body = string(body)
+	if len(evalsRaw) > 0 {
+		d.Evals = json.RawMessage(evalsRaw)
+	}
+	return d, true
+}
+
 // pgxSilverStore is the Postgres-backed silverStore (ADR-0140). SQL + JSONB
 // marshalling covered by E2E chapter 62, excluded from unit diff-coverage (ADR-0036).
-type pgxSilverStore struct{ pool *pgxpool.Pool }
+type pgxSilverStore struct {
+	pool     *pgxpool.Pool
+	keyStore skills.KeyStore
+}
 
 func (s pgxSilverStore) GetEvalsJSON(ctx context.Context, skillID, collectiveID string) (json.RawMessage, bool, error) {
 	var raw []byte
@@ -96,6 +155,8 @@ func (s pgxSilverStore) GetEvalsJSON(ctx context.Context, skillID, collectiveID 
 	return json.RawMessage(raw), true, nil
 }
 
+// SaveEvalsJSON writes the working copy's evals. Like any edit it does not
+// reach live until the owner makes it live (ADR-0186 §2).
 func (s pgxSilverStore) SaveEvalsJSON(ctx context.Context, skillID, collectiveID string, raw json.RawMessage) (bool, error) {
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE skills SET evals_json = $3 WHERE id = $1 AND collective_id = $2`,
@@ -131,13 +192,11 @@ func (s pgxSilverStore) UpdateRunStatus(ctx context.Context, runID, status strin
 	return err
 }
 
-func (s pgxSilverStore) CurrentContentHash(ctx context.Context, skillID, collectiveID string) (string, bool, error) {
-	return fetchSkillContentHash(ctx, s.pool, skillID, collectiveID)
-}
-
 func (s pgxSilverStore) CompleteRun(ctx context.Context, runID, status, vendor, model, contentHash string, modelPinned bool, bench json.RawMessage) error {
 	_, err := s.pool.Exec(ctx,
-		`UPDATE skill_evals SET status = $2, vendor = $3, model = $4, content_hash = $5, model_pinned = $6, benchmark = $7 WHERE id = $1`,
+		`UPDATE skill_evals SET status = $2, vendor = $3, model = $4, content_hash = $5, model_pinned = $6, benchmark = $7,
+		        skill_version_id = (SELECT v.id FROM skill_versions v WHERE v.skill_id = skill_evals.skill_id AND v.content_hash = $5 ORDER BY v.seq DESC LIMIT 1)
+		 WHERE id = $1`,
 		runID, status, vendor, model, contentHash, modelPinned, []byte(bench),
 	)
 	return err

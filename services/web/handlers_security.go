@@ -32,9 +32,17 @@ func (s *server) loadSecurityIntoPage(r *http.Request, sess *session, skillID st
 	if latest.terminal() {
 		page.ShieldStatus = latest.Status
 		page.ShieldSeverity = latest.Severity
-		return
+	} else {
+		page.ActiveSecurityScanID = latest.ScanID
 	}
-	page.ActiveSecurityScanID = latest.ScanID
+	// The title chip describes what agents run (ADR-0186 §5). The newest scan
+	// may be of a draft, so the shield comes from the live lifecycle when the
+	// registry sent one; a scan in flight still drives the polling above.
+	if lc, ok := page.Skill["lifecycle"].(map[string]any); ok {
+		if live, ok := lc["shield"].(string); ok && live != page.ShieldStatus {
+			page.ShieldStatus, page.ShieldSeverity = live, ""
+		}
+	}
 }
 
 // handleSecurityScanRunWeb submits a security scan and returns the polling

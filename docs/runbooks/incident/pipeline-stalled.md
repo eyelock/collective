@@ -18,6 +18,9 @@ everything flows `outbox_events → interactions → {usage_aggregates, notifica
   `meter_checkpoint(last_recorded_at)`.
 - **notifier** projects `interactions → notifications` every 500ms via
   `notifier_checkpoint(last_recorded_at)` (re-derivable by resetting the checkpoint).
+  Booking notifications are the exception: the notifier marks each
+  `schedule_events` row in `notified_at`, so a backlog there is rows where it is
+  empty.
 
 ## First commands
 
