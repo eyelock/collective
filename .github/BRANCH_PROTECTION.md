@@ -34,3 +34,9 @@ Everything above for `main`, plus:
 - Merge commits are the only method allowed on `main`. Release and hotfix PRs are merge commits, so the back-merge into `develop` is clean
 
 A third ruleset, "Never Delete Main or Develop", blocks deletion and force-push on both branches with no bypass actor.
+
+## Security advisory merges
+
+The merge button on a security advisory is blocked by these rulesets, because no check runs in the
+temporary private fork. A human approves a short loosening: follow
+[Merging a security advisory fix](../docs/runbooks/change/security-advisory-merge.md).
