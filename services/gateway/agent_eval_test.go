@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/eyelock/collective/services/gateway/internal/evals"
@@ -101,6 +102,7 @@ type fakeAgentEvalStore struct {
 	evalMemberID string
 	memberFound  bool
 	completed    []string
+	runAgentID   string // the agent the one stored run belongs to
 }
 
 func (f *fakeAgentEvalStore) InsertAgentEvalRun(context.Context, agentEvalRunRow) (string, error) {
@@ -117,8 +119,11 @@ func (f *fakeAgentEvalStore) InsertAgentEvalCase(context.Context, string, agentE
 func (f *fakeAgentEvalStore) ListAgentEvalRuns(context.Context, string, string) ([]agentRunListItem, error) {
 	return nil, nil
 }
-func (f *fakeAgentEvalStore) GetAgentEvalRun(context.Context, string, string) (agentRunDetail, bool, error) {
-	return agentRunDetail{}, false, nil
+func (f *fakeAgentEvalStore) GetAgentEvalRun(_ context.Context, runID, agentID, _ string) (agentRunDetail, bool, error) {
+	if agentID != f.runAgentID {
+		return agentRunDetail{}, false, nil
+	}
+	return agentRunDetail{RunID: runID, Status: "queued"}, true, nil
 }
 func (f *fakeAgentEvalStore) GetAgentEvalRunCases(context.Context, string) ([]agentCaseDetail, error) {
 	return nil, nil
@@ -281,4 +286,49 @@ func TestHandleGetAgentEvalRun_ACLGate(t *testing.T) {
 			t.Fatalf("status = %d, want 404 (past the ACL gate, run just doesn't exist), body=%s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestHandleAgentEvalRunReads_SameAccessLevelAsSubmit(t *testing.T) {
+	bounded := allowedAccess("pick-me-some-music")
+	bounded.Access.Level = accessLevelBounded
+	s := submitServer(fakeAccessResolver{resp: bounded}, &fakeAgentEvalStore{runAgentID: vUUID}, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
+
+	for name, tc := range map[string]struct {
+		handler http.HandlerFunc
+		paths   map[string]string
+	}{
+		"list": {s.handleListAgentEvalRuns, map[string]string{"id": vUUID}},
+		"get":  {s.handleGetAgentEvalRun, map[string]string{"id": vUUID, "run_id": vUUID}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tc.handler(rec, ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs", "", vCaller, vSlug, tc.paths))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), reasonBoundedOnly) {
+				t.Fatalf("status = %d, want 403 %q, body=%s", rec.Code, reasonBoundedOnly, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestHandleGetAgentEvalRun_ReadThroughOwningAgent(t *testing.T) {
+	const otherAgent = "20000000-0000-0000-0000-000000000002"
+	s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")},
+		&fakeAgentEvalStore{runAgentID: vUUID}, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
+
+	for name, tc := range map[string]struct {
+		agentID string
+		want    int
+	}{
+		"its own agent": {vUUID, http.StatusOK},
+		"another agent": {otherAgent, http.StatusNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			s.handleGetAgentEvalRun(rec, ctxReq(http.MethodGet, "/v1/agents/"+tc.agentID+"/evals/runs/"+vUUID, "", vCaller, vSlug,
+				map[string]string{"id": tc.agentID, "run_id": vUUID}))
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d, body=%s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
 }
