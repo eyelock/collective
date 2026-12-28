@@ -196,7 +196,7 @@ List the authenticated Partner's notifications. Arguments: `include_seen?` (defa
 
 ### `mark_seen`
 
-Mark one notification as seen. Omit `notification_id` to mark all unseen at once.
+Mark one notification as seen. Omit `notification_id` to mark all unseen at once. A refusal, such as for an id that is already seen, is returned with `isError`.
 
 ```json
 { "name": "mark_seen", "arguments": { "notification_id": "<uuid>" } }

@@ -1541,12 +1541,22 @@ export function registerTools(
         const url = one
           ? `${base}/v1/notifications/${pathId("notification_id", notification_id)}/seen`
           : `${base}/v1/notifications/seen`;
+        // No body, so no Content-Type: the Concierge refuses an empty JSON one.
         const r = await fetch(url, {
           method: one ? "POST" : "PUT",
-          headers: json,
+          headers: auth,
           signal: extra?.signal,
         });
-        return ok(await readJson(r));
+        const body = (await readJson(r)) as {
+          reason?: string;
+          message?: string;
+        };
+        if (!r.ok) {
+          return fail(
+            body.reason ?? body.message ?? `mark_seen failed (${r.status})`,
+          );
+        }
+        return ok(body);
       } catch (err) {
         log("error", { tool: "mark_seen", error: String(err) });
         return fail(String(err));
