@@ -116,6 +116,12 @@ func invokeAgent(ctx context.Context, llm *LLMClient, logger *slog.Logger, agent
 		} else {
 			resp, err = llm.Complete(ctx, systemPrompt, skillsContext, userMsg)
 		}
+		// The caller left during a model call. Not a failure of the key or the
+		// provider, and never a canned reply.
+		if err != nil && callerLeft(ctx) {
+			done := partialUsage(resp)
+			return cancelledResult(done), statusCancelled, done
+		}
 		if isPlatformKeyCall {
 			vendor := llm.platformVendor()
 			if resolved != nil {
