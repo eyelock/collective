@@ -8,6 +8,11 @@ A message sent in to the polled mailbox is accepted only when all of these hold:
 - it has one `From` address, and that address's domain signed the message with DKIM (the same organisational domain);
 - the address is an identity link of a member of the mailbox's collective.
 
+A message that uses the two headers, such as one written by a script, must also:
+
+- have exactly one `X-Collective-Subject-ID`, `X-Collective-Reply-Token` and `Message-ID`;
+- have a DKIM signature that covers all three: the signature's `h=` tag lists them.
+
 A message sent to a `Reply-To` address must also:
 
 - have exactly one `To`, `Subject` and `Message-ID`;
@@ -129,7 +134,7 @@ TOKEN=$(curl -s "imap://localhost:3143/INBOX;UID=*" -u kai-replies@example.com:x
 
 ### 4. Send a signed reply over SMTP
 
-GreenMail has no plus-addressing, so a Reply button cannot be used against it. This step writes the message itself, with the two headers, and sends it to GreenMail's SMTP port. A development stack has no DNS for `example.com`, so `tools/dev/sign-mail.sh` signs the message and records the public key in `infra/dev/dkim-records`, which `make dev` points the notifier at (`INBOUND_DKIM_RECORDS_FILE`). Leave that variable unset anywhere else, so that keys come from DNS.
+GreenMail has no plus-addressing, so a Reply button cannot be used against it. This step writes the message itself, with the two headers, and sends it to GreenMail's SMTP port. A development stack has no DNS for `example.com`, so `tools/dev/sign-mail.sh` signs the message, the two headers and `Message-Id` included, and records the public key in `infra/dev/dkim-records`, which `make dev` points the notifier at (`INBOUND_DKIM_RECORDS_FILE`). Leave that variable unset anywhere else, so that keys come from DNS.
 
 ```bash
 MESSAGE=$(printf 'From: kai-replies@example.com\nTo: noreply@collective.local\nSubject: re\nMessage-Id: <demo-1@example.com>\nX-Collective-Subject-ID: %s\nX-Collective-Reply-Token: %s\n\nthis is my reply\n' \
@@ -161,12 +166,13 @@ These all land in `inbound_messages` with `status='rejected'` + an explanatory `
 
 - **Neither a reply address nor X-Collective-Subject-ID** → `rejection_reason='missing X-Collective-Subject-ID header or reply address'`
 - **X-Collective-Subject-ID is not an id** → `rejection_reason='X-Collective-Subject-ID is not a valid id'`
-- **Sending domain did not sign the message** → `rejection_reason='sender not verified: …'`
+- **Sending domain did not sign the message, or its signature does not cover the two headers and `Message-ID`** → `rejection_reason='sender not verified: …'`
+- **One of the two headers or `Message-ID` appears twice** → `rejection_reason='sender not verified: headers must hold one X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID'`
 - **Sender email not enrolled in this collective** → `rejection_reason='sender not enrolled: <address>'`
 - **Token missing, or issued for another member or thread** → `rejection_reason='missing or invalid reply token'`
 - **Subject ID doesn't match any review, question or discussion** → `rejection_reason='subject_id not found in this collective'`
 
-Every inbound is audited — even rejections. Posting the same `Message-Id` twice is a no-op past the first claim.
+Every inbound is audited — even rejections. The exception is a message with no `Message-ID`: it is skipped and leaves no row. Posting the same `Message-Id` twice is a no-op past the first claim.
 
 ### Loop prevention
 
