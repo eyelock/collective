@@ -15,7 +15,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 const (
@@ -75,14 +74,14 @@ type anthropicProvider struct {
 }
 
 // newAnthropicProvider builds the adapter, defaulting the endpoint to the real
-// Messages API and the transport to a 30s client (the test/dev paths inject an
-// httptest endpoint + client).
+// Messages API and the transport to a client that waits as long as a run may
+// (the test/dev paths inject an httptest endpoint + client).
 func newAnthropicProvider(endpoint string, hc *http.Client) *anthropicProvider {
 	if endpoint == "" {
 		endpoint = anthropicEndpoint
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: modelRunTimeout}
 	}
 	return &anthropicProvider{endpoint: endpoint, http: hc}
 }

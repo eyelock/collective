@@ -47,6 +47,8 @@ func invokeAgent(ctx context.Context, llm *LLMClient, logger *slog.Logger, agent
 	// key (BYOK/collective/platform) or, on the nil/platform path, Available().
 	haveKey := (resolved != nil && resolved.APIKey != "") || (resolved == nil && llm.Available())
 	if haveKey && agent.SystemPrompt != "" {
+		ctx, cancel := boundRun(ctx)
+		defer cancel()
 		userMsg := extractUserMessage(payload)
 		if userMsg == "" {
 			userMsg = "Please respond per your system instructions."

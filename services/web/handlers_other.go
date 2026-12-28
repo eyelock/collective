@@ -445,6 +445,9 @@ func (s *server) gatewayGetJSON(ctx context.Context, sess *session, urlPath stri
 // gatewayCall panics upstream401{} on a 401 — see requireAuth, which recovers
 // it (same rationale as registryCall).
 func (s *server) gatewayCall(ctx context.Context, sess *session, method, urlPath string, body []byte) ([]byte, int, error) {
+	if method != http.MethodGet { // a write may run a model before it answers
+		awaitSlowReply(ctx)
+	}
 	resp, status, err := s.gateway.Call(ctx, method, urlPath, body, svcclient.Identity{Bearer: sess.AccessToken})
 	if status == http.StatusUnauthorized {
 		panic(upstream401{})
