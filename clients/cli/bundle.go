@@ -37,15 +37,19 @@ func cmdBundleVerify(args []string) error {
 	agentID := fs.Arg(0)
 	base := registryURL()
 
-	// Resolve collective_id from cached JWT for unauthenticated bundle fetch.
+	// The signature covers what this caller is given, so fetch signed in.
 	_, cid, err := cliIdentity()
 	if err != nil {
 		return fmt.Errorf("not logged in — run: collective login: %w", err)
 	}
+	token, err := loadToken()
+	if err != nil {
+		return err
+	}
 
 	// 1. Fetch the bundle.
-	bundleURL := base + "/v1/agents/" + agentID + "/bundle?collective_id=" + url.QueryEscape(cid)
-	bundleResp, err := http.Get(bundleURL)
+	bundleURL := base + "/v1/agents/" + url.PathEscape(agentID) + "/bundle?collective_id=" + url.QueryEscape(cid)
+	bundleResp, err := getWithToken(bundleURL, token)
 	if err != nil {
 		return fmt.Errorf("fetch bundle: %w", err)
 	}

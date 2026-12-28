@@ -51,30 +51,16 @@ func TestCmdMarketplace_Success(t *testing.T) {
 	}
 }
 
-// materialiseBundle surfaces a transport failure as a "bundle fetch failed"
-// error instead of dereferencing the nil response.
-func TestMaterialiseBundle_FetchFails(t *testing.T) {
-	err := materialiseBundle(closedServerURL(t)+"/bundle", t.TempDir())
-	if err == nil {
-		t.Fatal("expected a fetch error against a closed server")
-	}
-	if !strings.Contains(err.Error(), "bundle fetch failed") {
-		t.Fatalf("error should mention bundle fetch failed, got: %v", err)
-	}
-}
+// fullBundle is the bundle an editor of the agent is given.
+const fullBundle = `{"$schema":"s","name":"My Agent","version":"1.0.0","description":"A test agent",` +
+	`"author":{"name":"kai","url":"u"},"collective_agent":{"origin":{"agent_id":"a-1"},` +
+	`"behaviour":{"system_prompt":"Tell jokes."}}}`
 
 // materialiseBundle writes a manifest holding only ynh's fields, the system
 // prompt as AGENTS.md and Collective's block in its own file.
 func TestMaterialiseBundle_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"$schema":"s","name":"My Agent","version":"1.0.0","description":"A test agent",` +
-			`"author":{"name":"kai","url":"u"},"collective_agent":{"origin":{"agent_id":"a-1"},` +
-			`"behaviour":{"system_prompt":"Tell jokes."},"acl_contract":[{"subject":"open","level":"full"}]}}`))
-	}))
-	defer srv.Close()
-
 	out := t.TempDir()
-	if err := materialiseBundle(srv.URL+"/bundle", out); err != nil {
+	if err := materialiseBundle([]byte(fullBundle), out); err != nil {
 		t.Fatalf("materialiseBundle: %v", err)
 	}
 	read := func(path string) []byte {
@@ -102,41 +88,117 @@ func TestMaterialiseBundle_Success(t *testing.T) {
 	if err := json.Unmarshal(read(collectiveDataFile), &data); err != nil {
 		t.Fatalf("%s: %v", collectiveDataFile, err)
 	}
-	for _, key := range []string{"origin", "behaviour", "acl_contract"} {
+	for _, key := range []string{"origin", "behaviour"} {
 		if _, ok := data[key]; !ok {
 			t.Fatalf("%s has no %s", collectiveDataFile, key)
 		}
 	}
 }
 
-// publish -out tells a single-host registry which collective to read from.
-func TestCmdPublish_Out(t *testing.T) {
+// A bundle without the prompt is refused and nothing is written.
+func TestMaterialiseBundle_NoPrompt(t *testing.T) {
+	for name, body := range map[string]string{
+		"prompt left out": `{"name":"joke","description":"d","collective_agent":{"behaviour":{"response_field":"r"}}}`,
+		"no block":        `{"name":"joke","description":"d"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "out")
+			err := materialiseBundle([]byte(body), out)
+			if err == nil || !strings.Contains(err.Error(), "no system prompt") {
+				t.Fatalf("err = %v, want a refusal", err)
+			}
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("output directory: %v, want none", err)
+			}
+		})
+	}
+}
+
+// signedInRegistry answers like a registry for an agent whose owner's profile
+// is not public: nothing without the token. It returns the token.
+func signedInRegistry(t *testing.T, bundleURL string, bundle string) string {
+	t.Helper()
 	t.Setenv("COLLECTIVE_CONFIG_DIR", t.TempDir())
-	if err := saveToken(makeJWT(t, map[string]any{"partner_id": "p-1", "collective_id": "c0"})); err != nil {
+	token := makeJWT(t, map[string]any{"partner_id": "p-1", "collective_id": "c0"})
+	if err := saveToken(token); err != nil {
 		t.Fatalf("saveToken: %v", err)
 	}
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Header.Get("Authorization") != "Bearer "+token:
+			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodPost:
-			_, _ = w.Write([]byte(`{"status":"ok","bundle_url":"` + srv.URL + `/bundle"}`))
-		case r.URL.Query().Get("collective_id") == "c0":
-			_, _ = w.Write([]byte(`{"name":"joke","description":"d"}`))
+			_, _ = w.Write([]byte(`{"status":"ok","bundle_url":"` + bundleURL + `"}`))
+		case r.URL.Path == "/v1/agents/a-1/bundle":
+			_, _ = w.Write([]byte(bundle))
 		default:
-			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"name":"m","plugins":[]}`))
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	t.Setenv("REGISTRY_URL", srv.URL)
+	return token
+}
+
+// elsewhere is another host, recording the Authorization header of each request.
+func elsewhere(t *testing.T) (string, *[]string) {
+	t.Helper()
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"name":"m","plugins":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, &seen
+}
+
+// publish -out and bundle verify sign in to our own registry, and never call
+// the address the publish response names.
+func TestCmdPublish_Out(t *testing.T) {
+	other, seen := elsewhere(t)
+	signedInRegistry(t, other+"/bundle", fullBundle)
 
 	out := t.TempDir()
 	if err := cmdPublish([]string{"-out", out, "a-1"}); err != nil {
 		t.Fatalf("cmdPublish: %v", err)
 	}
-	// No system prompt: the instructions fall back to the name and description.
+	got, err := os.ReadFile(filepath.Join(out, "my-agent", "AGENTS.md"))
+	if err != nil || string(got) != "Tell jokes.\n" {
+		t.Fatalf("AGENTS.md = %q, %v", got, err)
+	}
+	if err := cmdBundleVerify([]string{"a-1"}); err != nil {
+		t.Fatalf("cmdBundleVerify: %v", err)
+	}
+	if len(*seen) != 0 {
+		t.Fatalf("the address in the publish response was called: %v", *seen)
+	}
+}
+
+// An agent with no prompt set still exports, with its name and description.
+func TestCmdPublish_OutEmptyPrompt(t *testing.T) {
+	signedInRegistry(t, "u", `{"name":"joke","description":"d","collective_agent":{"behaviour":{"system_prompt":""}}}`)
+	out := t.TempDir()
+	if err := cmdPublish([]string{"-out", out, "a-1"}); err != nil {
+		t.Fatalf("cmdPublish: %v", err)
+	}
 	got, err := os.ReadFile(filepath.Join(out, "joke", "AGENTS.md"))
 	if err != nil || string(got) != "# joke\n\nd\n" {
 		t.Fatalf("AGENTS.md = %q, %v", got, err)
+	}
+}
+
+// The token goes to our own registry's listing and never to a -url host.
+func TestCmdMarketplace_Token(t *testing.T) {
+	signedInRegistry(t, "u", fullBundle)
+	if err := cmdMarketplace(nil); err != nil {
+		t.Fatalf("own registry: %v", err)
+	}
+	other, seen := elsewhere(t)
+	if err := cmdMarketplace([]string{"-url", other}); err != nil {
+		t.Fatalf("-url: %v", err)
+	}
+	if !slices.Equal(*seen, []string{""}) {
+		t.Fatalf("Authorization sent to the -url host: %q", *seen)
 	}
 }
 

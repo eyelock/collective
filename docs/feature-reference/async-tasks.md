@@ -19,7 +19,7 @@ Async task mode solves both: fire the interaction, receive a task handle, poll u
 Both `interact` and `ask` are registered as MCP task tools via the SDK's experimental task API (`server.experimental.tasks.registerToolTask`). This means:
 
 - The MCP server creates a task entry in its in-memory store (TTL 15 minutes).
-- The tool handler returns immediately with a task handle (`taskId`, `status: "submitted"`).
+- The tool handler returns immediately with a task handle (`taskId`, `status: "working"`).
 - A background coroutine drives the upstream HTTP call.
 - When the upstream call resolves, the task transitions to `completed` (or `failed`/`cancelled`).
 - The client polls via `tasks/get` until it sees a terminal state, then fetches the result via `tasks/result`.
@@ -28,7 +28,7 @@ Both `interact` and `ask` are registered as MCP task tools via the SDK's experim
 
 | State | Meaning |
 |---|---|
-| `submitted` | Task created; upstream call in flight |
+| `working` | Task created; upstream call in flight |
 | `completed` | Upstream returned successfully; result is available |
 | `failed` | Upstream errored |
 | `cancelled` | Client sent `tasks/cancel` before completion |
@@ -79,7 +79,14 @@ await asyncio.sleep(10)
 await mcp.cancel_task(task_id)
 ```
 
-The cancel call triggers `AbortController.abort()` on the underlying `fetch()`. The gateway's Go handler detects the aborted connection via `r.Context()` cancellation and stops processing.
+The task becomes `cancelled` at once and stays that way: a reply that arrives later is discarded, and `tasks/result` returns an error because there is no result.
+
+Within about 250 ms the MCP server also aborts that task's request to the concierge. Other tasks are not affected.
+
+**Cancelling does not stop work that has already been sent on.** The concierge does not pass the abort to the gateway, so the gateway carries on with the interaction:
+
+- an `interact` call still runs, and any LLM spend it incurs still happens
+- an `ask` question that has been sent is not withdrawn
 
 ## System-prompt guidance for the concierge
 

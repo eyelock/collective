@@ -4,7 +4,7 @@
      Source of truth is each ADR's own header; this is a derived view.
      This is the authoritative ADR ledger — README.md holds process/guardrails only. -->
 
-Derived from the ADR headers in this directory (189 records). Regenerate with
+Derived from the ADR headers in this directory (190 records). Regenerate with
 `make adr-index`; CI fails (`make adr-index-check`) on a duplicate number or a stale index.
 
 | # | Title | Status | Supersedes | Superseded by |
@@ -33,7 +33,7 @@ Derived from the ADR headers in this directory (189 records). Regenerate with
 | [0022](./0022-subject-id-replaces-question-id-on-notifications.md) | `notifications.subject_id` replaces `question_id` | Accepted — 2026-05-22 | — | — |
 | [0023](./0023-htmx-pico-server-rendered-web.md) | Web stack — htmx + Pico CSS + server-side Go templates | Accepted — 2026-05-22 | — | — |
 | [0024](./0024-oidc-redirect-pkce-for-web.md) | OIDC authorization-code-with-PKCE for web auth | Accepted — 2026-05-22 | — | — |
-| [0025](./0025-build-on-ynh-for-plugin-distribution.md) | Build on YNH for plugin distribution; don't reinvent | Accepted — 2026-05-22 | — | — |
+| [0025](./0025-build-on-ynh-for-plugin-distribution.md) | Build on YNH for plugin distribution; don't reinvent | Accepted — 2026-05-22. Superseded **in part** by [ADR-0191](./0191-publishing-lists-an-agent-its-prompt-stays-with-its-editors.md) — the bundle gives the prompt only to members who can edit the agent and no longer carries the ACL contract; building on YNH stands. | — | — |
 | [0026](./0026-call-token-not-jwt-forwarding-for-partner-hosted-runtimes.md) | Call-token, not JWT forwarding, for Partner-hosted runtimes | Accepted | — | — |
 | [0027](./0027-claude-code-hooks-bridge-ynh-sensors.md) | Claude Code hooks bridge YNH sensors into the active runtime | Accepted | — | — |
 | [0028](./0028-service-to-service-trust-for-inbound-channels.md) | Service-to-service trust for inbound channel routing | Accepted | — | — |
@@ -198,3 +198,4 @@ Derived from the ADR headers in this directory (189 records). Regenerate with
 | [0188](./0188-releases-deploy-what-they-can-verify.md) | Releases build and deploy only what they can verify | Proposed | — | — |
 | [0189](./0189-one-collective-plugin-flat-folders.md) | One user plugin, flat skill and agent folders | Accepted | ADR-0132 (the plugin layout), ADR-0136 (the starter content path), ADR-0177 (the plugin-seeded fixture home) | — |
 | [0190](./0190-a-mail-reply-finds-its-thread-by-its-address.md) | A mail reply finds its thread by the address it is sent to | Accepted | — | — |
+| [0191](./0191-publishing-lists-an-agent-its-prompt-stays-with-its-editors.md) | Publishing lists an agent; its prompt stays with its editors | Accepted | ADR-0025 **in part** — the prompt in every exported bundle, and the ACL bridge (Decision, point 2). Building on ynh, the export and the marketplace endpoint stand. | — |

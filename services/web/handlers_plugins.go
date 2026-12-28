@@ -125,9 +125,19 @@ func (s *server) handlePluginDetail(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		if rows, ok := agentsResp["agents"].([]any); ok {
 			for _, row := range rows {
-				if m, ok := row.(map[string]any); ok {
-					page.Agents = append(page.Agents, m)
+				m, ok := row.(map[string]any)
+				if !ok {
+					continue
 				}
+				if why := leftOutOfBundles(m); why != "" {
+					// The current primary stays, so the list still says who it
+					// is, but it cannot be picked again.
+					if str(m["agent_id"]) != str(plugin["primary_agent_id"]) {
+						continue
+					}
+					m["left_out"] = why
+				}
+				page.Agents = append(page.Agents, m)
 			}
 		}
 	}
@@ -210,6 +220,18 @@ func (s *server) handleSetPrimaryAgentWeb(w http.ResponseWriter, r *http.Request
 	_, _, _ = s.registryCall(r.Context(), sess, http.MethodPatch,
 		"/v1/plugins/"+url.PathEscape(pluginID)+"/primary-agent", body)
 	http.Redirect(w, r, "/workspaces/"+url.PathEscape(slug)+"/plugins/"+url.PathEscape(pluginID), http.StatusSeeOther)
+}
+
+// leftOutOfBundles says why a plugin bundle does not hold this workspace agent
+// row ("withdrawn" or "hidden"), and returns "" for one it does hold.
+func leftOutOfBundles(a map[string]any) string {
+	switch {
+	case str(a["withdrawn_at"]) != "":
+		return "withdrawn"
+	case str(a["hidden_at"]) != "":
+		return "hidden"
+	}
+	return ""
 }
 
 // --- Slice 6: skill editor --------------------------------------------------
@@ -984,7 +1006,12 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	// Also fetch workspace agents for the "add" dropdown (exclude the primary agent).
+	// The "add" dropdown offers the workspace's agents, less this one, those
+	// already bundled with it and those a bundle would leave out.
+	bundled := map[string]bool{agentID: true}
+	for _, m := range bundleAgents {
+		bundled[str(m["id"])] = true
+	}
 	var workspaceAgents []map[string]any
 	var hidden bool // this agent, which the bundle then leaves out
 	wresp, werr := s.registryGetJSON(r.Context(), sess, "/v1/workspaces/"+url.PathEscape(slug)+"/agents")
@@ -992,7 +1019,7 @@ func (s *server) handleAgentBundleFragment(w http.ResponseWriter, r *http.Reques
 		if rows, ok := wresp["agents"].([]any); ok {
 			for _, row := range rows {
 				if m, ok := row.(map[string]any); ok {
-					if m["id"] != agentID {
+					if !bundled[str(m["agent_id"])] && leftOutOfBundles(m) == "" {
 						workspaceAgents = append(workspaceAgents, m)
 					}
 					if at, _ := m["hidden_at"].(string); at != "" && m["agent_id"] == agentID {

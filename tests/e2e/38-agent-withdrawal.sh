@@ -61,7 +61,7 @@ FOUND=$(jpython "$LIST" "any(a.get('agent_id')=='$JOKE_ID' for a in d)")
 assert_eq "False" "$FOUND"
 
 step "T38.6" "  …the marketplace bundle returns 404 for the withdrawn agent"
-BUNDLE_STATUS=$(http_status "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE")
+BUNDLE_STATUS=$(http_status -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE")
 assert_eq "404" "$BUNDLE_STATUS"
 
 step "T38.7" "  …the gateway rejects a new interaction on the withdrawn agent"

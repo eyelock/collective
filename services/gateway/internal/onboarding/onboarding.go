@@ -63,7 +63,7 @@ func InvokeCanned(level int, field string) (json.RawMessage, string) {
 	case 1:
 		msg = "Workspace ✓. Next: create your first agent. The wizard is the easiest path — in the sidebar, Agents → + New agent. Power users can run: `collective workspace agent create -name my-first-agent -prompt 'what it does'`. Come back when you've got one."
 	case 2:
-		msg = "Agent ✓. Next: publish it so others can find and install it. Publishing is the one command-line step: `collective publish <agent_id>`. After that you'll be done with onboarding — and your agent becomes a bundle anyone can install. Almost there."
+		msg = "Agent ✓. Next: publish it so other members can find it. Publishing is the one command-line step: `collective publish <agent_id>`. After that you'll be done with onboarding — and other members can find your agent in the marketplace. Almost there."
 	case 3:
 		msg = "Fully onboarded — workspace, agent, publish, all in place. Nice work. Anything else you need, ask me — but you've outgrown me. Try the channel adapters (`collective channels add -type ...`), the review engagement level, or browse other Partners' agents via `collective marketplace`."
 	default:

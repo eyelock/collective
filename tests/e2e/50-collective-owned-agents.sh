@@ -85,22 +85,22 @@ assert_eq "ok" "$(jpath "$INTERACT" "['status']")"
 
 step "T50.7" "  …the interactions row stamps Noor as owner_partner (cost follows the caller)"
 # The logger drains the outbox → interactions; poll for Noor's stamp.
-STAMPED=$(poll_until 10 "1" bash -c \
-  "docker exec collective-postgres psql -U collective -d collective -tA -c \"SELECT count(*) FROM interactions WHERE agent_id='$CONCIERGE' AND caller_partner='$NOOR_ID' AND owner_partner='$NOOR_ID'\" 2>/dev/null | tr -d '[:space:]'" 2>/dev/null) \
-  || STAMPED=$(docker exec collective-postgres psql -U collective -d collective -tA -c \
-       "SELECT count(*) FROM interactions WHERE agent_id='$CONCIERGE' AND caller_partner='$NOOR_ID' AND owner_partner='$NOOR_ID'" 2>/dev/null | tr -d '[:space:]')
+stamped_count() {
+  psql_exec -c "SELECT count(*) FROM interactions WHERE agent_id='$CONCIERGE' AND caller_partner='$NOOR_ID' AND owner_partner='$NOOR_ID'" 2>/dev/null | tr -d '[:space:]'
+}
+STAMPED=$(poll_until 10 "1" stamped_count) || STAMPED=$(stamped_count)
 [ "${STAMPED:-0}" -ge 1 ] && pass || fail "expected the interaction stamped with Noor as owner_partner, got '$STAMPED'"
 
 step "T50.8" "Approval exemption — even with requires_approval, the collective agent is not parked"
 # Force the gate on, then prove the interaction runs synchronously (200 ok, not
 # 202 pending_approval). Restore afterwards.
-docker exec collective-postgres psql -U collective -d collective -c \
+psql_exec -c \
   "UPDATE agents SET requires_approval=true WHERE id='$CONCIERGE';" >/dev/null 2>&1
 GATED=$(curl -s -X POST -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$CONCIERGE\",\"engagement_level\":\"assistant\",\"payload\":{\"question\":\"still open?\"}}" \
   "$GATEWAY_URL/v1/interactions")
 GATED_STATUS=$(jpath "$GATED" "['status']")
-docker exec collective-postgres psql -U collective -d collective -c \
+psql_exec -c \
   "UPDATE agents SET requires_approval=false WHERE id='$CONCIERGE';" >/dev/null 2>&1
 [ "$GATED_STATUS" != "pending_approval" ] && pass || fail "collective agent was parked for approval (got status=$GATED_STATUS)"
 
