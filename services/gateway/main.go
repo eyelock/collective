@@ -1100,7 +1100,9 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		result, invocationStatus, reason := run.Result, run.Status, run.Reason
 		safeguards, llmResp := run.Safeguards, run.Usage
 
-		interactionID, err := s.emitOutbox(ctx, collectiveID, "interaction.executed", ar.Agent, callerID, req, result, invocationStatus, safeguards, llmResp)
+		recordCtx, done := recordContext(ctx)
+		defer done()
+		interactionID, err := s.emitOutbox(recordCtx, collectiveID, "interaction.executed", ar.Agent, callerID, req, result, invocationStatus, safeguards, llmResp)
 		if err != nil {
 			s.logger.Error("outbox emit failed", "err", err)
 			httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "outbox write failed"})
