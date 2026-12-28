@@ -85,3 +85,49 @@ func TestForumReplyFinishedAfterThePosterLeftIsSavedAndMetered(t *testing.T) {
 		t.Errorf("agent runs = %d, want no run after the poster left", invoker.calls)
 	}
 }
+
+// deadlineSlack and deadlineBindings record whether each outside copy was
+// given a time limit.
+type deadlineSlack struct {
+	fakeSlack
+	limited []bool
+}
+
+func (s *deadlineSlack) PostAs(ctx context.Context, ch, thread, text, username string) (string, error) {
+	_, ok := ctx.Deadline()
+	s.limited = append(s.limited, ok)
+	return s.fakeSlack.PostAs(ctx, ch, thread, text, username)
+}
+
+type deadlineBindings struct {
+	fakeBindings
+	limited []bool
+}
+
+func (b *deadlineBindings) MirrorDiscussionViaBindings(ctx context.Context, _, _, _, _, _, _ string) {
+	_, ok := ctx.Deadline()
+	b.limited = append(b.limited, ok)
+}
+
+// The copies are sent one after another, so a limit shared with the record
+// would let one slow service lose the copies after it.
+func TestAgentReplyIsMirroredWithoutTheRecordingLimit(t *testing.T) {
+	store := &fakeStore{
+		slackChannel: "C1",
+		agents:       []ForumAgentMember{{AgentID: "agent-1", AgentName: "bot", TriggerMode: "mention"}},
+	}
+	slack, bindings := &deadlineSlack{}, &deadlineBindings{}
+	d := depsFor(store)
+	d.Registry = fakeAccessResolver{agent: Agent{ID: "agent-1", Name: "bot", ResponseField: "answer"}, allowed: true}
+	d.LLM = &fakeAgentInvoker{result: json.RawMessage(`{"answer":"here you go"}`), status: "ok"}
+	d.Slack, d.Bindings = slack, bindings
+
+	d.reactToMessage(context.Background(), "c", "slug", vUUID, vUUID, vCaller, "@bot help", 0, true)
+
+	if len(slack.limited) != 1 || slack.limited[0] {
+		t.Errorf("slack copies with a time limit = %v, want one without", slack.limited)
+	}
+	if len(bindings.limited) != 1 || bindings.limited[0] {
+		t.Errorf("binding copies with a time limit = %v, want one without", bindings.limited)
+	}
+}

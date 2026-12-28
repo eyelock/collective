@@ -344,8 +344,11 @@ func (d *Deps) postForumMessage(
 	// An agent's reply has been paid for, so it is saved, metered and mirrored
 	// even if the poster whose request ran it has left (ADR-0196). saveCtx is
 	// ctx for a Partner's own message.
-	saveCtx := ctx
+	saveCtx, mirrorCtx := ctx, ctx
 	if authorAgent != "" {
+		// The copies go to several services in turn, so the recording limit
+		// would let one slow service lose the rest. Each client has its own.
+		mirrorCtx = context.WithoutCancel(ctx)
 		var done context.CancelFunc
 		saveCtx, done = outboxemit.RecordContext(ctx)
 		defer done()
@@ -391,8 +394,8 @@ func (d *Deps) postForumMessage(
 	}
 
 	authorLabel := d.authorMirrorLabel(saveCtx, authorPartner, authorAgent)
-	d.mirrorToSlack(saveCtx, collectiveID, discussionID, body, authorLabel)
-	d.Bindings.MirrorDiscussionViaBindings(saveCtx, collectiveID, discussionID, messageID, body, authorLabel, authorPartner)
+	d.mirrorToSlack(mirrorCtx, collectiveID, discussionID, body, authorLabel)
+	d.Bindings.MirrorDiscussionViaBindings(mirrorCtx, collectiveID, discussionID, messageID, body, authorLabel, authorPartner)
 	d.reactToMessage(ctx, collectiveID, collectiveSlug, forumID, discussionID, aclSubject, body, depth, authorPartner != "")
 	return messageID, nil
 }
