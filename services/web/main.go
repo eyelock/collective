@@ -310,6 +310,8 @@ func parseTemplates() (map[string]*template.Template, error) {
 		// the BYOK key form and the catalogue "Add a model" form, so both
 		// vendor <select>s always agree with each other and with dispatch.
 		"llmVendors": llmVendorOptions,
+		// noPriceSet words a cost made only of calls with no price.
+		"noPriceSet": noPriceSet,
 		// statusPill renders the one canonical status badge — a single source of
 		// truth instead of the three inline patterns the binding/ticket/forum
 		// templates each grew. The status drives the CSS modifier (col-pill-open,
@@ -768,9 +770,9 @@ func main() {
 	httpSrv := &http.Server{
 		Addr:    ":" + port,
 		Handler: withLogging(logger, srv.handler(mux)),
-		// Sane global defaults; the slow concierge ask handler extends its own
-		// write deadline per-request via http.NewResponseController (which now
-		// reaches the conn because statusWriter implements Unwrap).
+		// Sane global defaults. A request that waits on a model extends its own
+		// write deadline (slow_reply.go, the concierge ask) through
+		// http.NewResponseController, which statusWriter's Unwrap allows.
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 	}
@@ -1306,6 +1308,7 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/frontmatter", srv.requireAuth(srv.handleWorkspaceSkillUpdateFrontmatter))
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/body", srv.requireAuth(srv.handleWorkspaceSkillUpdateBody))
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/delete", srv.requireAuth(srv.handleWorkspaceSkillDelete))
+	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/live", srv.requireAuth(srv.handleSkillMakeLive))
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/bronze", srv.requireAuth(srv.handleSkillBronzeRun))
 	// Silver eval surfaces (ADR-0140) — author, run, poll, history.
 	mux.HandleFunc("POST /workspaces/{slug}/skills/{id}/evals", srv.requireAuth(srv.handleSkillEvalsSave))

@@ -337,6 +337,9 @@ func main() {
 	mux.HandleFunc("GET /v1/skills/{id}/agents", srv.handleGetSkillAgents)
 	mux.HandleFunc("PUT /v1/skills/{id}", srv.handleUpdateSkill)
 	mux.HandleFunc("DELETE /v1/skills/{id}", srv.handleDeleteSkill)
+	mux.HandleFunc("GET /v1/skills/{id}/versions", srv.handleListSkillVersions)
+	mux.HandleFunc("GET /v1/skills/{id}/live-history", srv.handleListSkillLiveHistory)
+	mux.HandleFunc("POST /v1/skills/{id}/live", srv.handleMakeSkillLive)
 	mux.HandleFunc("GET /v1/agents/{id}/skills", srv.handleListAgentSkills)
 	mux.HandleFunc("POST /v1/agents/{id}/skills", srv.handleAttachSkill)
 	mux.HandleFunc("PATCH /v1/agents/{id}/skills/{skill_id}", srv.handleToggleAgentSkill)
@@ -448,6 +451,7 @@ type server struct {
 	withdrawal        withdrawalStore
 	tokens            tokenStore
 	plugins           pluginStore
+	skillVersions     skillVersionStore     // ADR-0186: live/draft state, version list, switch log, make live
 	driftLister       refLister             // ADR-0181 §Slice 2: upstream ls-refs seam for drift checks; gogitRefLister in production
 	candidateStager   candidateStager       // ADR-0181 §Slice 3: fetches+validates+stages a newly-drifted commit's content
 	marketplace       skillMarketplaceStore // ADR-0133 §4: internal collective marketplace (S8, #349)

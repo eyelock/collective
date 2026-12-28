@@ -516,3 +516,25 @@ func TestResolveLLM_NoDialsIsZeroBehaviourChange(t *testing.T) {
 		t.Fatalf("got model=%q routed_skill_id=%q routing_dial=%q, want unrouted collective default", got.Model, got.RoutedSkillID, got.RoutingDial)
 	}
 }
+
+// A model with no price is never a routing target, whatever it passed. A price
+// of 0 is a price.
+func TestDeriveRoutingTargets_SkipsUnpricedModels(t *testing.T) {
+	row := func(model string, rate float64, unpriced bool) skillEvalCandidateRow {
+		return skillEvalCandidateRow{SkillID: "s1", EvalID: model, Status: "passed", Vendor: "openai", Model: model,
+			ContentHash: "h1", ModelEnabled: true, InputPerMTok: rate, OutputPerMTok: rate, Unpriced: unpriced}
+	}
+	hashes := map[string]string{"s1": "h1"}
+
+	got := deriveRoutingTargets([]skillEvalCandidateRow{row("priced", 1, false), row("unpriced", 0, true)}, hashes, 0)["s1"]
+	if len(got) != 1 || got[0].Model != "priced" {
+		t.Errorf("targets %+v, want only the priced model", got)
+	}
+	got = deriveRoutingTargets([]skillEvalCandidateRow{row("priced", 1, false), row("free", 0, false)}, hashes, 0)["s1"]
+	if len(got) != 2 || got[0].Model != "free" {
+		t.Errorf("targets %+v, want the free model first", got)
+	}
+	if got := deriveRoutingTargets([]skillEvalCandidateRow{row("unpriced", 0, true)}, hashes, 0); len(got) != 0 {
+		t.Errorf("targets %+v, want none", got)
+	}
+}

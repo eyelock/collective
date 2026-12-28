@@ -120,7 +120,7 @@ The immutable audit log. The logger writes here from the outbox. Both the meter 
 | `agent_name` | TEXT NOT NULL | snapshotted at write time (agents.name can change) |
 | `owner_partner` | UUID NOT NULL | snapshotted |
 | `engagement_level` | TEXT CHECK IN ('probe','assistant','question','consultancy') | |
-| `status` | TEXT NOT NULL | `ok`, `answered`, or `denied:<reason>` |
+| `status` | TEXT NOT NULL | `ok`, `answered`, `error`, `cancelled` or `denied:<reason>`; review, consultancy and approval-gated rows have [their own values](../protocol/events.md#interaction-event-sub-flavours) |
 | `request_payload` | JSONB NOT NULL | |
 | `response_payload` | JSONB | NULL for denials |
 | `occurred_at` | TIMESTAMPTZ NOT NULL | from outbox payload — when the gateway decided |
@@ -219,6 +219,8 @@ Indexes:
 ### `notifier_checkpoint`
 
 Same shape as `meter_checkpoint`, separate table because the consumers should be independently advanceable.
+
+The booking feed, `schedule_events`, is not read by watermark: the notifier sets `schedule_events.notified_at` (TIMESTAMPTZ, empty until handled) on each row it has handled (ADR-0137).
 
 ## Schema evolution
 

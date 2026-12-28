@@ -566,6 +566,24 @@ func TestHandleCreateLLMModel_OK(t *testing.T) {
 	}
 }
 
+// No rate at all is a model with no price; a rate of 0 is a price.
+func TestHandleCreateLLMModel_NoPriceIsNotFree(t *testing.T) {
+	for rates, wantPriced := range map[string]bool{
+		``: false,
+		`,"input_per_mtok":0,"output_per_mtok":0`: true,
+	} {
+		created := map[string]LLMModel{}
+		s := modelActionServer(fakeLLMDispatchStore{created: created}, true)
+		rec := httptest.NewRecorder()
+		s.handleCreateLLMModel(rec, ctxReq(http.MethodPost, "/v1/llm/models",
+			`{"vendor":"openai","model":"llama3.1:8b","display_name":"Local","context_window":8000`+rates+`}`, "p-uuid", vSlug, nil))
+		m, ok := created["openai|llama3.1:8b"]
+		if rec.Code != http.StatusOK || !ok || m.Priced != wantPriced {
+			t.Errorf("rates %q: status %d priced %v, want %v", rates, rec.Code, m.Priced, wantPriced)
+		}
+	}
+}
+
 func TestHandleCreateLLMModel_RequiresPlatformModelAdmin(t *testing.T) {
 	s := modelActionServer(fakeLLMDispatchStore{}, false)
 	rec := httptest.NewRecorder()
@@ -605,6 +623,7 @@ func TestHandleCreateLLMModel_Validation(t *testing.T) {
 		{"zero context window", `{"vendor":"anthropic","model":"x","display_name":"X","context_window":0}`},
 		{"negative context window", `{"vendor":"anthropic","model":"x","display_name":"X","context_window":-1}`},
 		{"negative rate", `{"vendor":"anthropic","model":"x","display_name":"X","context_window":1000,"input_per_mtok":-1}`},
+		{"input rate without output", `{"vendor":"openai","model":"x","display_name":"X","context_window":1000,"input_per_mtok":1}`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

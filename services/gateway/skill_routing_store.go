@@ -61,7 +61,8 @@ func (s pgxSkillRoutingStore) RoutingCandidateRows(ctx context.Context, skillIDs
 		return nil, err
 	}
 	for i := range out {
-		rate := rates[out[i].Vendor+"/"+out[i].Model]
+		rate, priced := rates[out[i].Vendor+"/"+out[i].Model]
+		out[i].Unpriced = !priced
 		out[i].InputPerMTok = rate.input
 		out[i].OutputPerMTok = rate.output
 	}
@@ -88,13 +89,9 @@ func (s pgxSkillRoutingStore) priceRates(ctx context.Context, rows []skillEvalCa
 			LIMIT 1
 		`, r.Vendor, r.Model).Scan(&input, &output)
 		if errors.Is(err, pgx.ErrNoRows) {
-			// No price row → this candidate can never be "cheapest" against a
-			// priced one; leave the rate at zero-value (handled by
-			// deriveRoutingTargets treating it no differently from any other
-			// candidate — an unpriced row is vanishingly rare given
-			// llm_models requires a price-book row to be selectable, ADR-0119
-			// §2) but never fail the whole derivation over one legitimate
-			// no-row miss.
+			// No price row: the model stays out of the map, which marks its
+			// rows Unpriced so deriveRoutingTargets never routes to them. A
+			// missing price does not fail the whole derivation.
 			continue
 		}
 		if err != nil {

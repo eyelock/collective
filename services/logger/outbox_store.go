@@ -48,6 +48,11 @@ type outboxStore interface {
 	PruneArchivedForums(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
+// The notifier and meter read interactions, and the notifier reads
+// discussion_message_events, by a recorded_at watermark. That is safe only while
+// one logger is their sole writer, inserting one row per autocommitted
+// statement (ADR-0137).
+//
 // insertInteractionSQL is the interactions INSERT, with the D3 idempotency guard
 // (ON CONFLICT (outbox_id) DO NOTHING). Hoisted to a const so the contract can be
 // asserted in a unit test without a live DB (the SQL layer itself is exercised by

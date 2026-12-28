@@ -30,7 +30,6 @@ type fakeSilverStore struct {
 	run        runDetail
 	runOK      bool
 	runCases   []caseDetail
-	hash       string
 
 	collT     float64
 	collMin   int
@@ -67,9 +66,6 @@ func (f *fakeSilverStore) UpdateRunStatus(_ context.Context, _, status string) e
 func (f *fakeSilverStore) CompleteRun(_ context.Context, _, status, vendor, model, contentHash string, modelPinned bool, bench json.RawMessage) error {
 	f.completed = append(f.completed, completion{status: status, vendor: vendor, model: model, contentHash: contentHash, modelPinned: modelPinned, bench: bench})
 	return nil
-}
-func (f *fakeSilverStore) CurrentContentHash(_ context.Context, _, _ string) (string, bool, error) {
-	return f.hash, f.hash != "", nil
 }
 func (f *fakeSilverStore) InsertEvalCase(_ context.Context, _ string, c evalCaseRow) error {
 	f.cases = append(f.cases, c)
@@ -113,10 +109,12 @@ func silverServer(silver silverStore, jobs evalJobEnqueuer) *server {
 		collectives: happyResolver(),
 		silver:      silver,
 		evalJobs:    jobs,
-		evalLoader:  fakeEvalLoader{ok: false}, // preflight skipped when skill not found
-		llm:         nopLLM,
-		nativeCap:   fakeCap{allowed: true},
-		outbox:      &fakeOutboxStore{},
+		// Preflight's working-copy read misses (so it is skipped); the
+		// freeze before the run succeeds.
+		evalLoader: fakeEvalLoader{ok: false, frozen: &evalSkillData{VersionID: "v-frozen", ContentHash: "h-frozen"}},
+		llm:        nopLLM,
+		nativeCap:  fakeCap{allowed: true},
+		outbox:     &fakeOutboxStore{},
 	})
 }
 
@@ -265,6 +263,10 @@ func TestHandleSilverRun(t *testing.T) {
 		if len(jobs.enqueued) != 1 || jobs.enqueued[0].RunID != "run-1" {
 			t.Errorf("expected one enqueued job for run-1, got %+v", jobs.enqueued)
 		}
+		// The run examines the version frozen at submit (ADR-0186 §2).
+		if len(jobs.enqueued) == 1 && jobs.enqueued[0].VersionID != "v-frozen" {
+			t.Errorf("enqueued VersionID = %q, want the frozen version", jobs.enqueued[0].VersionID)
+		}
 		if st.insertRow.AppliedThreshold != defaultSilverThreshold {
 			t.Errorf("applied threshold not snapshotted: %v", st.insertRow.AppliedThreshold)
 		}
@@ -322,20 +324,26 @@ func TestRunSilver_DeterministicCheckPasses(t *testing.T) {
 	}
 	s := silverServer(st, &fakeEvalJobs{})
 	s.llm = evalModel(t, func(evalModelCall) bool { return false })
-	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
+	var loaded []string
+	s.evalLoader = fakeEvalLoader{ok: true, versions: &loaded, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign",
 		Frontmatter: json.RawMessage(`{"description":"greeter"}`),
+		ContentHash: "h-v7", Evals: st.evals,
 	}}
 
 	err := s.runSilver(context.Background(), SilverEvalArgs{
 		RunID: "run-9", SkillID: vUUID, CollectiveID: "c-uuid",
-		CollectiveSlug: "c0", CallerID: vCaller, AppliedThreshold: 0.6,
+		CollectiveSlug: "c0", CallerID: vCaller, AppliedThreshold: 0.6, VersionID: "v7",
 	})
 	if err != nil {
 		t.Fatalf("runSilver err: %v", err)
 	}
 	if len(st.completed) != 1 || st.completed[0].status != "passed" {
 		t.Fatalf("expected a passed completion, got %+v", st.completed)
+	}
+	// It ran the frozen version and stamps that version's hash.
+	if len(loaded) != 1 || loaded[0] != "v7" || st.completed[0].contentHash != "h-v7" {
+		t.Errorf("loaded %v, completed hash %q; want version v7 and its hash", loaded, st.completed[0].contentHash)
 	}
 	if len(st.cases) != 1 || st.cases[0].WithPasses != 1 {
 		t.Errorf("expected one graded case with a passing check, got %+v", st.cases)
@@ -349,9 +357,10 @@ func TestRunSilver_GoldKindCallsFinishGoldRun(t *testing.T) {
 	}
 	s := silverServer(st, &fakeEvalJobs{})
 	s.llm = evalModel(t, func(evalModelCall) bool { return false })
-	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
+	var loaded []string
+	s.evalLoader = fakeEvalLoader{ok: true, versions: &loaded, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign",
-		Frontmatter: json.RawMessage(`{"description":"greeter"}`),
+		Frontmatter: json.RawMessage(`{"description":"greeter"}`), Evals: st.evals,
 	}}
 	gold := &fakeGoldStore{prevFound: false}
 	s.gold = gold
@@ -367,6 +376,10 @@ func TestRunSilver_GoldKindCallsFinishGoldRun(t *testing.T) {
 	}
 	if len(gold.marked) != 1 || gold.marked[0] != "t1" {
 		t.Errorf("expected finishGoldRun to mark target t1, got %v", gold.marked)
+	}
+	// Gold monitors what agents run: live, never a draft.
+	if len(loaded) != 1 || loaded[0] != "" {
+		t.Errorf("gold loaded versions %v, want live (\"\")", loaded)
 	}
 }
 

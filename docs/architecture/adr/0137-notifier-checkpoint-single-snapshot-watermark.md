@@ -112,3 +112,26 @@ late.
   empty-batch behaviour.
 - **Scope.** Pure notifier-projection change; no schema change, no event-contract
   change, no change to `recorded_at` semantics or to any other consumer.
+
+## Amendment 2026-12-27 — a feed with concurrent writers is marked, not watermarked
+
+A timestamp watermark needs `recorded_at` to follow commit order. `recorded_at`
+is `now()`, the writing transaction's start, so that holds only where one
+process writes the feed, one autocommitted row at a time:
+
+| Feed | Writer | Consumer position |
+|---|---|---|
+| `interactions` | logger | watermark (notifier, meter) |
+| `discussion_message_events` | logger | watermark (notifier) |
+| `schedule_events` | gateway, inside concurrent booking transactions | **per-row mark** |
+
+For `schedule_events` the watermark lost events: a transaction that began before
+another and committed after it left a row behind the watermark, never to be
+read. The notifier now selects `notified_at IS NULL` and sets it on exactly the
+rows it read, in the transaction that writes their notifications.
+`notifier_checkpoint` keeps a progress mark for that feed but selects nothing,
+so resetting it does not re-derive; clearing `notified_at` does.
+
+A second writer for `interactions` or `discussion_message_events` (another
+logger instance, or a service inserting directly) would break the watermark and
+needs the same per-row mark.

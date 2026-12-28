@@ -100,7 +100,7 @@ A core invariant: gateway never writes directly to `interactions`, `usage_aggreg
 
 - **Logger** drains `outbox_events → interactions` every 500ms. Sole consumer; idempotent via `processed_at`. Events that repeatedly fail are bounded-retried then moved to a **dead-letter** table, and a projection-integrity sweep reconciles drift (ADR-0129) — the pipeline never silently drops or stalls on one poison event.
 - **Meter** projects `interactions → usage_aggregates` every 500ms via `meter_checkpoint(last_recorded_at)`.
-- **Notifier** projects `interactions → notifications` every 500ms via `notifier_checkpoint(last_recorded_at)`. Re-derivable from scratch by resetting the checkpoint.
+- **Notifier** projects `interactions → notifications` every 500ms via `notifier_checkpoint(last_recorded_at)`. Re-derivable from scratch by resetting the checkpoint. Booking notifications are marked per row instead (`schedule_events.notified_at`, ADR-0137).
 
 **Timing implication for tests:** anything that checks downstream tables after a gateway action must `sleep 2` to let all three ticks land. 
 

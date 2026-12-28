@@ -45,8 +45,10 @@ func invokeAgent(ctx context.Context, llm *LLMClient, logger *slog.Logger, agent
 	}
 	// A call runs when there's a system prompt AND a usable key — the resolved
 	// key (BYOK/collective/platform) or, on the nil/platform path, Available().
-	haveKey := (resolved != nil && resolved.APIKey != "") || (resolved == nil && llm.Available())
+	haveKey := (resolved != nil && llm.canCall(resolved.Vendor, resolved.APIKey)) || (resolved == nil && llm.Available())
 	if haveKey && agent.SystemPrompt != "" {
+		ctx, cancel := boundRun(ctx)
+		defer cancel()
 		userMsg := extractUserMessage(payload)
 		if userMsg == "" {
 			userMsg = "Please respond per your system instructions."
@@ -113,6 +115,12 @@ func invokeAgent(ctx context.Context, llm *LLMClient, logger *slog.Logger, agent
 			}
 		} else {
 			resp, err = llm.Complete(ctx, systemPrompt, skillsContext, userMsg)
+		}
+		// The caller left during a model call. Not a failure of the key or the
+		// provider, and never a canned reply.
+		if err != nil && callerLeft(ctx) {
+			done := partialUsage(resp)
+			return cancelledResult(done), statusCancelled, done
 		}
 		if isPlatformKeyCall {
 			vendor := llm.platformVendor()

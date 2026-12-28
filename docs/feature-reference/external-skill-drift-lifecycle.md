@@ -30,9 +30,9 @@ things it deliberately deferred — this feature builds all three:
 2. **Shadow re-scan + zero-downtime promotion (slice 3).** The moment drift
    is detected, the candidate content is staged and shield-scanned in the
    background — *before* the Partner decides anything. If it's clean,
-   re-import installs it directly: no re-fetch (what was scanned is
-   byte-for-byte what installs), no re-quarantine, `import_status` never
-   leaves `'active'`. Decay makes a stale shadow verdict structurally
+   re-import takes it as a draft carrying that scan: no re-fetch (what was
+   scanned is byte-for-byte what the draft holds), no re-quarantine, live
+   keeps serving and `import_status` never leaves `'active'`. Decay makes a stale shadow verdict structurally
    impossible to promote: the moment upstream moves again, the old candidate
    and its scan are invalidated in the same transaction that records the new
    drift.
@@ -81,14 +81,22 @@ status: the rollup that computes a skill's displayed shield badge explicitly
 excludes shadow rows, so a clean shadow verdict on a *candidate* can never
 read as the live skill's own audited-clean state before the update is taken.
 
-Re-import (unchanged endpoint, extended behavior) checks first: is there a
-`'resolved'` candidate whose shadow scan came back `'clean'`? If so, it
-installs that exact staged content — no re-fetch, no re-validation, no
+Re-import of an active skill checks first: is there a `'resolved'` candidate
+whose shadow scan came back `'clean'`? If so, it takes that exact staged
+content as a new **draft** version — no re-fetch, no re-validation, no
 re-quarantine — and flips the scan's `is_shadow` to `false`, making it the
-skill's new scan-of-record. `import_status` was `'active'` before this and
-stays `'active'` throughout. If there's nothing eligible to promote (no
-candidate staged yet, the shadow verdict was flagged, or it decayed), re-import
-falls back to ADR-0152's original full fetch+quarantine+scan path unchanged.
+draft's scan. Live keeps serving what it already runs and `import_status` stays
+`'active'`; the owner (`skill:publish`) makes the draft live
+([ADR-0186](../architecture/adr/0186-immutable-skill-versions.md) §7).
+
+The candidate is fetched and scanned again instead when there is nothing
+eligible to promote (no candidate staged yet, the shadow verdict was flagged,
+or it decayed), when the caller names a `source_ref`, or when the candidate's
+evals differ from the skill's own, so its scan examined content the draft
+would not hold. For an active skill that fetch becomes a draft too. Only a
+skill still `'scanning'` or `'rejected'` takes ADR-0152's original
+overwrite-and-quarantine path (see
+[Re-import](external-skill-import.md#re-import)).
 
 **Decay.** The moment a later check observes upstream has moved again —
 forward, backward, or a re-pointed tag — the previous drift commit, staged
@@ -104,10 +112,12 @@ for re-import to promote; it falls back to the normal path, which will hit
 the identical static failure and report it the same way ADR-0152 already
 does.
 
-**Grade invalidation on promotion needs no new code.** ADR-0148 already made
-staleness a read-time comparison against a stored content hash — a promoted
-skill's Bronze/Silver grade reads stale immediately (the content changed),
-and Gold's own hourly sweep re-proves it on its normal schedule.
+**Grades and the shield follow the live version.** Taking an update changes
+neither: the live version and its grade stay as they are. Once the draft is
+made live, the skill shows the evidence that content has earned — the clean
+scan it carries, and any Bronze or Silver run on the draft; a grade earned only
+by the previous version reads stale (ADR-0148). Gold re-proves whatever is live
+on its normal schedule.
 
 ## Foreign eval-suite interop
 
