@@ -11,6 +11,8 @@ Phase 1 supports two notification types:
 
 Reads from `interactions` (like the meter), not the outbox — so it doesn't compete with the logger and can be re-derived from scratch by resetting `notifier_checkpoint`.
 
+Booking notifications come from `schedule_events`, which the gateway writes in concurrent booking transactions. That feed is not read by time: each row is marked in `notified_at` once handled, so resetting the checkpoint does not replay it ([ADR-0137](../../docs/architecture/adr/0137-notifier-checkpoint-single-snapshot-watermark.md)).
+
 Idempotent via the `(recipient_partner, notification_type, question_id)` unique index — re-running cannot double-insert.
 
 ## Schema
