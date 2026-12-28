@@ -708,7 +708,7 @@ step "T41.22" "GET /v1/agents/{id}/bundle returns X-Collective-Signature when ke
 if [ -z "$PUB_B64" ]; then
   required_in_ci "$NO_KEY"
 else
-  SIG_HEADER=$(curl -s -D - -o /dev/null "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
+  SIG_HEADER=$(curl -s -D - -o /dev/null -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/agents/$JOKE_ID/bundle?collective_id=$COLLECTIVE_SLUG" 2>/dev/null \
     | grep -i "^x-collective-signature:" | tr -d '\r\n' | cut -d: -f2- | xargs)
   if [ -n "$SIG_HEADER" ]; then
     pass

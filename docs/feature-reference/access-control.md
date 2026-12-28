@@ -254,7 +254,7 @@ Tutorial 12 walks through the full "edit ACL → next call reflects it without r
 
 ## 2G — Who reads an agent's prompt and runtime address
 
-`system_prompt` and `runtime_url` go to members who can edit the agent. The by-id reads give everyone else neither key, and the list gives them to nobody. Every view carries `hosted`, which says whether the agent runs on its owner's runtime.
+`system_prompt` and `runtime_url` go to members who can edit the agent. The by-id reads give everyone else neither key, and the list gives them to nobody. A published agent's [bundle](./ynh-export.md) follows the same rule for `system_prompt`. Every view carries `hosted`, which says whether the agent runs on its owner's runtime.
 
 This helper prints which of the two keys a response carries. It uses the ids from 2E:
 
@@ -291,6 +291,19 @@ read_fields "$SAM_TOKEN" "/v1/agents/$KAI_JOKE_ID/access"
 ```
 
 Expected, for each: `[]`
+
+The bundle of a published agent keeps the prompt in the same way. Publish one as Kai, then read it as each of them:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents/$KAI_JOKE_ID/publish"
+for TOKEN in "$KAI_TOKEN" "$SAM_TOKEN"; do
+  curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:7101/v1/agents/$KAI_JOKE_ID/bundle" \
+    | python3 -c "import json,sys; print('system_prompt' in json.load(sys.stdin)['collective_agent']['behaviour'])"
+done
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents/$KAI_JOKE_ID/unpublish"
+```
+
+Expected from the loop: `True` for Kai, `False` for Sam.
 
 ### T2.27: The list carries neither, even for the owner
 
