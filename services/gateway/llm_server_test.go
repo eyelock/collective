@@ -147,6 +147,7 @@ func TestOperatorServer_SilverEvalRunsAndIsJudged(t *testing.T) {
 	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 		ID: "skill-1", Name: "table-setting", Body: "Forks go on the left.",
 		Frontmatter: json.RawMessage(`{"description":"How to lay a table"}`),
+		Evals:       store.evals,
 	}}
 
 	if err := s.runSilver(context.Background(), SilverEvalArgs{RunID: "run-1", SkillID: "skill-1", CollectiveID: vSlug, CallerID: vCaller, AppliedThreshold: 0.6}); err != nil {
