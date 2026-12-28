@@ -92,6 +92,8 @@ curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" \
 
 Expected: `status: "ok"`, the agent's `result` (the joke) plus the `safeguards` block. The `pending_interactions` row flips to `approved`, and Sam gets an `interaction_approved` notification. Approving again returns `409` — it's no longer pending.
 
+**If the owner leaves.** The approval is used up as soon as the run starts. Close the connection during the run and the run stops, the interaction is still `approved`, its record has status `cancelled` with the usage of the model calls that had finished, and Sam's `interaction_approved` notification says the run was cancelled. Sam asks again to get an answer ([ADR-0196](../architecture/adr/0196-an-approval-or-mention-cut-short-is-recorded.md)).
+
 ## T39.13–T39.16: …or the owner stops it
 
 A second interaction, this time stopped. `stop` is terminal — the agent never runs.

@@ -5,31 +5,19 @@ package main
 // (collective #277).
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"time"
+
+	"github.com/eyelock/collective/services/gateway/internal/outboxemit"
 )
 
-const (
-	// statusCancelled is the interaction status of a run whose caller left
-	// before it was answered.
-	statusCancelled = "cancelled"
-	// recordTimeout bounds writing the record once the request no longer does.
-	recordTimeout = 10 * time.Second
+// statusCancelled, callerLeft and recordContext are shared with the forum
+// reactions, which record the same way.
+const statusCancelled = outboxemit.StatusCancelled
+
+var (
+	callerLeft    = outboxemit.CallerLeft
+	recordContext = outboxemit.RecordContext
 )
-
-// callerLeft reports whether ctx was cancelled, as opposed to running out of
-// time.
-func callerLeft(ctx context.Context) bool {
-	return errors.Is(ctx.Err(), context.Canceled)
-}
-
-// recordContext is what a run is recorded with: the request's values without
-// its cancellation.
-func recordContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
-}
 
 // cancelledResult is the response payload of a cancelled run. usage holds the
 // model calls that finished, or is nil when none did. A call still running has
