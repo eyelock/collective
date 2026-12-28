@@ -42,10 +42,15 @@ func testMailbox() inboundMailbox {
 	}}
 }
 
-// signedMail returns a message from the given From header, signed for domain.
+// threadHeaders are the header fields of a reply that is not sent to a reply
+// address. The sender check does not read their values.
+const threadHeaders = "X-Collective-Subject-ID: thread\r\nX-Collective-Reply-Token: token\r\n"
+
+// signedMail returns a message from the given From header with the thread
+// headers, all signed for domain.
 func signedMail(t *testing.T, from, domain string) []byte {
 	t.Helper()
-	msg := "From: " + from + "\r\nTo: noreply@collective.local\r\nSubject: re\r\n\r\nmy reply\r\n"
+	msg := "From: " + from + "\r\nTo: noreply@collective.local\r\nSubject: re\r\n" + threadHeaders + "\r\nmy reply\r\n"
 	var out bytes.Buffer
 	if err := dkim.Sign(&out, strings.NewReader(msg), &dkim.SignOptions{
 		Domain: domain, Selector: "test", Signer: testDKIMKey(),
@@ -77,7 +82,7 @@ func TestVerifySenderDomain(t *testing.T) {
 		{"signed by the sending domain", signedMail(t, from, "mail.example.com"), from, true},
 		{"signed by its organisational domain", signed, from, true},
 		{"signed by another domain", signedMail(t, from, "example.net"), from, false},
-		{"unsigned", []byte("From: sam@mail.example.com\r\n\r\nmy reply\r\n"), from, false},
+		{"unsigned", []byte("From: sam@mail.example.com\r\n" + threadHeaders + "\r\nmy reply\r\n"), from, false},
 		{"body changed after signing", bytes.Replace(signed, []byte("my reply"), []byte("another"), 1), from, false},
 		{"no single sender", signed, "", false},
 	}
@@ -91,12 +96,62 @@ func TestVerifySenderDomain(t *testing.T) {
 	}
 }
 
+// A reply that names its thread in headers needs one of each of the two, and a
+// signature that covers both.
+func TestVerifySenderDomain_ThreadHeaders(t *testing.T) {
+	sign := func(t *testing.T, headerKeys ...string) []byte {
+		t.Helper()
+		msg := "From: sam@x.io\r\n" + threadHeaders + "\r\nmy reply\r\n"
+		var out bytes.Buffer
+		if err := dkim.Sign(&out, strings.NewReader(msg), &dkim.SignOptions{
+			Domain: "x.io", Selector: "test", Signer: testDKIMKey(), HeaderKeys: headerKeys,
+		}); err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		return out.Bytes()
+	}
+	signed := sign(t, "From", "X-Collective-Subject-ID", "X-Collective-Reply-Token")
+	add := func(field string) []byte { return append([]byte(field+"\r\n"), signed...) }
+	without := func(field string) []byte {
+		if !bytes.Contains(signed, []byte(field)) {
+			t.Fatalf("no %q to remove", field)
+		}
+		return bytes.Replace(signed, []byte(field), nil, 1)
+	}
+	const (
+		unverified = "no valid DKIM signature from x.io covering X-Collective-Subject-ID and X-Collective-Reply-Token"
+		fields     = "headers must hold one X-Collective-Subject-ID and X-Collective-Reply-Token"
+	)
+	for name, c := range map[string]struct {
+		raw  []byte
+		want string // "" when it verifies
+	}{
+		"both signed":          {signed, ""},
+		"Subject-ID unsigned":  {sign(t, "From", "X-Collective-Reply-Token"), unverified},
+		"Reply-Token unsigned": {sign(t, "From", "X-Collective-Subject-ID"), unverified},
+		"a second Subject-ID":  {add("x-collective-subject-id: another"), fields},
+		"a second Reply-Token": {add("X-COLLECTIVE-REPLY-TOKEN: another"), fields},
+		"no Subject-ID":        {without("X-Collective-Subject-ID: thread\r\n"), fields},
+		"no Reply-Token":       {without("X-Collective-Reply-Token: token\r\n"), fields},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ""
+			if err := verifySenderDomain(context.Background(), c.raw, "sam@x.io", testMailbox().LookupTXT, ""); err != nil {
+				got = err.Error()
+			}
+			if got != c.want {
+				t.Errorf("verifySenderDomain = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // A From written so that the address parser and the DKIM verifier read
 // different fields must not pass.
 func TestVerifySenderDomain_OneFromHeader(t *testing.T) {
 	const victim = "victim@example.com"
 	var signed bytes.Buffer
-	msg := "From: colleague@example.com\r\nTo: noreply@collective.local\r\n\r\nmy reply\r\n"
+	msg := "From: colleague@example.com\r\nTo: noreply@collective.local\r\n" + threadHeaders + "\r\nmy reply\r\n"
 	if err := dkim.Sign(&signed, strings.NewReader(msg), &dkim.SignOptions{
 		Domain: "example.com", Selector: "test", Signer: testDKIMKey(),
 		HeaderCanonicalization: dkim.CanonicalizationRelaxed,
@@ -156,7 +211,7 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 	good := replyFrom(t, signer, inboundMessage{ExternalID: "email:1", Source: "email", From: "sam@x.io", SubjectID: replyThread}, "p-1")
 
 	unsigned := good
-	unsigned.Raw = []byte("From: sam@x.io\r\n\r\nmy reply\r\n")
+	unsigned.Raw = []byte("From: sam@x.io\r\n" + threadHeaders + "\r\nmy reply\r\n")
 	noToken := good
 	noToken.Raw = unsigned.Raw // the token is checked before any key lookup
 	noToken.ReplyToken = ""
@@ -169,7 +224,7 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 		msg  inboundMessage
 		want string
 	}{
-		"unsigned":               {unsigned, "sender not verified: no valid DKIM signature from x.io"},
+		"unsigned":               {unsigned, "sender not verified: no valid DKIM signature from x.io covering X-Collective-Subject-ID and X-Collective-Reply-Token"},
 		"no token":               {noToken, "missing or invalid reply token"},
 		"another member's token": {otherMember, "missing or invalid reply token"},
 		"another thread's token": {otherThread, "missing or invalid reply token"},

@@ -369,7 +369,8 @@ smtp_send() {
 }
 
 # send_signed_reply <from> <to> <message-id> <subject-id> <token> <body> sends a
-# reply signed by the sender's domain. An empty token leaves the header out.
+# reply signed by the sender's domain, the thread headers included. An empty
+# token leaves its header out.
 send_signed_reply() {
   local token=""
   [ -z "$5" ] || token="X-Collective-Reply-Token: $5"$'\n'
