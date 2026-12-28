@@ -7,6 +7,8 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +46,7 @@ func testMailbox() inboundMailbox {
 
 // threadHeaders are the header fields of a reply that is not sent to a reply
 // address. The sender check does not read their values.
-const threadHeaders = "X-Collective-Subject-ID: thread\r\nX-Collective-Reply-Token: token\r\n"
+const threadHeaders = "X-Collective-Subject-ID: thread\r\nX-Collective-Reply-Token: token\r\nMessage-ID: <first@x.io>\r\n"
 
 // signedMail returns a message from the given From header with the thread
 // headers, all signed for domain.
@@ -96,8 +98,8 @@ func TestVerifySenderDomain(t *testing.T) {
 	}
 }
 
-// A reply that names its thread in headers needs one of each of the two, and a
-// signature that covers both.
+// A reply that names its thread in headers needs one of each of the two and one
+// Message-ID, and a signature that covers all three.
 func TestVerifySenderDomain_ThreadHeaders(t *testing.T) {
 	sign := func(t *testing.T, headerKeys ...string) []byte {
 		t.Helper()
@@ -110,7 +112,7 @@ func TestVerifySenderDomain_ThreadHeaders(t *testing.T) {
 		}
 		return out.Bytes()
 	}
-	signed := sign(t, "From", "X-Collective-Subject-ID", "X-Collective-Reply-Token")
+	signed := sign(t, "From", "X-Collective-Subject-ID", "X-Collective-Reply-Token", "Message-ID")
 	add := func(field string) []byte { return append([]byte(field+"\r\n"), signed...) }
 	without := func(field string) []byte {
 		if !bytes.Contains(signed, []byte(field)) {
@@ -119,16 +121,19 @@ func TestVerifySenderDomain_ThreadHeaders(t *testing.T) {
 		return bytes.Replace(signed, []byte(field), nil, 1)
 	}
 	const (
-		unverified = "no valid DKIM signature from x.io covering X-Collective-Subject-ID and X-Collective-Reply-Token"
-		fields     = "headers must hold one X-Collective-Subject-ID and X-Collective-Reply-Token"
+		unverified = "no valid DKIM signature from x.io covering X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID"
+		fields     = "headers must hold one X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID"
 	)
 	for name, c := range map[string]struct {
 		raw  []byte
 		want string // "" when it verifies
 	}{
-		"both signed":          {signed, ""},
-		"Subject-ID unsigned":  {sign(t, "From", "X-Collective-Reply-Token"), unverified},
-		"Reply-Token unsigned": {sign(t, "From", "X-Collective-Subject-ID"), unverified},
+		"all signed":           {signed, ""},
+		"Subject-ID unsigned":  {sign(t, "From", "X-Collective-Reply-Token", "Message-ID"), unverified},
+		"Reply-Token unsigned": {sign(t, "From", "X-Collective-Subject-ID", "Message-ID"), unverified},
+		"Message-ID unsigned":  {sign(t, "From", "X-Collective-Subject-ID", "X-Collective-Reply-Token"), unverified},
+		"a second Message-ID":  {add("Message-Id: <second@x.io>"), fields},
+		"no Message-ID":        {without("Message-ID: <first@x.io>\r\n"), fields},
 		"a second Subject-ID":  {add("x-collective-subject-id: another"), fields},
 		"a second Reply-Token": {add("X-COLLECTIVE-REPLY-TOKEN: another"), fields},
 		"no Subject-ID":        {without("X-Collective-Subject-ID: thread\r\n"), fields},
@@ -224,7 +229,7 @@ func TestProcessInbound_ConfirmsTheSender(t *testing.T) {
 		msg  inboundMessage
 		want string
 	}{
-		"unsigned":               {unsigned, "sender not verified: no valid DKIM signature from x.io covering X-Collective-Subject-ID and X-Collective-Reply-Token"},
+		"unsigned":               {unsigned, "sender not verified: no valid DKIM signature from x.io covering X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID"},
 		"no token":               {noToken, "missing or invalid reply token"},
 		"another member's token": {otherMember, "missing or invalid reply token"},
 		"another thread's token": {otherThread, "missing or invalid reply token"},
@@ -248,5 +253,56 @@ func TestTXTLookup_RecordsFile(t *testing.T) {
 	got, err := txtLookup(path)(context.Background(), "e2e._domainkey.example.com")
 	if err != nil || len(got) != 1 || got[0] != "v=DKIM1; p=abc" {
 		t.Errorf("lookup = (%q, %v)", got, err)
+	}
+}
+
+// onceStore claims each external id once, as the inbound_messages table does.
+type onceStore struct {
+	fakeInboundStore
+	seen map[string]bool
+}
+
+func (s *onceStore) ClaimInbound(_ context.Context, msg inboundMessage) (bool, error) {
+	if s.seen[msg.ExternalID] {
+		return false, nil
+	}
+	s.seen[msg.ExternalID] = true
+	return true, nil
+}
+
+// A reply that names its thread in headers is recognised by its Message-ID, so
+// the signature has to cover it: the message is not posted under another one.
+func TestProcessInbound_ThreadHeadersMessageID(t *testing.T) {
+	signer, err := auth.GenerateSigner("http://localhost:7100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts := 0
+	gateway := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { posts++ }))
+	defer gateway.Close()
+
+	msg := "From: sam@x.io\r\n" + threadHeaders + "\r\nmy reply\r\n"
+	var out bytes.Buffer
+	if err := dkim.Sign(&out, strings.NewReader(msg), &dkim.SignOptions{
+		Domain: "x.io", Selector: "test", Signer: testDKIMKey(),
+		HeaderKeys: []string{"From", "X-Collective-Subject-ID", "X-Collective-Reply-Token"},
+	}); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	store := &onceStore{
+		fakeInboundStore: fakeInboundStore{sender: "p-1", collective: "c0", kind: "review"},
+		seen:             map[string]bool{},
+	}
+	for _, id := range []string{"first@x.io", "second@x.io"} {
+		in := inboundMessage{
+			ExternalID: "email:" + id, Source: "email", From: "sam@x.io", SubjectID: replyThread,
+			ReplyToken: signer.ReplyToken("c0", "p-1", replyThread),
+			Raw:        bytes.Replace(out.Bytes(), []byte("first@x.io"), []byte(id), 1), Body: "my reply",
+		}
+		status, reason := processInbound(context.Background(), discardLogger(), store, in, gateway.URL, signer, testMailbox())
+		t.Logf("%s: %s %q", id, status, reason)
+	}
+	if posts != 0 {
+		t.Errorf("posted %d times, want none: the signature does not cover Message-ID", posts)
 	}
 }

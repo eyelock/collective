@@ -24,8 +24,8 @@ has already been sent.
   turn, a question received, and a discussion message or mention. A new type carries none until it
   is added to that list.
 - The `X-Collective-Subject-ID` and `X-Collective-Reply-Token` header route stays. A message
-  that uses it has exactly one of each header, and its DKIM signature covers both, so a script
-  that sends them lists them in the signature's `h=` tag.
+  that uses it has exactly one of each header and one `Message-ID`, and its DKIM signature
+  covers all three, so a script that sends them lists them in the signature's `h=` tag.
 - A reply sent to the address still has to pass the sender checks listed in
   [Inbound Channels](../../feature-reference/inbound-channels.md).
 

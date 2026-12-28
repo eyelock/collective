@@ -39,14 +39,16 @@ const dkimTimeout = 5 * time.Second
 // header. Key lookups share ctx's deadline, at most dkimTimeout.
 //
 // A reply routed by the address it was sent to names its thread in thread, which
-// is otherwise "". Such a reply must also have exactly one To, Subject and Message-ID
-// field, and the signature accepted must cover Message-ID, which is what the
-// reply is recognised by when seen again, and tie the message to the thread: by
-// covering To, or by covering a Subject that carries the thread's mark.
+// is otherwise "". Every reply must have exactly one Message-ID, which is what it
+// is recognised by when seen again, and the signature accepted must cover it.
+//
+// A reply routed by its address must also have exactly one To and Subject, and
+// the signature must tie the message to the thread: by covering To, or by
+// covering a Subject that carries the thread's mark.
 //
 // Any other reply names its thread in the X-Collective-Subject-ID header and
 // carries its token in X-Collective-Reply-Token. It must have exactly one of
-// each, and the signature accepted must cover both.
+// each, and the signature must cover both.
 func verifySenderDomain(ctx context.Context, raw []byte, from string, lookupTXT func(context.Context, string) ([]string, error), thread string) error {
 	byAddress := thread != ""
 	at := strings.LastIndexByte(from, '@')
@@ -60,8 +62,8 @@ func verifySenderDomain(ctx context.Context, raw []byte, from string, lookupTXT 
 	if byAddress && !oneOfEach(raw, "To", "Subject", "Message-ID") {
 		return errors.New("headers must hold one To, Subject and Message-ID")
 	}
-	if !byAddress && !oneOfEach(raw, "X-Collective-Subject-ID", "X-Collective-Reply-Token") {
-		return errors.New("headers must hold one X-Collective-Subject-ID and X-Collective-Reply-Token")
+	if !byAddress && !oneOfEach(raw, "X-Collective-Subject-ID", "X-Collective-Reply-Token", "Message-ID") {
+		return errors.New("headers must hold one X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID")
 	}
 	ctx, cancel := context.WithTimeout(ctx, dkimTimeout)
 	defer cancel()
@@ -76,20 +78,20 @@ func verifySenderDomain(ctx context.Context, raw []byte, from string, lookupTXT 
 		if v.Err != nil || !aligned(v.Domain, domain) {
 			continue
 		}
-		var covered bool
+		var tied bool
 		if byAddress {
-			covered = covers(v, "Message-ID") && (covers(v, "To") || marked && covers(v, "Subject"))
+			tied = covers(v, "To") || marked && covers(v, "Subject")
 		} else {
-			covered = covers(v, "X-Collective-Subject-ID") && covers(v, "X-Collective-Reply-Token")
+			tied = covers(v, "X-Collective-Subject-ID") && covers(v, "X-Collective-Reply-Token")
 		}
-		if covered {
+		if tied && covers(v, "Message-ID") {
 			return nil
 		}
 	}
 	if byAddress {
 		return errors.New("no valid DKIM signature from " + domain + " covering Message-ID, and To or a subject with the thread's mark")
 	}
-	return errors.New("no valid DKIM signature from " + domain + " covering X-Collective-Subject-ID and X-Collective-Reply-Token")
+	return errors.New("no valid DKIM signature from " + domain + " covering X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID")
 }
 
 // subjectCarries reports whether the message's subject, with any RFC 2047
