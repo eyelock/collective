@@ -14,10 +14,11 @@ response shapes:
 
 - **Anonymous / non-admin** — bare `OK`/`Bad` per service. No version, no URL,
   no error detail, no latency — nothing an unauthenticated caller can use for
-  recon.
+  recon. The answer comes from a recent result shared between these callers,
+  reused for 5 seconds; calls that arrive together wait for one round of checks.
 - **`collective:admin`** (ADR-0015 permission slug) — full detail per
   service: `reachable`, `status` (`OK`/`Bad`), `http_status`, `latency_ms`,
-  and `error` where the check failed.
+  and `error` where the check failed. The check is run live for each call.
 
 Nine key services: `registry, meter, notifier, concierge, collective-mcp,
 web, security-scanner, postgres, keycloak`. Each check runs concurrently and
@@ -40,7 +41,8 @@ About page, Code and endpoints tab.
 (version/commit/branch/URLs, admin-only registry/concierge/security-scanner
 mesh addresses) with a live status panel driven by this API. The panel polls
 `GET /about/status` every 30 seconds (`hx-trigger="load, every 30s"`) — a
-stopped sidecar flips its row within one refresh interval. Web forwards the
+stopped sidecar flips its row within one refresh interval, plus up to 5 seconds
+for a viewer who is not a collective admin. Web forwards the
 caller's own session token to the gateway and renders whichever shape comes
 back; it never re-derives the anonymous/admin decision itself.
 

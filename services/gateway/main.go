@@ -826,6 +826,10 @@ type server struct {
 	// agent-eval worker can dispatch through the exact same real path a live
 	// member's call takes (ADR-0177 §4) instead of a synthetic bypass.
 	interactHandler http.Handler
+
+	// shared is the status result that callers who are not collective admins
+	// read (status.go).
+	shared sharedStatus
 }
 
 // callerCollectiveUUID resolves the collective slug from ctx to its UUID.
