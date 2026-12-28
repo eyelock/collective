@@ -77,17 +77,31 @@ describe("GET /v1/me/context (summary)", () => {
     expect(res.json().context_cache_ttl_seconds).toBe(120);
   });
 
-  it("degrades a failed upstream to zero rather than failing the whole summary", async () => {
+  it("leaves out a failed area's count, names it and sends no cache time", async () => {
     mockFetchByUrl({
       [`${GATEWAY}/v1/tickets`]: [{ status: "todo" }],
       [`${GATEWAY}/v1/reviews`]: { threads: [] },
       [`${GATEWAY}/v1/consultancies`]: { engagements: [] },
-      // registry/projects deliberately unstubbed → 500 → degrades to 0
+      // registry/projects deliberately unstubbed → 500 → unavailable
     });
     const app = buildApp();
     const res = await app.inject({ method: "GET", url: "/v1/me/context" });
     expect(res.statusCode).toBe(200);
-    expect(res.json().projects).toBe(0);
+    expect(res.json()).toEqual({
+      tasks_open: 1,
+      reviews_open: 0,
+      consultancies_active: 0,
+      unavailable: ["projects"],
+    });
+  });
+
+  it("names every area when all of them fail", async () => {
+    mockFetchByUrl({});
+    const app = buildApp();
+    const res = await app.inject({ method: "GET", url: "/v1/me/context" });
+    expect(res.json()).toEqual({
+      unavailable: ["projects", "tasks", "reviews", "consultancies"],
+    });
   });
 });
 
@@ -107,6 +121,46 @@ describe("GET /v1/me/context?area=X (drill-down)", () => {
       projects: [{ slug: "only-this-one" }],
       context_cache_ttl_seconds: 600,
     });
+  });
+
+  it.each(["projects", "tasks", "reviews", "consultancies"])(
+    "answers a failed %s as an error, not an empty list, with no cache time",
+    async (area) => {
+      mockFetchByUrl({});
+      const app = buildApp();
+      const res = await app.inject({
+        method: "GET",
+        url: `/v1/me/context?area=${area}`,
+      });
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toEqual({
+        status: "error",
+        reason: `${area} could not be read; try again shortly`,
+      });
+    },
+  );
+
+  it("treats an unreachable service and a body that is not JSON as failed", async () => {
+    for (const fetchStub of [
+      async () => {
+        throw new Error("connection refused");
+      },
+      async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError("not JSON");
+        },
+      }),
+    ]) {
+      vi.stubGlobal("fetch", vi.fn(fetchStub));
+      const app = buildApp();
+      const res = await app.inject({
+        method: "GET",
+        url: "/v1/me/context?area=tasks",
+      });
+      expect(res.statusCode).toBe(502);
+    }
   });
 
   it("rejects an unknown area with 400", async () => {

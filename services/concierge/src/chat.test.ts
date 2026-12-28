@@ -465,6 +465,7 @@ describe("runChatLoop tool-error grounding (issue #239)", () => {
     expect(res.content).toMatch(/do not invent/i);
     // The raw error (and any ACL detail it carried) never reaches the model.
     expect(res.content).not.toMatch(/acl|denied/i);
+    expect(res.content).not.toContain("untrusted-data");
   });
 
   it("feeds a grounded is-error result when the tool stream throws", async () => {
@@ -483,6 +484,69 @@ describe("runChatLoop tool-error grounding (issue #239)", () => {
     const res = p.rounds()[0].results[0];
     expect(res.isError).toBe(true);
     expect(res.content).toMatch(/do not invent/i);
+  });
+
+  it.each([
+    ['{"status":"denied","reason":"question not found"}'],
+    ["Error: fetch failed"],
+  ])("gives the model a tool's own error, marked as data: %s", async (text) => {
+    const p = fakeProvider([
+      toolCompletion([{ id: "tu_1", name: "get_agent", input: {} }]),
+      textCompletion("done"),
+    ]);
+    const client = makeMcpClient([{ name: "get_agent" }]);
+    vi.mocked(client.experimental.tasks.callToolStream).mockImplementation(
+      async function* () {
+        yield {
+          type: "result",
+          result: { isError: true, content: [{ type: "text", text }] },
+        } as never;
+      },
+    );
+    const result = await runChatLoop(
+      [{ role: "user", content: "look up x" }],
+      "tok",
+      fakeFactory(client),
+      p.provider,
+      "test-model",
+      makeLog(),
+    );
+    const res = p.rounds()[0].results[0];
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(
+      /^<untrusted-data-([0-9a-f-]{36})>\n[\s\S]*\n<\/untrusted-data-\1>$/,
+    );
+    expect(res.content).toContain(text);
+    expect(result).toMatchObject({
+      toolTrace: [{ isError: true, resultText: text }],
+    });
+  });
+
+  it("says the call failed when a tool's error has no text", async () => {
+    const p = fakeProvider([
+      toolCompletion([{ id: "tu_1", name: "get_agent", input: {} }]),
+      textCompletion("done"),
+    ]);
+    const client = makeMcpClient([{ name: "get_agent" }]);
+    vi.mocked(client.experimental.tasks.callToolStream).mockImplementation(
+      async function* () {
+        yield {
+          type: "result",
+          result: { isError: true, content: [] },
+        } as never;
+      },
+    );
+    await runChatLoop(
+      [{ role: "user", content: "look up x" }],
+      "tok",
+      fakeFactory(client),
+      p.provider,
+      "test-model",
+      makeLog(),
+    );
+    const res = p.rounds()[0].results[0];
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(/^This tool call failed/);
   });
 
   it("keeps real results for sibling tools when only one errors", async () => {

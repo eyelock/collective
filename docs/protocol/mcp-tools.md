@@ -68,7 +68,7 @@ The authenticated Partner's projects, the tasks they can see, their open reviews
 { "name": "my_context", "arguments": { "area": "tasks" } }
 ```
 
-`area` is optional: `projects`, `tasks`, `reviews` or `consultancies`. Without it the result is counts only (`projects`, `tasks_open`, `reviews_open`, `consultancies_active`). With it the result lists that one area. The task, review and consultancy counts and lists cover at most the first 50 of each; the task list includes done tasks, which `tasks_open` leaves out. The HTTP adapter caches the result per Partner for the Partner's context cache TTL; the stdio adapter does not cache.
+`area` is optional: `projects`, `tasks`, `reviews` or `consultancies`. Without it the result is counts only (`projects`, `tasks_open`, `reviews_open`, `consultancies_active`). With it the result lists that one area. The task, review and consultancy counts and lists cover at most the first 50 of each; the task list includes done tasks, which `tasks_open` leaves out. An area that could not be read is never shown as empty: the summary leaves out its count and names it in `unavailable`, and a call for that area returns `status: "error"` with a `reason`. The HTTP adapter caches a complete result per Partner for the Partner's context cache TTL; the stdio adapter does not cache.
 
 ### `my_usage`
 

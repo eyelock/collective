@@ -95,3 +95,43 @@ describe("confirming an action card", () => {
     );
   });
 });
+
+describe("confirming a proposed change the platform refuses", () => {
+  async function confirm(text: string) {
+    const client = {
+      callTool: vi.fn().mockResolvedValue({
+        isError: true,
+        content: [{ type: "text", text }],
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Client;
+    const app = Fastify();
+    app.addHook("onRequest", async (req) => {
+      req.partnerId = "partner-1";
+      req.rawToken = "tok";
+    });
+    registerToolConfirmRoutes(
+      app,
+      async () => client,
+      new PendingActionStore(),
+    );
+    return app.inject({
+      method: "POST",
+      url: "/v1/concierge/tools/confirm",
+      payload: { tool: "invite_or_assign_role", confirm_token: "t1" },
+    });
+  }
+
+  it.each([
+    [
+      '{"status":"denied","reason":"only an admin can change a role"}',
+      "only an admin can change a role",
+    ],
+    ['{"status":"unavailable"}', "I couldn't find a match for that."],
+    ["Error: fetch failed", "That could not be done."],
+  ])("answers 200 refused with the reason for %s", async (text, reason) => {
+    const res = await confirm(text);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "refused", reason });
+  });
+});

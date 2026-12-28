@@ -19,9 +19,10 @@ const VALID_AREAS: MyContextArea[] = [
   "consultancies",
 ];
 
-// fetchJSON is a small best-effort GET — a failed upstream degrades that one
-// area to an empty/zero result rather than failing the whole summary. A refusal
-// (401/503) is the exception: it is about the caller, so it stops the call.
+// fetchJSON is a small best-effort GET — a failed upstream returns undefined,
+// which makes that one area unavailable rather than failing the whole summary.
+// A refusal (401/503) is the exception: it is about the caller, so it stops the
+// call.
 async function fetchJSON(
   url: string,
   token: string,
@@ -51,36 +52,36 @@ function asArray(body: unknown, key?: string): unknown[] {
 async function fetchProjects(
   registryUrl: string,
   token: string,
-): Promise<unknown[]> {
+): Promise<unknown[] | undefined> {
   const body = await fetchJSON(`${registryUrl}/v1/projects`, token);
-  return asArray(body, "projects");
+  return body === undefined ? undefined : asArray(body, "projects");
 }
 
 async function fetchTasks(
   gatewayUrl: string,
   token: string,
-): Promise<unknown[]> {
+): Promise<unknown[] | undefined> {
   const body = await fetchJSON(`${gatewayUrl}/v1/tickets`, token);
-  return asArray(body);
+  return body === undefined ? undefined : asArray(body);
 }
 
 async function fetchReviews(
   gatewayUrl: string,
   token: string,
-): Promise<unknown[]> {
+): Promise<unknown[] | undefined> {
   const body = await fetchJSON(`${gatewayUrl}/v1/reviews?status=open`, token);
-  return asArray(body, "threads");
+  return body === undefined ? undefined : asArray(body, "threads");
 }
 
 async function fetchConsultancies(
   gatewayUrl: string,
   token: string,
-): Promise<unknown[]> {
+): Promise<unknown[] | undefined> {
   const body = await fetchJSON(
     `${gatewayUrl}/v1/consultancies?status=accepted`,
     token,
   );
-  return asArray(body, "engagements");
+  return body === undefined ? undefined : asArray(body, "engagements");
 }
 
 // fetchCacheTTL resolves the Partner's own my_context cache TTL (ADR-0167
@@ -120,58 +121,54 @@ export function registerMyContextRoutes(
         };
       }
       const token = req.rawToken;
-      // context_cache_ttl_seconds rides along on every response so the
+      const fetchers: Record<
+        MyContextArea,
+        () => Promise<unknown[] | undefined>
+      > = {
+        projects: () => fetchProjects(registryUrl, token),
+        tasks: () => fetchTasks(gatewayUrl, token),
+        reviews: () => fetchReviews(gatewayUrl, token),
+        consultancies: () => fetchConsultancies(gatewayUrl, token),
+      };
+      // context_cache_ttl_seconds rides along on a complete answer so the
       // collective-mcp-side cache (the actual long-running holder of this
       // data, ADR-0167 §3) knows the Partner's configured TTL without a
       // second round-trip — it's stripped before the MCP tool returns the
-      // result to the model.
+      // result to the model. An answer with a failed area carries none, so
+      // the adapter does not keep a short outage for that long.
       const ttl = await fetchCacheTTL(registryUrl, token);
 
-      if (area === "projects") {
-        return {
-          area,
-          projects: await fetchProjects(registryUrl, token),
-          context_cache_ttl_seconds: ttl,
-        };
-      }
-      if (area === "tasks") {
-        return {
-          area,
-          tasks: await fetchTasks(gatewayUrl, token),
-          context_cache_ttl_seconds: ttl,
-        };
-      }
-      if (area === "reviews") {
-        return {
-          area,
-          reviews: await fetchReviews(gatewayUrl, token),
-          context_cache_ttl_seconds: ttl,
-        };
-      }
-      if (area === "consultancies") {
-        return {
-          area,
-          consultancies: await fetchConsultancies(gatewayUrl, token),
-          context_cache_ttl_seconds: ttl,
-        };
+      if (area !== undefined) {
+        const items = await fetchers[area as MyContextArea]();
+        if (items === undefined) {
+          reply.code(502);
+          return {
+            status: "error",
+            reason: `${area} could not be read; try again shortly`,
+          };
+        }
+        return { area, [area]: items, context_cache_ttl_seconds: ttl };
       }
 
       // No area — the cheap summary pass (ADR-0167 §2): counts only, not
       // full records, fanned out to whichever service owns each area.
-      const [projects, tasks, reviews, consultancies] = await Promise.all([
-        fetchProjects(registryUrl, token),
-        fetchTasks(gatewayUrl, token),
-        fetchReviews(gatewayUrl, token),
-        fetchConsultancies(gatewayUrl, token),
-      ]);
+      const [projects, tasks, reviews, consultancies] = await Promise.all(
+        VALID_AREAS.map((a) => fetchers[a]()),
+      );
+      const unavailable = VALID_AREAS.filter(
+        (_, i) => [projects, tasks, reviews, consultancies][i] === undefined,
+      );
+      // A failed area's count is undefined, which leaves it out of the JSON.
       return {
-        projects: projects.length,
-        tasks_open: tasks.filter(
+        projects: projects?.length,
+        tasks_open: tasks?.filter(
           (t) => (t as { status?: string })?.status !== "done",
         ).length,
-        reviews_open: reviews.length,
-        consultancies_active: consultancies.length,
-        context_cache_ttl_seconds: ttl,
+        reviews_open: reviews?.length,
+        consultancies_active: consultancies?.length,
+        ...(unavailable.length > 0
+          ? { unavailable }
+          : { context_cache_ttl_seconds: ttl }),
       };
     },
   );

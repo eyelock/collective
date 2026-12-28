@@ -177,8 +177,9 @@ export function wrapUntrusted(content: string, nonce: string): string {
 }
 
 // toolErrorContent is the grounded directive fed back when a tool call fails
-// mid-loop — never the raw error blob, which the model could rationalise into a
-// fabricated recovery (issue #239) and which might echo internal detail (NFR10).
+// without an answer from the tool — never the raw transport error, which the
+// model could rationalise into a fabricated recovery (issue #239) and which
+// might echo internal detail (NFR10).
 const toolErrorContent =
   "This tool call failed and returned no data. Do not invent, guess, or recall a result — tell the Partner you couldn't complete that lookup right now.";
 
@@ -250,18 +251,24 @@ export type UsageReporter = (usage: {
   output_tokens: number;
 }) => void;
 
+// ToolResult marks content that came from a tool, so the loop wraps it as data.
+// The Concierge's own fixed sentences are left unmarked.
+type ToolResult = NeutralToolResult & { fromTool?: boolean };
+
 // executeToolCall runs one MCP tool call and returns a neutral result. Uses
 // callToolStream so task-based tools (interact, ask) resolve fully; for non-task
-// tools the stream yields a single 'result' immediately. A failure returns the
-// grounded is-error result, never the raw error (issue #239 / NFR10).
+// tools the stream yields a single 'result' immediately. A tool's own error
+// result keeps its text, which says why. A call with no answer from the tool
+// returns toolErrorContent, never the raw error (issue #239 / NFR10).
 async function executeToolCall(
   mcpClient: Client,
   call: NeutralToolCall,
   log: FastifyBaseLogger,
-): Promise<NeutralToolResult> {
+): Promise<ToolResult> {
   try {
     let text = "";
     let failed = false;
+    let refused = false;
     const stream = mcpClient.experimental.tasks.callToolStream({
       name: call.name,
       arguments: call.input,
@@ -273,6 +280,7 @@ async function executeToolCall(
           .filter((c) => c.type === "text")
           .map((c) => c.text)
           .join("\n");
+        refused = Boolean(msg.result.isError);
       } else if (msg.type === "error") {
         log.warn(
           { err: String(msg.error), tool: call.name },
@@ -281,9 +289,10 @@ async function executeToolCall(
         failed = true;
       }
     }
-    return failed
+    // An error result with no text says nothing, so the fixed sentence does.
+    return failed || (refused && text === "")
       ? { id: call.id, content: toolErrorContent, isError: true }
-      : { id: call.id, content: text, isError: false };
+      : { id: call.id, content: text, isError: refused, fromTool: true };
   } catch (err) {
     log.warn({ err, tool: call.name }, "MCP tool call failed");
     return { id: call.id, content: toolErrorContent, isError: true };
@@ -712,7 +721,7 @@ export async function runChatLoop(
       }
 
       const results = await Promise.all(
-        completion.toolCalls.map(async (call) => {
+        completion.toolCalls.map(async (call): Promise<ToolResult> => {
           const input = call.input as Record<string, unknown>;
           // Only reads and propose calls run here. Confirming or discarding a
           // proposal is the Partner's button, never the model's.
@@ -760,7 +769,7 @@ export async function runChatLoop(
       provider.recordToolRound(
         completion.toolCalls,
         results.map((r) =>
-          r.isError ? r : { ...r, content: wrapUntrusted(r.content, nonce) },
+          r.fromTool ? { ...r, content: wrapUntrusted(r.content, nonce) } : r,
         ),
       );
       for (let idx = 0; idx < completion.toolCalls.length; idx++) {
