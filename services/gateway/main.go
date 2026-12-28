@@ -169,6 +169,16 @@ func main() {
 
 	llm := NewLLMClient(anthropicKey, anthropicModel)
 	llm.Logger = logger // sustained platform-key failure alerting (#374)
+	// The operator's own OpenAI-compatible server (ADR-0119 amendment). The
+	// key is read only with the address: on its own, OPENAI_API_KEY stays the
+	// concierge's and the gateway spends nothing on it.
+	if base := os.Getenv("OPENAI_API_BASE"); base != "" {
+		if err := llm.useOpenAIServer(base, os.Getenv("OPENAI_API_KEY")); err != nil {
+			logger.Error("OPENAI_API_BASE is not usable", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("openai vendor served by the operator's model server", "address", llm.openAIServer)
+	}
 	logger.Info("llm client ready", "available", llm.Available(), "model", anthropicModel)
 
 	collectives, err := collective.NewCache(ctx, pool)

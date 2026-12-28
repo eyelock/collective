@@ -25,7 +25,7 @@ func (s *server) explainSetupGap(ctx context.Context, agent registryAgent, colle
 		return result, ""
 	}
 	noPrompt := agent.SystemPrompt == ""
-	noKey := resolved.APIKey == ""
+	noKey := !s.llm.canCall(resolved.Vendor, resolved.APIKey)
 	if !noPrompt && !noKey {
 		return result, ""
 	}
