@@ -22,8 +22,9 @@ case "$*" in
   *"/collective/prod/DESIRED_VERSION"*) printf '%s' "$STUB_DESIRED" ;;
   *"/collective/edge/DESIRED_VERSION"*) printf '%s' "${STUB_EDGE:-}" ;;
   *GITHUB_DEPLOY_TOKEN*) printf 'token' ;;
-  *ALERT_TOPIC_ARN*) printf 'arn:topic' ;;
-  "sns publish"*) echo "$*" >>"$STUB_DIR/sns.log" ;;
+  *ALERT_TOPIC_ARN*) [ "${STUB_TOPIC_RC:-0}" = 0 ] && printf 'arn:topic' ;;
+  # sns.log holds every attempt, sent or not.
+  "sns publish"*) echo "$*" >>"$STUB_DIR/sns.log"; exit "${STUB_PUBLISH_RC:-0}" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -175,6 +176,26 @@ check "data volume re-arms on its own"      "[ \$(pages) = 1 ] && paged 'data vo
 STUB_DATA_PCT=10 watch
 STUB_ROOT_PCT=91 STUB_DATA_PCT=92 watch
 check "both full: one page each"            "[ \$(pages) = 2 ] && paged 'root disk at 91%' && paged 'data volume .*at 92%'"
+
+# disk watch, a page that does not get out (#200)
+STUB_ROOT_PCT=10 STUB_DATA_PCT=10 watch
+STUB_PUBLISH_RC=1 STUB_ROOT_PCT=85 watch
+check "failed send is logged"               "[ \$(pages) = 1 ] && grep -q 'not sent for root disk' $WORK/auto.log"
+STUB_PUBLISH_RC=1 STUB_ROOT_PCT=85 watch
+check "failed send is tried again"          "[ \$(pages) = 1 ]"
+STUB_ROOT_PCT=85 watch
+check "retry sends the page"                "[ \$(pages) = 1 ] && paged 'root disk at 85%'"
+STUB_ROOT_PCT=85 watch
+check "debounced once sent"                 "[ \$(pages) = 0 ]"
+STUB_ROOT_PCT=10 watch
+STUB_TOPIC_RC=1 STUB_ROOT_PCT=85 watch
+check "unreadable topic: nothing sent"      "[ \$(pages) = 0 ] && grep -q 'not sent for root disk' $WORK/auto.log"
+STUB_ROOT_PCT=85 watch
+check "unreadable topic: tried again"       "[ \$(pages) = 1 ]"
+STUB_ROOT_PCT=10 watch
+STUB_PUBLISH_RC=1 STUB_DATA_PCT=90 watch
+STUB_DATA_PCT=90 watch
+check "data volume: failed send is retried" "[ \$(pages) = 1 ] && paged 'data volume .*at 90%'"
 unset STUB_DATA_MOUNTED
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
