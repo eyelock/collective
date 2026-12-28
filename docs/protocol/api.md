@@ -115,6 +115,16 @@ The `safeguards` block is **only** populated when `engagement_level=assistant` a
 
 Preview the exact safeguards block the gateway would attach for this agent. 404 if the agent doesn't exist **or** the caller lacks access (silent denial). No outbox event.
 
+### Agent evals (ADR-0177)
+
+| Route | Behaviour |
+|---|---|
+| `POST /v1/agents/{id}/evals/runs` | Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", fixture_home }` |
+| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, created_at, benchmark, vendor, model, skill_versions }` |
+| `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished |
+
+`vendor` and `model` name the judge's model, not the agent's. `skill_versions` lists the skill versions the run tested, `[{ skill_id, name, version_id, seq }]`, fixed when the run starts. It is `null` when no versions were recorded (an earlier run, one that has not started, or an agent on its Partner's own runtime) and `[]` when the run had no skills.
+
 ### Approval gate (FR31, ADR-0054)
 
 | Route | Behaviour |

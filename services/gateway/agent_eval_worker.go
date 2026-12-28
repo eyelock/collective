@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"time"
@@ -70,6 +71,11 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 		PreferredModel:  args.TargetModel,
 	}
 	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, args.CallerID, "")
+
+	ctx, err := s.pinAgentEvalSkills(ctx, args)
+	if err != nil {
+		return err // transient — let River retry
+	}
 
 	var rows []agentEvalCaseRow
 	var reachabilityFailures int
@@ -146,6 +152,28 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 	s.logger.Info("agent-eval: run complete", "run", args.RunID, "agent", args.AgentName, "grade", grade,
 		"pass_rate", bench.PassRate, "reachability_failures", reachabilityFailures)
 	return nil
+}
+
+// pinAgentEvalSkills loads the agent's enabled skills once for the whole run and
+// records their versions. Every case dispatched on the returned context runs
+// those versions, even when another is made live meanwhile.
+func (s *server) pinAgentEvalSkills(ctx context.Context, args AgentEvalArgs) (context.Context, error) {
+	if args.PartnerRuntime || s.skillRuntime == nil {
+		return ctx, nil
+	}
+	ctx = withEnabledSkillsMemo(ctx)
+	skills, err := s.enabledSkills(ctx, args.AgentID)
+	if err != nil {
+		return ctx, fmt.Errorf("load enabled skills: %w", err)
+	}
+	versions := make([]agentEvalSkillVersion, 0, len(skills))
+	for _, sk := range skills {
+		versions = append(versions, agentEvalSkillVersion{SkillID: sk.ID, Name: sk.Name, VersionID: sk.VersionID, Seq: sk.VersionSeq})
+	}
+	if err := s.agentEvals.SetAgentEvalSkillVersions(ctx, args.RunID, versions); err != nil {
+		return ctx, fmt.Errorf("record skill versions: %w", err)
+	}
+	return ctx, nil
 }
 
 // dispatchAgentEvalCase drives one case through the REAL /v1/interact handler

@@ -20,7 +20,7 @@ type rowQuerier interface {
 func (s pgxSkillRuntimeStore) EnabledSkillsForAgent(ctx context.Context, agentID string) ([]skillRuntimeRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT sk.id::text, v.name, v.body_encrypted, v.body_iv,
-		       sk.workspace_id::text, sk.runtime_mode
+		       sk.workspace_id::text, sk.runtime_mode, v.id::text, v.seq
 		FROM skills sk
 		JOIN skill_versions v ON v.id = sk.live_version_id
 		JOIN agent_skills ags ON ags.skill_id = sk.id
@@ -38,7 +38,7 @@ func (s pgxSkillRuntimeStore) EnabledSkillsForAgent(ctx context.Context, agentID
 	var out []skillRuntimeRow
 	for rows.Next() {
 		var r skillRuntimeRow
-		if err := rows.Scan(&r.ID, &r.Name, &r.BodyEncrypted, &r.BodyIV, &r.WorkspaceID, &r.RuntimeMode); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.BodyEncrypted, &r.BodyIV, &r.WorkspaceID, &r.RuntimeMode, &r.VersionID, &r.VersionSeq); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
