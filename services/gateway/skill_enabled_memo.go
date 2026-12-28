@@ -16,8 +16,12 @@ type enabledSkillsMemo struct {
 
 type enabledSkillsMemoKey struct{}
 
-// withEnabledSkillsMemo returns ctx carrying a fresh per-request memo.
+// withEnabledSkillsMemo returns ctx carrying a per-request memo. A memo already
+// there is kept: an agent-eval run loads its skills once for all of its cases.
 func withEnabledSkillsMemo(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(enabledSkillsMemoKey{}).(*enabledSkillsMemo); ok {
+		return ctx
+	}
 	return context.WithValue(ctx, enabledSkillsMemoKey{}, &enabledSkillsMemo{rows: map[string][]skillRuntimeRow{}})
 }
 

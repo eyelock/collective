@@ -40,6 +40,8 @@ type skillRuntimeRow struct {
 	BodyIV        []byte
 	WorkspaceID   string
 	RuntimeMode   string
+	VersionID     string // the live version loaded
+	VersionSeq    int
 }
 
 // skillRuntimeStore loads an agent's enabled skills for runtime injection.

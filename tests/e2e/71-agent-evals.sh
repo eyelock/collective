@@ -83,4 +83,63 @@ else
   skip "run status=$RUN_STATUS (no LLM key in CI — the real-agent leg cannot reach status=ok, so cases record a reachability_error instead of a graded check; see chapter header)"
 fi
 
+# ---- Skill versions ---------------------------------------------------------
+# A run names the skill versions it tested, and keeps naming them after another
+# version is made live.
+CID=0c000000-0000-0000-0000-000000000000
+SKILL_NAME=e2e-c71-versioned
+reg() { # method path [body]
+  local method="$1" path="$2" body="${3:-}"
+  curl -s -X "$method" "$REGISTRY_URL$path" \
+    -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" ${body:+-d "$body"}
+}
+drop_skill() {
+  psql_exec -c "DELETE FROM skills WHERE collective_id='$CID' AND name='$SKILL_NAME';" >/dev/null 2>&1
+}
+run_eval() { # sets RUN_ID and POLL
+  local sub status
+  sub=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" '{}')
+  RUN_ID=$(jpath "$sub" "['run_id']")
+  for _ in $(seq 1 40); do
+    POLL=$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$RUN_ID")
+    status=$(jpath "$POLL" "['status']")
+    case "$status" in passed|failed|error) return 0;; esac
+    sleep 1
+  done
+}
+tested_seq() { # run json → the version of this chapter's skill it names
+  jpython "$1" "next((v['seq'] for v in d.get('skill_versions') or [] if v['name']=='$SKILL_NAME'), 'MISSING')"
+}
+drop_skill
+trap drop_skill EXIT
+
+step "T71.7" "A run names the version of each skill the agent had enabled"
+# Kai holds no role on the collective workspace, so grant one to create the skill.
+psql_exec -c "INSERT INTO role_assignments (partner_id, role_id, scope_type, scope_id, collective_id)
+  SELECT p.id, r.id, 'workspace', w.id, w.collective_id FROM partners p, roles r, workspaces w
+  WHERE p.collective_id='$CID' AND p.username='kai' AND r.slug='workspace.owner' AND r.collective_id IS NULL
+    AND w.collective_id='$CID' AND w.slug='__collective__';" >/dev/null 2>&1
+SKILL_ID=$(jpath "$(reg POST "/v1/workspaces/__collective__/skills?collective_id=$CID" \
+  "{\"name\":\"$SKILL_NAME\",\"frontmatter\":{\"description\":\"version one\"},\"body\":\"# One\"}")" "['id']")
+psql_exec -c "DELETE FROM role_assignments WHERE scope_id IN (SELECT id FROM workspaces WHERE collective_id='$CID' AND slug='__collective__');" >/dev/null 2>&1
+assert_nonempty "$SKILL_ID"
+reg POST "/v1/agents/$AGENT_ID/skills?collective_id=$CID" "{\"skill_id\":\"$SKILL_ID\"}" >/dev/null
+run_eval
+FIRST_RUN=$RUN_ID
+assert_eq "1" "$(tested_seq "$POLL")"
+
+step "T71.8" "Making another version live does not change what that run says it tested"
+reg PUT "/v1/skills/$SKILL_ID?collective_id=$CID" \
+  "{\"name\":\"$SKILL_NAME\",\"frontmatter\":{\"description\":\"version two\"},\"body\":\"# Two\"}" >/dev/null
+LIVE=$(reg POST "/v1/skills/$SKILL_ID/live?collective_id=$CID" '{}')
+assert_eq "2" "$(jpath "$LIVE" "['live_seq']")"
+assert_eq "1" "$(tested_seq "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$FIRST_RUN")")"
+run_eval
+assert_eq "2" "$(tested_seq "$POLL")"
+assert_eq "1" "$(tested_seq "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs")" "json.dumps(next(r for r in d if r['run_id']=='$FIRST_RUN'))")")"
+
+step "T71.9" "A run with no recorded versions says so rather than guessing"
+psql_exec -c "UPDATE agent_evals SET skill_versions = NULL WHERE id = '$FIRST_RUN';" >/dev/null
+assert_eq "True" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$FIRST_RUN")" "d['skill_versions'] is None")"
+
 print_summary
