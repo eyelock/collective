@@ -176,6 +176,36 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 		}
 	})
 
+	t.Run("job says whether the agent runs on its Partner's runtime", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, runtimeURL string
+			want             bool
+		}{
+			{"with a RuntimeURL", "https://runtime.example.test/invoke", true},
+			{"without a RuntimeURL", "", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
+				jobs := &fakeAgentEvalJobs{}
+				access := allowedAccess("pick-me-some-music")
+				access.Agent.RuntimeURL = tc.runtimeURL
+				s := submitServer(fakeAccessResolver{resp: access}, store, jobs, fixtures)
+				rec := httptest.NewRecorder()
+				req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
+				s.handleSubmitAgentEvalRun(rec, req)
+				if rec.Code != http.StatusAccepted {
+					t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+				}
+				if len(jobs.enqueued) != 1 {
+					t.Fatalf("expected 1 enqueued job, got %d", len(jobs.enqueued))
+				}
+				if got := jobs.enqueued[0].PartnerRuntime; got != tc.want {
+					t.Fatalf("PartnerRuntime = %v, want %v", got, tc.want)
+				}
+			})
+		}
+	})
+
 	t.Run("no fixture for this agent -> 400", func(t *testing.T) {
 		store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
 		jobs := &fakeAgentEvalJobs{}
