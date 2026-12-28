@@ -4,6 +4,7 @@
 # they are imported (ids read with `gh api repos/eyelock/collective/rulesets`). The production
 # environment's deployment policies are not imported: none exist yet, so the first apply
 # creates them.
+# The optional Actions secrets and variables are imported in actions.tf.
 
 import {
   to = github_repository.collective
@@ -43,19 +44,6 @@ import {
 import {
   to = github_repository_environment.production
   id = "collective:production"
-}
-
-import {
-  for_each = toset(["ANNOUNCE_GATEWAY_URL", "ANNOUNCE_GATEWAY_URL_EDGE"])
-  to       = github_actions_variable.this[each.key]
-  id       = "collective:${each.key}"
-}
-
-# Set by hand with gh, so no token enters Terraform state; this adopts them.
-import {
-  for_each = toset(["ANNOUNCE_TOKEN", "ANNOUNCE_TOKEN_EDGE"])
-  to       = github_actions_secret.this[each.key]
-  id       = "collective:${each.key}"
 }
 
 # The rulesets, by their GitHub ruleset ids. The for_each keys match local.rulesets in branches.tf.

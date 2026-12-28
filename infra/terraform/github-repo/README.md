@@ -9,7 +9,7 @@ something else: the demo collective's integration repos.)
 | `repository.tf` | The repository: description, topics, visibility, features, merge options |
 | `branches.tf` | Gitflow: `develop` as the default branch, and a repository ruleset on each of `develop` and `main`: a pull request with conversations resolved and "All Clear" green (plus "DCO sign-off" into `develop`, and "Verify PR source branch" into `main`, so it takes only `develop`, `release/*` and `hotfix/*`), merge commits only into `main`, not required to be up to date, no force-push or delete, repository admins can bypass only through a pull request; "Never Delete Main or Develop", with no bypass at all; "Hotfix Branch Protection" on `hotfix/*` (checks green, no force-push or delete, no bypass); and "Protect version tags" (only repository admins create, move or delete a `v*` tag). Removes the classic branch protection the rulesets replace. See [`.github/BRANCH_PROTECTION.md`](../../../.github/BRANCH_PROTECTION.md) |
 | `labels.tf` | Issue and PR labels, authoritatively: a label not listed is removed, so Dependabot's are listed too |
-| `actions.tf` | Actions permissions, the read-only default `GITHUB_TOKEN`, the secrets the workflows use (by name), the repository variables, and the `production` environment with the refs that may deploy |
+| `actions.tf` | Actions permissions, the read-only default `GITHUB_TOKEN`, the release announcement's secrets (by name) and repository variables (both optional), and the `production` environment with the refs that may deploy |
 | `pages.tf` | GitHub Pages for the user-facing docs (what the in-app Help serves), deployed by `.github/workflows/pages.yml`. The site is public |
 | `security.tf` | Dependabot alerts and security updates, and private vulnerability reporting (public repositories only). Secret scanning and push protection are in `repository.tf`, on when `visibility` is `public` |
 | `imports.tf` | Import blocks that adopt the live repository into a fresh state |
@@ -23,14 +23,17 @@ General).
 
 ## Secrets
 
-GitHub never returns a secret's value, so Terraform only tracks that each secret in `actions.tf`
-exists. Set or rotate one with gh, so the value never passes through Terraform:
+The `ANNOUNCE_*` secrets and variables are optional: `release.yml` posts its announcement only when
+they are set. Terraform skips each one, and its import, until it exists on GitHub, and never
+creates one. GitHub never returns a secret's value, so Terraform only tracks that a secret exists.
+Set or rotate one with gh, so the value never passes through Terraform:
 
 ```bash
 gh secret set ANNOUNCE_TOKEN -R eyelock/collective
 ```
 
-`imports.tf` adopts it into state on the next apply.
+A variable is set the same way, with `gh variable set`. The import blocks in `actions.tf` adopt
+what exists into state on the next apply.
 
 ## Use
 
@@ -73,4 +76,5 @@ For a new owner or name, set `owner` and `repository`, then:
 1. Delete `imports.tf`: there is nothing to import.
 2. Create only the repository: `tofu apply -target=github_repository.collective`.
 3. Push `main` and `develop` from a clone. The protection and the default branch need them to exist.
-4. Set the secrets with `gh secret set`, then apply the rest: `tofu apply`.
+4. Apply the rest: `tofu apply`. To have the release announcement, first set its secrets and
+   variables (above).

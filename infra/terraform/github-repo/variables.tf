@@ -23,13 +23,3 @@ variable "visibility" {
     error_message = "visibility must be private or public."
   }
 }
-
-variable "actions_secrets" {
-  description = <<-EOT
-    Values for Actions secrets, only needed if Terraform creates one (actions.tf). Normally each
-    is set with `gh secret set` and imported, and an existing value is never read back.
-  EOT
-  type        = map(string)
-  sensitive   = true
-  default     = {}
-}
