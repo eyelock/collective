@@ -18,6 +18,7 @@ resource "github_actions_repository_permissions" "collective" {
       "docker/setup-qemu-action@*",
       "dorny/paths-filter@*",
       "pnpm/action-setup@*",
+      "sigstore/cosign-installer@*",
     ]
   }
 }

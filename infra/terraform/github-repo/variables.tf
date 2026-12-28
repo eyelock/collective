@@ -12,11 +12,11 @@ variable "repository" {
 
 variable "visibility" {
   description = <<-EOT
-    Repository visibility. Stays private until the maintainer switches it; the switch is a separate,
-    confirmed step (README.md, "Going public").
+    Repository visibility. The repository is public; changing it is a separate, confirmed step
+    (README.md, "Changing visibility").
   EOT
   type        = string
-  default     = "private"
+  default     = "public"
 
   validation {
     condition     = contains(["private", "public"], var.visibility)

@@ -2,8 +2,8 @@
 # hotfix PRs and carries the release tags. Neither takes a direct push. The branches themselves
 # are git history, pushed from a clone, not created here.
 #
-# Each branch has one repository ruleset and no classic branch protection, so there is one list
-# of required checks to keep. See .github/BRANCH_PROTECTION.md.
+# develop, main and hotfix/* each have one repository ruleset of required checks, and there is no
+# classic branch protection. See .github/BRANCH_PROTECTION.md.
 
 resource "github_branch_default" "develop" {
   repository = github_repository.collective.name
@@ -88,7 +88,7 @@ resource "github_repository_ruleset" "this" {
   }
 }
 
-# A third ruleset, on both branches at once: no deletion and no force-push, with no bypass actor
+# Another ruleset, on develop and main at once: no deletion and no force-push, with no bypass actor
 # at all, so it holds even for admins. It overlaps the per-branch rulesets above on purpose: the
 # per-branch ones allow an admin to bypass through a pull request; this one never allows it.
 resource "github_repository_ruleset" "never_delete" {
@@ -107,6 +107,68 @@ resource "github_repository_ruleset" "never_delete" {
   rules {
     deletion         = true
     non_fast_forward = true
+  }
+}
+
+# Hotfix branches: no deletion or force-push, and the checks must pass, with no bypass actor. Not
+# enforced on create, so the branch can be cut. No pull request rule.
+resource "github_repository_ruleset" "hotfix" {
+  repository  = github_repository.collective.name
+  name        = "Hotfix Branch Protection"
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["refs/heads/hotfix/*"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true
+    non_fast_forward = true
+
+    required_status_checks {
+      strict_required_status_checks_policy = false
+      do_not_enforce_on_create             = true
+
+      required_check {
+        context        = "All Clear"
+        integration_id = 15368
+      }
+      required_check {
+        context        = "DCO sign-off"
+        integration_id = 15368
+      }
+    }
+  }
+}
+
+# Release tags: only repository admins (role 5) may create, move or delete a v* tag.
+resource "github_repository_ruleset" "version_tags" {
+  repository  = github_repository.collective.name
+  name        = "Protect version tags"
+  target      = "tag"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["refs/tags/v*"]
+      exclude = []
+    }
+  }
+
+  bypass_actors {
+    actor_id    = 5
+    actor_type  = "RepositoryRole"
+    bypass_mode = "always"
+  }
+
+  rules {
+    creation = true
+    update   = true
+    deletion = true
   }
 }
 
