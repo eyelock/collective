@@ -1,9 +1,9 @@
 # ADR-0150 — Platform model admin: a cross-collective role for LLM catalogue mutation
 
 **Status:** Accepted
-**Implementation:** Done — migration, gateway store/handlers, web handlers/templates, tests.
+**Implementation:** Done — migration, gateway store/handlers, web handlers/templates, tests. Decision 8 (default run limits) is not built.
 **Date:** 2026-07-02
-**Amended:** 2026-12-21 (decisions 2 and 3): a grant belongs to one account in one collective, and no migration grants the role.
+**Amended:** 2026-12-21 (decisions 2 and 3): a grant belongs to one account in one collective, and no migration grants the role. 2026-12-28 (decision 8, ADR-0194): the role also sets the platform's default run limits.
 **Builds on:** ADR-0149 (retire-llm-model — the mutation this gates), ADR-0119 (catalogue), ADR-0015 (RBAC schema — the model this deliberately does NOT extend), ADR-0103/0104 (realm-per-collective multi-tenancy — the reason a normal role can't do this)
 **Supersedes:** ADR-0149 §Decision 4 ("gated by the existing `integration:manage` permission, no new role") — that was an explicit, accepted-as-temporary scope decision; this ADR is the "revisit if a platform-operator role is ever introduced" it anticipated.
 
@@ -34,7 +34,7 @@ CREATE TABLE platform_model_admins (
 );
 ```
 
-No `collective_id` column at all — that's the point. This is deliberately *not* a general "platform admin" or "superadmin" role; it exists solely to gate LLM catalogue mutation. A broader primitive, if ever needed, is a separate future ADR — this one intentionally does not try to solve that larger problem.
+No `collective_id` column at all — that's the point. This is deliberately *not* a general "platform admin" or "superadmin" role; it gates LLM catalogue mutation and, under decision 8, the platform's default run limits, and nothing else *(amended 2026-12-28)*. A broader primitive, if ever needed, is a separate future ADR — this one intentionally does not try to solve that larger problem.
 
 **2. Keyed by account — `(collective_id, partner_id)` — not by username.** *(Amended 2026-12-21.)* A grant belongs to one partner row in one collective, and the gate matches the collective and partner id of the caller's token. A username is only unique within one collective, so it does not identify a person across collectives. The role itself stays platform-wide: the key says which account holds it, not where it applies. Someone who administers from two collectives holds two grants. A composite foreign key to `partners` (ADR-0067) removes a grant with its account. The DDL above is the original shape; `20261221223306_platform_model_admins_by_account.sql` replaces `username` with the two ids.
 
@@ -47,6 +47,8 @@ No `collective_id` column at all — that's the point. This is deliberately *not
 **6. UI: the Models tab degrades to fully read-only for a non-platform-admin, even a collective admin.** `CanManageRetirement` (the template flag ADR-0149 introduced) now comes from `.IsPlatformModelAdmin`, not a hardcoded `true` — a collective admin who isn't a platform model admin sees the catalogue and the retired-models section with no action buttons, plus a note explaining the missing role. A platform model admin additionally sees a "Platform model admins" management card (list + grant form naming a username and collective + per-row revoke) on the same tab — no separate console page for this narrow a feature.
 
 **7. The same gate also covers adding a brand-new model, closing the "only migrations can add a model" gap.** `POST /v1/llm/models` (`handleCreateLLMModel`) creates the `llm_models` row and its initial `llm_price_book` rate together in one transaction — same "never land unpriced" invariant as the migration path — and is gated by `requirePlatformModelAdmin`, the identical check used for retire/replace. It refuses (409) if `(vendor, model)` already exists, so it can never be used to silently reprice a live model — that stays a deliberate migration action (`collective-llm-models` skill). The admin Models tab gets a matching "Add a model" form, visible under the same `.IsPlatformModelAdmin` gate as the rest of the tab's management controls. A single-model add now goes through the UI by default; a migration is reserved for bulk/scripted seeding.
+
+**8. The role also sets the platform's default run limits** (ADR-0194 §2). *(Added 2026-12-28.)* This widens the role for run limits only. It grants no other platform-wide power, and it is not the general primitive described above, which is still a separate future ADR.
 
 ## Consequences
 
