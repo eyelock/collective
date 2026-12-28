@@ -28,6 +28,7 @@
   - [Grading a skill (Medallion ladder)](/guides/skills-ide.md)
   - [Browsing the skill marketplace](/guides/skill-marketplace.md)
   - [Choosing a model & bringing your own key](/guides/model-and-byok-setup.md)
+  - [Running on a local model](/guides/local-model.md)
   - [Offboarding a member](/guides/member-offboarding.md)
   - [Help and finding things](/guides/finding-your-way.md)
   - [Creating a forum](/guides/forums.md)
