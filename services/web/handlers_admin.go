@@ -265,6 +265,10 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "", "That member is already deactivated."
 	case "member_deactivate_failed":
 		return "", "Deactivation failed — try again."
+	case "member_deactivate_login_disabled":
+		return "", "Not deactivated: the change failed and their login is still disabled — deactivate again."
+	case "member_deactivate_unconfirmed":
+		return "", "Couldn't confirm the deactivation. Their login is disabled. If they still show as active, deactivate them again."
 	case "member_reactivate_failed":
 		return "", "Reactivation failed — try again."
 	case "member_last_platform_admin":
@@ -792,6 +796,10 @@ func (s *server) handleAdminDeactivateMember(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/admin?err=member_already_deactivated#members", http.StatusSeeOther)
 	case refusal.Reason == "login_still_disabled":
 		http.Redirect(w, r, "/admin?err=member_login_still_disabled#members", http.StatusSeeOther)
+	case refusal.Reason == "deactivate_failed_login_disabled":
+		http.Redirect(w, r, "/admin?err=member_deactivate_login_disabled#members", http.StatusSeeOther)
+	case refusal.Reason == "deactivate_unconfirmed":
+		http.Redirect(w, r, "/admin?err=member_deactivate_unconfirmed#members", http.StatusSeeOther)
 	case status != http.StatusOK:
 		http.Redirect(w, r, "/admin?err=member_deactivate_failed#members", http.StatusSeeOther)
 	default:
