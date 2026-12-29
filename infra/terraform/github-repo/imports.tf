@@ -22,6 +22,11 @@ import {
 }
 
 import {
+  to = github_repository_pages.docs
+  id = "collective"
+}
+
+import {
   to = github_actions_repository_permissions.collective
   id = "collective"
 }
