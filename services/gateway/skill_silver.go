@@ -64,6 +64,9 @@ type silverRunRow struct {
 	AppliedThreshold float64
 	// Kind defaults to "silver" when empty (Gold's GoldEvalWorker passes "gold").
 	Kind string
+	// Payer is who pays, as set when a member started the run (ADR-0156 §4).
+	// Empty for Gold and routing sweeps.
+	Payer string
 }
 
 // runListItem is one row of the eval-history list.
@@ -79,6 +82,9 @@ type runListItem struct {
 	// models (Gold's whole point once a skill watches more than one).
 	Vendor string `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// Payer is "member" or "collective" (ADR-0156 §4); empty when the setting
+	// did not apply to the run.
+	Payer string `json:"payer,omitempty"`
 }
 
 // runDetail is one polled run; cases are present only at a terminal status.
@@ -92,6 +98,7 @@ type runDetail struct {
 	Cases            []caseDetail    `json:"cases,omitempty"`
 	Vendor           string          `json:"vendor,omitempty"`
 	Model            string          `json:"model,omitempty"`
+	Payer            string          `json:"payer,omitempty"`
 }
 
 // caseDetail is one case in a polled terminal run.
@@ -170,6 +177,9 @@ type SilverEvalArgs struct {
 	// (finishRoutingSweepRun, skill_routing_candidates_worker.go) re-derives
 	// the skill's routable bar against it once every sweep run is terminal.
 	RoutingCandidateID string `json:"routing_candidate_id,omitempty"`
+	// Payer is who pays for a Silver run a member started (ADR-0156 §4), as
+	// set at submit, so a later change of the setting does not reach it.
+	Payer string `json:"payer,omitempty"`
 }
 
 // Kind is River's job-type discriminator.
@@ -468,6 +478,21 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Who pays is decided now and travels with the run (ADR-0156 §4). Without
+	// a key for that payer the run does not start.
+	payer, err := s.evalPayer(r.Context(), collectiveID)
+	if err != nil {
+		s.logger.Error("eval settings read failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who pays for this run"})
+		return
+	}
+	harness := silverHarness(callerID, pin.TargetVendor, pin.TargetModel)
+	resolved := s.resolveLLM(r.Context(), harness, collectiveID, evalKeyHolder(payer, callerID), "")
+	if why := s.evalKeyRefusal(resolved, payer); why != "" {
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
+		return
+	}
+
 	// Freeze what this run will examine, so an edit while it is queued or
 	// running cannot change it (ADR-0186 §2).
 	frozen, ok := s.evalLoader.freezeSkillForEval(r.Context(), skillID, collectiveID, callerID)
@@ -478,6 +503,7 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 
 	runID, err := s.silver.InsertSilverRun(r.Context(), silverRunRow{
 		SkillID: skillID, CollectiveID: collectiveID, RunBy: callerID, AppliedThreshold: applied,
+		Payer: payer,
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})
@@ -487,7 +513,7 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 		RunID: runID, SkillID: skillID, CollectiveID: collectiveID,
 		CollectiveSlug: collectiveSlug, CallerID: callerID, AppliedThreshold: applied,
 		TargetVendor: pin.TargetVendor, TargetModel: pin.TargetModel,
-		VersionID: frozen.VersionID,
+		VersionID: frozen.VersionID, Payer: payer,
 	}); err != nil {
 		// The row exists but the job didn't enqueue — mark it errored so the UI
 		// surfaces a failure rather than a run that never moves.

@@ -100,6 +100,9 @@ type llmUsagePayload struct {
 	// the Partner separately clicked for. Empty for every non-eval event.
 	SkillID  string `json:"skill_id,omitempty"`
 	EvalKind string `json:"eval_kind,omitempty"`
+	// Payer (ADR-0156 §4) says who pays for a call of an eval run a member
+	// started: member|collective. Empty for every other event.
+	Payer string `json:"payer,omitempty"`
 	// RoutedSkillID/RoutingEvalID/RoutingDial (ADR-0159 slice 1, issue #500) —
 	// the dispatch trace the ADR's tripwire requires: set ONLY when the
 	// skill-routing resolver tier actually chose the model for this dispatch.

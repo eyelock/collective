@@ -235,7 +235,7 @@ func TestEmitEvalLLMUsage_WritesOutbox(t *testing.T) {
 	ob := &fakeOutboxStore{}
 	s := &server{logger: quietLogger(), outbox: ob}
 	resp := &LLMResponse{Vendor: anthropicVendor, Model: defaultModel, KeySource: keySourcePlatform, Tokens: LLMTokenUsage{Input: 5, Output: 3, Total: 8}}
-	s.emitEvalLLMUsage(context.Background(), "c-uuid", vCaller, vCaller, "skill-uuid", "bronze", resp)
+	s.emitEvalLLMUsage(context.Background(), "c-uuid", vCaller, payerMember, "skill-uuid", "bronze", resp)
 	if len(ob.events) == 0 {
 		t.Fatal("emitEvalLLMUsage must write an outbox event")
 	}

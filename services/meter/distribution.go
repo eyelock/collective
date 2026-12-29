@@ -7,6 +7,9 @@
 // count alongside the cost (from usage_aggregates) — the side-by-side volume
 // signal a collective sanity-checks the flip against (ADR-0118 §6).
 //
+// A record the collective pays for (ADR-0156 §4, llm_usage.payer) is shared
+// evenly, whatever the method and the concierge allocation.
+//
 // Every key_source (ADR-0119) is a billable bucket with its own markup, not a
 // hard exclusion: a row's bill = its computed_cost × the multiplier for its
 // key_source (platform=markup_multiplier, collective=collective_key_markup,
@@ -80,6 +83,11 @@ type partnerCostRow struct {
 	ConciergePlatform   float64
 	ConciergeCollective float64
 	ConciergePartner    float64
+	// rows the collective pays for (payer = 'collective'), always split evenly.
+	// They are in neither of the two groups above.
+	SharedPlatform   float64
+	SharedCollective float64
+	SharedPartner    float64
 	// UnpricedCalls counts this partner's rows with priced_at IS NULL.
 	UnpricedCalls int64
 }
@@ -125,6 +133,8 @@ func conciergeAllocationOrDefault(s string) string {
 //     give each Partner their own rows; even spreads the pool across participants.
 //   - concierge_cost_allocation splits the concierge pool: per_caller attributes
 //     to the triggering caller; even (default) spreads it across participants.
+//   - the pool the collective pays for is spread across participants under every
+//     method and allocation.
 //   - each key_source bucket bills at its markup; TrueCost is the raw
 //     Σ computed_cost surfaced regardless of markup (BYOK/collective transparency).
 //
@@ -139,6 +149,7 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 	// Pools (Σ over all rows), per call-site bucket — what an even split shares.
 	var agentPlat, agentColl, agentPart float64
 	var concPlat, concColl, concPart float64
+	var sharedPlat, sharedColl, sharedPart float64
 	for _, r := range costRows {
 		if r.PartnerID != "" {
 			n++
@@ -149,6 +160,9 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 		concPlat += r.ConciergePlatform
 		concColl += r.ConciergeCollective
 		concPart += r.ConciergePartner
+		sharedPlat += r.SharedPlatform
+		sharedColl += r.SharedCollective
+		sharedPart += r.SharedPartner
 	}
 
 	type acc struct {
@@ -190,6 +204,9 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 			if !conciergeEven || n == 0 {
 				plat, coll, part = plat+r.ConciergePlatform, coll+r.ConciergeCollective, part+r.ConciergePartner
 			}
+			if n == 0 {
+				plat, coll, part = plat+r.SharedPlatform, coll+r.SharedCollective, part+r.SharedPartner
+			}
 			unattributedTrue += plat + coll + part
 			unattributedBilled += bill(plat, coll, part)
 			continue
@@ -211,6 +228,11 @@ func computeDistribution(p distributionPolicy, costRows []partnerCostRow, intera
 		}
 
 		plat, coll, part := aPlat+cPlat, aColl+cColl, aPart+cPart
+		if n > 0 {
+			plat += sharedPlat / float64(n)
+			coll += sharedColl / float64(n)
+			part += sharedPart / float64(n)
+		}
 		a.trueCost += plat + coll + part
 		a.billed += bill(plat, coll, part)
 	}
@@ -314,8 +336,8 @@ func partnerUsageSQL(method string) string {
 
 // partnerCostSQL picks the true-cost aggregation query for a method (the
 // distribution basis, ADR-0118 §1). It sums computed_cost from the llm_usage
-// ledger into six buckets per partner: {agent-attributable, concierge} ×
-// {platform, collective, partner} key_source. computed_cost is NUMERIC → cast
+// ledger into nine buckets per partner: {agent-attributable, concierge, paid by
+// the collective} × {platform, collective, partner} key_source. computed_cost is NUMERIC → cast
 // ::float8 for the wire (the pgx numeric trap). The bucket projection is the same
 // for every method; only the partner a row attributes to changes:
 //   - agent_owner: agent rows (owner_partner NOT NULL) attribute to the owner;
@@ -340,12 +362,15 @@ var distributionKeySources = []string{"platform", "collective", "partner"}
 
 func partnerCostSQL(method string) string {
 	const buckets = `
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NOT NULL AND u.key_source = 'platform'   THEN u.computed_cost ELSE 0 END), 0)::float8,
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NOT NULL AND u.key_source = 'collective' THEN u.computed_cost ELSE 0 END), 0)::float8,
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NOT NULL AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'platform'   THEN u.computed_cost ELSE 0 END), 0)::float8,
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'collective' THEN u.computed_cost ELSE 0 END), 0)::float8,
-			COALESCE(SUM(CASE WHEN u.owner_partner IS NULL     AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer IS DISTINCT FROM 'collective' AND u.owner_partner IS NOT NULL AND u.key_source = 'platform'   THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer IS DISTINCT FROM 'collective' AND u.owner_partner IS NOT NULL AND u.key_source = 'collective' THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer IS DISTINCT FROM 'collective' AND u.owner_partner IS NOT NULL AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer IS DISTINCT FROM 'collective' AND u.owner_partner IS NULL     AND u.key_source = 'platform'   THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer IS DISTINCT FROM 'collective' AND u.owner_partner IS NULL     AND u.key_source = 'collective' THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer IS DISTINCT FROM 'collective' AND u.owner_partner IS NULL     AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer = 'collective'                                                AND u.key_source = 'platform'   THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer = 'collective'                                                AND u.key_source = 'collective' THEN u.computed_cost ELSE 0 END), 0)::float8,
+			COALESCE(SUM(CASE WHEN u.payer = 'collective'                                                AND u.key_source = 'partner'    THEN u.computed_cost ELSE 0 END), 0)::float8,
 			COUNT(*) FILTER (WHERE u.priced_at IS NULL)::bigint`
 
 	if method == "agent_owner" {

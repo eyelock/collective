@@ -118,6 +118,9 @@ func silverServer(silver silverStore, jobs evalJobEnqueuer) *server {
 	})
 }
 
+// keyedLLM has a platform key, so a submit is not refused for want of one.
+var keyedLLM = &LLMClient{APIKey: "plat"}
+
 func silverReq(method, path, body, skillID string) *http.Request {
 	return ctxReq(method, path, body, vCaller, vSlug, map[string]string{"id": skillID})
 }
@@ -255,6 +258,7 @@ func TestHandleSilverRun(t *testing.T) {
 		st := &fakeSilverStore{evals: validDoc, evalsOK: true, insertID: "run-1"}
 		jobs := &fakeEvalJobs{}
 		s := silverServer(st, jobs)
+		s.llm = keyedLLM
 		rec := httptest.NewRecorder()
 		s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
 		if rec.Code != http.StatusAccepted {
@@ -276,6 +280,7 @@ func TestHandleSilverRun(t *testing.T) {
 		st := &fakeSilverStore{evals: validDoc, evalsOK: true, insertID: "run-2"}
 		jobs := &fakeEvalJobs{err: errors.New("queue down")}
 		s := silverServer(st, jobs)
+		s.llm = keyedLLM
 		rec := httptest.NewRecorder()
 		s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
 		if rec.Code != http.StatusInternalServerError {
@@ -406,6 +411,7 @@ func TestHandleSilverRun_PreflightFires(t *testing.T) {
 		ID: vUUID, Name: "greeter", Body: "Reply warmly.",
 		Frontmatter: json.RawMessage(`{"description":"A helpful skill."}`),
 	}}
+	s.llm = keyedLLM
 	rec := httptest.NewRecorder()
 	s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
 	if rec.Code != http.StatusBadRequest {
