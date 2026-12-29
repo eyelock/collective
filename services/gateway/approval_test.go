@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -27,10 +29,14 @@ type fakePendingStore struct {
 	rec     pending.Record
 	loadErr error
 
-	approveN   int64
-	approveErr error
-	stopN      int64
-	stopErr    error
+	claimN    int64
+	claimErr  error
+	recordN   int64
+	recordErr error
+	lost      []pending.Record
+	lostErr   error
+	stopN     int64
+	stopErr   error
 
 	list    []pending.InteractionView
 	listErr error
@@ -47,9 +53,15 @@ func (f *fakePendingStore) Park(_ context.Context, ins pending.InteractionInsert
 func (f *fakePendingStore) LoadForDecision(_ context.Context, _, _ string) (pending.Record, error) {
 	return f.rec, f.loadErr
 }
-func (f *fakePendingStore) Approve(_ context.Context, _, _, _, _ string, payload []byte) (int64, error) {
+func (f *fakePendingStore) Claim(_ context.Context, _, _, _ string) (int64, error) {
+	return f.claimN, f.claimErr
+}
+func (f *fakePendingStore) RecordResult(_ context.Context, _, _, _ string, payload []byte) (int64, error) {
 	f.approvedPayload = payload
-	return f.approveN, f.approveErr
+	return f.recordN, f.recordErr
+}
+func (f *fakePendingStore) ListUnrecorded(context.Context, time.Duration, int) ([]pending.Record, error) {
+	return f.lost, f.lostErr
 }
 func (f *fakePendingStore) Stop(_ context.Context, _, _, _, _ string, payload []byte) (int64, error) {
 	f.stoppedPayload = payload
@@ -187,7 +199,8 @@ func TestApprovePending_HappyPath(t *testing.T) {
 			EngagementLevel: "assistant", Status: "pending_approval",
 			RequestPayload: json.RawMessage(`{"message":"hi"}`), AgentSnapshot: jokeSnapshot(t),
 		},
-		approveN: 1,
+		claimN:  1,
+		recordN: 1,
 	}
 	rec := approveReq(approvalServer(fp), vCaller, id, "approve")
 	if rec.Code != http.StatusOK {
@@ -217,11 +230,116 @@ func TestApprovePending_LostRaceReturns409(t *testing.T) {
 			EngagementLevel: "assistant", Status: "pending_approval",
 			RequestPayload: json.RawMessage(`{}`), AgentSnapshot: jokeSnapshot(t),
 		},
-		approveN: 0, // someone else already decided
+		claimN:  0, // someone else already decided
+		recordN: 1, // so only the lost claim can cause the 409
 	}
 	rec := approveReq(approvalServer(fp), vCaller, id, "approve")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", rec.Code)
+	}
+	if fp.approvedPayload != nil {
+		t.Errorf("the agent ran without the claim: %s", fp.approvedPayload)
+	}
+}
+
+// claimingStore keeps the row's status, as the database does, so that requests
+// made during a run see what it has claimed.
+type claimingStore struct {
+	fakePendingStore
+	mu       sync.Mutex
+	recorded int
+}
+
+func (c *claimingStore) LoadForDecision(context.Context, string, string) (pending.Record, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rec, nil
+}
+
+func (c *claimingStore) move(to string) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.rec.Status != "pending_approval" {
+		return 0
+	}
+	c.rec.Status = to
+	return 1
+}
+
+func (c *claimingStore) Claim(context.Context, string, string, string) (int64, error) {
+	return c.move("approved"), nil
+}
+
+func (c *claimingStore) Stop(context.Context, string, string, string, string, []byte) (int64, error) {
+	return c.move("stopped"), nil
+}
+
+func (c *claimingStore) RecordResult(context.Context, string, string, string, []byte) (int64, error) {
+	c.recorded++
+	return 1, nil
+}
+
+func TestApprovePending_DecisionDuringTheRunIsRefused(t *testing.T) {
+	const id = "44444444-4444-4444-4444-444444444444"
+	snap, _ := json.Marshal(registryAgent{ID: vUUID, Name: "remote", ResponseField: "answer", OwnerPartner: vCaller, RuntimeURL: "https://runtime.example/x"})
+	for _, verb := range []string{"stop", "approve"} {
+		t.Run("then "+verb, func(t *testing.T) {
+			store := &claimingStore{fakePendingStore: fakePendingStore{rec: pending.Record{
+				ID: id, CollectiveID: "c-uuid", AgentName: "remote", OwnerPartner: vCaller,
+				CallerPartner: "33333333-3333-3333-3333-333333333333", EngagementLevel: "assistant",
+				Status: "pending_approval", RequestPayload: json.RawMessage(`{}`), AgentSnapshot: snap,
+			}}}
+			s := approvalServer(store)
+			rt := &heldRuntime{started: make(chan struct{}), release: make(chan struct{})}
+			s.runtime = rt
+			ob := &fakeOutboxStore{}
+			s.outbox = ob
+
+			first := make(chan *httptest.ResponseRecorder, 1)
+			go func() { first <- approveReq(s, vCaller, id, "approve") }()
+			<-rt.started
+			during := approveReq(s, vCaller, id, verb)
+			close(rt.release)
+			ran := <-first
+
+			if during.Code != http.StatusConflict || ran.Code != http.StatusOK {
+				t.Errorf("%s during the run = %d, approve = %d, want 409 and 200", verb, during.Code, ran.Code)
+			}
+			if rt.runs.Load() != 1 || store.recorded != 1 || len(ob.events) != 1 {
+				t.Errorf("runs = %d, records = %d, usage rows = %d, want one of each", rt.runs.Load(), store.recorded, len(ob.events))
+			}
+		})
+	}
+}
+
+// A run whose result cannot be recorded has still been spent.
+func TestApprovePending_UnrecordedRunIsStillMetered(t *testing.T) {
+	const id = "44444444-4444-4444-4444-444444444444"
+	snap, _ := json.Marshal(registryAgent{ID: vUUID, Name: "remote", ResponseField: "answer", OwnerPartner: vCaller, RuntimeURL: "https://runtime.example/x"})
+	for name, tc := range map[string]struct {
+		store fakePendingStore
+		want  int
+	}{
+		"store error": {fakePendingStore{claimN: 1, recordErr: errTest}, http.StatusInternalServerError},
+		"row closed":  {fakePendingStore{claimN: 1}, http.StatusConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.store.rec = pending.Record{
+				ID: id, CollectiveID: "c-uuid", AgentName: "remote", OwnerPartner: vCaller,
+				EngagementLevel: "assistant", Status: "pending_approval",
+				RequestPayload: json.RawMessage(`{}`), AgentSnapshot: snap,
+			}
+			s := approvalServer(&tc.store)
+			s.runtime = &fakeRuntime{status: "ok"}
+			ob := &fakeOutboxStore{}
+			s.outbox = ob
+			if rec := approveReq(s, vCaller, id, "approve"); rec.Code != tc.want {
+				t.Errorf("status = %d, want %d", rec.Code, tc.want)
+			}
+			if len(ob.events) != 1 || ob.events[0].eventType != "llm.usage" {
+				t.Errorf("outbox events = %v, want one llm.usage", ob.events)
+			}
+		})
 	}
 }
 
@@ -348,7 +466,7 @@ func TestApprovePending_StoreErrorReturns500(t *testing.T) {
 			EngagementLevel: "assistant", Status: "pending_approval",
 			RequestPayload: json.RawMessage(`{}`), AgentSnapshot: jokeSnapshot(t),
 		},
-		approveErr: errTest,
+		claimErr: errTest,
 	}
 	rec := approveReq(approvalServer(fp), vCaller, id, "approve")
 	if rec.Code != http.StatusInternalServerError {
@@ -381,7 +499,8 @@ func TestApprovePending_RuntimeAgent(t *testing.T) {
 			EngagementLevel: "assistant", Status: "pending_approval",
 			RequestPayload: json.RawMessage(`{"message":"hi"}`), AgentSnapshot: snap,
 		},
-		approveN: 1,
+		claimN:  1,
+		recordN: 1,
 	}
 	s := approvalServer(fp)
 	s.runtime = &fakeRuntime{resp: invokeResponse{Result: map[string]any{"answer": "remote ok"}}, status: "ok"}
@@ -451,4 +570,48 @@ func TestMergePendingID(t *testing.T) {
 	if m["pending_id"] != "p-2" {
 		t.Errorf("merged(nil) = %v", m)
 	}
+}
+
+func TestSweepLostApprovals_RecordsEachAsCancelled(t *testing.T) {
+	lost := []pending.Record{{
+		ID: "44444444-4444-4444-4444-444444444444", CollectiveID: "c-uuid", AgentID: vUUID,
+		CallerPartner: "33333333-3333-3333-3333-333333333333", OwnerPartner: vCaller, EngagementLevel: "assistant",
+	}}
+	sweep := func(fp *fakePendingStore) error {
+		return (&ApprovalSweepWorker{srv: approvalServer(fp)}).Work(context.Background(), nil)
+	}
+
+	t.Run("records the run as cancelled for its caller", func(t *testing.T) {
+		fp := &fakePendingStore{lost: lost, recordN: 1}
+		if err := sweep(fp); err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Status          string         `json:"status"`
+			CallerPartner   string         `json:"caller_partner"`
+			ResponsePayload map[string]any `json:"response_payload"`
+		}
+		if err := json.Unmarshal(fp.approvedPayload, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Status != statusCancelled || event.CallerPartner != lost[0].CallerPartner ||
+			event.ResponsePayload["pending_id"] != lost[0].ID {
+			t.Errorf("event = %+v", event)
+		}
+	})
+	t.Run("a run recorded meanwhile is not an error", func(t *testing.T) {
+		if err := sweep(&fakePendingStore{lost: lost}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("list failure is returned", func(t *testing.T) {
+		if err := sweep(&fakePendingStore{lostErr: errTest}); !errors.Is(err, errTest) {
+			t.Errorf("err = %v, want %v", err, errTest)
+		}
+	})
+	t.Run("record failure is returned", func(t *testing.T) {
+		if err := sweep(&fakePendingStore{lost: lost, recordErr: errTest}); !errors.Is(err, errTest) {
+			t.Errorf("err = %v, want %v", err, errTest)
+		}
+	})
 }

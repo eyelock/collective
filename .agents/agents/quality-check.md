@@ -16,7 +16,7 @@ You are a quality dashboard, not a fixer. Your job is to read the sensor surface
 | unit-tests | `make test` | text — per-service pass/fail |
 | e2e-status | read `tests/e2e/last-run.json` | JSON — `ok` + per-script pass/fail/skip counts |
 | coverage | `./tools/sensors/coverage.sh` | JSON to stdout — overall % + per-service breakdown |
-| diff-coverage | `./tools/sensors/diff-coverage.sh` | JSON to stdout — coverage of changed lines vs base |
+| diff-coverage | `./tools/sensors/diff-coverage.sh` | text — coverage of changed lines vs base; exit 1 under threshold, exit 2 cannot run (never a pass) |
 | web-health | `./tools/sensors/web-health.sh` | JSON to stdout — per-port health check |
 | lint | `./tools/sensors/lint.sh` | text — golangci-lint findings per module; exits 1 on any |
 | suppressions | `./tools/sensors/suppressions.sh` | text — directives that silence a linter; exits 1 if there are any |

@@ -7,11 +7,7 @@ import type {
 } from "@modelcontextprotocol/sdk/experimental/tasks";
 import { z } from "zod";
 import { readJson } from "./http.js";
-
-type ToolResult = {
-  content: Array<{ type: "text"; text: string }>;
-  isError?: boolean;
-};
+import { fail, failureReason, refusalBody, type ToolResult } from "./result.js";
 
 export type LogFn = (
   level: "debug" | "info" | "warning" | "error",
@@ -45,6 +41,49 @@ export function brokerResultText(httpStatus: number, body: unknown): string {
     });
   }
   return JSON.stringify(body, null, 2);
+}
+
+// The Concierge's card words these two itself when there is no reason
+// (services/concierge/src/routes_tool_confirm.ts). Every refusal here has a
+// reason, so they are the same sentences.
+const STATUS_REASONS: Record<string, string> = {
+  rate_limited: "Too many requests — try again shortly.",
+  "denied:partner_payment":
+    "That agent's runtime did not accept the request because payment is required.",
+};
+
+// reasonedBody gives a refused broker answer a reason if it has none. A failed
+// run has its words in result.error, which the gateway writes itself and never
+// fills with exception text.
+function reasonedBody(r: Response, body: unknown): unknown {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.status !== "string") return refusalBody(r.status, body);
+  if (typeof b.reason === "string" && b.reason !== "") return body;
+  const said = (b.result as { error?: unknown } | null | undefined)?.error;
+  const reason =
+    STATUS_REASONS[b.status] ??
+    (typeof said === "string" && said !== ""
+      ? said
+      : r.ok
+        ? "the agent did not answer"
+        : refusalBody(r.status, body).reason);
+  return { ...b, reason };
+}
+
+// brokerResult is the tool result for a broker answer. The gateway answers 200
+// for some refusals, so the HTTP status is not enough: only "ok" and
+// "pending_approval" are a success.
+function brokerResult(r: Response, body: unknown): ToolResult {
+  const status = (body as { status?: unknown } | null)?.status;
+  const refused = !r.ok || (status !== "ok" && status !== "pending_approval");
+  const text = brokerResultText(
+    r.status,
+    refused ? reasonedBody(r, body) : body,
+  );
+  return {
+    content: [{ type: "text", text }],
+    ...(refused ? { isError: true } : {}),
+  };
 }
 
 // The SDK answers tasks/cancel by marking the task cancelled in its store and
@@ -87,9 +126,10 @@ async function runBrokerTask(
       signal: AbortSignal.any([requestSignal, taskCancel.signal]),
     });
     const body = await readJson(r);
-    await store.storeTaskResult(taskId, "completed", {
-      content: [{ type: "text", text: brokerResultText(r.status, body) }],
-    });
+    // A refusal is stored as "completed" with isError. The MCP specification
+    // calls for a failed task, but the SDK client never fetches the result of
+    // one, so the reason would be lost.
+    await store.storeTaskResult(taskId, "completed", brokerResult(r, body));
   } catch (err) {
     // Also reached when the answer arrives before the next check: the store
     // refuses a result for a cancelled task.
@@ -99,14 +139,10 @@ async function runBrokerTask(
         .updateTaskStatus(taskId, "cancelled", "Cancelled by client")
         .catch(() => {});
     } else {
-      log("error", { tool, error: String(err) });
+      const reason = failureReason(tool, err);
+      log("error", { tool, error: reason });
       await store
-        .storeTaskResult(taskId, "failed", {
-          content: [
-            { type: "text", text: JSON.stringify({ error: String(err) }) },
-          ],
-          isError: true,
-        })
+        .storeTaskResult(taskId, "completed", fail(reason))
         .catch(() => {});
     }
   } finally {
@@ -134,7 +170,7 @@ export function registerBrokerageTools(
     {
       title: "Interact with Agent",
       description:
-        "Broker a call to a registered agent via the gateway. engagement_level controls the interaction type: assistant (default), probe, question, or consultancy. A 403 denial flows through as structured data — never as an MCP error — so the calling agent can branch on status. Long-running LLM agents resolve asynchronously via MCP task polling.",
+        "Broker a call to a registered agent via the gateway. engagement_level controls the interaction type: assistant (default), probe, question, or consultancy. A denial, refusal or failure comes back with isError: true and a status to branch on; a denial gives no reason. Long-running LLM agents resolve asynchronously via MCP task polling.",
       inputSchema: {
         agent_id: z.string().describe("UUID of the registered agent"),
         engagement_level: z

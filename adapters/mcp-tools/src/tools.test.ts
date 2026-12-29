@@ -2043,7 +2043,7 @@ describe("mark_seen", () => {
   it.each([
     [{ status: "denied", reason: "notification not found" }, "not found"],
     [{ statusCode: 400, message: "Body cannot be empty" }, "cannot be empty"],
-    [{}, "mark_seen failed (400)"],
+    [{}, "the request failed (HTTP 400)"],
   ])("returns the refusal %o as an error", async (body, said) => {
     stubFetch(body, 400);
     const { client } = await setup();
@@ -2111,7 +2111,8 @@ describe("usage", () => {
 
 // ── Error handling ─────────────────────────────────────────────────────────
 
-it("returns isError=true and error JSON when fetch throws", async () => {
+it("returns isError=true and a plain reason when fetch throws", async () => {
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
   const { client } = await setup();
   const result = (await client.callTool({
@@ -2120,10 +2121,13 @@ it("returns isError=true and error JSON when fetch throws", async () => {
   })) as CallToolResult;
   expect(result.isError).toBe(true);
   const text = result.content[0];
-  expect("text" in text && text.text).toContain("ECONNREFUSED");
+  expect("text" in text && text.text).not.toContain("ECONNREFUSED");
+  expect(String(stderr.mock.calls[0])).toContain("ECONNREFUSED");
+  stderr.mockRestore();
 });
 
-it("surfaces a clear error (not a JSON SyntaxError) on a non-JSON 404", async () => {
+it("names a non-JSON 404 in the log, not as a JSON SyntaxError", async () => {
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
   stubTextFetch("404 page not found\n");
   const { client } = await setup();
   const result = (await client.callTool({
@@ -2131,9 +2135,9 @@ it("surfaces a clear error (not a JSON SyntaxError) on a non-JSON 404", async ()
     arguments: {},
   })) as CallToolResult;
   expect(result.isError).toBe(true);
-  const text = result.content[0];
-  const msg = "text" in text ? text.text : "";
-  expect(msg).toContain("expected JSON");
-  expect(msg).toContain("404 page not found");
-  expect(msg).not.toContain("position");
+  const logged = String(stderr.mock.calls[0]);
+  expect(logged).toContain("expected JSON");
+  expect(logged).toContain("404 page not found");
+  expect(logged).not.toContain("position");
+  stderr.mockRestore();
 });

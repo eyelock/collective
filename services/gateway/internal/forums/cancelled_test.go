@@ -51,7 +51,7 @@ type leavingInvoker struct {
 	leave context.CancelFunc
 }
 
-func (i *leavingInvoker) Invoke(ctx context.Context, agent Agent, collectiveID, callerID string, payload json.RawMessage, skills string) (json.RawMessage, string, *outboxemit.Usage) {
+func (i *leavingInvoker) Invoke(ctx context.Context, agent Agent, collectiveID, callerID string, payload json.RawMessage, skills string) (json.RawMessage, string, *outboxemit.Usage, bool) {
 	i.leave()
 	return i.fakeAgentInvoker.Invoke(ctx, agent, collectiveID, callerID, payload, skills)
 }

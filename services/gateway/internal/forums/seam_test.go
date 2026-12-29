@@ -64,11 +64,13 @@ type fakeAgentInvoker struct {
 	status string
 	usage  *outboxemit.Usage
 	calls  int
+	// notRun makes the fake say that no run was made.
+	notRun bool
 }
 
-func (f *fakeAgentInvoker) Invoke(_ context.Context, _ Agent, _, _ string, _ json.RawMessage, _ string) (json.RawMessage, string, *outboxemit.Usage) {
+func (f *fakeAgentInvoker) Invoke(_ context.Context, _ Agent, _, _ string, _ json.RawMessage, _ string) (json.RawMessage, string, *outboxemit.Usage, bool) {
 	f.calls++
-	return f.result, f.status, f.usage
+	return f.result, f.status, f.usage, !f.notRun
 }
 
 // fakeSkills fakes SkillContextComposer.

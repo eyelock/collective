@@ -6,9 +6,10 @@
 // pending interaction_id, and the notifier projects "pending your approval" to
 // the owner. The owner then:
 //
-//	POST /v1/interactions/{id}/approve  → the gateway re-invokes the agent
-//	                                      synchronously, records the real
-//	                                      interaction, transitions to approved.
+//	POST /v1/interactions/{id}/approve  → transitions to approved, then the
+//	                                      gateway re-invokes the agent
+//	                                      synchronously and records the real
+//	                                      interaction (ADR-0197).
 //	POST /v1/interactions/{id}/stop     → terminal; transitions to stopped,
 //	                                      notifies the caller.
 //	GET  /v1/interactions?status=pending_approval → the owner's pending queue.
@@ -197,13 +198,25 @@ func (s *server) decideInteraction(w http.ResponseWriter, r *http.Request, actio
 	s.approvePending(ctx, w, collectiveID, collectiveSlug, rec)
 }
 
-// approvePending re-invokes the agent for a pending interaction and records the
-// real interaction.executed event, transitioning the row to approved.
+// approvePending claims a pending interaction, re-invokes the agent and records
+// the real interaction.executed event. The claim comes first, so a stop or a
+// second approval during the run is refused (ADR-0197).
 func (s *server) approvePending(ctx context.Context, w http.ResponseWriter, collectiveID, collectiveSlug string, rec pending.Record) {
 	var agent registryAgent
 	if err := json.Unmarshal(rec.AgentSnapshot, &agent); err != nil {
 		s.logger.Error("agent snapshot unmarshal failed", "err", err, "pending_id", rec.ID)
 		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "corrupt agent snapshot"})
+		return
+	}
+
+	claimed, err := s.pending.Claim(ctx, collectiveID, rec.ID, rec.OwnerPartner)
+	if err != nil {
+		s.logger.Error("approve claim failed", "err", err, "pending_id", rec.ID)
+		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "approve failed"})
+		return
+	}
+	if claimed == 0 {
+		httpx.RespondJSON(w, http.StatusConflict, apitypes.InteractResponse{Status: "denied", Reason: "interaction is no longer pending"})
 		return
 	}
 
@@ -217,24 +230,24 @@ func (s *server) approvePending(ctx context.Context, w http.ResponseWriter, coll
 	payload := s.gateEvent(resultOutboxID, collectiveID, rec.CallerPartner, agent, agent.OwnerPartner,
 		rec.EngagementLevel, status, rec.RequestPayload, resultWithMarker, occurredAt)
 
-	// The run has started, so the approval is used up and recorded even if the
-	// owner has left (ADR-0196).
+	// The run has started, so it is recorded and metered even if the owner has
+	// left (ADR-0196), and metered even if it can no longer be recorded.
 	recordCtx, done := recordContext(ctx)
 	defer done()
-	affected, err := s.pending.Approve(recordCtx, collectiveID, rec.ID, rec.OwnerPartner, resultOutboxID, payload)
+	affected, err := s.pending.RecordResult(recordCtx, collectiveID, rec.ID, resultOutboxID, payload)
+	if llmResp != nil {
+		s.emitLLMUsage(recordCtx, collectiveID, resultOutboxID, agent, rec.CallerPartner, occurredAt, llmResp)
+	}
 	if err != nil {
-		s.logger.Error("approve transition failed", "err", err)
+		s.logger.Error("approved run not recorded", "err", err, "pending_id", rec.ID)
 		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "approve failed"})
 		return
 	}
 	if affected == 0 {
-		httpx.RespondJSON(w, http.StatusConflict, apitypes.InteractResponse{Status: "denied", Reason: "interaction is no longer pending"})
+		httpx.RespondJSON(w, http.StatusConflict, apitypes.InteractResponse{Status: "denied", Reason: "interaction was closed while the agent ran"})
 		return
 	}
 	s.logger.Info("interaction approved", "pending_id", rec.ID, "owner", rec.OwnerPartner, "status", status)
-	if llmResp != nil {
-		s.emitLLMUsage(recordCtx, collectiveID, resultOutboxID, agent, rec.CallerPartner, occurredAt, llmResp)
-	}
 	httpx.RespondJSON(w, http.StatusOK, apitypes.InteractResponse{
 		Status:          status,
 		InteractionID:   resultOutboxID,

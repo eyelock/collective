@@ -25,7 +25,7 @@ ROOT=$PWD
 # shellcheck source=tools/sensors/lib.sh
 . "$HERE/lib.sh"
 
-# Floor the overall percentage must clear. Mirrors DIFFCOV_THRESHOLD in
+# Floor the overall percentage must clear. Mirrors THRESHOLD in
 # diff-coverage.sh; 70 sits just under the 71.0% measured on develop, so a
 # real regression turns the gate red rather than being absorbed silently.
 THRESHOLD="${COVERAGE_THRESHOLD:-70}"
@@ -57,7 +57,7 @@ for mod in "${modules[@]}"; do
   # E2E-tested by design and are never unit-testable.
   #
   # tools/demo-seed is excluded on the same grounds and by the same authority
-  # — DIFFCOV_EXCLUDE in diff-coverage.sh has carried `tools/demo-seed/*.go`
+  # — EXCLUDE in diff-coverage.sh has carried `tools/demo-seed/*.go`
   # since #205, on the rationale that it is pure live-API integration code
   # with no unit-testable branch logic short of mocking the whole HTTP layer.
   # It was invisible here until this commit only because the workspace error

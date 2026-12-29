@@ -226,11 +226,11 @@ func TestConfirmHandoff_CallerLeavesDuringTheRun(t *testing.T) {
 // does.
 type livePendingStore struct{ fakePendingStore }
 
-func (p *livePendingStore) Approve(ctx context.Context, collectiveID, id, decidedBy, resultOutboxID string, payload []byte) (int64, error) {
+func (p *livePendingStore) RecordResult(ctx context.Context, collectiveID, id, resultOutboxID string, payload []byte) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	return p.fakePendingStore.Approve(ctx, collectiveID, id, decidedBy, resultOutboxID, payload)
+	return p.fakePendingStore.RecordResult(ctx, collectiveID, id, resultOutboxID, payload)
 }
 
 // checkFinishedCalls checks the usage rows of the two model calls that finished.
@@ -273,7 +273,7 @@ func TestApproveInteraction_OwnerLeavesPartWayThroughTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &livePendingStore{fakePendingStore{approveN: 1, rec: pending.Record{
+	store := &livePendingStore{fakePendingStore{claimN: 1, recordN: 1, rec: pending.Record{
 		ID: id, OwnerPartner: vCaller, CallerPartner: "33333333-3333-3333-3333-333333333333",
 		Status: "pending_approval", EngagementLevel: "assistant",
 		RequestPayload: []byte(`{"query":"hi"}`), AgentSnapshot: snapshot,

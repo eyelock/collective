@@ -142,7 +142,7 @@ describe("mark_seen through the Concierge's real route", () => {
       };
       expect(await confirmCard(args)).toEqual({
         status: "refused",
-        reason: "That could not be done.",
+        reason: "update failed",
       });
     },
   );

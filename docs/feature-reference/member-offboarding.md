@@ -72,7 +72,6 @@ Run these in one `bash` session from the repository root, with the dev stack up 
 ```bash
 # Deactivate a member (their login is disabled immediately). -reason is required.
 collective member deactivate sam -reason voluntary_departure
-collective member deactivate sam -reason other -note "Moved to another team"
 
 # Reactivate them
 collective member reactivate sam
@@ -82,8 +81,9 @@ collective member remove orphan-username
 ```
 
 The reasons are the ones the web UI offers: `voluntary_departure`, `misconduct`,
-`inactivity`, `gdpr_request` and `other`. `-note` is optional. With no reason, or
-another one, the command lists these and changes nothing.
+`inactivity`, `gdpr_request` and `other`. `-note` is optional, for example
+`-reason other -note "Moved to another team"`. With no reason, or another one, the
+command lists these and changes nothing.
 
 A deactivated member still holds the handles they proved. List them, with past
 releases, and release one by its id so that a colleague can prove it:

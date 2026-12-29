@@ -84,11 +84,11 @@ func TestForumsAgentInvoker_Invoke_CannedPath(t *testing.T) {
 	inv := forumsAgentInvoker{srv: srv}
 
 	agent := forums.Agent{ID: "a1", Name: "tell-me-a-joke", ResponseField: "answer"}
-	result, status, usage := inv.Invoke(context.Background(), agent, "collective-1", "caller-1",
+	result, status, usage, ran := inv.Invoke(context.Background(), agent, "collective-1", "caller-1",
 		json.RawMessage(`{"query":"tell me a joke"}`), "")
 
-	if status != "ok" {
-		t.Fatalf("status = %q, want ok", status)
+	if status != "ok" || !ran {
+		t.Fatalf("status = %q, ran = %v, want a run that is ok", status, ran)
 	}
 	if usage != nil {
 		t.Errorf("usage = %+v, want nil on the canned/no-LLM path", usage)
