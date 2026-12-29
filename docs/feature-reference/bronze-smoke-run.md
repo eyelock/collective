@@ -27,12 +27,37 @@ Bronze is earned when **both** hold:
 | **Trigger** | **On-demand** — a "Run Bronze" button, not auto-on-save. The Partner opts into spend at the click. |
 | **Harness** | A synthetic, in-process eval persona — *not* a seeded agent. Only the graded skill is injected, so the grade reflects the skill, not a persona. |
 | **Prompt** | A generic exercise derived from the skill's `description` (fallback: "Demonstrate this skill on a representative task."). |
-| **Cost** | **Partner-billed** via the normal ADR-0119 resolution (their BYOK key → collective → platform); a collective may opt to bear eval cost. Metered as a `source=eval` `llm.usage` event. |
+| **Cost** | Billed to whoever starts the run (their own key → collective → platform), unless the collective pays for eval runs: see [Who pays](#who-pays). Metered as a `source=eval` `llm.usage` event. |
 | **Grade storage** | Live-derived from `skill_evals` (the latest passing rung) — no denormalised column that can rot. |
 
 The engine lives in the gateway (`POST /v1/skills/{id}/evals/runs` with `{"tier":"bronze"}`) because it already
 owns the metered runtime, the workspace-key decryption, and the skill injection —
 a Bronze run is those composed, not a new execution path.
+
+---
+
+## Who pays
+
+One collective setting decides who pays for a Bronze or Silver run a member
+starts (ADR-0156 §4). Any member can read it; changing it needs
+`billing:configure`.
+
+```bash
+curl "$GATEWAY/v1/evals/settings" -H "Authorization: Bearer $TOKEN"
+# → {"eval_payer":"member"}
+
+curl -X PUT "$GATEWAY/v1/evals/settings" -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"eval_payer":"collective"}'
+```
+
+| `eval_payer` | Keys, in order | In the cost split |
+|---|---|---|
+| `member` (default) | the runner's own, the collective's, the platform's | the runner's |
+| `collective` | the collective's, the platform's; never the runner's own | shared evenly |
+
+The run keeps the payer it started with, so changing the setting does not
+change past runs. A run with no usable key does not start, and the `409` answer
+says why.
 
 ---
 

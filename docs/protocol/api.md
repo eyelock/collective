@@ -514,6 +514,15 @@ A proof counts only on the integration it was made through (email: in the collec
 
 The gateway's skill routes (evals, description improvement, Gold, routing candidates, security scans, and `POST /v1/skills/draft-from-transcript` in `append` mode) share one permission check. Reading needs `skill:read` on the skill's workspace. Changing anything, spending money or returning model output based on the skill needs `skill:write` on that workspace, or `collective:admin`; for a skill in the collective-owned workspace it needs `agent:manage_collective` instead. A refusal answers **404**. A run or scan is readable only through the skill it belongs to. Where a collective's routing sweeps are platform-approved, accepting a sweep needs platform model admin instead.
 
+### Who pays for skill evals (ADR-0156 §4)
+
+| Route | Auth | Behaviour |
+|---|---|---|
+| `GET /v1/evals/settings` | any member | `{ eval_payer }`: `member` (default) or `collective` |
+| `PUT /v1/evals/settings` | `billing:configure` | Body `{ eval_payer }`. 400 for any other value; 403 `{ status: "denied", reason }` without the permission |
+
+`POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Gold check started by hand answers this only while the collective pays. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep, or Gold under its own rules).
+
 ### Publishing + marketplace
 
 | Route | Auth | Behaviour |
