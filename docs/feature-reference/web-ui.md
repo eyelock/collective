@@ -88,7 +88,7 @@ Discover page listing agents in the collective, each with an Ask this agent butt
 
 ![Discover page listing agents in the collective, each with an Ask this agent button](images/web-ui-discover.png)
 
-`/discover` lists the collective's published agents, each showing the Partner behind it. The founding agents (`tell-me-a-joke`, `tell-me-a-secret`) lead the way under **Try these** — the first thing a new Partner experiences. Search narrows the list (`?q=`).
+`/discover` lists the collective's published agents in one list, **Agents in your collective**, in name order. A card for a single agent names the Partner behind it. Agents with the same name share one card, which says **offered by N members** and has a menu to choose whose agent to ask. A new development install lists nine cards. Three of them (`scheduling-agent`, `tell-me-a-joke`, `tell-me-a-secret`) are offered by 6 members, because each member has their own copy. Search narrows the list (`?q=`).
 
 Every card has **Ask this agent**: clicking it points the Concierge drawer at that agent (the header shows "asking <agent>"), and your next question brokers straight to it — *back to the front door* returns the drawer to the general concierge. So Discover and the Concierge are one surface: browse, then ask, without leaving the page.
 

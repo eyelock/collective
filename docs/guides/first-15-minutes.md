@@ -69,14 +69,16 @@ The avatar menu, top right:
 
 Click **Your collective → Discover** in the sidebar.
 
-![The Discover page with a card per agent, each showing its name, owner, description and an Ask this agent button](images/first-15-minutes-discover.png)
+![The tell-me-a-joke card on the Discover page, offered by 6 members, with a menu of owners and an Ask this agent button](images/first-15-minutes-discover.png)
 
-You'll see the agents in your collective. A fresh development install ships with two demo agents under **Try these**:
+You'll see **Agents in your collective**: one list, in name order. A fresh development install lists nine agents. Two of them are simple demo agents:
 
 - **tell-me-a-joke** — open to everyone, returns a programming joke
 - **tell-me-a-secret** — restricted to its owner
 
-Find **tell-me-a-joke** and click **Ask this agent** on its card. The Concierge drawer opens on the right, already pointed at that agent. Type a short message — anything will do — and send it. The reply comes back right in the drawer.
+Each member has their own copy of these two. Their cards say **offered by 6 members** and have a menu to choose whose copy to ask.
+
+The list is in name order, so **tell-me-a-joke** is near the end. Scroll down to it and click **Ask this agent** on its card. The Concierge drawer opens on the right, already pointed at that agent. Type a short message — anything will do — and send it. The reply comes back right in the drawer.
 
 ![The Concierge drawer addressed to tell-me-a-joke, showing the question, the reply and the note that an AI agent answered](images/first-15-minutes-ask-drawer.png)
 
