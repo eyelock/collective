@@ -8,6 +8,7 @@ import {
   InMemoryTaskStore,
   InMemoryTaskMessageQueue,
 } from "@modelcontextprotocol/sdk/experimental/tasks";
+import type { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { registerResources } from "./resources.js";
 
 const CONCIERGE = "http://concierge";
@@ -223,4 +224,90 @@ it("returns contents with mimeType application/json and uri echoed back", async 
   expect("text" in content && JSON.parse(content.text as string)).toMatchObject(
     body,
   );
+});
+
+// ── Refusals and failures ──────────────────────────────────────────────────
+
+describe("a read the backend does not answer with the resource", () => {
+  const ID = "aaaaaaaa-0000-4000-8000-000000000001";
+  // Every registered resource and template, with a URI that reads it.
+  const URIS: Record<string, string> = {
+    "collective://notifications": "collective://notifications",
+    "collective://inbox": "collective://inbox",
+    "collective://requests": "collective://requests",
+    "collective://members": "collective://members",
+    "collective://agents/{agent_id}": `collective://agents/${ID}`,
+    "collective://questions/{question_id}": `collective://questions/${ID}`,
+    "collective://forums/discussions/{discussion_id}": `collective://forums/discussions/${ID}`,
+  };
+
+  // What must reach the log and never the client.
+  const SECRET = "denied at http://gateway.internal:8080";
+
+  const notFound = { code: -32002, message: "Resource not found" };
+  const internal = { code: -32603, message: "the resource could not be read" };
+
+  function answer(status: number, type: string, body: string) {
+    return async () =>
+      new Response(body, { status, headers: { "content-type": type } });
+  }
+  const refusal = JSON.stringify({ status: "denied", reason: SECRET });
+
+  const BACKENDS: [string, () => Promise<Response>, typeof notFound][] = [
+    ["403", answer(403, "application/json", refusal), notFound],
+    ["404", answer(404, "application/json", refusal), notFound],
+    ["404 in plain text", answer(404, "text/plain", SECRET), notFound],
+    ["500", answer(500, "application/json", refusal), internal],
+    ["200 that is not JSON", answer(200, "text/html", SECRET), internal],
+    ["200 with broken JSON", answer(200, "application/json", SECRET), internal],
+    [
+      "network error",
+      async () => {
+        throw new Error(SECRET);
+      },
+      internal,
+    ],
+  ];
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("has every registered resource in its table", async () => {
+    const { client } = await setup();
+    const { resources } = await client.listResources();
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(Object.keys(URIS).sort()).toEqual(
+      [
+        ...resources.map((r) => r.uri),
+        ...resourceTemplates.map((t) => t.uriTemplate),
+      ].sort(),
+    );
+  });
+
+  describe.each(Object.values(URIS))("%s", (uri) => {
+    it.each(BACKENDS)(
+      "is a JSON-RPC error on %s",
+      async (_name, backend, expected) => {
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.stubGlobal("fetch", vi.fn(backend));
+        const { client } = await setup();
+
+        const err = await client.readResource({ uri }).then(
+          () => expect.unreachable("the read returned content"),
+          (e: McpError) => e,
+        );
+
+        // The client SDK puts this prefix on the message it received.
+        expect({
+          code: err.code,
+          message: err.message,
+          data: err.data,
+        }).toEqual({
+          code: expected.code,
+          message: `MCP error ${expected.code}: ${expected.message}`,
+          data: { uri },
+        });
+        expect(log).toHaveBeenCalled();
+      },
+    );
+  });
 });

@@ -34,7 +34,7 @@ A tool result answers one question first: did the call do what was asked?
 2. **No: `isError: true`.** This is the same for a denial, a refusal (bad input, already answered, rate limited) and a failure (a service is down).
 3. **The body says why:** `{ "status": "…", "reason": "…" }`. The reason is the platform's own words. An `interact` or `ask` run that fails gives the gateway's `result.error` as its reason; `rate_limited` and `denied:partner_payment` have a fixed sentence each. The body never holds an empty list beside it. When the platform could not be reached, or answered a server error without a reason, `status` is `error` and the reason is a fixed sentence; the detail goes to the adapter's log.
 4. **A denied agent and a missing agent read the same.** On `interact` and `ask`, both give the neutral text `{ "status": "unavailable", "guidance": "…" }` with no reason, and both carry `isError`.
-5. **A JSON-RPC error is only for a request that did not reach a tool,** such as a malformed request. A resource read has no `isError`.
+5. **A JSON-RPC error is only for a request that did not reach a tool,** such as a malformed request. A resource read has no `isError`, so a refused or failed read is also a JSON-RPC error: see [Refused and failed reads](#refused-and-failed-reads).
 
 The MCP SDK words two refusals itself: an unknown tool name, and arguments that do not match a tool's input schema. Both have `isError: true` and a plain-text message instead of the body above.
 
@@ -333,6 +333,17 @@ Resource templates:
 | `collective://agents/{agent_id}` | `GET /v1/agents/{agent_id}` |
 | `collective://questions/{question_id}` | `GET /v1/questions/{question_id}` |
 | `collective://forums/discussions/{discussion_id}` | `GET /v1/discussions/{discussion_id}` (push on new message) |
+
+### Refused and failed reads
+
+A resource read that is refused or fails is a JSON-RPC error, never content. `data` holds the URI: `{ "uri": "…" }`.
+
+| The platform's answer | `code` | `message` |
+|---|---|---|
+| HTTP 403 or 404 | `-32002` | `Resource not found` |
+| Any other failure, which includes a reply that is not JSON and a network error | `-32603` | `the resource could not be read` |
+
+A denial and a missing resource read the same, and neither gives the platform's reason. The detail of a failure goes to the adapter's log. `-32002` is the code of the 2025-11-25 [specification](https://modelcontextprotocol.io/specification/2025-11-25/server/resources); its 2026-07-28 revision replaces it with `-32602`.
 
 Subscriptions are served by the **HTTP adapter**: a dedicated Postgres `LISTEN mcp_resource_updated` connection fans `resources/updated` notifications out to the affected sessions (partner-scoped resources only reach that Partner's sessions). The stdio adapter advertises basic `resources` capability without `listChanged` push.
 
