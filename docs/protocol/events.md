@@ -67,7 +67,7 @@ For an agent the collective owns, `source_attribution.owner_partner` and `owner_
 
 `response_payload` is whatever the invocation returned (LLM result wrapped under `agents.response_field`; Partner runtimes add `model`, `tokens`, `cost_usd`, `duration_ms`, `runtime_safeguards`). The `safeguards` block is a peer of `response_payload`, present **only** for `engagement_level=assistant, status=ok` (PRD FR35/36/37). A multi-turn ask carries `conversation_id` inside `request_payload` (ADR-0078).
 
-Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed), `cancelled` (approved, and the owner left during the run) or `stopped`.
+Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed), `cancelled` (approved, and the owner left during the run or a gateway restart lost it) or `stopped`.
 
 #### discussion — a run with no reply
 
@@ -75,7 +75,7 @@ A forum agent run that fails or runs out of time is recorded with the run's own 
 
 #### assistant — `status="cancelled"`
 
-The caller left while the agent was running ([ADR-0195](../architecture/adr/0195-a-cancelled-interaction-is-recorded.md)). The same status records an approved run whose owner left, with `pending_id` in the payload, and, at `discussion` level, a forum agent run whose poster left ([ADR-0196](../architecture/adr/0196-an-approval-or-mention-cut-short-is-recorded.md)).
+The caller left while the agent was running ([ADR-0195](../architecture/adr/0195-a-cancelled-interaction-is-recorded.md)). The same status records an approved run whose owner left, or that a gateway restart lost (no usage, [ADR-0197](../architecture/adr/0197-an-approval-is-claimed-before-its-run.md)), with `pending_id` in the payload, and, at `discussion` level, a forum agent run whose poster left ([ADR-0196](../architecture/adr/0196-an-approval-or-mention-cut-short-is-recorded.md)).
 
 ```json
 "response_payload": { "error": "cancelled before the agent answered", "model": "…", "tokens": { "input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 100, "total_tokens": 1000 }, "calls": [ { "model": "…", "tokens": { "input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 100, "total_tokens": 1000 }, "tools": ["…"] } ] }

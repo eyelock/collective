@@ -305,6 +305,7 @@ func main() {
 	river.AddWorker(riverWorkers, &dataexport.CleanupWorker{Deps: dataExportDeps})
 	river.AddWorker(riverWorkers, &RoutingCandidateWorker{srv: srv})
 	river.AddWorker(riverWorkers, &AgentEvalWorker{srv: srv})
+	river.AddWorker(riverWorkers, &ApprovalSweepWorker{srv: srv})
 	riverClient, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
 		Workers: riverWorkers,
@@ -346,6 +347,13 @@ func main() {
 				river.PeriodicInterval(routingCandidateInterval()),
 				func() (river.JobArgs, *river.InsertOpts) { return RoutingCandidateArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			// Closes approved runs a restart cut short (ADR-0197). Runs on
+			// start, which is when such a run is most likely to be waiting.
+			river.NewPeriodicJob(
+				river.PeriodicInterval(approvalSweepInterval),
+				func() (river.JobArgs, *river.InsertOpts) { return ApprovalSweepArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true},
 			),
 		},
 	})

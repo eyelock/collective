@@ -90,7 +90,11 @@ curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" \
   "http://localhost:7100/v1/interactions/$PID/approve" | python3 -m json.tool
 ```
 
-Expected: `status: "ok"`, the agent's `result` (the joke) plus the `safeguards` block. The `pending_interactions` row flips to `approved`, and Sam gets an `interaction_approved` notification. Approving again returns `409` — it's no longer pending.
+Expected: `status: "ok"`, the agent's `result` (the joke) plus the `safeguards` block. The `pending_interactions` row is `approved`, and Sam gets an `interaction_approved` notification. Approving again returns `409` — it's no longer pending.
+
+**While the run is under way.** The row is `approved` before the agent starts, so the interaction has left the pending queue. A second approval or a stop, from another tab for example, is refused with `409` `interaction is approved` (or `interaction is no longer pending` when the two arrive together). The second approval starts no run, and the stop does not end the run that has started ([ADR-0197](../architecture/adr/0197-an-approval-is-claimed-before-its-run.md)). When a stop and an approval arrive together, the first one saved wins and the other gets the `409`.
+
+**If the gateway restarts during the run.** The interaction stays `approved` with no result. About five minutes after the approval, the gateway records it with status `cancelled`, and Sam's notification says the run was cancelled. Sam asks again to get an answer. The model calls of the lost run are not metered.
 
 **If the owner leaves.** The approval is used up as soon as the run starts. Close the connection during the run and the run stops, the interaction is still `approved`, its record has status `cancelled` with the usage of the model calls that had finished, and Sam's `interaction_approved` notification says the run was cancelled. Sam asks again to get an answer ([ADR-0196](../architecture/adr/0196-an-approval-or-mention-cut-short-is-recorded.md)).
 
@@ -105,6 +109,8 @@ PID2=$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: a
 
 curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7100/v1/interactions/$PID2/stop" | python3 -m json.tool
 ```
+
+A stop works only while the interaction is still pending.
 
 Expected: `status: "stopped"`. The row flips to `stopped` and Sam gets an `interaction_stopped` notification.
 
@@ -142,7 +148,7 @@ collective workspace agent update tell-me-a-joke -no-requires-approval
 ## Lifecycle
 
 ```
-interact (requires_approval) ─▶ pending_approval ──approve (owner)──▶ approved   (agent runs, real interaction recorded)
+interact (requires_approval) ─▶ pending_approval ──approve (owner)──▶ approved   (then the agent runs, real interaction recorded)
                                                 └──stop (owner)─────▶ stopped    (agent never runs)
 ```
 

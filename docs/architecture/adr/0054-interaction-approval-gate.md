@@ -1,10 +1,10 @@
 # ADR-0054: Interaction approval gate — owner pre-invocation approve/stop (FR31)
 
-**Status:** Accepted
+**Status:** Accepted. Superseded **in part** by [ADR-0197](./0197-an-approval-is-claimed-before-its-run.md) — an approval is claimed before its run (section 5 and Atomicity); the rest stands.
 **Implementation:** Implemented
 **Date:** 2026-05-26
 **Supersedes:** —
-**Superseded by:** —
+**Superseded by:** ADR-0197 **in part** — section 5 and the Atomicity point: an approval is marked `approved` before the run, and its event is written after it.
 
 ## Context
 

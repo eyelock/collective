@@ -72,8 +72,9 @@ func deriveNotifications(engagementLevel, status string, callerPartner, ownerPar
 				Preview:          "your interaction was approved and processed",
 			}}
 		case "cancelled":
-			// The owner left during the run. The approval is used up, so the
-			// caller has to ask again (ADR-0196).
+			// The owner left during the run (ADR-0196), or the run was lost and
+			// swept (ADR-0197). The approval is used up, so the caller has to
+			// ask again.
 			return []derivedNotification{{
 				RecipientPartner: callerPartner,
 				Type:             "interaction_approved",
