@@ -26,11 +26,25 @@ JSON-RPC 2.0. For stdio: one message per line. For HTTP: Streamable HTTP per the
 
 Prompts and sampling are **not** supported.
 
-All errors come back as JSON-RPC `error` objects (code, message). Tool-level "no" responses (denials, missing fields) flow back as text content inside a normal `tools/call` result so a calling agent can branch on them.
+## Refusals and failures
+
+A tool result answers one question first: did the call do what was asked?
+
+1. **Yes: an ordinary result.** This includes "accepted and waiting" (`pending_approval`, a question sent). It also includes a partly successful answer, such as a probe where some agents did not reply.
+2. **No: `isError: true`.** This is the same for a denial, a refusal (bad input, already answered, rate limited) and a failure (a service is down).
+3. **The body says why:** `{ "status": "…", "reason": "…" }`. The reason is the platform's own words. An `interact` or `ask` run that fails gives the gateway's `result.error` as its reason; `rate_limited` and `denied:partner_payment` have a fixed sentence each. The body never holds an empty list beside it. When the platform could not be reached, or answered a server error without a reason, `status` is `error` and the reason is a fixed sentence; the detail goes to the adapter's log.
+4. **A denied agent and a missing agent read the same.** On `interact` and `ask`, both give the neutral text `{ "status": "unavailable", "guidance": "…" }` with no reason, and both carry `isError`.
+5. **A JSON-RPC error is only for a request that did not reach a tool,** such as a malformed request. A resource read has no `isError`.
+
+The MCP SDK words two refusals itself: an unknown tool name, and arguments that do not match a tool's input schema. Both have `isError: true` and a plain-text message instead of the body above.
+
+`interact` and `ask` succeed only with status `ok` or `pending_approval`. The gateway answers HTTP 200 for some refusals, so every other status is a "no".
+
+**One exception to the MCP specification:** a refused or failed `interact` or `ask` task ends `completed`, with `isError` on its result, not `failed`. The MCP SDK client does not fetch the result of a failed task, so the reason would be lost.
 
 ## Async task mode (ADR-0064)
 
-`interact` and `ask` are registered as MCP **task tools**: the call returns immediately with a task handle (`taskId`, `status: "working"`); a background coroutine drives the upstream HTTP call; the client polls `tasks/get` until a terminal state (`completed` / `failed` / `cancelled`), then fetches the result via `tasks/result`. Tasks live in an in-memory store with a **15-minute TTL**. An approval-gated interaction (FR31) completes the *task* with `status: "pending_approval"` in the payload — the calling agent decides whether to re-poll the interaction or surface the approval to the user. See the [async-tasks tutorial](../feature-reference/async-tasks.md).
+`interact` and `ask` are registered as MCP **task tools**: the call returns immediately with a task handle (`taskId`, `status: "working"`); a background coroutine drives the upstream HTTP call; the client polls `tasks/get` until a terminal state (`completed` / `failed` / `cancelled`; a refusal is `completed` with `isError`, see [Refusals and failures](#refusals-and-failures)), then fetches the result via `tasks/result`. Tasks live in an in-memory store with a **15-minute TTL**. An approval-gated interaction (FR31) completes the *task* with `status: "pending_approval"` in the payload — the calling agent decides whether to re-poll the interaction or surface the approval to the user. See the [async-tasks tutorial](../feature-reference/async-tasks.md).
 
 ## Pagination
 
@@ -133,7 +147,7 @@ Broker a call to a registered agent via the gateway. **Async**: returns a task h
 }
 ```
 
-A 403 denial from the gateway is not an MCP error: the task result is `{ "status": "unavailable", "guidance": "…" }`, with no reason for the denial.
+A denial has `isError: true` and the task result `{ "status": "unavailable", "guidance": "…" }`, with no reason. A missing agent gives the same result. See [Refusals and failures](#refusals-and-failures).
 
 ### `ask` (task tool)
 
@@ -143,7 +157,7 @@ Submit a question to a Partner via their agent. The agent is NOT invoked; the ta
 { "name": "ask", "arguments": { "agent_id": "<uuid>", "question": "Got time to debug a CSS issue?" } }
 ```
 
-The task result carries the gateway's submission response, including the `question_id` the asker can poll on later.
+The task result carries the gateway's submission response, including the `question_id` the asker can poll on later. A refused question follows [Refusals and failures](#refusals-and-failures).
 
 ### `usage`
 
@@ -196,7 +210,7 @@ List the authenticated Partner's notifications. Arguments: `include_seen?` (defa
 
 ### `mark_seen`
 
-Mark one notification as seen. Omit `notification_id` to mark all unseen at once. A refusal, such as for an id that is already seen, is returned with `isError`.
+Mark one notification as seen. Omit `notification_id` to mark all unseen at once.
 
 ```json
 { "name": "mark_seen", "arguments": { "notification_id": "<uuid>" } }
@@ -212,9 +226,7 @@ Mark one notification as seen. Omit `notification_id` to mark all unseen at once
 | `confirm_token` (string) | Confirm. Carries out the proposed change and returns the platform's response. |
 | `discard_token` (string) | Drop the proposal without changing anything. Pass the `confirm_token` value here. Returns `{ "discarded": true }`. |
 
-A token lasts 5 minutes, works once, and only for the Partner who made the proposal. It is held in the adapter process, so restarting the adapter loses it. An expired or used token returns an error; propose again. A rejected proposal returns `{ "error": "…" }` with `isError: true`.
-
-A confirm that the platform refuses is different: its error body comes back as an ordinary result, **without** `isError`, so read the body to find out whether the change happened. The token is spent either way, so propose again.
+A token lasts 5 minutes, works once, and only for the Partner who made the proposal. It is held in the adapter process, so restarting the adapter loses it. An expired or used token, a rejected proposal and a refused confirm are all a "no": see [Refusals and failures](#refusals-and-failures). The token is spent even when the confirm is refused, so propose again.
 
 The web chat shows the diff as a card with Confirm and Discard actions. Another MCP client should show the `diff` to the Partner, then call the same tool again with the token.
 
@@ -341,7 +353,8 @@ Every `tools/call` result is wrapped:
 ## Adding a new tool
 
 1. Add the tool definition to `registerTools` in [`adapters/mcp-tools/src/tools.ts`](https://github.com/eyelock/collective/blob/main/adapters/mcp-tools/src/tools.ts) (task-style tools live in `tools_brokerage.ts`).
-2. Add a test case to `adapters/mcp-tools/src/tools.test.ts` (update the tool-count assertion too).
-3. Document here.
+2. Return the backend's answer through `respond(response, body)`, and a thrown error through `failed(tool, err)`, so that a refusal carries `isError` ([`result.ts`](https://github.com/eyelock/collective/blob/main/adapters/mcp-tools/src/result.ts)).
+3. Add a test case to `adapters/mcp-tools/src/tools.test.ts` (update the tool-count assertion too), and add the tool to the table in `refusals.test.ts`, which fails until you do.
+4. Document here.
 
 Both transports pick it up automatically — no changes needed in the transport binaries.

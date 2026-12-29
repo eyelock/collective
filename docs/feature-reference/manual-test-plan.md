@@ -93,7 +93,7 @@ Script: (manual — TypeScript stdio adapter, no automated twin yet) · Doc: [05
 | T5.2 | `tools/list` returns the tools registered by `adapters/mcp-tools`, the same set as the HTTP adapter |
 | T5.3 | `tools/call discover` forwards the query and wraps the upstream response |
 | T5.4 | `tools/call interact` brokers through the gateway and returns the agent's response |
-| T5.5 | A 403 denial from the gateway flows through as structured data, not as an MCP error |
+| T5.5 | A 403 denial from the gateway comes back as a tool result with `isError: true` and no reason |
 | T5.6 | `tools/call usage` queries the meter with all filter combinations |
 
 The adapter is TypeScript; its unit tests are `adapters/mcp-stdio/src/lib.test.ts` and the tests beside the tools in `adapters/mcp-tools/src/`.
