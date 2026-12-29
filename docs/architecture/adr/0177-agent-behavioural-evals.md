@@ -259,6 +259,10 @@ already carries `agent_id`/`owner_partner` generically; ADR-0146's
 `skill_id`/`eval_kind` columns are reused as-is, `skill_id` left null for an
 agent-kind row).
 
+The judge record also names the member who started the run as its
+`owner_partner`, so that member is billed for grading (ADR-0156 §4). The agent
+under evaluation stays on the record as `agent_id`.
+
 ## Consequences
 
 **Positive**
