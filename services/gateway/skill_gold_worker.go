@@ -58,12 +58,14 @@ const goldUnansweredRetry = 24 * time.Hour
 // enqueueGoldRun inserts the queued skill_evals row and enqueues the River
 // job for one target run — shared by the hourly sweep and the manual
 // "Run now" endpoint (skill_gold.go::handleGoldRunTargetNow). hash is the
-// content hash observed at decision time (ADR-0146 §2).
-func (s *server) enqueueGoldRun(ctx context.Context, t dueTarget, hash string) (string, error) {
+// content hash observed at decision time (ADR-0146 §2). payer is
+// payerCollective for a run a member starts while the collective pays
+// (ADR-0156 §4), else empty: Gold's own rules.
+func (s *server) enqueueGoldRun(ctx context.Context, t dueTarget, hash, payer string) (string, error) {
 	threshold, _, _ := s.resolveThreshold(ctx, t.CollectiveID, t.EnrolledBy)
 	runID, err := s.silver.InsertSilverRun(ctx, silverRunRow{
 		SkillID: t.SkillID, CollectiveID: t.CollectiveID, RunBy: t.EnrolledBy,
-		AppliedThreshold: threshold, Kind: "gold",
+		AppliedThreshold: threshold, Kind: "gold", Payer: payer,
 	})
 	if err != nil {
 		return "", fmt.Errorf("insert run: %w", err)
@@ -72,7 +74,7 @@ func (s *server) enqueueGoldRun(ctx context.Context, t dueTarget, hash string) (
 		RunID: runID, SkillID: t.SkillID, CollectiveID: t.CollectiveID,
 		CallerID: t.EnrolledBy, AppliedThreshold: threshold, RunKind: "gold",
 		TargetVendor: t.Vendor, TargetModel: t.Model,
-		GoldTargetID: t.TargetID, GoldContentHash: hash,
+		GoldTargetID: t.TargetID, GoldContentHash: hash, Payer: payer,
 	}); err != nil {
 		_ = s.silver.CompleteRun(ctx, runID, evals.StatusError, "", "", "", false, nil)
 		return runID, fmt.Errorf("enqueue: %w", err)
@@ -123,7 +125,7 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 			continue
 		}
 
-		if _, err := s.enqueueGoldRun(ctx, t, hash); err != nil {
+		if _, err := s.enqueueGoldRun(ctx, t, hash, ""); err != nil {
 			s.logger.Error("gold sweep: enqueue failed", "target", t.TargetID, "err", err)
 		}
 	}

@@ -447,7 +447,27 @@ func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	runID, err := s.enqueueGoldRun(r.Context(), t, hash)
+	// A check a member starts by hand is paid by the collective while the
+	// collective pays (ADR-0156 §4), so nobody's own key is used. Otherwise it
+	// is a Gold run like a scheduled one (ADR-0146 §6).
+	payer, err := s.evalPayer(r.Context(), collectiveID)
+	if err != nil {
+		s.logger.Error("eval settings read failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who pays for this run"})
+		return
+	}
+	if payer == payerCollective {
+		harness := silverHarness(t.EnrolledBy, t.Vendor, t.Model)
+		resolved := s.resolveLLM(r.Context(), harness, collectiveID, evalKeyHolder(payer, t.EnrolledBy), "")
+		if why := s.evalKeyRefusal(resolved, payer); why != "" {
+			httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
+			return
+		}
+	} else {
+		payer = ""
+	}
+
+	runID, err := s.enqueueGoldRun(r.Context(), t, hash, payer)
 	if err != nil {
 		s.logger.Error("gold: manual run enqueue failed", "target", targetID, "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start the run"})

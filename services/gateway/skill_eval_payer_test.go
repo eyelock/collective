@@ -302,10 +302,13 @@ func TestEvalPayer_GoldAndRoutingDoNotChange(t *testing.T) {
 
 	t.Run("the scheduled sweep stores no payer", func(t *testing.T) {
 		s, st, jobs := silverPayerServer(nopLLM, scopedKeys{}, &fakeEvalSettings{payer: payerCollective})
-		if _, err := s.enqueueGoldRun(context.Background(), dueTarget{
-			SkillID: vUUID, CollectiveID: "c-uuid", EnrolledBy: vCaller,
-		}, "h"); err != nil {
-			t.Fatalf("enqueue: %v", err)
+		s.gold = &fakeGoldStore{
+			due:       []dueTarget{{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", EnrolledBy: vCaller, SpendCapCents: 500}},
+			hashes:    map[string]string{vUUID: "changed"},
+			hashFound: map[string]bool{vUUID: true},
+		}
+		if err := s.runGoldSweep(context.Background()); err != nil {
+			t.Fatalf("sweep: %v", err)
 		}
 		if st.insertRow.Payer != "" || len(jobs.enqueued) != 1 || jobs.enqueued[0].Payer != "" {
 			t.Errorf("gold run carries a payer: %+v %+v", st.insertRow, jobs.enqueued)
@@ -432,4 +435,54 @@ func TestEvalPayer_DraftingCallsDoNotChange(t *testing.T) {
 	if slices.Contains(*used, collectivesKey) {
 		t.Error("a drafting call used the collective's key")
 	}
+}
+
+// A Gold check a member starts by hand is a run they start: while the
+// collective pays it uses no member's own key. Otherwise it is unchanged.
+func TestEvalPayer_GoldRunNow(t *testing.T) {
+	runNow := func(t *testing.T, setting, platKey, collective string) (*server, *fakeSilverStore, *fakeEvalJobs, *[]string, *httptest.ResponseRecorder) {
+		t.Helper()
+		llm, used := keyedModel(t, platKey)
+		s, st, jobs := silverPayerServer(llm, payerKeys(runnersKey, collective), &fakeEvalSettings{payer: setting})
+		s.gold = &fakeGoldStore{
+			getTarget: dueTarget{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", EnrolledBy: vCaller,
+				Vendor: "anthropic", Model: failTestModel, SpendCapCents: 500},
+			getTargetOK: true,
+			hashes:      map[string]string{vUUID: "h"},
+			hashFound:   map[string]bool{vUUID: true},
+		}
+		req := goldReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", "", vUUID)
+		req.SetPathValue("target_id", "t1")
+		rec := httptest.NewRecorder()
+		s.handleGoldRunTargetNow(rec, req)
+		return s, st, jobs, used, rec
+	}
+
+	for _, c := range []struct {
+		name, setting, wantKey, storedPayer string
+		want                                billed
+	}{
+		{"collective pays", payerCollective, collectivesKey, payerCollective, billed{vCaller, "", payerCollective, keySourceCollective}},
+		{"setting off", payerMember, runnersKey, "", billed{vCaller, "", "", keySourcePartner}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, st, jobs, used, rec := runNow(t, c.setting, platformsKey, collectivesKey)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
+			}
+			if st.insertRow.Payer != c.storedPayer {
+				t.Errorf("stored payer = %q, want %q", st.insertRow.Payer, c.storedPayer)
+			}
+			runQueued(t, s, jobs)
+			assertRun(t, *used, c.wantKey, billedRecords(t, s.outbox), c.want)
+		})
+	}
+
+	t.Run("collective pays with only a member's key does not start", func(t *testing.T) {
+		_, st, jobs, used, rec := runNow(t, payerCollective, "", "")
+		assertRefused(t, rec, payerCollective)
+		if len(*used) != 0 || len(jobs.enqueued) != 0 || st.insertRow.SkillID != "" {
+			t.Errorf("a refused run was stored or queued: %+v %+v", st.insertRow, jobs.enqueued)
+		}
+	})
 }

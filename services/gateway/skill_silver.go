@@ -65,7 +65,7 @@ type silverRunRow struct {
 	// Kind defaults to "silver" when empty (Gold's GoldEvalWorker passes "gold").
 	Kind string
 	// Payer is who pays, as set when a member started the run (ADR-0156 §4).
-	// Empty for Gold and routing sweeps.
+	// Empty for scheduled Gold runs and routing sweeps.
 	Payer string
 }
 
@@ -177,8 +177,8 @@ type SilverEvalArgs struct {
 	// (finishRoutingSweepRun, skill_routing_candidates_worker.go) re-derives
 	// the skill's routable bar against it once every sweep run is terminal.
 	RoutingCandidateID string `json:"routing_candidate_id,omitempty"`
-	// Payer is who pays for a Silver run a member started (ADR-0156 §4), as
-	// set at submit, so a later change of the setting does not reach it.
+	// Payer is who pays for a run a member started (ADR-0156 §4), as set at
+	// submit, so a later change of the setting does not reach it.
 	Payer string `json:"payer,omitempty"`
 }
 

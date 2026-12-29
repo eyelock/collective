@@ -205,14 +205,17 @@ func silverHarness(callerID, targetVendor, targetModel string) registryAgent {
 
 // usagePayer is who pays for a run's calls: the payer a member's Silver run
 // started with (ADR-0156 §4). A job queued before the setting existed has none
-// and is the member's. Gold (ADR-0146) and routing sweeps (ADR-0159) keep their
-// own rules, and a drafting call has no run: all three are empty.
+// and is the member's. A Gold run has one only when a member started it while
+// the collective paid; otherwise Gold (ADR-0146) keeps its own rules, as
+// routing sweeps (ADR-0159) do. A drafting call has no run.
 func (a SilverEvalArgs) usagePayer() string {
-	if a.RunID == "" || (a.RunKind != "" && a.RunKind != "silver") {
+	switch {
+	case a.RunID == "" || a.RunKind == "routing":
 		return ""
-	}
-	if a.Payer == payerCollective {
+	case a.Payer == payerCollective:
 		return payerCollective
+	case a.RunKind == "gold":
+		return ""
 	}
 	return payerMember
 }
