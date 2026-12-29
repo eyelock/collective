@@ -6,7 +6,12 @@ A message sent in to the polled mailbox is accepted only when all of these hold:
 
 - it names a **review thread**, a **question** or a **discussion**, and carries the token from the notification sent to that member about it, in one of two ways: it is addressed (`To`) to that notification's `Reply-To` address, or it has both the `X-Collective-Subject-ID` and `X-Collective-Reply-Token` headers;
 - it has one `From` address, and that address's domain signed the message with DKIM (the same organisational domain);
-- the address is an identity link of a member of the mailbox's collective.
+- a member of the mailbox's collective has proven the address is theirs (letter case ignored). Linking it is not enough.
+
+A message that uses the two headers, such as one written by a script, must also:
+
+- have exactly one `X-Collective-Subject-ID`, `X-Collective-Reply-Token` and `Message-ID`;
+- have a DKIM signature that covers all three: the signature's `h=` tag lists them.
 
 A message sent to a `Reply-To` address must also:
 
@@ -47,14 +52,14 @@ This document covers the full inbound pipeline: IMAP poll (ADR-0102 §4) → cla
    notifier polls IMAP every 2s →
    for each unseen message: claim by Message-Id (dedupe) →
    verify the DKIM signature of the From domain →
-   find the sender via an identity_link in this collective →
+   find the member of this collective who proved the sender's address →
    verify the reply token →
    resolve subject_id → review_threads / questions / discussions →
    dispatch to gateway /v1/internal/dispatch via signed call-token →
    record inbound_messages row with status=processed
 ```
 
-> **Model note (ADR-0122):** inbound attribution is an **identity link** — `(collective_id, adapter, address) → recipient` in `identity_links` — a *separate* primitive from the outbound **delivery route** that carries a notification *out*. The Slack channel a route posts to ≠ your Slack user id; that divergence is exactly why the two are split. The inbound IMAP mailbox is still the collective's **designated email sender** (ADR-0102 §6) — that concept persists for inbound even though outbound email is now just a route's carrier.
+> **Model note (ADR-0122, ADR-0135):** inbound attribution is a **proven identity** — the member's active email proof for the address, in `external_identities` — a *separate* primitive from the outbound **delivery route** that carries a notification *out*. The Slack channel a route posts to ≠ your Slack user id; that divergence is exactly why the two are split. The inbound IMAP mailbox is still the collective's **designated email sender** (ADR-0102 §6) — that concept persists for inbound even though outbound email is now just a route's carrier.
 
 ## Walkthrough
 
@@ -72,19 +77,9 @@ SAM_TOKEN=$(token sam)
 collective login -user kai -password dev
 ```
 
-### 1. Link the email identity you'll send from
+### 1. Designate the GreenMail integration as notification sender
 
-Tell the platform which address is you, so an inbound message is attributed to you:
-
-```bash
-collective channels link -adapter email -address kai-replies@example.com
-```
-
-This is an **identity link**, distinct from any outbound [delivery route](./channels.md). The identity link alone lets the platform recognise your inbound mail; a route is what sends notifications to you (step 2). For email the two often share an address; for Slack they differ — the route posts to a channel, the identity is your user id.
-
-### 2. Designate the GreenMail integration as notification sender
-
-The notifier picks up SMTP and IMAP credentials from the collective's designated notification-sender integration (ADR-0102 §6). Create one, designate it, and add a delivery route so that Kai's notifications go to the same address:
+The notifier picks up SMTP and IMAP credentials from the collective's designated notification-sender integration (ADR-0102 §6), and the code that proves an email address is sent through it. Create one, designate it, and add a delivery route so that Kai's notifications go to the address Kai replies from:
 
 ```bash
 INTEGRATION_ID=$(curl -s -X POST http://localhost:7100/v1/integrations \
@@ -101,7 +96,31 @@ curl -s -X POST "http://localhost:7100/v1/integrations/$INTEGRATION_ID/set-notif
 collective channels add -adapter email -carrier "$INTEGRATION_ID" -address kai-replies@example.com
 ```
 
-The notifier re-reads the sender's credentials every 60 s, so wait a minute before step 4.
+The notifier re-reads the sender's credentials every 60 s, so wait a minute before the next step.
+
+### 2. Link the address you'll send from, and prove it
+
+Tell the platform which address is you, then prove it. A link alone credits you with nothing:
+
+```bash
+IDENTITY_ID=$(collective channels link -adapter email -address kai-replies@example.com \
+  | awk '/^Linked/ {print $NF}')
+collective channels prove "$IDENTITY_ID"
+```
+
+The code goes to that address through the notification sender. Read it from GreenMail and confirm it:
+
+```bash
+sleep 2
+CODE=$(curl -s "imap://localhost:3143/INBOX;UID=*" -u kai-replies@example.com:x \
+  | tr -d '\r' | sed -n 's/.*Code: \([A-Z0-9]\{8\}\).*/\1/p' | head -1)
+collective channels prove "$IDENTITY_ID" -code "$CODE"
+collective channels identities
+```
+
+The list shows `kai-replies@example.com` as `[proven]`. On a second run of this walkthrough the address is already proven, and `prove` says so.
+
+This is an **identity**, distinct from any outbound [delivery route](./channels.md). The proven identity lets the platform recognise your inbound mail; a route is what sends notifications to you. For email the two often share an address; for Slack they differ — the route posts to a channel, the identity is your user id.
 
 ### 3. Trigger a notification that emails you
 
@@ -129,7 +148,7 @@ TOKEN=$(curl -s "imap://localhost:3143/INBOX;UID=*" -u kai-replies@example.com:x
 
 ### 4. Send a signed reply over SMTP
 
-GreenMail has no plus-addressing, so a Reply button cannot be used against it. This step writes the message itself, with the two headers, and sends it to GreenMail's SMTP port. A development stack has no DNS for `example.com`, so `tools/dev/sign-mail.sh` signs the message and records the public key in `infra/dev/dkim-records`, which `make dev` points the notifier at (`INBOUND_DKIM_RECORDS_FILE`). Leave that variable unset anywhere else, so that keys come from DNS.
+GreenMail has no plus-addressing, so a Reply button cannot be used against it. This step writes the message itself, with the two headers, and sends it to GreenMail's SMTP port. A development stack has no DNS for `example.com`, so `tools/dev/sign-mail.sh` signs the message, the two headers and `Message-Id` included, and records the public key in `infra/dev/dkim-records`, which `make dev` points the notifier at (`INBOUND_DKIM_RECORDS_FILE`). Leave that variable unset anywhere else, so that keys come from DNS.
 
 ```bash
 MESSAGE=$(printf 'From: kai-replies@example.com\nTo: noreply@collective.local\nSubject: re\nMessage-Id: <demo-1@example.com>\nX-Collective-Subject-ID: %s\nX-Collective-Reply-Token: %s\n\nthis is my reply\n' \
@@ -161,12 +180,13 @@ These all land in `inbound_messages` with `status='rejected'` + an explanatory `
 
 - **Neither a reply address nor X-Collective-Subject-ID** → `rejection_reason='missing X-Collective-Subject-ID header or reply address'`
 - **X-Collective-Subject-ID is not an id** → `rejection_reason='X-Collective-Subject-ID is not a valid id'`
-- **Sending domain did not sign the message** → `rejection_reason='sender not verified: …'`
-- **Sender email not enrolled in this collective** → `rejection_reason='sender not enrolled: <address>'`
+- **Sending domain did not sign the message, or its signature does not cover the two headers and `Message-ID`** → `rejection_reason='sender not verified: …'`
+- **One of the two headers or `Message-ID` appears twice** → `rejection_reason='sender not verified: headers must hold one X-Collective-Subject-ID, X-Collective-Reply-Token and Message-ID'`
+- **No member of this collective has proven the sender's address** → `rejection_reason='sender not enrolled: <address>'`
 - **Token missing, or issued for another member or thread** → `rejection_reason='missing or invalid reply token'`
 - **Subject ID doesn't match any review, question or discussion** → `rejection_reason='subject_id not found in this collective'`
 
-Every inbound is audited — even rejections. Posting the same `Message-Id` twice is a no-op past the first claim.
+Every inbound is audited — even rejections. The exception is a message with no `Message-ID`: it is skipped and leaves no row. Posting the same `Message-Id` twice is a no-op past the first claim.
 
 ### Loop prevention
 
@@ -175,10 +195,10 @@ Every inbound is audited — even rejections. Posting the same `Message-Id` twic
 
 ## Manual test plan
 
-1. **Happy path.** Add your email channel, designate the GreenMail integration, drive a review, send the message with the signed SMTP block above. Check `inbound_messages` for `status='processed'`.
+1. **Happy path.** Add your email channel, designate the GreenMail integration, link and prove your address, drive a review, send the message with the signed SMTP block above. Check `inbound_messages` for `status='processed'`.
 2. **Dedupe.** Re-send with the same `Message-Id`. Confirm only one row exists.
 3. **Missing header.** Send a message without `X-Collective-Subject-ID`. Confirm `rejection_reason='missing X-Collective-Subject-ID header or reply address'`.
-4. **Unknown sender.** Send a signed message from an email with NO identity link. Confirm `rejection_reason='sender not enrolled: ...'`.
+4. **Unknown sender.** Send a signed message from an address nobody has proven. Confirm `rejection_reason='sender not enrolled: ...'`.
 5. **Wrong token.** Change `X-Collective-Subject-ID` to another id and keep the token. Confirm `rejection_reason='missing or invalid reply token'`.
 6. **Loop check.** Verify the outbound message has `Auto-Submitted: auto-generated` in its headers.
 
@@ -187,13 +207,13 @@ E2E (`tests/e2e/20-inbound-channels.sh`) automates all of these.
 ## Under the hood
 
 - **Schema:** `inbound_messages(id, external_id UNIQUE, source, collective_id, sender_partner, subject_id, status, rejection_reason, received_at, processed_at)`
-- **Notifier:** `inbound.go` — `processInbound`, `claimInbound`, `finalizeInbound`; `inbound_store.go` `LookupSender` resolves the sender via `identity_links` (ADR-0122); `inbound_sender.go` checks the DKIM signature; `inbound_imap.go` — `drainIMAPInbound` wraps `emailadapter.PollIMAP`
+- **Notifier:** `inbound.go` — `processInbound`, `claimInbound`, `finalizeInbound`; `inbound_store.go` `LookupSender` resolves the sender from the proven addresses in `external_identities` (ADR-0135); `inbound_sender.go` checks the DKIM signature; `inbound_imap.go` — `drainIMAPInbound` wraps `emailadapter.PollIMAP`
 - **Email adapter:** `adapters/email/imap.go` — `PollIMAP`, `StripQuoted`, header helpers; `body.go` reads the plain text of a MIME body
 - **Main loop:** 2 s `inboundTicker` calls `drainIMAPInbound`; creds refreshed on `credsRefreshTicker` (default 60 s)
 
 ## Where to go next
 
-- [Notification delivery: routes & identities](./channels.md) — the outbound side + the identity-link model
+- [Notification delivery: routes & identities](./channels.md) — the outbound side + the identity model
 - [Email Integration](./email-integration.md) — email integration lifecycle (create, test, designate as sender)
 - [ADR-0122](../architecture/adr/0122-notification-routing-one-model.md) — the one-model decision (route/identity split)
 - [ADR-0102](../architecture/adr/0102-email-instance-typed-integration.md) — email integration design

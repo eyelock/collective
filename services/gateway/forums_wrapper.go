@@ -161,8 +161,8 @@ func (a forumsExternalAuthorsAdapter) ResolveExternalStarters(ctx context.Contex
 	return a.srv.resolveExternalStarters(ctx, collectiveID, ds)
 }
 
-func (a forumsExternalAuthorsAdapter) ResolveScopeAuthors(ctx context.Context, collectiveID string, adapters, addresses []string) map[string]inbound.ResolvedAuthor {
-	return a.srv.resolveScopeAuthors(ctx, collectiveID, adapters, addresses)
+func (a forumsExternalAuthorsAdapter) ResolveRowAuthors(ctx context.Context, collectiveID string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor {
+	return a.srv.resolveRowAuthors(ctx, collectiveID, refs)
 }
 
 // ---- thin *server-method wrappers preserving original call sites ------

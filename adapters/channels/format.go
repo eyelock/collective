@@ -21,6 +21,10 @@ func Subject(notifType string) string {
 		return "[Collective] New reply on your review thread"
 	case "review_resolved":
 		return "[Collective] A review thread was resolved"
+	case "external_identity_code":
+		return "[Collective] Your code to prove a handle"
+	case "external_identity_ended":
+		return "[Collective] A handle must be proven again"
 	case "booking_hold":
 		return "[Collective] Someone wants to book your time"
 	case "booking_confirmed":
@@ -51,6 +55,8 @@ func DeepLink(webBase, notifType, subjectID string) string {
 		return webBase + "/collab/conversation/" + subjectID
 	case "review_opened", "review_turn", "review_resolved":
 		return webBase + "/reviews/" + subjectID
+	case "external_identity_unproven", "external_identity_ended":
+		return webBase + "/profile?tab=integration-identities"
 	default:
 		return webBase + "/notifications"
 	}

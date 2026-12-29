@@ -1,8 +1,11 @@
 package forums
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // TestExtractResponseText_AdditionalBranches covers the branches not reached
@@ -46,5 +49,22 @@ func TestPreview_Truncation(t *testing.T) {
 	s201 := string(make([]byte, 201))
 	if got := preview(s201); len(got) != 200 {
 		t.Errorf("preview(201) length = %d, want 200", len(got))
+	}
+}
+
+// A member with no integration to post to, or whose proof cannot be read, has
+// no handle to be posted as.
+func TestMemberSlackHandle_NoneWhenItCannotBeRead(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	d := &Deps{DB: pool}
+
+	for _, integrationID := range []string{"", "i1"} {
+		if got := d.MemberSlackHandle(context.Background(), "c0", "p1", integrationID); got != "" {
+			t.Errorf("MemberSlackHandle(integration %q) = %q, want none", integrationID, got)
+		}
 	}
 }

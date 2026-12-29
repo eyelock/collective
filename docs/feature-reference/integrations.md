@@ -190,6 +190,8 @@ One list serves every scope: rows carry `owner_scope`. Sam sees her own rows; co
 
 #### B3. Edit an integration (rename, rotate a token)
 
+One stored value does not survive every edit: an edit that moves a GitHub or JIRA instance to another server (`api_base`, `site_url`) clears its `webhook_secret` unless it sends a different one. Until a new one is set, the instance refuses every delivery.
+
 ```bash
 curl -sS -X PATCH "$GATEWAY/v1/integrations/$PARTNER_INTEGRATION_ID" \
   -H "Authorization: Bearer $SAM_TOKEN" \
@@ -201,6 +203,26 @@ curl -sS -X PATCH "$GATEWAY/v1/integrations/$PARTNER_INTEGRATION_ID" \
 ```
 
 Credential merge semantics (ADR-0097): **non-empty fields overwrite, blank or absent fields keep the stored value** — secrets are write-only, so the form can't round-trip them; blank means "unchanged". Here the bot token rotates and the signing secret survives. `adapter_type` is immutable (a different system is a different instance), and the id never changes, so existing bindings survive the edit by construction. In the web UI, each row on Workspace settings → Integrations (and the admin console — same surface, ADR-0092) carries an **Edit** disclosure with exactly this form.
+
+A saved secret stays with the address it was saved for. To change an address, enter its secret again in the same edit:
+
+| Address | Enter again |
+|---|---|
+| `api_base` | `bot_token` or `token` |
+| `site_url` | `token` or `refresh_token` |
+| `endpoint_url` | `access_key` and `secret_key` |
+| `smtp_host` | `smtp_password` |
+| `imap_host` | `imap_password` |
+| `caldav_url` | `app_password` |
+
+Only secrets the integration already holds are asked for. Without them the edit is refused and nothing is saved:
+
+```bash
+curl -sS -X PATCH "$GATEWAY/v1/integrations/$PARTNER_INTEGRATION_ID" \
+  -H "Authorization: Bearer $SAM_TOKEN" \
+  -d '{"credentials": {"api_base": "https://slack.example.com/api"}}'
+# → 400 {"status":"denied","reason":"changing api_base needs bot_token entered again"}
+```
 
 #### B4. Remove an integration
 
@@ -314,8 +336,12 @@ The gateway tries the inbound secret of every registered instance in the collect
 
 | Verified by | Bindings it reaches | Handles it maps to members |
 |---|---|---|
-| Collective-owned instance | Any binding of its adapter in the collective | Any linked handle |
-| Personal instance | Only bindings recorded against that instance | Only its owner's own |
+| Collective-owned instance | Any binding of its adapter in the collective | Any handle proven on it |
+| Personal instance | Only bindings recorded against that instance | Only its owner's own, proven on it |
+
+**A handle is proven before it counts** (ADR-0135). A member links their id under **My profile** → **Integration identities** and proves it: for Slack, a one-time code the integration sends to them; for GitHub or JIRA, a line they post as a new comment, which the webhook delivers, so the instance needs a webhook secret. A proof counts only on the instance it was made through. Until then their messages show the outside name, and mirrored posts carry their Collective name. Whoever holds an instance's secrets could read a code or forge a comment, and so prove a handle on it.
+
+Changing an instance's address (`api_base`, `site_url`), or giving a Slack instance a token not confirmed as the same team, ends the proofs made on it, and each member proves their handle again. Moving a GitHub or JIRA instance also clears its webhook secret unless the same edit sends a different one: set a new secret here and on the new server to receive its events again.
 
 A binding with no instance recorded is reached only by a collective-owned one. A verified delivery with no binding it may reach is answered 200 and changes nothing.
 

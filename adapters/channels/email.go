@@ -31,9 +31,15 @@ func (*EmailAdapter) Type() string { return "email" }
 func (e *EmailAdapter) Deliver(_ context.Context, d DeliveryRequest) (string, error) {
 	subject := Subject(d.Type)
 	body := fmt.Sprintf(
-		"Hi %s,\n\n%s\n\nView in Collective: %s\n\n— Collective (%s)\n\n--\nX-Collective-Subject-ID: %s\n",
-		d.RecipientName, d.Preview, d.DeepLink, d.CollectiveSlug, d.SubjectID,
+		"Hi %s,\n\n%s\n\nView in Collective: %s\n\n— Collective (%s)\n",
+		d.RecipientName, d.Preview, d.DeepLink, d.CollectiveSlug,
 	)
+	// A message about no subject, such as a code, names none.
+	var subjectHeader string
+	if d.SubjectID != "" {
+		body += "\n--\nX-Collective-Subject-ID: " + d.SubjectID + "\n"
+		subjectHeader = "X-Collective-Subject-ID: " + d.SubjectID + "\r\n"
+	}
 	from := e.cfg.FromAddress
 	if e.cfg.FromName != "" {
 		from = fmt.Sprintf("%q <%s>", e.cfg.FromName, e.cfg.FromAddress)
@@ -49,8 +55,8 @@ func (e *EmailAdapter) Deliver(_ context.Context, d DeliveryRequest) (string, er
 		replyHeaders += "X-Collective-Reply-Token: " + d.ReplyToken + "\r\n"
 	}
 	msg := fmt.Sprintf(
-		"From: %s\r\nTo: %s\r\nSubject: %s\r\nAuto-Submitted: auto-generated\r\nPrecedence: bulk\r\nX-Collective-Subject-ID: %s\r\nX-Collective-Notification-Type: %s\r\n%s\r\n%s",
-		from, d.Address, subject, d.SubjectID, d.Type, replyHeaders, body,
+		"From: %s\r\nTo: %s\r\nSubject: %s\r\nAuto-Submitted: auto-generated\r\nPrecedence: bulk\r\n%sX-Collective-Notification-Type: %s\r\n%s\r\n%s",
+		from, d.Address, subject, subjectHeader, d.Type, replyHeaders, body,
 	)
 	addr := e.cfg.SMTPHost + ":" + e.cfg.SMTPPort
 	var auth smtp.Auth

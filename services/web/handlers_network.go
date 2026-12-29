@@ -350,6 +350,7 @@ type ProfilePage struct {
 	Tab               string           // initial tab from ?tab= query param
 	Error             string
 	Notice            string
+	IdentityError     string // why the last change to a handle link was refused
 	// OnboardingDismissed shows the "bring the welcome card back" control.
 	OnboardingDismissed bool
 }
@@ -360,6 +361,7 @@ func (s *server) handleProfile(w http.ResponseWriter, r *http.Request) {
 		basePage:            basePage{Title: "My profile", Me: sess, Section: "profile"},
 		Notice:              s.pageMessage(w, r, "notice"),
 		Error:               s.pageMessage(w, r, "error"),
+		IdentityError:       s.pageMessage(w, r, "identity_error"),
 		Slug:                sess.Username,
 		Tab:                 r.URL.Query().Get("tab"),
 		NewToken:            s.takeSecret(w, &sess.NewToken),
@@ -390,8 +392,10 @@ func (s *server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	// carrier option carries its adapter so the form needs no separate type field.
 	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/partners/"+url.PathEscape(sess.Username)+"/identity-links"); err == nil {
 		page.Identities = listFromMap(resp, "identities")
+		describeIdentities(r, page.Identities)
 	}
-	for _, adapter := range []string{"slack", "github", "jira", "email"} {
+	// An email address is linked in no integration.
+	for _, adapter := range []string{"slack", "github", "jira"} {
 		if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/partners/"+url.PathEscape(sess.Username)+"/carriers?adapter="+adapter); err == nil {
 			for _, c := range listFromMap(resp, "carriers") {
 				c["adapter"] = adapter

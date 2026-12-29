@@ -1026,3 +1026,65 @@ func TestHandleAdmin_ModelsTabReadOnlyForNonPlatformAdmin(t *testing.T) {
 		}
 	}
 }
+
+const adminHandlesPath = "/v1/admin/external-identities"
+
+func TestHandleAdmin_heldHandles(t *testing.T) {
+	page := func(t *testing.T, reg *fakeCaller) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		newTestServer(t, reg, nil, nil).handleAdmin(rec, ctxReq(http.MethodGet, "/admin", "", nil))
+		return rec.Body.String()
+	}
+
+	body := page(t, fullAdminReg().on(http.MethodGet, adminHandlesPath, http.StatusOK, `{
+		"held":[{"identity_id":"h1","username":"lee","adapter":"github","address":"octo-lee","integration_name":"c0 github","proven_at":"2026-05-01T10:00:00Z"}],
+		"released":[{"identity_id":"h2","adapter":"slack","address":"U0OLD","released_by":"ada","released_at":"2026-06-02T09:00:00Z"}]}`))
+	for _, want := range []string{
+		"Handles held by deactivated members", "octo-lee", "c0 github", "2026-05-01",
+		`action="/admin/handles/h1/release"`, "Messages already credited stay with",
+		"Past releases", "U0OLD", "a removed member", "ada", "2026-06-02",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+
+	body = page(t, fullAdminReg().on(http.MethodGet, adminHandlesPath, http.StatusOK, `{"held":[],"released":[]}`))
+	if !strings.Contains(body, "No deactivated member holds a handle.") || strings.Contains(body, "Past releases") {
+		t.Error("with nothing held or released, want the empty state and no releases table")
+	}
+
+	body = page(t, fullAdminReg().on(http.MethodGet, adminHandlesPath, http.StatusInternalServerError, `{}`))
+	if !strings.Contains(body, "could not be read") || strings.Contains(body, "No deactivated member holds a handle.") {
+		t.Error("a failed read must say so, not that none are held")
+	}
+}
+
+func TestHandleAdminReleaseHandle(t *testing.T) {
+	const path = adminHandlesPath + "/h1/release"
+	for status, want := range map[int]string{
+		http.StatusOK:                  "ok=handle_released",
+		http.StatusForbidden:           "err=forbidden",
+		http.StatusNotFound:            "err=handle_not_held",
+		http.StatusConflict:            "err=handle_holder_active",
+		http.StatusInternalServerError: "err=handle_release_failed",
+		0:                              "err=handle_unreachable",
+	} {
+		reg := newFake()
+		if status == 0 {
+			reg.onErr(http.MethodPost, path, errMeterDown)
+		} else {
+			reg.on(http.MethodPost, path, status, `{}`)
+		}
+		rec := httptest.NewRecorder()
+		newTestServer(t, reg, nil, nil).handleAdminReleaseHandle(rec,
+			ctxReq(http.MethodPost, "/admin/handles/h1/release", "", map[string]string{"id": "h1"}))
+		if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || loc != "/admin?"+want+"#members" {
+			t.Errorf("registry %d: %d %q, want %q", status, rec.Code, loc, want)
+		}
+		if flash, errMsg := adminFlash(url.Values{strings.Split(want, "=")[0]: {strings.Split(want, "=")[1]}}); flash == "" && errMsg == "" {
+			t.Errorf("no message for %q", want)
+		}
+	}
+}

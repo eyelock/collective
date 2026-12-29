@@ -45,6 +45,8 @@ func TestDeepLink(t *testing.T) {
 		{"review_opened routes to thread", "review_opened", "r-9", base + "/reviews/r-9"},
 		{"review_turn routes to thread", "review_turn", "r-9", base + "/reviews/r-9"},
 		{"review_resolved routes to thread", "review_resolved", "r-9", base + "/reviews/r-9"},
+		{"unproven handles route to the profile", "external_identity_unproven", "p-1", base + "/profile?tab=integration-identities"},
+		{"ended handle proofs route to the profile", "external_identity_ended", "x-1", base + "/profile?tab=integration-identities"},
 		{"unknown falls back to notifications", "mystery", "x", base + "/notifications"},
 	}
 	for _, tt := range tests {

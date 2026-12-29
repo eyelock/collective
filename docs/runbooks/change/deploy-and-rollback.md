@@ -199,6 +199,26 @@ This release's postgres image gains the `vector` extension (`postgresql-16-pgvec
 2. Deploy the new postgres image before, or together with, the release whose migration enables the extension. A box still running the old image fails that migration with `extension "vector" is not available`.
 3. Rollback: the migration's Down drops the extension, so the old image is safe to return to only after Down has run, or if no `vector` column exists yet.
 
+## The release that proves external handles (v0.9.4)
+
+Members' handles in Slack, GitHub, Jira and email count only once proven ([ADR-0135](/architecture/adr/0135-external-identity-resolution.md)). No operator step is needed.
+
+**One migration.** It adds three tables, `external_identities`, `external_identity_challenges` and `integration_moves`, copies each member's existing identity links into the first as not proven, and gives each affected active member one in-app notice. It changes no existing table. `identity_links` is left in place, unused.
+
+**After the deploy**, a handle linked earlier counts for nothing until its member proves it: their outside messages show the outside name, their email replies are refused, and mirrored posts carry their Collective name. Proving an email address needs the collective's notification sender; proving a GitHub or Jira account needs the integration's webhook secret.
+
+From this release, a proof does not count for messages stored before the integration was last pointed at another system, when that move came ahead of the proof. Moves made before the upgrade were not recorded, so a later proof can still be credited across one. This affects only messages stored since v0.9.0. The same is true of a move made while rolled back to v0.9.3.
+
+From this release, pointing a GitHub or Jira integration at another server also clears its webhook secret, unless the edit brings a different one: enter a new secret in Collective and on the new server, or nothing from it arrives. An integration moved before the upgrade, or while rolled back, kept its secret. If the old server can still send to it, change the secret.
+
+**Rolling back to v0.9.3 works** (redeploy the tag, as under [Rollback](#rollback)), and brings the earlier behaviour back:
+
+- every link made before the upgrade counts again without proof;
+- links made since the upgrade are missing, and links removed since then return;
+- a member with a record in the new tables cannot be purged: it is refused as having history.
+
+Going forward again keeps the proofs, which stay in the new tables. Links made or removed while rolled back are not carried into them: a member links a missing handle again, or removes one that has returned.
+
 ## Durable data is safe from `docker compose` (ADR-0130, #292)
 
 The durable volumes — `collective-prod_postgres-data` (all Postgres **and**, since ADR-0123, all

@@ -240,7 +240,9 @@ GET  /v1/agents/{id}/evals/runs/{id}   poll one → benchmark + cases once termi
 Submission requires the SUBMITTING caller to already pass `ResolveAccess` for
 the agent themselves (reuses the existing ACL call — no new permission
 surface): only someone who can reach the agent may ask it to prove it can be
-reached by others. A missing fixture (§3) → `400`. The River job
+reached by others. Listing and reading runs ask for the same access level as
+submitting (a `bounded` grant, which allows probe only, is refused), and a run is
+read through the agent it belongs to: any other agent's URL → `404`. A missing fixture (§3) → `400`. The River job
 (`AgentEvalArgs`, worker `AgentEvalWorker`) rides the same `river.Client`
 Silver/Gold/security-scan jobs already share (ADR-0140 §5) — one more
 `river.AddWorker` registration, no new infrastructure.

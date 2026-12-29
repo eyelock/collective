@@ -120,11 +120,11 @@ type BindingsGateway interface {
 
 // ExternalAuthorsResolver is the narrow seam onto external_authors' own
 // package-main wrappers (external_authors_wrapper.go, from the already-merged
-// move-external_authors slice) — resolveExternalStarters/resolveScopeAuthors,
+// move-external_authors slice) — resolveExternalStarters/resolveRowAuthors,
 // whose original *server-method signatures were kept exactly for this move.
 type ExternalAuthorsResolver interface {
 	ResolveExternalStarters(ctx context.Context, collectiveID string, ds []DiscussionSummary) []DiscussionSummary
-	ResolveScopeAuthors(ctx context.Context, collectiveID string, adapters, addresses []string) map[string]inbound.ResolvedAuthor
+	ResolveRowAuthors(ctx context.Context, collectiveID string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor
 }
 
 // OutboxEmitter is the outbox-emission seam (ADR-0176 Tier 0) — satisfied
@@ -140,7 +140,7 @@ type Deps struct {
 	Collectives collective.Resolver
 	Logger      *slog.Logger
 	// DB backs the two ad hoc lookups (authorMirrorLabel, MemberSlackHandle's
-	// identity_links reverse-lookup, and the provenance attributes UPDATE)
+	// external_identities reverse-lookup, and the provenance attributes UPDATE)
 	// that fall outside the Store interface's shaped methods — same pattern as
 	// internal/recognition's DB field.
 	DB         *pgxpool.Pool
@@ -484,7 +484,7 @@ func (d *Deps) HandleGetDiscussion(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "messages query failed"})
 		return
 	}
-	// Read-time external-author resolution (ADR-0135): handles linked after the
+	// Read-time external-author resolution (ADR-0135): handles proven after the
 	// fact — or never mapped at write time — resolve to members here, so the
 	// thread reads as the real people retroactively. The external starter and
 	// the message authors resolve through the same chokepoint.
@@ -495,20 +495,20 @@ func (d *Deps) HandleGetDiscussion(w http.ResponseWriter, r *http.Request) {
 		for i, b := range bindings {
 			mirrored[i] = externalauthors.DiscussionBinding{AdapterType: b.AdapterType}
 		}
-		adapters, badge := externalauthors.ScopeAdapters(mirrored)
-		addrs := make([]string, 0, len(messages))
+		_, badge := externalauthors.ScopeAdapters(mirrored)
+		refs := make([]inbound.ExternalAuthorRef, 0, len(messages))
 		for _, m := range messages {
 			if m.AuthorExternal != "" && m.AuthorUsername == "" && m.AuthorAgentName == "" {
-				addrs = append(addrs, m.AuthorExternal)
+				refs = append(refs, m.ExternalOrigin.Ref(m.AuthorExternal))
 			}
 		}
-		resolved := d.ExternalAuthors.ResolveScopeAuthors(r.Context(), collectiveID, adapters, addrs)
+		resolved := d.ExternalAuthors.ResolveRowAuthors(r.Context(), collectiveID, refs)
 		for i := range messages {
 			m := &messages[i]
 			if m.AuthorExternal == "" || m.AuthorUsername != "" || m.AuthorAgentName != "" {
 				continue
 			}
-			if ra, ok := resolved[m.AuthorExternal]; ok && m.ExternalOrigin.MayMap(ra.PartnerID) {
+			if ra, ok := resolved[m.ExternalOrigin.Ref(m.AuthorExternal)]; ok && m.ExternalOrigin.MayMap(ra.PartnerID) {
 				m.AuthorPartner = ra.PartnerID
 				m.AuthorUsername = ra.Username
 				m.AuthorExternal = ""

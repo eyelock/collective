@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,8 +45,8 @@ type PgxResolver struct {
 	Pool *pgxpool.Pool
 }
 
-// IdentityAdapter is the identity_links adapter for a binding or delivery
-// adapter. Members link a handle under the integration's kind, so both GitHub
+// IdentityAdapter is the external_identities adapter for a binding or delivery
+// adapter. A member holds a handle under the integration's kind, so both GitHub
 // adapters share "github".
 func IdentityAdapter(adapter string) string {
 	switch adapter {
@@ -55,20 +56,20 @@ func IdentityAdapter(adapter string) string {
 	return adapter
 }
 
-// ResolvePartnerByChannel looks up an enrolled inbound identity link (ADR-0122).
-// Returns "" (no error) when no mapping exists — callers treat that as
-// author_status='unmapped'. (channelType is the adapter slug.)
-func (r PgxResolver) ResolvePartnerByChannel(ctx context.Context, collectiveID, channelType, address string) (string, error) {
-	if address == "" {
+// ResolvePartnerByChannel returns the member who has proven, on the delivery's
+// own integration, that the handle is theirs. Letter case is ignored. Returns ""
+// (no error) when nobody has, which callers treat as author_status='unmapped'.
+func (r PgxResolver) ResolvePartnerByChannel(ctx context.Context, collectiveID, channelType, address string, via Via) (string, error) {
+	if address == "" || via.IntegrationID == "" {
 		return "", nil
 	}
 	var partnerID string
 	err := r.Pool.QueryRow(ctx, `
-		SELECT recipient_id::text FROM identity_links
+		SELECT partner_id::text FROM external_identities
 		WHERE collective_id = $1 AND adapter = $2 AND lower(address) = lower($3)
-		  AND recipient_kind = 'partner'
-		LIMIT 1
-	`, collectiveID, channelType, address).Scan(&partnerID)
+		  AND integration_id = $4::uuid
+		  AND proven_at IS NOT NULL AND ended_at IS NULL AND partner_id IS NOT NULL
+	`, collectiveID, channelType, address, via.IntegrationID).Scan(&partnerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -166,12 +167,12 @@ func nullable(id string) any {
 
 // --- read-time external author resolution (ADR-0135) ---
 
-// ExternalAuthorRef identifies an unmapped external author to resolve at read
-// time: the raw handle plus the adapter it arrived through. The adapter is
-// derived from the scope's binding, never stored on the message row.
+// ExternalAuthorRef identifies one stored row's unmapped external author: the
+// raw handle, the integration the row arrived through and when it was stored.
 type ExternalAuthorRef struct {
-	Adapter string
-	Address string
+	IntegrationID string
+	Address       string
+	At            time.Time
 }
 
 // ResolvedAuthor is the member an external handle maps to.
@@ -181,51 +182,64 @@ type ResolvedAuthor struct {
 }
 
 // ResolveExternalAuthors batch-resolves external refs to members for one
-// collective in a SINGLE identity_links query — the one place read-time
-// external→member resolution lives (ADR-0135). Refs with no mapping are absent
-// from the result; callers treat a miss as "still external". Address match is
-// case-insensitive. Resolution is keyed (adapter, address), so a member's Slack
-// handle never resolves a same-string GitHub handle.
+// collective in a SINGLE query — the one place read-time external→member
+// resolution lives (ADR-0135). A ref is answered by the proofs of its handle
+// made on its own integration, letter case ignored: the earliest one that had
+// not ended when the row was stored, of those with no move of the integration
+// between the row and the proof. So a row stored before its author's proof is
+// theirs unless the integration was pointed elsewhere in between, and a later
+// holder never takes an earlier holder's rows. Refs with no answer, and every ref naming no integration, are absent from the result;
+// callers treat a miss as "still external".
 func (r PgxResolver) ResolveExternalAuthors(ctx context.Context, collectiveID string, refs []ExternalAuthorRef) (map[ExternalAuthorRef]ResolvedAuthor, error) {
 	out := map[ExternalAuthorRef]ResolvedAuthor{}
-	if len(refs) == 0 {
-		return out, nil
-	}
-	// Distinct (adapter, address) tuples for the unnest join.
 	seen := map[ExternalAuthorRef]bool{}
-	adapters := make([]string, 0, len(refs))
+	asked := make([]ExternalAuthorRef, 0, len(refs))
+	integrations := make([]string, 0, len(refs))
 	addresses := make([]string, 0, len(refs))
+	times := make([]time.Time, 0, len(refs))
 	for _, ref := range refs {
-		if ref.Adapter == "" || ref.Address == "" || seen[ref] {
+		if ref.IntegrationID == "" || ref.Address == "" || seen[ref] {
 			continue
 		}
 		seen[ref] = true
-		adapters = append(adapters, ref.Adapter)
+		asked = append(asked, ref)
+		integrations = append(integrations, ref.IntegrationID)
 		addresses = append(addresses, ref.Address)
+		times = append(times, ref.At)
 	}
-	if len(adapters) == 0 {
+	if len(asked) == 0 {
 		return out, nil
 	}
+	// The join to partners comes after the pick, so a proof that now names
+	// nobody answers "nobody" rather than passing the row to a later holder.
 	rows, err := r.Pool.Query(ctx, `
-		SELECT req.adapter, req.address, il.recipient_id::text, p.username
-		FROM unnest($2::text[], $3::text[]) AS req(adapter, address)
-		JOIN identity_links il
-		  ON il.collective_id = $1 AND il.recipient_kind = 'partner'
-		 AND il.adapter = req.adapter
-		 AND lower(il.address) = lower(req.address)
-		JOIN partners p ON p.id = il.recipient_id
-	`, collectiveID, adapters, addresses)
+		SELECT req.n, held.partner_id::text, p.username
+		FROM unnest($2::uuid[], $3::text[], $4::timestamptz[]) WITH ORDINALITY AS req(integration_id, address, at, n)
+		CROSS JOIN LATERAL (
+			SELECT partner_id FROM external_identities e
+			WHERE collective_id = $1 AND integration_id = req.integration_id
+			  AND lower(address) = lower(req.address)
+			  AND proven_at IS NOT NULL AND (ended_at IS NULL OR ended_at > req.at)
+			  AND NOT EXISTS (
+				SELECT 1 FROM integration_moves m
+				WHERE m.collective_id = $1 AND m.integration_id = e.integration_id
+				  AND m.moved_at > req.at AND m.moved_at <= e.proven_at)
+			ORDER BY proven_at, id
+			LIMIT 1
+		) held
+		JOIN partners p ON p.id = held.partner_id
+	`, collectiveID, integrations, addresses, times)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var ref ExternalAuthorRef
+		var n int
 		var ra ResolvedAuthor
-		if err := rows.Scan(&ref.Adapter, &ref.Address, &ra.PartnerID, &ra.Username); err != nil {
+		if err := rows.Scan(&n, &ra.PartnerID, &ra.Username); err != nil {
 			return nil, err
 		}
-		out[ref] = ra
+		out[asked[n-1]] = ra
 	}
 	return out, rows.Err()
 }

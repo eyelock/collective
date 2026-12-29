@@ -145,13 +145,13 @@ func TestTicketsBindingsAdapter_TaskScopeAdapters_WithBindings(t *testing.T) {
 
 // --- ticketsExternalAuthorsAdapter ----------------------------------------
 
-func TestTicketsExternalAuthorsAdapter_ResolveScopeAuthors(t *testing.T) {
+func TestTicketsExternalAuthorsAdapter_ResolveRowAuthors(t *testing.T) {
 	srv := ticketsWrapperServer(&fakeTicketsWrapperStore{})
 	a := ticketsExternalAuthorsAdapter{srv: srv}
 
-	got := a.ResolveScopeAuthors(context.Background(), "c-uuid", nil, nil)
+	got := a.ResolveRowAuthors(context.Background(), "c-uuid", nil)
 	if len(got) != 0 {
-		t.Errorf("ResolveScopeAuthors with no addresses = %v, want empty", got)
+		t.Errorf("ResolveRowAuthors with no rows = %v, want empty", got)
 	}
 }
 

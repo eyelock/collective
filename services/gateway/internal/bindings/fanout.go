@@ -27,6 +27,7 @@ import (
 	"github.com/eyelock/collective/domain/contract"
 	"github.com/eyelock/collective/domain/discussion"
 	"github.com/eyelock/collective/libs/outbound"
+	"github.com/eyelock/collective/services/gateway/internal/identityproof"
 	"github.com/eyelock/collective/services/gateway/internal/tickets"
 )
 
@@ -132,7 +133,7 @@ func (d *Deps) mirrorDiscussionToSlack(ctx context.Context, collectiveID string,
 		}
 	}
 
-	// Post AS the member when they have a linked Slack identity in THIS workspace
+	// Post AS the member when they have a proven Slack identity in THIS workspace
 	// — their real Slack name + avatar (Native) — else the "<name> (Collective)"
 	// labelled fallback (ADR-0135). The identity is scoped to the binding's
 	// integration so a multi-workspace member posts the right one.
@@ -245,6 +246,10 @@ func (d *Deps) mirrorDiscussionToGitHubDiscussions(ctx context.Context, collecti
 	discID, err := client.DiscussionID(ctx, owner, repo, number)
 	if err != nil {
 		d.Logger.Warn("github-discussions mirror: discussion ID lookup failed", "err", err, "binding", b.ID)
+		return
+	}
+	if identityproof.ReadsAsLine(body) {
+		d.Logger.Info("github-discussions mirror: a proof line is not posted", "binding", b.ID)
 		return
 	}
 	comment, err := client.AddComment(ctx, discID, body)
@@ -508,6 +513,10 @@ func (d *Deps) mirrorTaskCommentToJIRA(ctx context.Context, collectiveID string,
 		d.Logger.Warn("jira mirror: invalid thread ref", "err", err, "binding", b.ID)
 		return
 	}
+	if identityproof.ReadsAsLine(body) {
+		d.Logger.Info("jira mirror: a proof line is not posted", "binding", b.ID)
+		return
+	}
 	comment, err := client.AddComment(ctx, issueKey, body)
 	if err != nil {
 		d.Logger.Warn("jira comment mirror failed", "err", err, "binding", b.ID)
@@ -586,6 +595,10 @@ func (d *Deps) mirrorTaskCommentToGitHub(ctx context.Context, collectiveID strin
 		b.ExternalRef = ref
 	}
 
+	if identityproof.ReadsAsLine(body) {
+		d.Logger.Info("github mirror: a proof line is not posted", "binding", b.ID)
+		return
+	}
 	comment, err := client.CreateComment(ctx, owner, repo, number, body)
 	if err != nil {
 		d.Logger.Warn("github comment mirror failed", "err", err, "binding", b.ID, "ref", b.ExternalRef)

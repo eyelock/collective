@@ -33,6 +33,7 @@ func (s *server) spineWritersDeps() spinewriters.Deps {
 		Forums:          spineWritersForumsAdapter{store: s.forums},
 		Tickets:         spineWritersTicketsAdapter{store: s.tickets},
 		InboundResolver: s.inboundResolver,
+		Proofs:          s.commentProofs,
 	}
 	if s.bindings != nil {
 		d.Bindings = spineWritersBindingsAdapter{store: s.bindings}

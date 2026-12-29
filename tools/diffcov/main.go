@@ -105,6 +105,11 @@ const defaultExclude = "*_store.go,main.go," +
 	// internal/schedule data-access seam (ADR-0162): PgxStore's SQL is
 	// E2E-covered (ch67, ch68), not unit-tested, as its file header says.
 	"services/gateway/internal/schedule/store.go," +
+	// internal/identityproof data access: PgxStore's SQL and the statements that
+	// run inside an integration change. The unit tests use a fake store; the
+	// live-database tests in the gateway cover these two files.
+	"services/gateway/internal/identityproof/store.go," +
+	"services/gateway/internal/identityproof/end.go," +
 	// demo-seed: API-driven integration tool (ADR-0100); no unit-testable logic.
 	"tools/demo-seed/*.go"
 

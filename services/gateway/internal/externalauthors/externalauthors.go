@@ -2,11 +2,10 @@
 // external authors to members, plus the source badge for those that stay
 // unmapped (ADR-0135; extracted ADR-0179 Tier 2 slice).
 //
-// Messages and comments store the raw external handle (author_external) but
-// not its adapter; the adapter is derived from the scope's binding.
-// started_by stores its own adapter on the row (the inbound write path knew
-// it). Either way, resolution runs through the single chokepoint,
-// ResolveExternalAuthors.
+// Messages, comments and thread starters store the raw external handle and the
+// integration it arrived through, and resolve by those through the single
+// chokepoint, ResolveExternalAuthors. The badge on a still-unmapped message or
+// comment names the adapter of the scope's binding; started_by stores its own.
 //
 // DiscussionBinding/TaskBinding/DiscussionSummary are narrow mirrors of
 // package main's discussion_bindings/task_bindings row projections and the
@@ -112,53 +111,35 @@ func TaskScopeAdapters(bindings []TaskBinding) (adapters []string, badge string)
 	return adapters, badge
 }
 
-// ResolveScopeAuthors resolves a set of external handles that all belong to
-// one scope, trying each adapter bound to that scope. External addresses are
-// adapter-namespaced, so at most one adapter resolves a given handle
-// (ADR-0135 §2 multi-adapter mitigation). Returns address → member for the
-// handles that resolved. A resolution error is logged and degrades to "all
-// unmapped".
-func (d *Deps) ResolveScopeAuthors(ctx context.Context, collectiveID string, adapters, addresses []string) map[string]inbound.ResolvedAuthor {
-	resolved := map[string]inbound.ResolvedAuthor{}
-	if d.InboundResolver == nil || len(adapters) == 0 || len(addresses) == 0 {
-		return resolved
-	}
-	refs := make([]inbound.ExternalAuthorRef, 0, len(adapters)*len(addresses))
-	for _, ad := range adapters {
-		for _, addr := range addresses {
-			if addr == "" {
-				continue
-			}
-			refs = append(refs, inbound.ExternalAuthorRef{Adapter: inbound.IdentityAdapter(ad), Address: addr})
-		}
+// ResolveRowAuthors resolves the external handles of a scope's rows, each by the
+// integration it arrived through and when (inbound.Origin.Ref), not by what the
+// scope is bound to now. Refs nobody answers are absent. A resolution error is
+// logged and degrades to "all unmapped".
+func (d *Deps) ResolveRowAuthors(ctx context.Context, collectiveID string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor {
+	if d.InboundResolver == nil || len(refs) == 0 {
+		return map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{}
 	}
 	hits, err := d.InboundResolver.ResolveExternalAuthors(ctx, collectiveID, refs)
 	if err != nil {
 		d.Logger.Warn("external author resolution failed", "err", err)
-		return resolved
+		return map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{}
 	}
-	for ref, ra := range hits {
-		if _, ok := resolved[ref.Address]; !ok {
-			resolved[ref.Address] = ra
-		}
-	}
-	return resolved
+	return hits
 }
 
 // ResolveExternalStarters fills StartedByUsername for discussions whose
-// started_by is an unmapped external handle, resolving each row's
-// (StartedByExternalAdapter, StartedByExternal) through the chokepoint. A
-// resolved starter renders as the member (StartedByExternal cleared); an
-// unresolved one keeps the handle and gets a source badge. Mutates and
-// returns the slice. ADR-0135.
+// started_by is an unmapped external handle, resolving each row through the
+// chokepoint. A resolved starter renders as the member (StartedByExternal
+// cleared); an unresolved one keeps the handle and gets a source badge. Mutates
+// and returns the slice. ADR-0135.
 func (d *Deps) ResolveExternalStarters(ctx context.Context, collectiveID string, ds []DiscussionSummary) []DiscussionSummary {
 	if d.InboundResolver == nil {
 		return ds
 	}
 	refs := []inbound.ExternalAuthorRef{}
 	for _, row := range ds {
-		if row.StartedByExternal != "" && row.StartedByExternalAdapter != "" {
-			refs = append(refs, inbound.ExternalAuthorRef{Adapter: inbound.IdentityAdapter(row.StartedByExternalAdapter), Address: row.StartedByExternal})
+		if row.StartedByExternal != "" {
+			refs = append(refs, row.ExternalOrigin.Ref(row.StartedByExternal))
 		}
 	}
 	if len(refs) == 0 {
@@ -174,8 +155,7 @@ func (d *Deps) ResolveExternalStarters(ctx context.Context, collectiveID string,
 		if row.StartedByExternal == "" {
 			continue
 		}
-		ref := inbound.ExternalAuthorRef{Adapter: inbound.IdentityAdapter(row.StartedByExternalAdapter), Address: row.StartedByExternal}
-		if ra, ok := hits[ref]; ok && row.ExternalOrigin.MayMap(ra.PartnerID) {
+		if ra, ok := hits[row.ExternalOrigin.Ref(row.StartedByExternal)]; ok && row.ExternalOrigin.MayMap(ra.PartnerID) {
 			row.StartedBy = ra.PartnerID
 			row.StartedByUsername = ra.Username
 			row.StartedByExternal = ""

@@ -17,7 +17,7 @@ Collective admin oversight of notification delivery routes.
 Two split primitives (the old dual-job `channels` table is gone):
 
 - **`delivery_routes`** (outbound — "reach me there"): `(collective_id, adapter, integration_id, address)` → recipient `(kind, id)`. The `integration_id` is the **carrier** — the credentialed instance that carries the message. `NULL` carrier = unsendable (disabled).
-- **`identity_links`** (inbound — "recognise me as this"): `(collective_id, adapter, address)` → recipient. No carrier; inbound needs no creds. See [inbound-channels](./inbound-channels.md).
+- **`external_identities`** (inbound — "recognise me as this"): a member's claim to an outside handle, `(collective_id, adapter, address, integration_id)`. It has no carrier, and it **counts only once proven**: a Slack or email handle by a one-time code sent to it, a GitHub or JIRA handle by a line posted from it. See [inbound-channels](./inbound-channels.md) and [ADR-0135](../architecture/adr/0135-external-identity-resolution.md).
 
 Plus the delivery log:
 
@@ -67,7 +67,7 @@ collective channels enable|disable <route_id>
 collective channels remove <route_id>
 ```
 
-(Inbound identities use `collective channels link | identities | unlink` — see [inbound-channels](./inbound-channels.md).)
+(Inbound identities use `collective channels link | prove | identities | unlink` — see [inbound-channels](./inbound-channels.md).)
 
 ## Failure modes
 
@@ -88,18 +88,18 @@ The in-product notification (the bell) is ALWAYS written regardless of route sta
 
 ## Under the hood
 
-- **Schema:** `tools/migrate/migrations/20260621221122_notification_routing_one_model.sql` — `delivery_routes`, `identity_links`, `channel_deliveries`, and the polymorphic `notifications.recipient_kind`/`recipient_id`.
+- **Schema:** `tools/migrate/migrations/20260621221122_notification_routing_one_model.sql` — `delivery_routes`, `channel_deliveries`, and the polymorphic `notifications.recipient_kind`/`recipient_id`. `tools/migrate/migrations/20261228201712_external_identities.sql` — `external_identities`, `external_identity_challenges`, `integration_moves`.
 - **Adapters:** `adapters/channels/` (email, slack, the `Registry` of per-send credential-bound factories).
-- **Gateway:** `services/gateway/internal_deliver.go` (`/v1/internal/deliver`).
+- **Gateway:** `services/gateway/internal_deliver.go` (`/v1/internal/deliver`); `services/gateway/internal/identityproof/` (proving a handle).
 - **Notifier:** `services/notifier/channels_store.go` (`fanOutChannelDeliveries` + `drainDeliveries` → gateway dispatch).
-- **Registry:** `services/registry/channels.go` — delivery-routes + identity-links + carriers CRUD.
+- **Registry:** `services/registry/channels.go` — delivery-routes + identity-links + carriers CRUD; `held_handles.go`, the admin's release.
 - **CLI:** `clients/cli/channels.go`. **Web:** the settings Delivery tab.
 - **Dev infra:** GreenMail at `docker-compose.yml`, `:1025` (SMTP) + `:3143` (IMAP).
 - **E2E:** `tests/e2e/18-channels.sh` (routes incl. a Slack-per-partner leg) + `20-inbound-channels.sh`.
 
 ## Where to go next
 
-- [Inbound channels](./inbound-channels.md) — how inbound email is attributed via identity links and reaches a thread
+- [Inbound channels](./inbound-channels.md) — how inbound email is attributed to a proven address and reaches a thread
 - [Notifications](./notifications.md) — the underlying notification projection
 - [ADR-0122](../architecture/adr/0122-notification-routing-one-model.md) — the one-model decision
 - [ADR-0022](../architecture/adr/0022-subject-id-replaces-question-id-on-notifications.md) — the `subject_id` cross-channel key

@@ -4,9 +4,12 @@
 //	                                         — disable login + stamp deactivated_at
 //	collective member reactivate <username>  — re-enable login + clear deactivated_at
 //	collective member remove <username>      — hard delete (blocked if history exists)
+//	collective member handles                — handles deactivated members hold, and past releases
+//	collective member release-handle <id>    — let another member prove one of them
 //
-// All three are collective:admin-gated and hit the gateway's admin endpoints
-// (KC side lives there). Username is resolved to partner_id via the registry.
+// All are collective:admin-gated. The first three hit the gateway's admin
+// endpoints (KC side lives there), resolving the username to partner_id via the
+// registry; the handle verbs are the registry's.
 package main
 
 import (
@@ -25,7 +28,7 @@ var deactivationReasons = []string{"voluntary_departure", "misconduct", "inactiv
 
 func cmdMember(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("member: missing subcommand (deactivate|reactivate|remove)")
+		return fmt.Errorf("member: missing subcommand (deactivate|reactivate|remove|handles|release-handle)")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -35,8 +38,12 @@ func cmdMember(args []string) error {
 		return memberOffboard(rest, "reactivate")
 	case "remove":
 		return memberOffboard(rest, "remove")
+	case "handles":
+		return memberHandles()
+	case "release-handle":
+		return memberReleaseHandle(rest)
 	default:
-		return fmt.Errorf("member: unknown subcommand %q (deactivate|reactivate|remove)", sub)
+		return fmt.Errorf("member: unknown subcommand %q (deactivate|reactivate|remove|handles|release-handle)", sub)
 	}
 }
 
@@ -111,6 +118,92 @@ func memberOffboard(args []string, action string) error {
 	default:
 		return fmt.Errorf("member %s: unexpected status %d: %s", action, status, string(body))
 	}
+}
+
+func memberHandles() error {
+	body, status, err := regCall(http.MethodGet, "/v1/admin/external-identities", nil, nil)
+	if err != nil {
+		return fmt.Errorf("member handles: %w", err)
+	}
+	switch status {
+	case http.StatusOK:
+	case http.StatusForbidden:
+		return fmt.Errorf("member handles: collective admin required")
+	default:
+		return fmt.Errorf("member handles: unexpected status %d: %s", status, string(body))
+	}
+	var resp struct {
+		Held []struct {
+			ID          string `json:"identity_id"`
+			Username    string `json:"username"`
+			Adapter     string `json:"adapter"`
+			Address     string `json:"address"`
+			Integration string `json:"integration_name"`
+		} `json:"held"`
+		Released []struct {
+			Username   string `json:"username"`
+			Adapter    string `json:"adapter"`
+			Address    string `json:"address"`
+			Reason     string `json:"end_reason"`
+			ReleasedBy string `json:"released_by"`
+			ReleasedAt string `json:"released_at"`
+		} `json:"released"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return fmt.Errorf("member handles: %w", err)
+	}
+	if len(resp.Held) == 0 {
+		fmt.Println("No deactivated member holds a handle.")
+	} else {
+		fmt.Println("Handles held by deactivated members:")
+		for _, h := range resp.Held {
+			where := ""
+			if h.Integration != "" {
+				where = " in " + h.Integration
+			}
+			fmt.Printf("  - %s  %s %s%s  held by %s\n", h.ID, h.Adapter, h.Address, where, h.Username)
+		}
+	}
+	if len(resp.Released) > 0 {
+		fmt.Println("Past releases:")
+		for _, h := range resp.Released {
+			fmt.Printf("  - %s  %s %s  held by %s, %s by %s\n", h.ReleasedAt, h.Adapter, h.Address,
+				orRemoved(h.Username), h.Reason, orRemoved(h.ReleasedBy))
+		}
+	}
+	return nil
+}
+
+// orRemoved names a member who may since have been removed.
+func orRemoved(username string) string {
+	if username == "" {
+		return "a removed member"
+	}
+	return username
+}
+
+func memberReleaseHandle(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: collective member release-handle <id>")
+	}
+	body, status, err := regCall(http.MethodPost, "/v1/admin/external-identities/"+url.PathEscape(args[0])+"/release", nil, nil)
+	if err != nil {
+		return fmt.Errorf("member release-handle: %w", err)
+	}
+	switch status {
+	case http.StatusOK:
+		fmt.Println("Released. Another member can now prove the handle; messages already credited stay with the member who held it.")
+		return nil
+	case http.StatusForbidden:
+		return fmt.Errorf("member release-handle: collective admin required")
+	}
+	var refusal struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(body, &refusal) == nil && refusal.Reason != "" {
+		return fmt.Errorf("member release-handle: %s", refusal.Reason)
+	}
+	return fmt.Errorf("member release-handle: unexpected status %d: %s", status, string(body))
 }
 
 // deactivateBody reads the flags after the username and builds the request body

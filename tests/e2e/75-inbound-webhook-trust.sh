@@ -2,7 +2,7 @@
 # 75 — What a verified inbound webhook may reach (ADR-0093, ADR-0135).
 #
 # A collective-owned integration reaches any binding of its adapter and maps any
-# linked handle. A personal integration reaches only the bindings recorded
+# handle proven on it. A personal integration reaches only the bindings recorded
 # against it, and maps only its owner's own handle; every other sender stays an
 # external author, on every later read too.
 #
@@ -37,11 +37,6 @@ SAM_WS=$(jpath "$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$REGISTRY_URL/v
 new_integration() {
   jpath "$(curl -s -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' -d "$2" "$GATEWAY_URL/v1/integrations")" "['id']"
 }
-# link <token> <username> <adapter> <address>
-link() {
-  curl -s -o /dev/null -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
-    -d "{\"adapter\":\"$3\",\"address\":\"$4\"}" "$REGISTRY_URL/v1/partners/$2/identity-links"
-}
 # new_ticket <issue-number> <integration-id|NULL>  → echoes the ticket id
 new_ticket() {
   local tid pi="NULL"
@@ -74,11 +69,22 @@ stored_member() { psql_exec -c "SELECT count(author_partner) FROM ticket_comment
 SAM_PI=$(new_integration "$SAM_TOKEN" "{\"kind\":\"github\",\"enabled_spines\":[\"tasks\"],\"display_name\":\"c75 sam gh $STAMP\",\"workspace_id\":\"$SAM_WS\",\"credentials\":{\"token\":\"ghp_e2e\",\"webhook_secret\":\"$SAM_SECRET\"}}")
 SAM_SLACK_PI=$(new_integration "$SAM_TOKEN" "{\"kind\":\"slack\",\"enabled_spines\":[\"discuss\"],\"display_name\":\"c75 sam slack $STAMP\",\"workspace_id\":\"$SAM_WS\",\"credentials\":{\"bot_token\":\"xoxb-e2e\",\"signing_secret\":\"$SAM_SLACK_SECRET\"}}")
 COLL_PI=$(new_integration "$KAI_TOKEN" "{\"owner_scope\":\"collective\",\"kind\":\"github\",\"enabled_spines\":[\"tasks\"],\"display_name\":\"c75 coll gh $STAMP\",\"credentials\":{\"token\":\"ghp_e2e\",\"webhook_secret\":\"$COLL_SECRET\"}}")
-step "T75.0" "Fixtures: personal GitHub and Slack integrations, a collective-owned one, linked handles"
+step "T75.0" "Fixtures: personal GitHub and Slack integrations, a collective-owned one, proven handles"
 assert_nonempty "$SAM_PI$SAM_SLACK_PI$COLL_PI"
-link "$SAM_TOKEN" sam github "$OWNER_LOGIN"
-link "$KAI_TOKEN" kai github "$OTHER_LOGIN"
-link "$KAI_TOKEN" kai slack "$OTHER_SLACK"
+# Sam proves the GitHub login as a member does: links it, asks for the line and
+# posts it from that login, here on an issue bound to nothing.
+psql_exec -c "DELETE FROM external_identity_challenges WHERE partner_id='$SAM_ID';" >/dev/null
+OWNER_LINK=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"adapter\":\"github\",\"address\":\"$OWNER_LOGIN\",\"integration_id\":\"$SAM_PI\"}" \
+  "$REGISTRY_URL/v1/partners/sam/identity-links")" "['identity_id']")
+LINE=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" "$GATEWAY_URL/v1/identity-links/$OWNER_LINK/proof")" "['line']")
+gh_deliver "$SAM_SECRET" issue_comment "$(comment_event created 99 7599 "$OWNER_LOGIN" "$LINE")" >/dev/null
+step "T75.0b" "  …sam's GitHub login proven by posting the line"
+assert_eq "t" "$(psql_exec -c "SELECT proven_at IS NOT NULL FROM external_identities WHERE id='$OWNER_LINK';" | xargs)"
+# Kai's handles are proven on sam's integrations, so that what refuses them
+# below is the personal integration's rule and not a missing proof.
+prove_handle kai github "$OTHER_LOGIN" "$SAM_PI"
+prove_handle kai slack "$OTHER_SLACK" "$SAM_SLACK_PI"
 
 T_COLL=$(new_ticket 1 "$COLL_PI")
 T_OWN=$(new_ticket 2 "$SAM_PI")
@@ -87,6 +93,9 @@ T_NONE=$(new_ticket 3 NULL)
 step "T75.1" "The collective-owned integration adds a comment on its own binding"
 assert_eq "200" "$(gh_deliver "$COLL_SECRET" issue_comment "$(comment_event created 1 7501 "$OTHER_LOGIN" via-collective)")"
 assert_eq "1" "$(comment_count "$T_COLL")"
+step "T75.1b" "  …and a handle proven on another integration credits nobody there"
+assert_eq "0" "$(stored_member "$T_COLL" via-collective)"
+assert_eq "" "$(author_of "$T_COLL" via-collective)"
 
 step "T75.2" "A personal secret adds no comment to a ticket bound through a collective-owned integration"
 assert_eq "200" "$(gh_deliver "$SAM_SECRET" issue_comment "$(comment_event created 1 7502 "$OWNER_LOGIN" via-personal)")"
@@ -163,15 +172,16 @@ assert_eq "" "$(author_of "$T_OWN" named-other)"
 RESP=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$GATEWAY_URL/v1/discussions/$DID")
 assert_eq "|" "$(jpython "$RESP" "d.get('started_by_username','')+'|'+d['messages'][0].get('author_username','')")"
 
-step "T75.12" "Through a collective-owned integration, a handle linked afterwards still resolves"
+step "T75.12" "Through a collective-owned integration, a handle proven afterwards still resolves"
 psql_exec -c "UPDATE task_bindings SET partner_integration_id='$COLL_PI' WHERE ticket_id='$T_NONE';" >/dev/null
 gh_deliver "$COLL_SECRET" issue_comment "$(comment_event created 3 7507 "$LATE_LOGIN" late-linked)" >/dev/null
-# GitHub handles are linked under github, whichever GitHub adapter the binding names.
-link "$SAM_TOKEN" sam github "$LATE_LOGIN"
+# GitHub handles are held under github, whichever GitHub adapter the binding names.
+prove_handle sam github "$LATE_LOGIN" "$COLL_PI"
 assert_eq "sam" "$(author_of "$T_NONE" late-linked)"
 
 # Cleanup
-psql_exec -c "DELETE FROM identity_links WHERE address IN ('$OWNER_LOGIN','$OTHER_LOGIN','$LATE_LOGIN','$OTHER_SLACK');" >/dev/null
+psql_exec -c "DELETE FROM external_identities WHERE address IN ('$OWNER_LOGIN','$OTHER_LOGIN','$LATE_LOGIN','$OTHER_SLACK');" >/dev/null
+psql_exec -c "DELETE FROM external_identity_challenges WHERE partner_id='$SAM_ID';" >/dev/null
 psql_exec -c "DELETE FROM task_bindings WHERE ticket_id IN ('$T_COLL','$T_OWN','$T_NONE');" >/dev/null
 psql_exec -c "DELETE FROM tickets WHERE id IN ('$T_COLL','$T_OWN','$T_NONE');" >/dev/null
 psql_exec -c "DELETE FROM discussion_bindings WHERE external_ref LIKE '$CHANNEL%';" >/dev/null

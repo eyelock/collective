@@ -40,11 +40,14 @@ type channelStore interface {
 
 	// --- identity links (inbound) ---
 
-	// CreateIdentity links an inbound address to the caller. Idempotent for the
-	// caller's own address; pgx.ErrNoRows when the address is already another
-	// recipient's (the unique (collective, adapter, address) is the guard).
+	// CreateIdentity records the caller's claim to an external handle, not yet
+	// proven. integrationID is empty for email. Making the same link again, letter
+	// case ignored, answers the existing one. Other members' claims to the handle
+	// do not matter: it is proof that decides whose it is.
 	CreateIdentity(ctx context.Context, collectiveID, partnerID, adapter, address, integrationID string) (string, error)
 	ListIdentities(ctx context.Context, collectiveID, partnerID string) ([]IdentityLink, error)
+	// DeleteIdentity removes one of the caller's links: an unproven one is
+	// deleted, a proven one is ended, which frees the handle and keeps the record.
 	DeleteIdentity(ctx context.Context, identityID, collectiveID, partnerID string) (int64, error)
 
 	// --- admin oversight ---
@@ -52,6 +55,11 @@ type channelStore interface {
 	// ListCollectiveRoutes returns every delivery route in the collective with the
 	// owning Partner's username + carrier name + a delivery-health rollup.
 	ListCollectiveRoutes(ctx context.Context, collectiveID string) ([]CollectiveRoute, error)
+	// ListHeldHandles and ListReleasedHandles are the handles deactivated members
+	// still hold, and the ones an admin has released. ReleaseHandle releases one.
+	ListHeldHandles(ctx context.Context, collectiveID string) ([]HeldHandle, error)
+	ListReleasedHandles(ctx context.Context, collectiveID string) ([]ReleasedHandle, error)
+	ReleaseHandle(ctx context.Context, identityID, collectiveID, adminID string) error
 }
 
 // DeliveryRoute is one outbound route, with the carrier integration resolved to
@@ -66,8 +74,9 @@ type DeliveryRoute struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// IdentityLink is one inbound attribution mapping, tied to the integration it
-// lives in (ADR-0135) — resolved to a name for display (no UUIDs in the UI).
+// IdentityLink is a member's claim to an external handle, tied to the
+// integration it lives in (ADR-0135), resolved to a name for display (no UUIDs
+// in the UI). An email link names no integration.
 type IdentityLink struct {
 	ID              string    `json:"identity_id"`
 	Adapter         string    `json:"adapter"`
@@ -75,7 +84,24 @@ type IdentityLink struct {
 	IntegrationID   string    `json:"integration_id,omitempty"`
 	IntegrationName string    `json:"integration_name,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
+	// State is one of the identity states below. Only a proven link credits the
+	// member with what arrives from the handle.
+	State    string     `json:"state"`
+	ProvenAt *time.Time `json:"proven_at,omitempty"`
 }
+
+// The states a link is listed in. Waiting: a code or line has been given out and
+// can still be used. Held: the member showed control of the handle, but another
+// member has already proven it.
+const (
+	identityProven    = "proven"
+	identityNotProven = "not_proven"
+	identityWaiting   = "waiting"
+	identityHeld      = "held"
+)
+
+// identityProofTries is how many wrong codes end a code.
+const identityProofTries = 5
 
 // Carrier is one integration offered as a route carrier, by name.
 type Carrier struct {
@@ -245,37 +271,61 @@ func (s pgxChannelStore) CarrierValid(ctx context.Context, collectiveID, partner
 }
 
 func (s pgxChannelStore) CreateIdentity(ctx context.Context, collectiveID, partnerID, adapter, address, integrationID string) (string, error) {
-	// One identity row per (member, adapter, address, integration) — ADR-0135 §4.
-	// The same address links independently to each integration on a workspace.
-	// The conditional DO UPDATE returns the row only when it is already theirs, so
-	// claiming another member's address on that integration yields no row
-	// (pgx.ErrNoRows) → the handler returns 409. Re-linking your own is idempotent.
 	var integ any
 	if integrationID != "" {
 		integ = integrationID
 	}
+	// An email link is the same link whatever sender its proof recorded. The
+	// conflict clause answers the existing row when two requests race.
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO identity_links (collective_id, recipient_kind, recipient_id, adapter, address, integration_id)
-		VALUES ($1, 'partner', $2, $3, $4, $5)
-		ON CONFLICT (collective_id, adapter, address, integration_id)
-		DO UPDATE SET recipient_id = $2 WHERE identity_links.recipient_id = $2
-		RETURNING id::text
+		WITH mine AS (
+			SELECT id FROM external_identities
+			WHERE collective_id = $1 AND partner_id = $2::uuid AND adapter = $3
+			  AND lower(address) = lower($4) AND ended_at IS NULL
+			  AND (adapter = 'email' OR integration_id = $5::uuid)
+			ORDER BY proven_at, created_at, id
+			LIMIT 1
+		), made AS (
+			INSERT INTO external_identities (collective_id, partner_id, adapter, address, integration_id)
+			SELECT $1::uuid, $2::uuid, $3, $4, $5::uuid
+			WHERE NOT EXISTS (SELECT 1 FROM mine)
+			ON CONFLICT (collective_id, partner_id, adapter, lower(address), integration_id) WHERE ended_at IS NULL
+			DO UPDATE SET address = external_identities.address
+			RETURNING id
+		)
+		SELECT id::text FROM mine UNION ALL SELECT id::text FROM made
 	`, collectiveID, partnerID, adapter, address, integ).Scan(&id)
 	return id, err
 }
 
 func (s pgxChannelStore) ListIdentities(ctx context.Context, collectiveID, partnerID string) ([]IdentityLink, error) {
+	// An email proof records the sender that carried its code; the link itself
+	// names no integration. The newest code or line decides waiting and held.
 	rows, err := s.pool.Query(ctx, `
-		SELECT il.id::text, il.adapter, il.address,
-		       COALESCE(il.integration_id::text, ''), COALESCE(i.display_name, ''),
-		       il.created_at
-		FROM identity_links il
-		LEFT JOIN integrations i ON i.id = il.integration_id
-		WHERE il.collective_id = $1 AND il.recipient_kind = 'partner' AND il.recipient_id = $2
-		ORDER BY il.adapter, il.address
+		SELECT e.id::text, e.adapter, e.address,
+		       COALESCE(i.id::text, CASE WHEN e.adapter <> 'email' THEN e.integration_id::text END, ''),
+		       COALESCE(i.display_name, ''),
+		       e.created_at, e.proven_at,
+		       CASE
+		         WHEN e.proven_at IS NOT NULL THEN $3::text
+		         WHEN c.outcome = 'held' THEN $4::text
+		         WHEN c.outcome IS NULL AND c.expires_at > now() AND c.attempts < $7 THEN $5::text
+		         ELSE $6::text
+		       END
+		FROM external_identities e
+		LEFT JOIN integrations i
+		  ON i.id = e.integration_id AND i.collective_id = e.collective_id AND e.adapter <> 'email'
+		LEFT JOIN LATERAL (
+			SELECT outcome, expires_at, attempts FROM external_identity_challenges
+			WHERE collective_id = e.collective_id AND partner_id = e.partner_id AND identity_id = e.id
+			ORDER BY created_at DESC, id DESC
+			LIMIT 1
+		) c ON true
+		WHERE e.collective_id = $1 AND e.partner_id = $2 AND e.ended_at IS NULL
+		ORDER BY e.adapter, e.address, e.created_at
 		LIMIT 500
-	`, collectiveID, partnerID)
+	`, collectiveID, partnerID, identityProven, identityHeld, identityWaiting, identityNotProven, identityProofTries)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +333,7 @@ func (s pgxChannelStore) ListIdentities(ctx context.Context, collectiveID, partn
 	out := []IdentityLink{}
 	for rows.Next() {
 		var l IdentityLink
-		if err := rows.Scan(&l.ID, &l.Adapter, &l.Address, &l.IntegrationID, &l.IntegrationName, &l.CreatedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.Adapter, &l.Address, &l.IntegrationID, &l.IntegrationName, &l.CreatedAt, &l.ProvenAt, &l.State); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -296,14 +346,21 @@ func (s pgxChannelStore) ListIdentities(ctx context.Context, collectiveID, partn
 }
 
 func (s pgxChannelStore) DeleteIdentity(ctx context.Context, identityID, collectiveID, partnerID string) (int64, error) {
-	ct, err := s.pool.Exec(ctx, `
-		DELETE FROM identity_links
-		WHERE id = $1 AND collective_id = $2 AND recipient_kind = 'partner' AND recipient_id = $3
-	`, identityID, collectiveID, partnerID)
-	if err != nil {
-		return 0, err
-	}
-	return ct.RowsAffected(), nil
+	var affected int64
+	err := s.pool.QueryRow(ctx, `
+		WITH ended AS (
+			UPDATE external_identities SET ended_at = now(), end_reason = 'unlinked', ended_by = $3::uuid
+			WHERE id = $1 AND collective_id = $2 AND partner_id = $3::uuid
+			  AND proven_at IS NOT NULL AND ended_at IS NULL
+			RETURNING id
+		), deleted AS (
+			DELETE FROM external_identities
+			WHERE id = $1 AND collective_id = $2 AND partner_id = $3::uuid AND proven_at IS NULL
+			RETURNING id
+		)
+		SELECT (SELECT count(*) FROM ended) + (SELECT count(*) FROM deleted)
+	`, identityID, collectiveID, partnerID).Scan(&affected)
+	return affected, err
 }
 
 func (s pgxChannelStore) ListCollectiveRoutes(ctx context.Context, collectiveID string) ([]CollectiveRoute, error) {

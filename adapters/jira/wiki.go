@@ -34,6 +34,10 @@ var (
 	entityLike  = regexp.MustCompile(`&(#?[A-Za-z0-9]+;)`)
 )
 
+// Markdown returns a wiki markup body with no mentions as a delivery of it
+// reads.
+func Markdown(body string) string { return wikiToMarkdown(body, nil) }
+
 // wikiToMarkdown converts Jira wiki markup to Markdown. names maps account ids
 // to display names, for mentions.
 func wikiToMarkdown(body string, names map[string]string) string {

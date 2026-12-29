@@ -131,7 +131,8 @@ type agentEvalStore interface {
 	// SetAgentEvalSkillVersions records the skill versions a run loaded.
 	SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error
 	ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error)
-	GetAgentEvalRun(ctx context.Context, runID, collectiveID string) (agentRunDetail, bool, error)
+	// GetAgentEvalRun finds a run only through the agent it belongs to.
+	GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error)
 	GetAgentEvalRunCases(ctx context.Context, runID string) ([]agentCaseDetail, error)
 	// EvalMemberID resolves the designated per-collective eval-member Partner
 	// (ADR-0177 §4) seeded by migration under the fixed username
@@ -467,12 +468,10 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 }
 
 // callerCanReachAgentEval gates a read (list/get) of an agent's eval runs on
-// the SAME ResolveAccess check the submit handler already applies (ADR-0177
-// §7): eval runs persist the agent's real transcripts (prompt/output per
-// case), so a collective member with no ACL grant to interact with the agent
-// must not be able to read them just because they can reach the tenant. On
-// denial or error it writes the response itself and returns false so the
-// caller should stop.
+// the same access rule as the submit handler (ADR-0177 §7): an allowed decision
+// at a level that covers running the agent. Runs hold the agent's real
+// transcripts (prompt/output per case). On denial or error it writes the
+// response itself and returns false so the caller should stop.
 func (s *server) callerCanReachAgentEval(w http.ResponseWriter, r *http.Request, agentID string) bool {
 	callerID := authctx.PartnerID(r.Context())
 	if callerID == "" {
@@ -491,6 +490,10 @@ func (s *server) callerCanReachAgentEval(w http.ResponseWriter, r *http.Request,
 	}
 	if !ar.Access.Allowed {
 		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": ar.Access.Reason})
+		return false
+	}
+	if !levelAllows(ar.Access.Level, "assistant") {
+		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": reasonBoundedOnly})
 		return false
 	}
 	return true
@@ -544,7 +547,7 @@ func (s *server) handleGetAgentEvalRun(w http.ResponseWriter, r *http.Request) {
 	if !s.callerCanReachAgentEval(w, r, agentID) {
 		return
 	}
-	run, ok, err := s.agentEvals.GetAgentEvalRun(r.Context(), runID, collectiveID)
+	run, ok, err := s.agentEvals.GetAgentEvalRun(r.Context(), runID, agentID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load run"})
 		return

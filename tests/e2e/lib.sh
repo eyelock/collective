@@ -13,6 +13,8 @@
 #   jpython <json> <python expression>   — evaluate any python expression on `d`
 #   psql_exec [psql flags…]              — run psql against the dockerized DB
 #   psql_count <table>                   — bare integer count of rows in <table>
+#   prove_handle <user> <adapter> <address> [integration-id]
+#                                        — give a c0 member a proven handle
 #   http_status <curl args…>             — echo just the HTTP status code
 #   serve_git <project-root>             — serve fixture repos over HTTP
 #   print_summary                        — exit code 0 iff every step passed,
@@ -259,6 +261,22 @@ psql_count() {
   psql_exec -c "SELECT count(*) FROM $1;" | tr -d ' '
 }
 
+# Gives a c0 member a proven handle, as proving it through the product would, by
+# inserting the row. Messages and mail are credited by these rows, not by a link
+# alone. An email proof with no integration id gets a stand-in for the sender
+# that would have carried its code. Re-running replaces the earlier row.
+prove_handle() {
+  local user="$1" adapter="$2" address="$3" integration="${4:-}"
+  local earlier="adapter='$adapter' AND lower(address)=lower('$address')"
+  [ -n "$integration" ] && earlier="$earlier AND integration_id='$integration'"
+  psql_exec -q -v ON_ERROR_STOP=1 -c "DELETE FROM external_identities WHERE $earlier;
+    INSERT INTO external_identities (collective_id, partner_id, adapter, address, integration_id, proven_at)
+    SELECT p.collective_id, p.id, '$adapter', '$address', COALESCE(NULLIF('$integration','')::uuid, gen_random_uuid()), now()
+    FROM partners p JOIN collectives c ON c.id = p.collective_id
+    WHERE c.slug = 'c0' AND p.username = '$user';" >/dev/null ||
+    echo "prove_handle: could not prove $adapter $address for $user" >&2
+}
+
 # HTTP helper: echo the status code only.
 http_status() {
   curl -s -o /dev/null -w "%{http_code}" "$@"
@@ -369,7 +387,8 @@ smtp_send() {
 }
 
 # send_signed_reply <from> <to> <message-id> <subject-id> <token> <body> sends a
-# reply signed by the sender's domain. An empty token leaves the header out.
+# reply signed by the sender's domain, the thread headers included. An empty
+# token leaves its header out.
 send_signed_reply() {
   local token=""
   [ -z "$5" ] || token="X-Collective-Reply-Token: $5"$'\n'

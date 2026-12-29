@@ -58,7 +58,9 @@ Remove covers that. The instance id never changes, so bindings survive by
 construction. Credential merge: secrets are write-only (the form can't
 round-trip them), so submitted non-empty fields OVERWRITE and blank fields KEEP
 stored values — decrypt the stored set, overlay, re-encrypt under the row's own
-key; a partial credential set is never stored. Slack connection-field changes
+key; a partial credential set is never stored. A change to an address field needs
+the secrets used with that address in the same request, so a blank secret keeps the
+stored value only while the address stays the same. Slack connection-field changes
 re-run `auth.test` (same enrichment as create). `inbound_ready` recomputes from
 the existing list projection; Test validates edited creds — no new machinery.
 
@@ -70,6 +72,10 @@ also gains `creds_present`: the NAMES of credential keys holding a value
 "saved · leave blank to keep it" — an empty password input otherwise reads as
 "nothing configured" and sends the owner hunting for tokens they already saved
 (dogfood 2026-06-07).
+
+**One secret does not outlive a move.** An edit that points a GitHub or JIRA
+integration at another server clears its `webhook_secret` unless it brings a
+different one ([ADR-0135](0135-external-identity-resolution.md)).
 
 **Web.** Each row on the shared integrations surface (ADR-0092 — Workspace
 settings and the admin console alike) gains an Edit disclosure, reusing the

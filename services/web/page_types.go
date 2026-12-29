@@ -173,6 +173,8 @@ type SettingsPage struct {
 type SpinesPage struct {
 	basePage
 	Slug string
+	// FlashErr is why the last change was refused, shown above the tabs.
+	FlashErr string
 	// Integrations is the caller's own credential rows (unified /v1/integrations,
 	// filtered to owner_scope=partner) — named Credentials in the template dict,
 	// same underlying rows the old Integrations tab showed.

@@ -654,11 +654,19 @@ func TestHandleGetTicket_PersonalOriginMapsOnlyItsOwner(t *testing.T) {
 	ts := &fakeTicketHandlerStore{
 		ticket: TicketSummary{ID: vUUID, Title: "fix it"},
 		comments: []TicketCommentView{{ID: "c1", Body: "hi", AuthorExternal: "kai-gh",
-			ExternalOrigin: inbound.Origin{Personal: true, OwnerPartnerID: "p-sam"}}},
+			ExternalOrigin: inbound.Origin{IntegrationID: "i1", Personal: true, OwnerPartnerID: "p-sam"}}},
 	}
 	deps := ticketHandlerDeps(ts, &fakeTaskAdapter{})
 	deps.Bindings = &fakeBindingsMirror{adapters: []string{"github-issues"}, badge: "github-issues"}
-	deps.ExternalAuthors = &fakeExternalAuthorsResolver{hits: map[string]inbound.ResolvedAuthor{"kai-gh": {PartnerID: "p-kai", Username: "kai"}}}
+	authors := &fakeExternalAuthorsResolver{hits: map[string]inbound.ResolvedAuthor{"kai-gh": {PartnerID: "p-kai", Username: "kai"}}}
+	deps.ExternalAuthors = authors
+	t.Cleanup(func() {
+		// The comment is asked about by the integration it arrived through.
+		want := inbound.ExternalAuthorRef{IntegrationID: "i1", Address: "kai-gh"}
+		if len(authors.asked) != 1 || authors.asked[0] != want {
+			t.Errorf("asked = %+v, want %+v", authors.asked, want)
+		}
+	})
 	rec := httptest.NewRecorder()
 	deps.HandleGetTicket(rec, ctxReq(http.MethodGet, "/v1/tickets/"+vUUID, "", vCaller, vSlug, map[string]string{"id": vUUID}))
 	body := rec.Body.String()

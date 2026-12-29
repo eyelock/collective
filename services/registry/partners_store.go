@@ -291,8 +291,9 @@ func (s pgxPartnerDB) ReactivateMember(ctx context.Context, collectiveID, partne
 }
 
 // PurgeMember hard-deletes the partner row after confirming the partner has no
-// history (no interactions, discussions, or project role assignments). The
-// caller must have already disabled the Keycloak user.
+// history (no interactions, discussions, or project role assignments). Their
+// claims to external handles go with them, in the same transaction. The caller
+// must have already disabled the Keycloak user.
 func (s pgxPartnerDB) PurgeMember(ctx context.Context, collectiveID, partnerID string) error {
 	// Pre-check: block purge if the partner has any traceable history.
 	var hasInteraction bool
@@ -328,6 +329,9 @@ func (s pgxPartnerDB) PurgeMember(ctx context.Context, collectiveID, partnerID s
 	if err := keepOnePlatformModelAdmin(ctx, tx, collectiveID, partnerID); err != nil {
 		return err
 	}
+	if err := clearExternalIdentities(ctx, tx, collectiveID, partnerID); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx,
 		`DELETE FROM partners WHERE collective_id=$1 AND id=$2::uuid`,
 		collectiveID, partnerID)
@@ -345,6 +349,26 @@ func (s pgxPartnerDB) PurgeMember(ctx context.Context, collectiveID, partnerID s
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// clearExternalIdentities takes a member out of the handle records before they
+// are purged. Unproven links, email links and codes are deleted. A proof made
+// through an integration is kept with no member, ended if it was not already, so
+// a later holder of the handle is never credited with the earlier messages.
+func clearExternalIdentities(ctx context.Context, tx pgx.Tx, collectiveID, partnerID string) error {
+	for _, q := range []string{
+		`DELETE FROM external_identity_challenges WHERE collective_id=$1 AND partner_id=$2::uuid`,
+		`DELETE FROM external_identities
+		 WHERE collective_id=$1 AND partner_id=$2::uuid AND (proven_at IS NULL OR adapter='email')`,
+		`UPDATE external_identities
+		 SET partner_id=NULL, ended_at=COALESCE(ended_at, now()), end_reason=COALESCE(end_reason, 'purged')
+		 WHERE collective_id=$1 AND partner_id=$2::uuid`,
+	} {
+		if _, err := tx.Exec(ctx, q, collectiveID, partnerID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // keepOnePlatformModelAdmin refuses, with errLastPlatformAdmin, to take the

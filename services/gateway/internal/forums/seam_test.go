@@ -101,14 +101,24 @@ func (f *fakeBindings) ForumBindingAuthz(_ context.Context, _, _, _, _ string) (
 // fakeExternalAuthors fakes ExternalAuthorsResolver — identity passthrough by
 // default (no external starters/authors to resolve in these tests).
 type fakeExternalAuthors struct {
-	hits map[string]inbound.ResolvedAuthor
+	hits  map[string]inbound.ResolvedAuthor // by address
+	asked *[]inbound.ExternalAuthorRef
 }
 
 func (fakeExternalAuthors) ResolveExternalStarters(_ context.Context, _ string, ds []DiscussionSummary) []DiscussionSummary {
 	return ds
 }
-func (f fakeExternalAuthors) ResolveScopeAuthors(_ context.Context, _ string, _, _ []string) map[string]inbound.ResolvedAuthor {
-	return f.hits
+func (f fakeExternalAuthors) ResolveRowAuthors(_ context.Context, _ string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor {
+	out := map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{}
+	for _, ref := range refs {
+		if f.asked != nil {
+			*f.asked = append(*f.asked, ref)
+		}
+		if ra, ok := f.hits[ref.Address]; ok {
+			out[ref] = ra
+		}
+	}
+	return out
 }
 
 // fakeOutbox fakes OutboxEmitter.

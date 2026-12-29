@@ -116,15 +116,15 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 	return out, rows.Err()
 }
 
-func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, collectiveID string) (agentRunDetail, bool, error) {
+func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error) {
 	var d agentRunDetail
 	var created time.Time
 	var bench, versions []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, status, created_at, benchmark, vendor, model, skill_versions
 		FROM agent_evals
-		WHERE id = $1 AND collective_id = $2`,
-		runID, collectiveID,
+		WHERE id = $1 AND agent_id = $2 AND collective_id = $3`,
+		runID, agentID, collectiveID,
 	).Scan(&d.RunID, &d.Status, &created, &bench, &d.Vendor, &d.Model, &versions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentRunDetail{}, false, nil

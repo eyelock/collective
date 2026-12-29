@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# DKIM-sign one email for a development stack, over From, To, Subject and
-# Message-Id (each on one line). Reads the message on stdin
+# DKIM-sign one email for a development stack, over From, To, Subject,
+# Message-Id, X-Collective-Subject-ID and X-Collective-Reply-Token (each on one
+# line; a field the message lacks is left out). Reads the message on stdin
 # (headers, a blank line, body) and writes it, signed and CRLF-terminated, to
 # stdout. The signing key is made on first use and its public record is added to
 # the file the notifier reads (INBOUND_DKIM_RECORDS_FILE), standing in for DNS.
@@ -30,7 +31,7 @@ crlf() { printf '%s\n' "$1" | awk '{printf "%s\r\n", $0}'; }
 bh=$(crlf "$body" | openssl dgst -sha256 -binary | openssl base64 -A)
 # The signed headers, in relaxed canonical form (RFC 6376 section 3.4.2).
 names="" signed=""
-for name in from to subject message-id; do
+for name in from to subject message-id x-collective-subject-id x-collective-reply-token; do
   line=$(printf '%s\n' "$headers" | awk -v want="$name" '
     { colon = index($0, ":") }
     colon && tolower(substr($0, 1, colon - 1)) == want {

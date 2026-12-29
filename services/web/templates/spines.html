@@ -5,6 +5,7 @@
 <p class="col-muted">The materials your work travels on — Discuss, Tasks, Store, and Schedule. Each spine keeps a governed record here; connect a credential to sync it with a system you already use.</p>
 
 {{if .Error}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Error}}</p></section></div>{{end}}
+{{if .FlashErr}}<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.FlashErr}}</p></section></div>{{end}}
 
 <div class="tabs w-full" id="spines-tabs">
 <nav role="tablist" aria-label="Spines">
