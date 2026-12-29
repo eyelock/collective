@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -686,6 +687,26 @@ func TestHandleAdminMemberOffboard(t *testing.T) {
 			t.Errorf("redirect location = %q, want member_login_still_disabled", loc)
 		}
 	})
+
+	for reason, code := range map[string]string{
+		"deactivate_failed_login_disabled": "member_deactivate_login_disabled",
+		"deactivate_unconfirmed":           "member_deactivate_unconfirmed",
+	} {
+		t.Run("deactivate: "+reason+" → redirect err="+code, func(t *testing.T) {
+			gw := newFake().on(http.MethodPost, "/v1/admin/members/"+pID+"/deactivate", http.StatusBadGateway, `{"reason":"`+reason+`"}`)
+			s := newTestServer(t, fullAdminReg(), gw, nil)
+			rec := httptest.NewRecorder()
+			r := ctxReq(http.MethodPost, "/admin/members/"+pID+"/deactivate", "reason_category=inactivity", map[string]string{"partner_id": pID})
+			s.handleAdminDeactivateMember(rec, r)
+			if loc := rec.Header().Get("Location"); !strings.Contains(loc, "err="+code+"#") {
+				t.Errorf("redirect location = %q, want %s", loc, code)
+			}
+			_, msg := adminFlash(url.Values{"err": {code}})
+			if !strings.Contains(msg, "login is") || strings.Contains(msg, "platform model admin") {
+				t.Errorf("flash = %q, want it to say the login is disabled, not blame the admin rule", msg)
+			}
+		})
+	}
 
 	t.Run("deactivate: gateway 403 → redirect err=forbidden", func(t *testing.T) {
 		gw := newFake().on(http.MethodPost, "/v1/admin/members/"+pID+"/deactivate", http.StatusForbidden, `{}`)

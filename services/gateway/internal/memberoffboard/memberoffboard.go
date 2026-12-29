@@ -60,7 +60,10 @@ type deactivateRequest struct {
 }
 
 // HandleDeactivateMember disables the member's Keycloak account then stamps
-// deactivated_at in the registry. Both sides are idempotent; a retry is safe.
+// deactivated_at in the registry. When the registry answers that it did not
+// deactivate, the login is given back. With no answer the outcome is unknown,
+// so the login stays disabled and the caller is told. Both sides are
+// idempotent; a retry is safe.
 func (d *Deps) HandleDeactivateMember(w http.ResponseWriter, r *http.Request) {
 	callerID, collectiveID, slug, targetID, ok := d.gate(w, r)
 	if !ok {
@@ -84,35 +87,52 @@ func (d *Deps) HandleDeactivateMember(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status, err := d.Offboarder.DeactivateMemberDB(r.Context(), collectiveID, callerID, targetID, req.ReasonCategory, req.ReasonNote)
-	if err != nil {
-		d.Logger.Error("registry deactivate failed", "err", err, "partner", targetID)
-		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"status": "error", "reason": "registry unreachable"})
+	// 502, 503 and 504 are a proxy or an unready service in the way: like a
+	// transport error, they do not say whether the registry made the change.
+	// Giving the login back then could let a deactivated member sign in.
+	if err != nil || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout {
+		d.Logger.Error("registry deactivate unconfirmed", "err", err, "status", status, "partner", targetID)
+		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{
+			"status":  "error",
+			"reason":  "deactivate_unconfirmed",
+			"message": "Could not confirm the deactivation. Their login is disabled. Try again.",
+		})
 		return
 	}
-	if status == http.StatusUnprocessableEntity {
-		// The registry changed nothing, so give the login back. If that fails
-		// the caller must hear of it: a retry repeats both calls.
-		if err := d.KC.EnableUser(r.Context(), slug, targetID); err != nil {
-			d.Logger.Error("keycloak re-enable failed after refused deactivate", "err", err, "partner", targetID)
-			httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{
-				"status":  "error",
-				"reason":  "login_still_disabled",
-				"message": "Not deactivated: this is the only active platform model admin. Their login is still disabled. Try again.",
-			})
-			return
+	switch status {
+	case http.StatusOK:
+		httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	case http.StatusConflict:
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "already_deactivated"})
+	default:
+		d.undoDisable(w, r, slug, targetID, status)
+	}
+}
+
+// undoDisable gives the login back after the registry refused or failed a
+// deactivation, then reports why. If the login cannot be given back the caller
+// must hear of it: a retry repeats both calls.
+func (d *Deps) undoDisable(w http.ResponseWriter, r *http.Request, slug, targetID string, status int) {
+	lastAdmin := status == http.StatusUnprocessableEntity
+	if !lastAdmin {
+		d.Logger.Error("registry deactivate failed", "status", status, "partner", targetID)
+	}
+	if err := d.KC.EnableUser(r.Context(), slug, targetID); err != nil {
+		d.Logger.Error("keycloak re-enable failed after deactivate was not made", "err", err, "partner", targetID)
+		reason := "deactivate_failed_login_disabled"
+		message := "Not deactivated: the change failed. Their login is still disabled. Try again."
+		if lastAdmin {
+			reason = "login_still_disabled"
+			message = "Not deactivated: this is the only active platform model admin. Their login is still disabled. Try again."
 		}
+		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"status": "error", "reason": reason, "message": message})
+		return
+	}
+	if lastAdmin {
 		respondLastPlatformAdmin(w)
 		return
 	}
-	if status == http.StatusConflict {
-		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "already_deactivated"})
-		return
-	}
-	if status != http.StatusOK {
-		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"status": "error", "reason": "deactivate failed"})
-		return
-	}
-	httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"status": "error", "reason": "deactivate failed"})
 }
 
 // HandleReactivateMember re-enables the member's Keycloak account and clears
