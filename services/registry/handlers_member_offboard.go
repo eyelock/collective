@@ -11,7 +11,8 @@
 //
 // All require collective_id and actor_partner in the request body (forwarded
 // from the caller's JWT claim by the gateway). Deactivate also requires
-// reason_category; reason_note is optional.
+// reason_category, one of the values libs/offboard accepts; reason_note is
+// optional.
 package main
 
 import (
@@ -20,6 +21,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+
+	"github.com/eyelock/collective/libs/offboard"
 )
 
 // The call-token `aud` values, one per offboard write; the gateway mints them
@@ -82,6 +85,14 @@ func (s *server) handleInternalDeactivateMember(w http.ResponseWriter, r *http.R
 	}
 	if req.ReasonCategory == "" {
 		respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "reason_category required"})
+		return
+	}
+	if !offboard.ValidDeactivationReason(req.ReasonCategory) {
+		respondJSON(w, http.StatusBadRequest, map[string]string{
+			"status":  "error",
+			"reason":  "unknown_reason_category",
+			"message": offboard.UnknownDeactivationReasonMessage(),
+		})
 		return
 	}
 	if !sameOffboardCollective(w, cid, req.CollectiveID) {
