@@ -2972,8 +2972,11 @@ tr.col-group-row th {
    of content length, scrolling internally once content exceeds it. `min()`
    keeps small viewports (mobile) safe — never taller than the vendored
    `calc(100% - 2rem)` ceiling itself. */
+/* A dialog rendered inside a table cell (the credential Manage dialog)
+   inherits the cell's nowrap, which cuts off its labels and help text. */
 .dialog > * {
   max-height: min(calc(100% - 2rem), 34rem);
+  white-space: normal;
 }
 .dialog > * > section {
   overflow-y: auto;
