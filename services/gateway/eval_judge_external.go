@@ -91,7 +91,7 @@ func (s *server) handleJudgeExternal(w http.ResponseWriter, r *http.Request) {
 	if resp != nil {
 		// Reuses skill_eval.go's shared eval-spend sink (ADR-0117) — skill_id left
 		// empty since this judge call isn't grading a skill or a registry agent.
-		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, "", kind, resp)
+		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, "", "", kind, resp)
 	}
 	if status != "ok" {
 		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"error": "judge dispatch failed"})
