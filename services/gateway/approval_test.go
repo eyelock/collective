@@ -230,11 +230,15 @@ func TestApprovePending_LostRaceReturns409(t *testing.T) {
 			EngagementLevel: "assistant", Status: "pending_approval",
 			RequestPayload: json.RawMessage(`{}`), AgentSnapshot: jokeSnapshot(t),
 		},
-		claimN: 0, // someone else already decided
+		claimN:  0, // someone else already decided
+		recordN: 1, // so only the lost claim can cause the 409
 	}
 	rec := approveReq(approvalServer(fp), vCaller, id, "approve")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", rec.Code)
+	}
+	if fp.approvedPayload != nil {
+		t.Errorf("the agent ran without the claim: %s", fp.approvedPayload)
 	}
 }
 

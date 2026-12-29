@@ -4,7 +4,7 @@
 **Implementation:** Implemented
 **Date:** 2026-12-29
 **Builds on:** ADR-0054 (the approval gate), ADR-0196 (an approval is used up once its run starts)
-**Supersedes:** —
+**Supersedes:** ADR-0054 **in part** — the order of an approval (section 5) and its Atomicity point: the status changes before the run, and the event is written after it. The gate, its table, its endpoints and ownership stand.
 **Superseded by:** —
 
 ---

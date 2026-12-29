@@ -62,7 +62,7 @@ Derived from the ADR headers in this directory (194 records). Regenerate with
 | [0051](./0051-agents-as-first-class-forum-participants.md) | Agents as first-class forum participants | Accepted | — | — |
 | [0052](./0052-consultancy-sla-enforcement.md) | Consultancy SLA enforcement — per-turn response clock + breach events | Accepted | — | — |
 | [0053](./0053-database-migrations-with-goose.md) | Database migrations with goose | Accepted | — | — |
-| [0054](./0054-interaction-approval-gate.md) | Interaction approval gate — owner pre-invocation approve/stop (FR31) | Accepted | — | — |
+| [0054](./0054-interaction-approval-gate.md) | Interaction approval gate — owner pre-invocation approve/stop (FR31) | Accepted. Superseded **in part** by [ADR-0197](./0197-an-approval-is-claimed-before-its-run.md) — an approval is claimed before its run (section 5 and Atomicity); the rest stands. | — | ADR-0197 **in part** — section 5 and the Atomicity point: an approval is marked `approved` before the run, and its event is written after it. |
 | [0055](./0055-agent-withdrawal-and-data-rights.md) | Agent withdrawal and interaction data rights (FR74) | Accepted | — | — |
 | [0056](./0056-consent-management.md) | Data-processing consent management (FR75) | Accepted | — | — |
 | [0057](./0057-interaction-history-deletion-requests.md) | Interaction History Deletion Requests (FR76) | Accepted | — | — |
@@ -202,4 +202,4 @@ Derived from the ADR headers in this directory (194 records). Regenerate with
 | [0194](./0194-run-control-per-run-limits.md) | Run control — per-run limits and loop detection for agent answers | Accepted | — | — |
 | [0195](./0195-a-cancelled-interaction-is-recorded.md) | A cancelled interaction is recorded with the usage it had | Accepted | ADR-0064 **in part** — what the gateway records when a request is cancelled (the Cancellation section). The task tools, the task states and `tasks/cancel` aborting the upstream call stand. | — |
 | [0196](./0196-an-approval-or-mention-cut-short-is-recorded.md) | An approved run or a forum reply cut short is recorded | Accepted | — | — |
-| [0197](./0197-an-approval-is-claimed-before-its-run.md) | An approval is claimed before its run starts | Accepted | — | — |
+| [0197](./0197-an-approval-is-claimed-before-its-run.md) | An approval is claimed before its run starts | Accepted | ADR-0054 **in part** — the order of an approval (section 5) and its Atomicity point: the status changes before the run, and the event is written after it. The gate, its table, its endpoints and ownership stand. | — |

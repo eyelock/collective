@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
@@ -173,5 +174,44 @@ func TestApproveInteraction_DecisionDuringTheRunIsRefused(t *testing.T) {
 				t.Errorf("outcomes = %d, want 1", n)
 			}
 		})
+	}
+}
+
+// Live-Postgres test: each transition of a parked interaction applies only from
+// the state it starts in, and a refused one emits no event.
+func TestPendingStore_TransitionsAreGuarded(t *testing.T) {
+	g := newGateDB(t)
+	ctx := context.Background()
+	id := g.park(t)
+	rows := func(want int64) func(int64, error) {
+		return func(got int64, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Errorf("rows = %d, want %d", got, want)
+			}
+		}
+	}
+	event := func() (string, []byte) {
+		return uuid.NewString(), []byte(`{"status":"ok","response_payload":{"pending_id":"` + id + `"}}`)
+	}
+
+	rows(1)(g.s.pending.Claim(ctx, g.cid, id, g.owner))
+	rows(0)(g.s.pending.Claim(ctx, g.cid, id, g.owner))
+
+	outboxID, payload := event()
+	rows(0)(g.s.pending.Stop(ctx, g.cid, id, g.owner, outboxID, payload))
+	if n := g.outcomes(t, id); n != 0 {
+		t.Errorf("outcomes after a refused stop = %d, want 0", n)
+	}
+
+	outboxID, payload = event()
+	rows(1)(g.s.pending.RecordResult(ctx, g.cid, id, outboxID, payload))
+	outboxID, payload = event()
+	rows(0)(g.s.pending.RecordResult(ctx, g.cid, id, outboxID, payload))
+	if n := g.outcomes(t, id); n != 1 {
+		t.Errorf("outcomes = %d, want 1", n)
 	}
 }
