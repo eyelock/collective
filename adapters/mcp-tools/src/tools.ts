@@ -18,6 +18,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { registerBrokerageTools } from "./tools_brokerage.js";
 import { readJson } from "./http.js";
+import { fail, failureReason, ok, respond, type ToolResult } from "./result.js";
 import { pathId } from "./ids.js";
 import type { MyContextCache } from "./context_cache.js";
 import {
@@ -45,11 +46,6 @@ import {
   type InviteOrAssignRolePatch,
 } from "./invite_or_assign_role_tokens.js";
 
-type ToolResult = {
-  content: Array<{ type: "text"; text: string }>;
-  isError?: boolean;
-};
-
 // extra is the third argument passed to tool handlers by the MCP SDK.
 type ToolExtra = {
   signal?: AbortSignal;
@@ -64,17 +60,6 @@ type Paged = {
   members?: unknown[];
   notifications?: unknown[];
 };
-
-function ok(data: unknown): ToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
-}
-
-function fail(message: string): ToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify({ error: message }) }],
-    isError: true,
-  };
-}
 
 // cursorToOffset decodes an opaque MCP cursor (base64-encoded integer offset)
 // back to a numeric offset for the upstream ?offset= param.
@@ -312,6 +297,13 @@ export function registerTools(
     });
   }
 
+  // failed is the result of a call that threw: no answer, or not a readable one.
+  function failed(tool: string, err: unknown): ToolResult {
+    const reason = failureReason(tool, err);
+    log("error", { tool, error: reason });
+    return fail(reason);
+  }
+
   // ── Discovery ──────────────────────────────────────────────────────────────
 
   server.registerTool(
@@ -386,10 +378,9 @@ export function registerTools(
           },
         );
         const body = await readJson(r);
-        return pagedResult("results", r, body, offset);
+        return respond(r, body, () => pagedResult("results", r, body, offset));
       } catch (err) {
-        log("error", { tool: "discover", error: String(err) });
-        return fail(String(err));
+        return failed("discover", err);
       }
     },
   );
@@ -441,10 +432,9 @@ export function registerTools(
           signal: extra?.signal,
         });
         const body = await readJson(r);
-        return pagedResult("members", r, body, offset);
+        return respond(r, body, () => pagedResult("members", r, body, offset));
       } catch (err) {
-        log("error", { tool: "list_members", error: String(err) });
-        return fail(String(err));
+        return failed("list_members", err);
       }
     },
   );
@@ -465,10 +455,9 @@ export function registerTools(
           `${base}/v1/agents/${pathId("agent_id", agent_id)}`,
           { headers: auth, signal: extra?.signal },
         );
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "get_agent", error: String(err) });
-        return fail(String(err));
+        return failed("get_agent", err);
       }
     },
   );
@@ -508,17 +497,21 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        const body = (await readJson(r)) as Record<string, unknown>;
-        // context_cache_ttl_seconds rides along so the cache knows how long
-        // to hold this result — stripped before it reaches the model.
-        const { context_cache_ttl_seconds: ttl, ...result } = body;
-        if (cacheKey && typeof ttl === "number") {
-          contextCacheOpts!.cache.set(cacheKey, result, ttl);
-        }
-        return ok(result);
+        const body = await readJson(r);
+        return respond(r, body, () => {
+          // context_cache_ttl_seconds rides along so the cache knows how long
+          // to hold this result — stripped before it reaches the model.
+          const { context_cache_ttl_seconds: ttl, ...result } = body as Record<
+            string,
+            unknown
+          >;
+          if (cacheKey && typeof ttl === "number") {
+            contextCacheOpts!.cache.set(cacheKey, result, ttl);
+          }
+          return ok(result);
+        });
       } catch (err) {
-        log("error", { tool: "my_context", error: String(err) });
-        return fail(String(err));
+        return failed("my_context", err);
       }
     },
   );
@@ -550,18 +543,18 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        const body = await readJson(r);
-        if (cacheKey) {
-          contextCacheOpts!.cache.set(
-            cacheKey,
-            body,
-            MY_USAGE_CACHE_TTL_SECONDS,
-          );
-        }
-        return ok(body);
+        return respond(r, await readJson(r), (body) => {
+          if (cacheKey) {
+            contextCacheOpts!.cache.set(
+              cacheKey,
+              body,
+              MY_USAGE_CACHE_TTL_SECONDS,
+            );
+          }
+          return ok(body);
+        });
       } catch (err) {
-        log("error", { tool: "my_usage", error: String(err) });
-        return fail(String(err));
+        return failed("my_usage", err);
       }
     },
   );
@@ -583,10 +576,9 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "my_profile", error: String(err) });
-        return fail(String(err));
+        return failed("my_profile", err);
       }
     },
   );
@@ -660,7 +652,7 @@ export function registerTools(
               signal: extra?.signal,
             },
           );
-          return ok(await readJson(r));
+          return respond(r, await readJson(r));
         }
 
         const requested = (patch ?? {}) as Record<string, unknown>;
@@ -685,15 +677,14 @@ export function registerTools(
           status?: string;
           reason?: string;
         };
-        if (!r.ok) return fail(body.reason ?? `propose failed (${r.status})`);
+        if (!r.ok) return respond(r, body);
         const confirmToken = profileEditStore.issue(
           profileEditPartnerId,
           body.patch ?? (requested as ProfilePatch),
         );
         return ok({ diff: body.diff, confirm_token: confirmToken });
       } catch (err) {
-        log("error", { tool: "update_my_profile", error: String(err) });
-        return fail(String(err));
+        return failed("update_my_profile", err);
       }
     },
   );
@@ -715,10 +706,9 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "my_workspace_defaults", error: String(err) });
-        return fail(String(err));
+        return failed("my_workspace_defaults", err);
       }
     },
   );
@@ -795,7 +785,7 @@ export function registerTools(
               signal: extra?.signal,
             },
           );
-          return ok(await readJson(r));
+          return respond(r, await readJson(r));
         }
 
         const requested = (patch ?? {}) as Record<string, unknown>;
@@ -826,15 +816,14 @@ export function registerTools(
           status?: string;
           reason?: string;
         };
-        if (!r.ok) return fail(body.reason ?? `propose failed (${r.status})`);
+        if (!r.ok) return respond(r, body);
         const confirmToken = workspaceDefaultsStore.issue(
           workspaceDefaultsPartnerId,
           body.patch ?? (requested as WorkspaceDefaultsPatch),
         );
         return ok({ diff: body.diff, confirm_token: confirmToken });
       } catch (err) {
-        log("error", { tool: "set_workspace_defaults", error: String(err) });
-        return fail(String(err));
+        return failed("set_workspace_defaults", err);
       }
     },
   );
@@ -913,7 +902,7 @@ export function registerTools(
               signal: extra?.signal,
             },
           );
-          return ok(await readJson(r));
+          return respond(r, await readJson(r));
         }
 
         const requested = (patch ?? {}) as Record<string, unknown>;
@@ -944,15 +933,14 @@ export function registerTools(
           status?: string;
           reason?: string;
         };
-        if (!r.ok) return fail(body.reason ?? `propose failed (${r.status})`);
+        if (!r.ok) return respond(r, body);
         const confirmToken = escalateEngagementStore.issue(
           escalateEngagementPartnerId,
           body.patch ?? (requested as EscalateEngagementPatch),
         );
         return ok({ diff: body.diff, confirm_token: confirmToken });
       } catch (err) {
-        log("error", { tool: "escalate_engagement", error: String(err) });
-        return fail(String(err));
+        return failed("escalate_engagement", err);
       }
     },
   );
@@ -974,10 +962,9 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "my_notification_prefs", error: String(err) });
-        return fail(String(err));
+        return failed("my_notification_prefs", err);
       }
     },
   );
@@ -1054,7 +1041,7 @@ export function registerTools(
               signal: extra?.signal,
             },
           );
-          return ok(await readJson(r));
+          return respond(r, await readJson(r));
         }
 
         const requested = (patch ?? {}) as Record<string, unknown>;
@@ -1085,15 +1072,14 @@ export function registerTools(
           status?: string;
           reason?: string;
         };
-        if (!r.ok) return fail(body.reason ?? `propose failed (${r.status})`);
+        if (!r.ok) return respond(r, body);
         const confirmToken = notificationPrefsStore.issue(
           notificationPrefsPartnerId,
           body.patch ?? (requested as NotificationPrefsPatch),
         );
         return ok({ diff: body.diff, confirm_token: confirmToken });
       } catch (err) {
-        log("error", { tool: "set_notification_prefs", error: String(err) });
-        return fail(String(err));
+        return failed("set_notification_prefs", err);
       }
     },
   );
@@ -1173,7 +1159,7 @@ export function registerTools(
               signal: extra?.signal,
             },
           );
-          return ok(await readJson(r));
+          return respond(r, await readJson(r));
         }
 
         const requested = (patch ?? {}) as Record<string, unknown>;
@@ -1204,15 +1190,14 @@ export function registerTools(
           status?: string;
           reason?: string;
         };
-        if (!r.ok) return fail(body.reason ?? `propose failed (${r.status})`);
+        if (!r.ok) return respond(r, body);
         const confirmToken = inviteOrAssignRoleStore.issue(
           inviteOrAssignRolePartnerId,
           body.patch ?? (requested as InviteOrAssignRolePatch),
         );
         return ok({ diff: body.diff, confirm_token: confirmToken });
       } catch (err) {
-        log("error", { tool: "invite_or_assign_role", error: String(err) });
-        return fail(String(err));
+        return failed("invite_or_assign_role", err);
       }
     },
   );
@@ -1289,7 +1274,7 @@ export function registerTools(
               signal: extra?.signal,
             },
           );
-          return ok(await readJson(r));
+          return respond(r, await readJson(r));
         }
 
         const requested = (patch ?? {}) as Record<string, unknown>;
@@ -1320,15 +1305,14 @@ export function registerTools(
           status?: string;
           reason?: string;
         };
-        if (!r.ok) return fail(body.reason ?? `propose failed (${r.status})`);
+        if (!r.ok) return respond(r, body);
         const confirmToken = grantAgentAclStore.issue(
           grantAgentAclPartnerId,
           body.patch ?? (requested as GrantAgentAclPatch),
         );
         return ok({ diff: body.diff, confirm_token: confirmToken });
       } catch (err) {
-        log("error", { tool: "grant_agent_acl", error: String(err) });
-        return fail(String(err));
+        return failed("grant_agent_acl", err);
       }
     },
   );
@@ -1361,10 +1345,9 @@ export function registerTools(
           body: JSON.stringify({ query, agent_ids }),
           signal: extra?.signal,
         });
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "probe", error: String(err) });
-        return fail(String(err));
+        return failed("probe", err);
       }
     },
   );
@@ -1389,10 +1372,9 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "inbox", error: String(err) });
-        return fail(String(err));
+        return failed("inbox", err);
       }
     },
   );
@@ -1414,10 +1396,9 @@ export function registerTools(
           `${base}/v1/questions/${pathId("question_id", question_id)}`,
           { headers: auth, signal: extra?.signal },
         );
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "read_question", error: String(err) });
-        return fail(String(err));
+        return failed("read_question", err);
       }
     },
   );
@@ -1448,10 +1429,9 @@ export function registerTools(
             signal: extra?.signal,
           },
         );
-        return ok(await readJson(r));
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "answer", error: String(err) });
-        return fail(String(err));
+        return failed("answer", err);
       }
     },
   );
@@ -1506,10 +1486,11 @@ export function registerTools(
           },
         );
         const body = await readJson(r);
-        return pagedResult("notifications", r, body, offset);
+        return respond(r, body, () =>
+          pagedResult("notifications", r, body, offset),
+        );
       } catch (err) {
-        log("error", { tool: "notifications", error: String(err) });
-        return fail(String(err));
+        return failed("notifications", err);
       }
     },
   );
@@ -1547,19 +1528,9 @@ export function registerTools(
           headers: auth,
           signal: extra?.signal,
         });
-        const body = (await readJson(r)) as {
-          reason?: string;
-          message?: string;
-        };
-        if (!r.ok) {
-          return fail(
-            body.reason ?? body.message ?? `mark_seen failed (${r.status})`,
-          );
-        }
-        return ok(body);
+        return respond(r, await readJson(r));
       } catch (err) {
-        log("error", { tool: "mark_seen", error: String(err) });
-        return fail(String(err));
+        return failed("mark_seen", err);
       }
     },
   );
@@ -1632,10 +1603,9 @@ export function registerTools(
           signal: extra?.signal,
         });
         const body = await readJson(r);
-        return pagedResult("results", r, body, offset);
+        return respond(r, body, () => pagedResult("results", r, body, offset));
       } catch (err) {
-        log("error", { tool: "usage", error: String(err) });
-        return fail(String(err));
+        return failed("usage", err);
       }
     },
   );

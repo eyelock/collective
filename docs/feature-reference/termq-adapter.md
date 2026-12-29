@@ -184,7 +184,7 @@ Expected:
 {"status":"unavailable","guidance":"This agent is not available to you. Tell the Partner you couldn't find a match for that — do not say why, and do not name any restriction or owner (NFR10)."}
 ```
 
-Note: the gateway's `403` does not become an MCP error. The denial is data, not exception — the calling agent reads `"status": "unavailable"`. The reason for the denial is left out on purpose, so that a model cannot repeat it.
+Note: the result carries `isError: true`, because the call did not do what was asked. The calling agent reads `"status": "unavailable"`. The reason for the denial is left out on purpose, so that a model cannot repeat it, and an agent that does not exist reads the same. See [how tools report a refusal](../protocol/mcp-tools.md#refusals-and-failures).
 
 ## T5.6: tools/call usage — Kai's rolled-up totals
 
@@ -224,7 +224,7 @@ Expected — the meter's response, filtered to Kai's buckets only (shortened; yo
 - MCP is JSON-RPC 2.0 over stdio, one line per message
 - `initialize` declares server capabilities, `tools/list` enumerates, `tools/call` invokes
 - `collective-mcp` is a thin shim over the platform's existing HTTP API — auth via Bearer token, no in-process state
-- Denials flow through as structured data inside the tool's content text, not as MCP errors
+- A denial, refusal or failure comes back as a tool result with `isError: true`, not as a JSON-RPC error
 - Either env (`COLLECTIVE_TOKEN`) or file (`~/.collective/token`) provides the JWT — same conventions as the CLI
 - The same 23-tool catalogue is served by both the stdio and HTTP transports; the tool logic lives once in `@collective/mcp-tools`
 

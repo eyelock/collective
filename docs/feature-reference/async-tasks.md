@@ -21,7 +21,7 @@ Both `interact` and `ask` are registered as MCP task tools via the SDK's experim
 - The MCP server creates a task entry in its in-memory store (TTL 15 minutes).
 - The tool handler returns immediately with a task handle (`taskId`, `status: "working"`).
 - A background coroutine drives the upstream HTTP call.
-- When the upstream call resolves, the task transitions to `completed` (or `failed`/`cancelled`).
+- When the upstream call resolves or fails, the task transitions to `completed` (or `cancelled` if the client cancelled it).
 - The client polls via `tasks/get` until it sees a terminal state, then fetches the result via `tasks/result`.
 
 ### Task states
@@ -29,8 +29,8 @@ Both `interact` and `ask` are registered as MCP task tools via the SDK's experim
 | State | Meaning |
 |---|---|
 | `working` | Task created; upstream call in flight |
-| `completed` | Upstream returned successfully; result is available |
-| `failed` | Upstream errored |
+| `completed` | The call is over and its result is available. A refusal or failure carries `isError: true` on the result ([why](../protocol/mcp-tools.md#refusals-and-failures)) |
+| `failed` | Defined by the task API; `interact` and `ask` do not use it |
 | `cancelled` | Client sent `tasks/cancel` before completion |
 
 ### `pending_approval` extension
@@ -97,7 +97,7 @@ The Collective concierge (`ADR-0061`) drives `interact` calls on behalf of the c
 2. Loop: call `tasks/get` every 2 seconds until `status` is terminal.
 3. If `status == "completed"`: extract the result and continue the chat loop.
 4. If the result payload contains `status: "pending_approval"`: surface a message to the partner that the interaction is awaiting owner approval, and suggest they check back later or re-poll.
-5. If `status == "failed"`: surface the error to the partner.
+5. If the result has `isError: true`: tell the partner it did not happen.
 
 The `pollInterval` hint (2 000 ms) is baked into the task store entry; well-behaved MCP clients respect it.
 
