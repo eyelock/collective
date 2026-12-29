@@ -92,7 +92,7 @@ Formatting and lint are gated in CI (the `format + lint` job, required by branch
 ## Issue tracking & roadmap
 
 Work is tracked in **GitHub Issues + Milestones + the "Collective Roadmap" board**
-(`eyelock` project #2) — **not** in bespoke tracker docs (they drift out of sync; don't
+(`eyelock` project #6) — **not** in bespoke tracker docs (they drift out of sync; don't
 create one). Use `gh`, never the GitHub
 MCP tools.
 
