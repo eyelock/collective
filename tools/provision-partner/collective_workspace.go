@@ -11,6 +11,8 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/eyelock/collective/libs/skillversions"
 )
 
 // reservedCollectiveSlug is the slug of a collective's own workspace (ADR-0134).
@@ -115,8 +117,10 @@ func (s *store) CopyCollectiveSkills(ctx context.Context, collectiveID, destWsID
 		BodyIV      []byte
 	}
 	skRows, err := tx.Query(ctx, `
-		SELECT id::text, name, frontmatter, body_encrypted, body_iv
-		FROM skills WHERE workspace_id = $1 ORDER BY name
+		-- The live version: the copy goes live at once, so a draft must not travel.
+		SELECT s.id::text, v.name, v.frontmatter, v.body_encrypted, v.body_iv
+		FROM skills s JOIN skill_versions v ON v.id = s.live_version_id
+		WHERE s.workspace_id = $1 ORDER BY v.name
 	`, srcWsID)
 	if err != nil {
 		return 0, false, fmt.Errorf("list source skills: %w", err)
@@ -172,15 +176,18 @@ func (s *store) CopyCollectiveSkills(ctx context.Context, collectiveID, destWsID
 		}
 		var destSkillID string
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO skills (workspace_id, collective_id, name, frontmatter, body_encrypted, body_iv, live_version_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (workspace_id, name) DO UPDATE
 			  SET body_encrypted = EXCLUDED.body_encrypted,
 			      body_iv        = EXCLUDED.body_iv,
 			      frontmatter    = EXCLUDED.frontmatter
 			RETURNING id::text
-		`, destWsID, collectiveID, sk.Name, sk.Frontmatter, ct, iv).Scan(&destSkillID); err != nil {
+		`, destWsID, collectiveID, sk.Name, sk.Frontmatter, ct, iv, skillversions.NewID()).Scan(&destSkillID); err != nil {
 			return 0, false, fmt.Errorf("copy skill %s: %w", sk.Name, err)
+		}
+		if _, err := skillversions.SnapshotLive(ctx, tx, workspaceKey(destKey), destSkillID, "", "seed"); err != nil {
+			return 0, false, fmt.Errorf("copy skill %s: version: %w", sk.Name, err)
 		}
 		copied++
 

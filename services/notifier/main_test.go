@@ -210,6 +210,16 @@ func TestDeriveNotifications(t *testing.T) {
 			},
 		},
 		{
+			name:  "gate approved, run cancelled → notify caller",
+			level: "assistant", status: "cancelled",
+			caller: sam, owner: kai,
+			reqJSON:  `{}`,
+			respJSON: `{"error":"cancelled before the agent answered","pending_id":"p-1"}`,
+			want: []derivedNotification{
+				{RecipientPartner: sam, Type: "interaction_approved", SubjectID: "p-1", Preview: "your interaction was approved, but the run was cancelled before the agent answered"},
+			},
+		},
+		{
 			name:  "gate unknown status → nothing",
 			level: "assistant", status: "weird",
 			caller: sam, owner: kai,

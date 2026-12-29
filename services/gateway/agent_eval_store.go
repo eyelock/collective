@@ -42,6 +42,25 @@ func (s pgxAgentEvalStore) CompleteAgentEvalRun(ctx context.Context, runID, stat
 	return err
 }
 
+func (s pgxAgentEvalStore) SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error {
+	raw, err := json.Marshal(versions)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE agent_evals SET skill_versions = $2 WHERE id = $1`, runID, raw)
+	return err
+}
+
+// decodeSkillVersions reads agent_evals.skill_versions; NULL stays nil.
+func decodeSkillVersions(raw []byte) ([]agentEvalSkillVersion, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var out []agentEvalSkillVersion
+	err := json.Unmarshal(raw, &out)
+	return out, err
+}
+
 // InsertAgentEvalCase upserts one case row. A River retry after a partial
 // failure re-dispatches every runnable case, including ones an earlier
 // attempt already recorded — ON CONFLICT means the retry's fresh result
@@ -69,7 +88,7 @@ func (s pgxAgentEvalStore) InsertAgentEvalCase(ctx context.Context, runID string
 
 func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, status, created_at, benchmark, vendor, model
+		SELECT id::text, status, created_at, benchmark, vendor, model, skill_versions
 		FROM agent_evals
 		WHERE agent_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -83,8 +102,11 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 	for rows.Next() {
 		var it agentRunListItem
 		var created time.Time
-		var bench []byte
-		if err := rows.Scan(&it.RunID, &it.Status, &created, &bench, &it.Vendor, &it.Model); err != nil {
+		var bench, versions []byte
+		if err := rows.Scan(&it.RunID, &it.Status, &created, &bench, &it.Vendor, &it.Model, &versions); err != nil {
+			return nil, err
+		}
+		if it.SkillVersions, err = decodeSkillVersions(versions); err != nil {
 			return nil, err
 		}
 		it.CreatedAt = created.UTC().Format(time.RFC3339)
@@ -97,17 +119,20 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error) {
 	var d agentRunDetail
 	var created time.Time
-	var bench []byte
+	var bench, versions []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, status, created_at, benchmark, vendor, model
+		SELECT id::text, status, created_at, benchmark, vendor, model, skill_versions
 		FROM agent_evals
 		WHERE id = $1 AND agent_id = $2 AND collective_id = $3`,
 		runID, agentID, collectiveID,
-	).Scan(&d.RunID, &d.Status, &created, &bench, &d.Vendor, &d.Model)
+	).Scan(&d.RunID, &d.Status, &created, &bench, &d.Vendor, &d.Model, &versions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentRunDetail{}, false, nil
 	}
 	if err != nil {
+		return agentRunDetail{}, false, err
+	}
+	if d.SkillVersions, err = decodeSkillVersions(versions); err != nil {
 		return agentRunDetail{}, false, err
 	}
 	d.CreatedAt = created.UTC().Format(time.RFC3339)
@@ -156,10 +181,13 @@ func (s pgxAgentEvalStore) EvalMemberID(ctx context.Context, collectiveID string
 }
 
 func (s pgxAgentEvalStore) AgentSkillContentHashes(ctx context.Context, agentID, collectiveID string) ([]string, error) {
+	// The agent runs its skills' live versions (ADR-0186), so its definition
+	// is built from their plaintext content hashes.
 	rows, err := s.pool.Query(ctx, `
-		SELECT sk.body_encrypted, COALESCE(sk.evals_json, '{}')
+		SELECT v.content_hash
 		FROM agent_skills ags
 		JOIN skills sk ON sk.id = ags.skill_id
+		JOIN skill_versions v ON v.id = sk.live_version_id
 		WHERE ags.agent_id = $1 AND ags.enabled = true AND sk.collective_id = $2`,
 		agentID, collectiveID,
 	)
@@ -169,11 +197,11 @@ func (s pgxAgentEvalStore) AgentSkillContentHashes(ctx context.Context, agentID,
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
-		var body, evals []byte
-		if err := rows.Scan(&body, &evals); err != nil {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
 			return nil, err
 		}
-		out = append(out, skillContentHash(string(body), json.RawMessage(evals)))
+		out = append(out, hash)
 	}
 	return out, rows.Err()
 }

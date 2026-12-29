@@ -94,6 +94,7 @@ func (s pgxDistributionStore) PartnerCost(ctx context.Context, collectiveID, met
 		if err := rows.Scan(&r.PartnerID, &r.Username,
 			&r.AgentPlatform, &r.AgentCollective, &r.AgentPartner,
 			&r.ConciergePlatform, &r.ConciergeCollective, &r.ConciergePartner,
+			&r.UnpricedCalls,
 		); err != nil {
 			return nil, err
 		}

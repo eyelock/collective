@@ -170,6 +170,16 @@ func main() {
 
 	llm := NewLLMClient(anthropicKey, anthropicModel)
 	llm.Logger = logger // sustained platform-key failure alerting (#374)
+	// The operator's own OpenAI-compatible server (ADR-0119 amendment). The
+	// key is read only with the address: on its own, OPENAI_API_KEY stays the
+	// concierge's and the gateway spends nothing on it.
+	if base := os.Getenv("OPENAI_API_BASE"); base != "" {
+		if err := llm.useOpenAIServer(base, os.Getenv("OPENAI_API_KEY")); err != nil {
+			logger.Error("OPENAI_API_BASE is not usable", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("openai vendor served by the operator's model server", "address", llm.openAIServer)
+	}
 	logger.Info("llm client ready", "available", llm.Available(), "model", anthropicModel)
 
 	collectives, err := collective.NewCache(ctx, pool)
@@ -215,11 +225,11 @@ func main() {
 		routingCandidates:   pgxRoutingCandidateStore{pool: pool},
 		skillEvals:          pgxSkillEvalStore{pool: pool},
 		evalLoader:          pgxEvalSkillLoader{pool: pool, keyStore: keyStore, logger: logger},
-		silver:              pgxSilverStore{pool: pool},
+		silver:              pgxSilverStore{pool: pool, keyStore: keyStore},
 		gold:                pgxGoldStore{pool: pool},
 		securityScans:       pgxSecurityScanStore{pool: pool},
 		shadowCandidates:    pgxShadowCandidateLoader{pool: pool, keyStore: keyStore, logger: logger},
-		shadowDispatch:      pgxShadowDispatchStore{pool: pool},
+		shadowDispatch:      pgxShadowDispatchStore{pool: pool, keyStore: keyStore},
 		securityScanner:     newSkillspectorAdapter(getenv("SECURITY_SCANNER_URL", ""), signer),
 		invites:             registry,
 		llm:                 llm,
@@ -654,12 +664,7 @@ func main() {
 	mux.Handle("GET /v1/suggestions", authn.Middleware(http.HandlerFunc(demandDeps.HandleSuggestions)))
 	mux.Handle("GET /v1/projects/suggestions", authn.Middleware(http.HandlerFunc(projectSuggestDeps.HandleProjectSuggestions)))
 
-	httpSrv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      withRequestLogging(logger, mux),
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-	}
+	httpSrv := newHTTPServer(":"+port, logger, mux)
 
 	go func() {
 		logger.Info("gateway listening", "port", port)
@@ -1110,7 +1115,9 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		result, invocationStatus, reason := run.Result, run.Status, run.Reason
 		safeguards, llmResp := run.Safeguards, run.Usage
 
-		interactionID, err := s.emitOutbox(ctx, collectiveID, "interaction.executed", ar.Agent, callerID, req, result, invocationStatus, safeguards, llmResp)
+		recordCtx, done := recordContext(ctx)
+		defer done()
+		interactionID, err := s.emitOutbox(recordCtx, collectiveID, "interaction.executed", ar.Agent, callerID, req, result, invocationStatus, safeguards, llmResp)
 		if err != nil {
 			s.logger.Error("outbox emit failed", "err", err)
 			httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "outbox write failed"})
@@ -1237,6 +1244,17 @@ func (s *server) logInboundEvent(ctx context.Context, collectiveID, adapterType,
 	}
 	if err := s.inboundLog.Record(ctx, collectiveID, adapterType, deliveryID, payload); err != nil {
 		s.logger.Warn("inbound event log failed", "err", err, "adapter", adapterType)
+	}
+}
+
+// newHTTPServer is the gateway as it is served: its timeouts and the wrappers
+// every request goes through.
+func newHTTPServer(addr string, logger *slog.Logger, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:         addr,
+		Handler:      withRequestLogging(logger, withRunDeadlines(h)),
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 10 * time.Second,
 	}
 }
 

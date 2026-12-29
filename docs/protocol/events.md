@@ -67,7 +67,17 @@ For an agent the collective owns, `source_attribution.owner_partner` and `owner_
 
 `response_payload` is whatever the invocation returned (LLM result wrapped under `agents.response_field`; Partner runtimes add `model`, `tokens`, `cost_usd`, `duration_ms`, `runtime_safeguards`). The `safeguards` block is a peer of `response_payload`, present **only** for `engagement_level=assistant, status=ok` (PRD FR35/36/37). A multi-turn ask carries `conversation_id` inside `request_payload` (ADR-0078).
 
-Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed) or `stopped`.
+Approval-gated flows (FR31) put a `pending_id` inside `response_payload`; the status vocabulary there is `pending_approval` → `ok`/`error` (approved + executed), `cancelled` (approved, and the owner left during the run) or `stopped`.
+
+#### assistant — `status="cancelled"`
+
+The caller left while the agent was running ([ADR-0195](../architecture/adr/0195-a-cancelled-interaction-is-recorded.md)). The same status records an approved run whose owner left, with `pending_id` in the payload, and, at `discussion` level, a forum agent run whose poster left ([ADR-0196](../architecture/adr/0196-an-approval-or-mention-cut-short-is-recorded.md)).
+
+```json
+"response_payload": { "error": "cancelled before the agent answered", "model": "…", "tokens": { "input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 100, "total_tokens": 1000 }, "calls": [ { "model": "…", "tokens": { "input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 100, "total_tokens": 1000 }, "tools": ["…"] } ] }
+```
+
+`model`, `tokens` and `calls` are present only when a tool loop had finished model calls; otherwise the payload is `error` alone. There is no `safeguards` block.
 
 #### probe — `status="ok"`
 
@@ -164,7 +174,7 @@ The complete `notification_type` vocabulary, with recipient + subject routing. S
 | `notification_type` | Trigger | Recipient | `subject_id` |
 |---|---|---|---|
 | `interaction_pending_approval` | any level, `pending_id` present, status `pending_approval` | agent owner | pending_id |
-| `interaction_approved` | pending interaction approved (status `ok`/`error`) | original caller | pending_id |
+| `interaction_approved` | pending interaction approved (status `ok`/`error`/`cancelled`; the preview says when the run was cancelled) | original caller | pending_id |
 | `interaction_stopped` | pending interaction stopped by the owner, or because the owner was deactivated (`reason: owner_deactivated` in the `response_payload`; the preview says which) | original caller | pending_id |
 | `ask_answered` | assistant `ok`, unstamped ask (not self-ask, front-door agents suppressed) | agent owner | outbox_id (→ `/collab/ask/{id}`) |
 | `ask_conversation_answered` | assistant `ok` with `conversation_id` in request_payload (ADR-0078) | agent owner | conversation_id — one living notification per conversation, re-bumped per turn |

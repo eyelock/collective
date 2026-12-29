@@ -49,6 +49,7 @@ type MePage struct {
 	CostInteractions int64
 	CostAmount       float64
 	CostCurrency     string
+	CostNoPrice      bool // your calls were all on models with no price
 	HasCost          bool
 
 	// ── Recognition tab ── badges + milestone, byproduct of existing data.
@@ -120,7 +121,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 
 	// ── Costs ────────────────────────────────────────────────────────────────
 	// Your OWN spend (interaction count + cost). Best-effort, caller-scoped.
-	page.CostInteractions, page.CostAmount, page.CostCurrency, page.HasCost = s.gatherMyCost(r, sess)
+	page.CostInteractions, page.CostAmount, page.CostCurrency, page.CostNoPrice, page.HasCost = s.gatherMyCost(r, sess)
 
 	// ── Recognition ──────────────────────────────────────────────────────────
 	page.Signals, page.Warnings = s.gatherRecognitionSignals(r, sess)
@@ -143,7 +144,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 // caller-scoped interaction count alone. Best-effort: a miss returns has=false and
 // the tab shows its empty state. This is the personal mirror of the shared /costs
 // view.
-func (s *server) gatherMyCost(r *http.Request, sess *session) (interactions int64, amount float64, currency string, has bool) {
+func (s *server) gatherMyCost(r *http.Request, sess *session) (interactions int64, amount float64, currency string, noPrice, has bool) {
 	if dbody, dstatus, derr := s.meterCall(r.Context(), http.MethodGet, "/v1/usage/distribution", nil,
 		svcclient.Identity{Bearer: sess.AccessToken}); derr == nil && dstatus == http.StatusOK {
 		dist := decodeDistribution(dbody)
@@ -151,7 +152,7 @@ func (s *server) gatherMyCost(r *http.Request, sess *session) (interactions int6
 		// Authoritative path: my own row in the split.
 		for _, p := range dist.Partners {
 			if str(p["partner_id"]) == sess.PartnerID {
-				return int64FromAny(p["interactions"], 0), floatFromAny(p["cost"]), currency, true
+				return int64FromAny(p["interactions"], 0), floatFromAny(p["cost"]), currency, noPriceSet(p["true_cost"], p["unpriced_calls"]), true
 			}
 		}
 	}
@@ -162,13 +163,13 @@ func (s *server) gatherMyCost(r *http.Request, sess *session) (interactions int6
 	q := url.Values{"partner": []string{sess.PartnerID}, "collective_id": []string{sess.CollectiveID}}
 	body, status, err := s.meterCall(r.Context(), http.MethodGet, "/v1/usage?"+q.Encode(), nil, svcclient.Identity{Bearer: sess.AccessToken})
 	if err != nil || status != http.StatusOK {
-		return 0, 0, currency, false
+		return 0, 0, currency, false, false
 	}
 	var total int64
 	for _, row := range decodeResults(bytes.NewReader(body)) {
 		total += int64FromAny(row["interaction_count"], 0)
 	}
-	return total, 0, currency, true
+	return total, 0, currency, false, true
 }
 
 // The three standalone self-view pages folded into /me as tabs (Activity,

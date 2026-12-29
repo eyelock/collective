@@ -15,6 +15,8 @@ or uptime.
   cross-tenant FK gate to run before the ADR-0067 composite-FK migration.
 - [containerized-acceptance.md](containerized-acceptance.md) — run the e2e suite
   against the prod images locally; the parity proof for Dockerfile / prod-compose changes.
+- [security-advisory-merge.md](security-advisory-merge.md) — merge a security advisory fix past
+  the branch rulesets, then restore and check them (`tools/advisory-merge.sh`).
 - [aws-cost-reduction.md](aws-cost-reduction.md) — the Graviton (`t4g.large`) cutover sequence +
   rollback, S3 lifecycle rules, the Compute Savings Plan purchase runbook, and why a
   multi-small-instance split was rejected (0.6-closeout S8, #435).

@@ -50,6 +50,7 @@ type Distribution struct {
 	TotalInteractions   int64
 	TotalCost           float64
 	TotalTrueCost       float64
+	UnpricedCalls       int64
 	Partners            []map[string]any
 	// The part of the totals no Partner row carries.
 	UnattributedCost     float64
@@ -98,6 +99,7 @@ func decodeDistribution(body []byte) Distribution {
 		TotalInteractions:   int64FromAny(m["total_interactions"], 0),
 		TotalCost:           floatFromAny(m["total_cost"]),
 		TotalTrueCost:       floatFromAny(m["total_true_cost"]),
+		UnpricedCalls:       int64FromAny(m["unpriced_calls"], 0),
 
 		UnattributedCost:     floatFromAny(m["unattributed_cost"]),
 		UnattributedTrueCost: floatFromAny(m["unattributed_true_cost"]),

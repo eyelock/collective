@@ -33,7 +33,7 @@ While deactivated (ADR-0144):
 Rows and tokens are kept, so they work again after reactivation. Collective-owned
 integrations are never affected.
 
-**Purge** (hard delete, GDPR/orphan path) — permanently removes the DB row and
+**Remove** (hard delete, GDPR/orphan path; also called purge) — permanently removes the DB row and
 the Keycloak user. Blocked with 409 if the member has any interaction, discussion,
 or project role history. Designed for never-activated orphans and explicit GDPR
 erasure requests where FR76 covers the audit obligation. It also deletes the
@@ -49,8 +49,11 @@ with their messages (ADR-0144).
 |---|---|
 | `collective:admin` required | Gateway (`s.perms.HasPermission`) |
 | Cannot deactivate/purge self | Gateway (callerID == targetID → 403) |
+| Deactivate needs a `reason_category` of `voluntary_departure`, `misconduct`, `inactivity`, `gdpr_request` or `other`; anything else → 400, nothing changed | Gateway (before the login is disabled) and registry (before the member is marked) |
 | Only active platform model admin cannot be deactivated or purged → 422 `last_platform_admin` | Registry (inside the change's transaction) |
 | Refused deactivate whose login cannot be re-enabled → 502 `login_still_disabled`; try again | Gateway |
+| Registry answers a deactivate with an error → the login is re-enabled, 502 `deactivate failed`; if it cannot be re-enabled, 502 `deactivate_failed_login_disabled`; try again | Gateway |
+| Registry gives no answer (or 502, 503, 504) → the outcome is unknown: the login stays disabled, 502 `deactivate_unconfirmed`; try again (409 means it was made) | Gateway |
 | Already deactivated → 409 | Registry sentinel error |
 | Releasing an active member's handle → 409; releasing twice changes nothing | Registry (`held_handles.go`) |
 | Purge blocked by history → 409 | Registry pre-check (interactions / discussions / role_assignments) |
@@ -64,21 +67,12 @@ Collective admin, Members tab with tier, admin and status controls.
 
 ![Collective admin, Members tab with tier, admin and status controls](images/member-offboarding-admin.png)
 
-Run these in one `bash` session from the repository root, with the dev stack up (`make dev`) and the CLI built (`make build-cli`), signed in as an admin (`export REALM=c0`, then `collective login -user kai -password dev`). Deactivating needs a reason. The CLI does not send one yet, so deactivate over the API (below) or from the console.
+Run these in one `bash` session from the repository root, with the dev stack up (`make dev`) and the CLI built (`make build-cli`), signed in as an admin (`export REALM=c0`, then `collective login -user kai -password dev`).
 
 ```bash
-KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
-  -d "grant_type=password&client_id=collective-platform&username=kai&password=dev" | jq -r .access_token)
-SAM_ID=$(curl -s "http://localhost:7101/v1/partners/sam/profile?collective_id=c0" \
-  -H "Authorization: Bearer $KAI_TOKEN" | jq -r .partner_id)
-deactivate_sam() {
-  curl -s -X POST "http://localhost:7100/v1/admin/members/$SAM_ID/deactivate" \
-    -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
-    -d '{"reason_category":"inactivity"}'
-}
-
-# Deactivate a member (their login is disabled immediately)
-deactivate_sam
+# Deactivate a member (their login is disabled immediately). -reason is required.
+collective member deactivate sam -reason voluntary_departure
+collective member deactivate sam -reason other -note "Moved to another team"
 
 # Reactivate them
 collective member reactivate sam
@@ -87,11 +81,15 @@ collective member reactivate sam
 collective member remove orphan-username
 ```
 
+The reasons are the ones the web UI offers: `voluntary_departure`, `misconduct`,
+`inactivity`, `gdpr_request` and `other`. `-note` is optional. With no reason, or
+another one, the command lists these and changes nothing.
+
 A deactivated member still holds the handles they proved. List them, with past
 releases, and release one by its id so that a colleague can prove it:
 
 ```bash
-deactivate_sam
+collective member deactivate sam -reason inactivity
 collective member handles
 HANDLE_ID=$(collective member handles | awk '/held by sam$/ {print $2; exit}')
 collective member release-handle "$HANDLE_ID"

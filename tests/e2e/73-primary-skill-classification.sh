@@ -100,6 +100,8 @@ SKILL_A=$(cli_as kai plugin skill create -plugin "$PLUGIN_ID" -name "classify-hi
 SKILL_A_ID=$(jpath "$SKILL_A" "['id']")
 assert_nonempty "$SKILL_A_ID"
 gw PUT "/v1/skills/$SKILL_A_ID/evals" "{\"evals\":$EVALS}" >/dev/null
+# Saved evals are a draft until made live (ADR-0186); routing proves live content.
+cli_as kai plugin skill make-live -skill "$SKILL_A_ID" >/dev/null
 SKILL_B=$(cli_as kai plugin skill create -plugin "$PLUGIN_ID" -name "classify-hint-skill-b" \
   -body-file "$BODY_FILE" -frontmatter '{"description":"An unrelated sibling skill, deliberately left Static."}')
 SKILL_B_ID=$(jpath "$SKILL_B" "['id']")

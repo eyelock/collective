@@ -32,7 +32,7 @@ func (s *server) embedMetered(ctx context.Context, collectiveID, callerID, vendo
 		return nil, fmt.Errorf("embed: %s/%s is not an embedding model in the catalogue", vendor, model)
 	}
 	apiKey, keySource := s.resolveLLMKeyForVendor(ctx, collectiveID, callerID, m.Vendor)
-	if apiKey == "" {
+	if !s.llm.canCall(m.Vendor, apiKey) {
 		return nil, fmt.Errorf("embed: no working %s API key is configured for this caller", m.Vendor)
 	}
 	resp, err := s.llm.embed(ctx, m.Vendor, EmbedRequest{Model: m.Model, APIKey: apiKey, Inputs: inputs})

@@ -63,7 +63,7 @@ func TestHandlePutEvals_CheckNeedsAClaim(t *testing.T) {
 func TestRoutingSweep_StoredSuiteWithEmptyCheckEnds(t *testing.T) {
 	st := &fakeSilverStore{
 		evals:   json.RawMessage(`{"evals":[{"id":1,"prompt":"hi","checks":[{"type":"contains"}]}]}`),
-		evalsOK: true, hash: "h1",
+		evalsOK: true,
 	}
 	rc := &fakeRoutingCandidateStore{sweepTotal: 1, stateFound: true}
 	s := silverServer(st, &fakeEvalJobs{})
@@ -72,6 +72,7 @@ func TestRoutingSweep_StoredSuiteWithEmptyCheckEnds(t *testing.T) {
 	s.evalLoader = fakeEvalLoader{ok: true, data: evalSkillData{
 		ID: vUUID, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign",
 		Frontmatter: json.RawMessage(`{"description":"greets people"}`),
+		Evals:       st.evals, ContentHash: failTestHash,
 	}}
 	if err := s.runSilver(context.Background(), SilverEvalArgs{
 		RunID: "run-1", SkillID: vUUID, CollectiveID: "c-uuid", CollectiveSlug: "c0",

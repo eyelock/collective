@@ -99,6 +99,18 @@ CREATE TABLE agent_eval_cases (
 );
 ```
 
+*Amended 2026-12-28:* `agent_evals` also has `skill_versions JSONB`, the skill
+versions the run tested: `[{skill_id, name, version_id, seq}]` (versions as in
+ADR-0186). The worker loads the agent's enabled skills once, before the first
+case, records their live versions and runs every case on them, so a version made
+live during a run does not reach it. These are the skills a real interaction
+loads (§4). The list is a copy, so renaming or deleting a skill, or making
+another version live, does not change what a run says it tested. `NULL` means no
+versions were recorded: a run from before the column existed (nothing is
+backfilled), a run that never started, or an agent on its Partner's own runtime,
+which the gateway hands no skills. `[]` means the run had no skills. The list
+and poll routes (§7) return it. It plays no part in `content_hash`.
+
 No `without_output` / two-leg columns: unlike Silver's with/without-skill
 comparison, an agent eval has no meaningful "baseline" leg — the agent either
 answers as itself through the real path, or it doesn't. Single leg, single

@@ -17,6 +17,7 @@ import (
 // this domain needs (unlike the invitations domain's fakeIdP, which also
 // needs Configured/CreateUser).
 type fakeIdP struct {
+	calls      []string
 	deleted    bool
 	enabled    bool
 	disableErr error
@@ -24,8 +25,12 @@ type fakeIdP struct {
 	deleteErr  error
 }
 
-func (f *fakeIdP) DisableUser(context.Context, string, string) error { return f.disableErr }
+func (f *fakeIdP) DisableUser(context.Context, string, string) error {
+	f.calls = append(f.calls, "disable")
+	return f.disableErr
+}
 func (f *fakeIdP) EnableUser(context.Context, string, string) error {
+	f.calls = append(f.calls, "enable")
 	f.enabled = true
 	return f.enableErr
 }
@@ -36,6 +41,7 @@ func (f *fakeIdP) DeleteUser(context.Context, string, string) error {
 
 // fakeOffboarder satisfies Offboarder for handler unit tests.
 type fakeOffboarder struct {
+	deactivateCalls  int
 	deactivateStatus int
 	deactivateErr    error
 	reactivateStatus int
@@ -45,6 +51,7 @@ type fakeOffboarder struct {
 }
 
 func (f *fakeOffboarder) DeactivateMemberDB(_ context.Context, _, _, _, _, _ string) (int, error) {
+	f.deactivateCalls++
 	return f.deactivateStatus, f.deactivateErr
 }
 
@@ -134,6 +141,26 @@ func TestHandleDeactivateMember_MissingReasonCategory(t *testing.T) {
 	}
 }
 
+func TestHandleDeactivateMember_UnknownReasonChangesNothing(t *testing.T) {
+	kc := &fakeIdP{}
+	mo := &fakeOffboarder{deactivateStatus: http.StatusOK}
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/x", `{"reason_category":"holiday"}`, vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	offboardDeps(kc, mo, true).HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	for _, want := range []string{`"reason":"unknown_reason_category"`, "voluntary_departure, misconduct, inactivity, gdpr_request, other"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body %s lacks %q", rec.Body.String(), want)
+		}
+	}
+	if len(kc.calls) != 0 || mo.deactivateCalls != 0 {
+		t.Errorf("keycloak calls %v, registry calls %d; want none", kc.calls, mo.deactivateCalls)
+	}
+}
+
 func TestHandleDeactivateMember_KCDisableFails(t *testing.T) {
 	kc := &fakeIdP{disableErr: errors.New("kc down")}
 	deps := offboardDeps(kc, &fakeOffboarder{}, true)
@@ -162,17 +189,70 @@ func TestHandleDeactivateMember_RegistryConflict(t *testing.T) {
 	}
 }
 
-func TestHandleDeactivateMember_RegistryError(t *testing.T) {
-	mo := &fakeOffboarder{deactivateErr: errors.New("db down")}
-	deps := offboardDeps(&fakeIdP{}, mo, true)
-	rec := httptest.NewRecorder()
-	r := ctxReq(http.MethodPost, "/v1/admin/members/target-uuid/deactivate",
-		`{"reason_category":"inactivity"}`,
-		vCaller, vSlug,
-		map[string]string{"partner_id": "target-uuid"})
-	deps.HandleDeactivateMember(rec, r)
-	if rec.Code != http.StatusBadGateway {
-		t.Errorf("status = %d, want 502", rec.Code)
+// The Keycloak calls matter as much as the answer: a deactivation the registry
+// did not make must not leave the member unable to sign in, and one it may have
+// made must not give the login back.
+func TestHandleDeactivateMember_RegistryFailure(t *testing.T) {
+	const gaveBack, leftOff = "disable,enable", "disable"
+	for _, tc := range []struct {
+		name       string
+		status     int
+		err        error
+		enableErr  error
+		wantCalls  string
+		wantReason string
+	}{
+		{"500", 500, nil, nil, gaveBack, "deactivate failed"},
+		{"401", 401, nil, nil, gaveBack, "deactivate failed"},
+		{"400", 400, nil, nil, gaveBack, "deactivate failed"},
+		{"500, login not given back", 500, nil, errors.New("kc down"), gaveBack, "deactivate_failed_login_disabled"},
+		{"unreachable", 0, errors.New("dial tcp: refused"), nil, leftOff, "deactivate_unconfirmed"},
+		{"502", 502, nil, nil, leftOff, "deactivate_unconfirmed"},
+		{"503", 503, nil, nil, leftOff, "deactivate_unconfirmed"},
+		{"504", 504, nil, nil, leftOff, "deactivate_unconfirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kc := &fakeIdP{enableErr: tc.enableErr}
+			mo := &fakeOffboarder{deactivateStatus: tc.status, deactivateErr: tc.err}
+			rec := httptest.NewRecorder()
+			r := ctxReq(http.MethodPost, "/x", `{"reason_category":"inactivity"}`, vCaller, vSlug,
+				map[string]string{"partner_id": "target-uuid"})
+			offboardDeps(kc, mo, true).HandleDeactivateMember(rec, r)
+			if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `"reason":"`+tc.wantReason+`"`) {
+				t.Errorf("got %d %s, want 502 %s", rec.Code, rec.Body.String(), tc.wantReason)
+			}
+			if got := strings.Join(kc.calls, ","); got != tc.wantCalls {
+				t.Errorf("keycloak calls = %s, want %s", got, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// A second try after an unanswered one ends in a known state either way.
+func TestHandleDeactivateMember_RetryAfterUnconfirmed(t *testing.T) {
+	for name, tc := range map[string]struct{ second, want int }{
+		"first try did not deactivate": {http.StatusOK, http.StatusOK},
+		"first try did deactivate":     {http.StatusConflict, http.StatusConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kc := &fakeIdP{}
+			mo := &fakeOffboarder{deactivateErr: errors.New("timeout")}
+			deps := offboardDeps(kc, mo, true)
+			try := func() int {
+				rec := httptest.NewRecorder()
+				deps.HandleDeactivateMember(rec, ctxReq(http.MethodPost, "/x", `{"reason_category":"inactivity"}`, vCaller, vSlug,
+					map[string]string{"partner_id": "target-uuid"}))
+				return rec.Code
+			}
+			try()
+			mo.deactivateErr, mo.deactivateStatus = nil, tc.second
+			if got := try(); got != tc.want {
+				t.Errorf("second try = %d, want %d", got, tc.want)
+			}
+			if got := strings.Join(kc.calls, ","); got != "disable,disable" {
+				t.Errorf("keycloak calls = %s, want the login left disabled", got)
+			}
+		})
 	}
 }
 
@@ -363,6 +443,9 @@ func TestOffboard_LastPlatformAdminIsRefused(t *testing.T) {
 				map[string]string{"partner_id": "target-uuid"}))
 			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "last_platform_admin") {
 				t.Errorf("got %d %s, want 422 last_platform_admin", rec.Code, rec.Body.String())
+			}
+			if tc.wantEnabled && strings.Join(kc.calls, ",") != "disable,enable" {
+				t.Errorf("keycloak calls = %v, want disable then enable", kc.calls)
 			}
 			if kc.enabled != tc.wantEnabled || kc.deleted {
 				t.Errorf("enabled=%v deleted=%v, want enabled=%v deleted=false", kc.enabled, kc.deleted, tc.wantEnabled)

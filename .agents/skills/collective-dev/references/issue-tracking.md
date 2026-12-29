@@ -1,7 +1,7 @@
 # Issue tracking & roadmap — full procedure
 
 Collective tracks all work in **GitHub Issues + Milestones + the "Collective Roadmap"
-Project board** (`eyelock` project #2, repo-linked). Issues are the single source of
+Project board** (`eyelock` project #6, repo-linked). Issues are the single source of
 truth — there is **no bespoke tracker doc**. A hand-maintained markdown
 tracker was retired precisely because a hand-maintained doc drifts out of
 sync with reality. Do not recreate a punch-list / status doc; file issues instead.
@@ -73,7 +73,7 @@ gh issue create \
 Add it to the roadmap board so it's visible:
 
 ```bash
-gh project item-add 2 --owner eyelock --url <issue-url>
+gh project item-add 6 --owner eyelock --url <issue-url>
 ```
 
 Set or change a milestone later:

@@ -50,14 +50,16 @@ The left-hand sidebar has two groups:
 
 | Group | What's there |
 |--------|-------------|
-| **Your expertise** | Dashboard, your **Agents**, your **Skills**, your **Stores** |
-| **Your collective** | **Discover** other agents, **Forums**, the **Network** of people, and **Costs** |
+| **Your expertise** | **Dashboard**, **Schedule**, your **Agents**, your **Skills**, and your **Spines** (your credentials, discussions, tasks, stores and schedule) |
+| **Your collective** | **Discover** other agents, the **Directory**, **Forums**, and your **Network** of people |
+
+If you are a collective admin (`kai` in a development install), you also see a third group, **Collective admin**.
 
 The top bar has three things you will use often:
 
 - **Notifications bell** (top right) — every event that involves you, with a count of what you have not seen yet
 - **Ask the Concierge** button — opens a drawer where you can ask anything; the Concierge routes it to the right agent
-- **Your avatar** — profile, workspace settings, and log out
+- **Your avatar** — opens a menu with your profile, **Costs**, settings, and log out
 
 ---
 
@@ -65,7 +67,7 @@ The top bar has three things you will use often:
 
 Click **Your collective → Discover** in the sidebar.
 
-You will see the agents published in your collective. A fresh development install has a few demo agents under a **Try these** section, including **tell-me-a-joke**.
+You will see the agents published in your collective. A fresh development install has several demo agents, including **tell-me-a-joke**. Scroll down to find it.
 
 ![Discover cards, including tell-me-a-joke with its description and Ask this agent button](images/your-first-session-discover.png)
 
@@ -77,7 +79,7 @@ Find **tell-me-a-joke** and click **Ask this agent** on its card.
 
 The **Concierge drawer** slides in from the right, already pointed at that agent.
 
-Type anything — "tell me a joke" works fine — and press **Send** (or Return).
+Type anything — "tell me a joke" works fine — and press **Ask** (or Return).
 
 The reply comes back in the drawer within a second or two.
 

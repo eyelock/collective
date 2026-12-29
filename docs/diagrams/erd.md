@@ -141,6 +141,7 @@ erDiagram
     PARTNERS ||--o{ SCHEDULE_SETTINGS : "partner_id"
     SKILL_EVALS ||--o{ SKILL_EVAL_CASES : "eval_id"
     PARTNERS ||--o{ SKILL_EVALS : "run_by"
+    SKILL_VERSIONS ||--o{ SKILL_EVALS : "skill_version_id"
     SKILLS ||--o{ SKILL_EVALS : "skill_id"
     PARTNERS ||--o{ SKILL_EXTERNAL_IMPORTS : "imported_by"
     SKILL_SECURITY_SCANS ||--o{ SKILL_EXTERNAL_IMPORTS : "shadow_scan_id"
@@ -158,9 +159,19 @@ erDiagram
     SKILLS ||--o{ SKILL_ROUTING_CANDIDATES : "skill_id"
     SKILL_SECURITY_SCANS ||--o{ SKILL_SECURITY_SCAN_RESULTS : "scan_id"
     PARTNERS ||--o{ SKILL_SECURITY_SCANS : "run_by"
+    SKILL_VERSIONS ||--o{ SKILL_SECURITY_SCANS : "skill_version_id"
     SKILLS ||--o{ SKILL_SECURITY_SCANS : "skill_id"
+    SKILL_VERSIONS ||--o{ SKILL_VERSION_TRANSITIONS : "from_version_id"
+    SKILL_VERSIONS ||--o{ SKILL_VERSION_TRANSITIONS : "to_version_id"
+    SKILLS ||--o{ SKILL_VERSION_TRANSITIONS : "skill_id"
+    PARTNERS ||--o{ SKILL_VERSIONS : "created_by"
+    SKILL_VERSIONS ||--o{ SKILL_VERSIONS : "parent_version_id"
+    SKILLS ||--o{ SKILL_VERSIONS : "skill_id"
     PARTNERS ||--o{ SKILLS : "routing_accepted_by"
     SKILL_EVALS ||--o{ SKILLS : "routing_eval_id"
+    SKILL_VERSIONS ||--o{ SKILLS : "draft_version_id"
+    SKILL_VERSIONS ||--o{ SKILLS : "imported_from_version_id"
+    SKILL_VERSIONS ||--o{ SKILLS : "live_version_id"
     SKILLS ||--o{ SKILLS : "imported_from_skill_id"
     WORKSPACES ||--o{ SKILLS : "workspace_id"
     STORE_ITEMS ||--o{ STORE_BINDINGS : "item_id"
@@ -242,6 +253,7 @@ erDiagram
         jsonb benchmark
         uuid run_by FK "nullable"
         timestamptz created_at
+        jsonb skill_versions "nullable"
     }
     AGENT_NOMINATIONS {
         uuid id PK
@@ -1171,6 +1183,7 @@ erDiagram
         uuid recipient_partner_id
         text preview
         timestamptz recorded_at
+        timestamptz notified_at "nullable"
     }
     SCHEDULE_FEED_TOKENS {
         uuid id PK
@@ -1225,6 +1238,7 @@ erDiagram
         text model
         text content_hash
         boolean model_pinned
+        uuid skill_version_id FK "nullable"
     }
     SKILL_EXTERNAL_IMPORTS {
         uuid skill_id PK
@@ -1325,6 +1339,34 @@ erDiagram
         text content_hash
         boolean is_shadow
         text candidate_commit
+        uuid skill_version_id FK "nullable"
+    }
+    SKILL_VERSION_TRANSITIONS {
+        uuid id PK
+        uuid skill_id FK
+        uuid collective_id FK
+        uuid from_version_id FK "nullable"
+        uuid to_version_id FK
+        text actor_kind
+        uuid actor_id "nullable"
+        text reason
+        timestamptz occurred_at
+    }
+    SKILL_VERSIONS {
+        uuid id PK
+        uuid skill_id FK
+        uuid collective_id FK
+        integer seq UK
+        uuid parent_version_id FK "nullable"
+        text name
+        jsonb frontmatter
+        bytea body_encrypted
+        bytea body_iv
+        jsonb evals_json "nullable"
+        text content_hash
+        uuid created_by FK "nullable"
+        text note
+        timestamptz created_at
     }
     SKILLS {
         uuid id PK
@@ -1347,6 +1389,10 @@ erDiagram
         uuid routing_accepted_by FK "nullable"
         timestamptz routing_accepted_at "nullable"
         uuid routing_eval_id FK "nullable"
+        uuid live_version_id FK
+        uuid draft_version_id FK "nullable"
+        text live_name UK
+        uuid imported_from_version_id FK "nullable"
     }
     STORE_BINDINGS {
         uuid id PK

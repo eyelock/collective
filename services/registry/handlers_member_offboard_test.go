@@ -137,6 +137,29 @@ func TestHandleInternalDeactivateMember(t *testing.T) {
 	})
 }
 
+func TestHandleInternalDeactivateMember_UnknownReasonChangesNothing(t *testing.T) {
+	db := &fakeOffboardDB{}
+	txCalls := 0
+	s := &server{logger: discardLogger(), callTokens: offboardTokens("c1"), partnerDB: db,
+		txBegin: func(ctx context.Context) (pgx.Tx, error) { txCalls++; return noTx(ctx) }}
+	rec := httptest.NewRecorder()
+	r := req(http.MethodPost, "/v1/internal/members/p1/deactivate",
+		`{"collective_id":"c1","actor_partner_id":"actor1","reason_category":"holiday"}`,
+		map[string]string{"partner_id": "p1"})
+	s.handleInternalDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", rec.Code)
+	}
+	for _, want := range []string{`"reason":"unknown_reason_category"`, "voluntary_departure, misconduct, inactivity, gdpr_request, other"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body %s lacks %q", rec.Body.String(), want)
+		}
+	}
+	if db.writes != 0 || txCalls != 0 {
+		t.Errorf("member writes %d, transactions %d; want none", db.writes, txCalls)
+	}
+}
+
 func TestHandleInternalReactivateMember(t *testing.T) {
 	t.Run("bad body → 400", func(t *testing.T) {
 		s := &server{logger: discardLogger(), callTokens: offboardTokens("c1"), partnerDB: &fakeOffboardDB{}, txBegin: noTx}

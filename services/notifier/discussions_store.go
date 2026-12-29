@@ -61,7 +61,8 @@ func projectDiscussionsOnce(ctx context.Context, logger *slog.Logger, pool *pgxp
 
 	// The checkpoint advances only to the greatest recorded_at this batch read,
 	// as in projectOnce: a separately queried MAX would also count an event
-	// committed since the batch SELECT, and skip it for good.
+	// committed since the batch SELECT, and skip it for good. A watermark is
+	// enough here because the logger alone writes this feed (ADR-0137).
 	if len(batch) == 0 {
 		return 0, nil
 	}

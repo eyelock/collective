@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultKeycloakURL = "http://localhost:8080"
-	defaultRealm       = "collective"
+	defaultRealm       = "c0" // the development stack's realm; realms are named per collective
 	defaultClientID    = "collective-platform"
 	defaultConcierge   = "http://localhost:7200"
 	defaultMeter       = "http://localhost:7300"
@@ -127,6 +127,11 @@ usage:
   collective profile show [<username>]|set [-availability ...] [-skills a,b] [-contact ...] [-bio ...]
   collective nomination create <username> [-rationale "..."]|list|approve <id>|decline <id>
   collective agent-nomination list|approve <id> [-template|-singleton]|decline <id>
+  collective member deactivate <username> -reason <category> [-note "..."]
+                                            disable a member's login (collective:admin); category is one of
+                                            voluntary_departure, misconduct, inactivity, gdpr_request, other
+  collective member reactivate <username>   restore a deactivated member's login (collective:admin)
+  collective member remove <username>       permanently delete a member with no history (collective:admin)
 
   collective billing policy                 read the cost-distribution policy (billing:read)
   collective billing policy set -method <even|usage_proportional|agent_owner> [-unit-cost <float>] [-currency <USD>]

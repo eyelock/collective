@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -401,6 +402,32 @@ func (s PgxStore) PostMessage(ctx context.Context, m MessageInsert, payloadJSON 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := appendMessage(ctx, tx, m, payloadJSON); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// execer is the part of pgx.Tx that appendMessage needs, so the order of its
+// statements is testable without a database.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// appendMessage writes one message inside the caller's transaction.
+//
+// The live update asks for messages posted after the newest one it shows, so
+// within a discussion posted_at must follow commit order. Updating the
+// discussion first locks its row until commit, which makes posts to it take
+// turns, and posted_at is then the clock time under that lock. The column
+// default, now(), is when the transaction began, possibly before a message
+// that has already committed.
+func appendMessage(ctx context.Context, tx execer, m MessageInsert, payloadJSON []byte) error {
+	if _, err := tx.Exec(ctx,
+		`UPDATE discussions SET last_activity_at = now() WHERE id = $1`, m.DiscussionID); err != nil {
+		return err
+	}
+
 	var authorPartner, authorAgent, authorExternal *string
 	if m.AuthorPartner != "" {
 		authorPartner = &m.AuthorPartner
@@ -422,14 +449,10 @@ func (s PgxStore) PostMessage(ctx context.Context, m MessageInsert, payloadJSON 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO discussion_messages
 		  (id, collective_id, discussion_id, author_partner, author_agent, author_external, author_status, body, chain_depth, outbox_id, attributes,
-		   inbound_integration_id, inbound_personal, inbound_owner_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		   inbound_integration_id, inbound_personal, inbound_owner_id, posted_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, clock_timestamp())
 	`, m.MessageID, m.CollectiveID, m.DiscussionID, authorPartner, authorAgent, authorExternal, authorStatus, m.Body, m.ChainDepth, m.OutboxID, attrs,
 		nullableStr(m.Origin.IntegrationID), m.Origin.Personal, nullableStr(m.Origin.OwnerPartnerID)); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx,
-		`UPDATE discussions SET last_activity_at = now() WHERE id = $1`, m.DiscussionID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -437,7 +460,7 @@ func (s PgxStore) PostMessage(ctx context.Context, m MessageInsert, payloadJSON 
 	`, m.OutboxID, m.CollectiveID, "discussion.message", payloadJSON); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 const messageScanSelect = `

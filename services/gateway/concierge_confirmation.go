@@ -410,7 +410,9 @@ func (s *server) confirmHandoff(ctx context.Context, w http.ResponseWriter, coll
 	safeguards, llmResp := run.Safeguards, run.Usage
 
 	// emitOutbox also records the model usage (one llm.usage event per call).
-	_, err = s.emitOutbox(ctx, collectiveID, "interaction.executed", agent, rec.RequesterPartner, req, result, invocationStatus, safeguards, llmResp)
+	recordCtx, done := recordContext(ctx)
+	defer done()
+	_, err = s.emitOutbox(recordCtx, collectiveID, "interaction.executed", agent, rec.RequesterPartner, req, result, invocationStatus, safeguards, llmResp)
 	if err != nil {
 		s.logger.Error("outbox emit failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, ConfirmationDecisionResponse{Status: "error", Reason: "outbox write failed"})

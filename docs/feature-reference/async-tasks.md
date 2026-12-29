@@ -83,10 +83,11 @@ The task becomes `cancelled` at once and stays that way: a reply that arrives la
 
 Within about 250 ms the MCP server also aborts that task's request to the concierge. Other tasks are not affected.
 
-**Cancelling does not stop work that has already been sent on.** The concierge does not pass the abort to the gateway, so the gateway carries on with the interaction:
+The concierge then ends its own request to the gateway, and the gateway stops what it was doing for that request:
 
-- an `interact` call still runs, and any LLM spend it incurs still happens
-- an `ask` question that has been sent is not withdrawn
+- A model call that is under way for an `interact` is dropped. For a partner-hosted runtime, the gateway drops its request to the runtime; whether the runtime stops is up to the runtime.
+- The `interact` is recorded as `cancelled`, and each model call that had finished is metered. A call still under way is not metered: its token counts never arrive, so the gateway does not estimate them, though the model vendor may still charge for it. [The API reference](../protocol/api.md#post-v1interactions) says what the record holds.
+- Cancelling does not undo anything already saved. An `ask` question the gateway has stored is not withdrawn.
 
 ## System-prompt guidance for the concierge
 

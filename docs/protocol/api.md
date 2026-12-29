@@ -73,6 +73,8 @@ The platform's main submission endpoint. Engagement level decides what happens d
 
 A `bounded` grant allows `probe` only; any other level answers **403**. An agent that requires approval answers **202** `pending_approval` and runs once its owner approves, on its configured runtime. While that owner is deactivated it answers **200** `not_taking_requests` and queues nothing. Concierge confirmations and forum mentions follow the same access, approval and runtime rules, and a confirmation checks access again when it is confirmed.
 
+If the caller leaves while an agent is running, the run stops and is still recorded as an `interaction.executed` with `status` `cancelled`. Its `response_payload` holds `error` and, when a tool loop had finished model calls, their `model`, `tokens` and `calls`. Each finished call is metered as `llm.usage`. The call under way is not metered, and a partner-hosted runtime reports no usage for a run it did not answer. A Concierge confirmation is recorded the same way, and so is an approved interaction whose owner leaves during the run and a forum agent run whose poster leaves ([ADR-0196](../architecture/adr/0196-an-approval-or-mention-cut-short-is-recorded.md)). A forum reply that had already finished is saved and metered.
+
 An agent the collective owns has no owner to take a question or a review. `question`, and opening a `review`, answer **409** with `{ "status": "denied", "reason": "the collective runs this agent, so it takes no questions or reviews; you can still ask the agent" }`. Asking it (`probe`, `assistant`) works as for any agent, and a turn on a review already open is still accepted.
 
 **Response (assistant — 200):**
@@ -113,12 +115,22 @@ The `safeguards` block is **only** populated when `engagement_level=assistant` a
 
 Preview the exact safeguards block the gateway would attach for this agent. 404 if the agent doesn't exist **or** the caller lacks access (silent denial). No outbox event.
 
+### Agent evals (ADR-0177)
+
+| Route | Behaviour |
+|---|---|
+| `POST /v1/agents/{id}/evals/runs` | Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", fixture_home }` |
+| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, created_at, benchmark, vendor, model, skill_versions }` |
+| `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished |
+
+`vendor` and `model` name the judge's model, not the agent's. `skill_versions` lists the skill versions the run tested, `[{ skill_id, name, version_id, seq }]`, fixed when the run starts. It is `null` when no versions were recorded (an earlier run, one that has not started, or an agent on its Partner's own runtime) and `[]` when the run had no skills.
+
 ### Approval gate (FR31, ADR-0054)
 
 | Route | Behaviour |
 |---|---|
 | `GET /v1/interactions?status=pending_approval` | `{ caller, pending: [{ id, collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, status, created_at }] }`. Only interactions whose agent the caller **owns**; non-owners just see an empty list |
-| `POST /v1/interactions/{id}/approve` | Owner-only. Re-invokes the agent synchronously and returns the real `InteractResponse` (with safeguards where applicable). 404 not found / not owner (silent); 409 no longer pending |
+| `POST /v1/interactions/{id}/approve` | Owner-only. Re-invokes the agent synchronously and returns the real `InteractResponse` (with safeguards where applicable). 404 not found / not owner (silent); 409 no longer pending. The approval is used up once the run starts: if the owner leaves during it, the interaction is `approved`, its record is `cancelled` and the caller is notified |
 | `POST /v1/interactions/{id}/stop` | Owner-only, terminal. 200 `{ status: "stopped", result: { pending_id, message } }`. 404 / 409 as above |
 
 ### Questions
@@ -349,6 +361,7 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | Route | Auth | Behaviour |
 |---|---|---|
 | `GET /v1/admin/members` | admin | Every Partner + their collective-scoped roles. Paginated |
+| `POST /v1/admin/members/{partner_id}/deactivate` | admin, not self | `{ reason_category, reason_note? }` → `{ status }`. `reason_category` is `voluntary_departure`, `misconduct`, `inactivity`, `gdpr_request` or `other`. **400** `unknown_reason_category` for any other value, before anything changes |
 | `GET /v1/members` | member | Directory for pickers: `{ members: [{ partner_id, username, display_name, profile_visibility }], … }`. **Private profiles filtered out** unless caller is self or admin (FR69) |
 | `PATCH /v1/partners/{username}` | self or admin | `{ display_name?, profile_visibility?: "public"\|"collective"\|"private" }` |
 | `GET /v1/public/collective` | **none** | FR71 public showcase: `{ name, tagline, agents: [{ name, owner_username, description, classification }] }` — public-visibility partners + open-ACL agents only. 404 if the profile is disabled |
@@ -480,11 +493,14 @@ A proof counts only on the integration it was made through (email: in the collec
 | `GET /v1/plugins/{id}` | `plugin:read` | Includes `primary_agent_id` |
 | `PUT /v1/plugins/{id}` | `plugin:write` | Update name/description/version |
 | `PATCH /v1/plugins/{id}/primary-agent` | `plugin:write` | `{ agent_id }` |
-| `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest |
+| `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest. A skill's name is unique in its workspace, both its working copy's and its live version's: every create, rename, import, install or make-live that would repeat one answers 409 (ADR-0186 §2) |
 | `GET /v1/plugins/{id}/skills` | `skill:read` | List skills (no bodies) |
-| `GET /v1/skills/{id}` | `skill:read` | Skill with decrypted body |
+| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186) |
 | `GET /v1/skills/{id}/agents` | `skill:read` | Agents the skill is attached to |
-| `PUT /v1/skills/{id}` | `skill:write` | Update |
+| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live. 409 `name_taken` for a rename onto another skill's name |
+| `GET /v1/skills/{id}/versions` | `skill:read` | Versions newest first: `{ id, seq, name, parent_version_id, created_by, created_at, note, is_live, is_draft, grade }` (ADR-0139 offset pages) |
+| `GET /v1/skills/{id}/live-history` | `skill:read` | Live switches newest first: `{ from_version_id, from_seq, to_version_id, to_seq, actor_kind, actor_id, actor_username, reason, occurred_at }` |
+| `POST /v1/skills/{id}/live` | `skill:publish` (collective skill: `agent:manage_collective`) | `{ version_id?, reason? }` — no `version_id` freezes the working copy and makes it live; a `version_id` rolls back to it. → `{ live_version_id, live_seq, previous_version_id, changed }`; 404 for a version of another skill; 409 for an imported skill whose version has no clean security scan of its own content (ADR-0152 §3), or `name_taken` when another skill of the workspace holds that version's name |
 | `DELETE /v1/skills/{id}` | `skill:write` | Delete |
 | `GET/POST /v1/agents/{id}/skills` | `skill:read` / `skill:write` | List / attach (`{ skill_id }`) |
 | `PATCH /v1/agents/{id}/skills/{skill_id}` | `skill:write` | `{ enabled }` toggle |
@@ -637,7 +653,7 @@ Joined with `partners.username` and `agents.name` for human-readable rows. All f
 |---|---|---|
 | `GET /v1/errors/recent` | JWT | The caller's own 20 most recent non-`ok` interactions |
 | `GET /v1/analytics/agents[?since=&to=]` | JWT | Per-agent analytics (escalation rate, recognition inputs) |
-| `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`; the response carries `total_cost` (billed), `total_true_cost`, `unattributed_cost` / `unattributed_true_cost` (the part of those totals that no partner row carries, from usage that names no member), the policy markups + `concierge_cost_allocation` |
+| `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`, `unpriced_calls` (their calls on a model with no price); the response carries `total_cost` (billed), `total_true_cost`, `unpriced_calls`, `unattributed_cost` / `unattributed_true_cost` (the part of those totals that no partner row carries, from usage that names no member), the policy markups + `concierge_cost_allocation`. An unpriced call adds 0 to the JSON costs; where that leaves a figure at zero, the Costs page reads **no price set** |
 
 ## Notifier (`:7400`)
 

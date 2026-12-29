@@ -30,6 +30,7 @@ import (
 
 	"github.com/eyelock/collective/services/gateway/internal/apitypes"
 	"github.com/eyelock/collective/services/gateway/internal/inbound"
+	"github.com/eyelock/collective/services/gateway/internal/outboxemit"
 	"github.com/eyelock/collective/services/gateway/internal/safeguards"
 
 	"github.com/google/uuid"
@@ -340,6 +341,19 @@ func (d *Deps) postForumMessage(
 ) (string, error) {
 	var messageID string
 
+	// An agent's reply has been paid for, so it is saved, metered and mirrored
+	// even if the poster whose request ran it has left (ADR-0196). saveCtx is
+	// ctx for a Partner's own message.
+	saveCtx, mirrorCtx := ctx, ctx
+	if authorAgent != "" {
+		// The copies go to several services in turn, so the recording limit
+		// would let one slow service lose the rest. Each client has its own.
+		mirrorCtx = context.WithoutCancel(ctx)
+		var done context.CancelFunc
+		saveCtx, done = outboxemit.RecordContext(ctx)
+		defer done()
+	}
+
 	if authorAgent == "" {
 		// Partner-authored: route through the DiscussionAdapter (spine write + outbox).
 		extRef, err := d.Discussion.PostMessage(ctx, domainPostMessageRequest(collectiveID, discussionID, authorPartner, body))
@@ -352,13 +366,13 @@ func (d *Deps) postForumMessage(
 		// gateway-internal; not yet in the adapter contract).
 		messageID = uuid.New().String()
 		outboxID := uuid.New().String()
-		recipients, err := d.Store.NotifyTargets(ctx, forumID, discussionID, authorPartner)
+		recipients, err := d.Store.NotifyTargets(saveCtx, forumID, discussionID, authorPartner)
 		if err != nil {
 			return "", err
 		}
-		mentioned, drawIns, _ := d.Store.MentionedPartnerIDs(ctx, collectiveID, parseMentions(body), authorPartner)
+		mentioned, drawIns, _ := d.Store.MentionedPartnerIDs(saveCtx, collectiveID, parseMentions(body), authorPartner)
 		payload := buildMessageEventPayload(outboxID, collectiveID, discussionID, messageID, body, recipients, mentioned)
-		if err := d.Store.PostMessage(ctx, MessageInsert{
+		if err := d.Store.PostMessage(saveCtx, MessageInsert{
 			MessageID:    messageID,
 			CollectiveID: collectiveID,
 			DiscussionID: discussionID,
@@ -369,19 +383,19 @@ func (d *Deps) postForumMessage(
 		}, payload); err != nil {
 			return "", err
 		}
-		_ = d.Store.AddDiscussionParticipants(ctx, collectiveID, discussionID, drawIns, authorPartner)
+		_ = d.Store.AddDiscussionParticipants(saveCtx, collectiveID, discussionID, drawIns, authorPartner)
 	}
 
 	if metering != nil {
-		if _, err := d.Outbox.EmitOutbox(ctx, collectiveID, "interaction.executed", metering.Agent, aclSubject, "discussion",
+		if _, err := d.Outbox.EmitOutbox(saveCtx, collectiveID, "interaction.executed", metering.Agent, aclSubject, "discussion",
 			json.RawMessage(`{}`), metering.Result, "ok", metering.Safeguards, metering.Usage); err != nil {
 			d.Logger.Error("discussion metering emit failed", "err", err, "agent", metering.Agent.Name)
 		}
 	}
 
-	authorLabel := d.authorMirrorLabel(ctx, authorPartner, authorAgent)
-	d.mirrorToSlack(ctx, collectiveID, discussionID, body, authorLabel)
-	d.Bindings.MirrorDiscussionViaBindings(ctx, collectiveID, discussionID, messageID, body, authorLabel, authorPartner)
+	authorLabel := d.authorMirrorLabel(saveCtx, authorPartner, authorAgent)
+	d.mirrorToSlack(mirrorCtx, collectiveID, discussionID, body, authorLabel)
+	d.Bindings.MirrorDiscussionViaBindings(mirrorCtx, collectiveID, discussionID, messageID, body, authorLabel, authorPartner)
 	d.reactToMessage(ctx, collectiveID, collectiveSlug, forumID, discussionID, aclSubject, body, depth, authorPartner != "")
 	return messageID, nil
 }
@@ -487,7 +501,7 @@ func (d *Deps) reactToMessage(
 	authorIsPartner bool,
 ) {
 	newDepth := depth + 1
-	if newDepth > forumMentionDepthCap {
+	if newDepth > forumMentionDepthCap || outboxemit.CallerLeft(ctx) {
 		return
 	}
 	if collectiveSlug == "" {
@@ -523,6 +537,10 @@ func (d *Deps) reactToMessage(
 	}
 
 	for _, t := range targets {
+		// No new run is started once the poster has left.
+		if outboxemit.CallerLeft(ctx) {
+			break
+		}
 		agent, allowed, err := d.Registry.ResolveAccess(ctx, collectiveSlug, t.AgentID, aclSubject)
 		if err != nil || !allowed {
 			d.Logger.Info("forum agent invocation skipped", "agent", t.AgentName, "reason", "no access")
@@ -543,6 +561,10 @@ func (d *Deps) reactToMessage(
 			}
 			continue
 		}
+		if status == outboxemit.StatusCancelled {
+			d.recordCancelledRun(ctx, collectiveID, aclSubject, agent, result, usage)
+			continue
+		}
 		if status != "ok" {
 			d.Logger.Warn("forum agent invocation non-ok", "agent", t.AgentName, "status", status)
 			continue
@@ -560,5 +582,16 @@ func (d *Deps) reactToMessage(
 				})}); err != nil {
 			d.Logger.Error("forum agent message post failed", "err", err, "agent", t.AgentName)
 		}
+	}
+}
+
+// recordCancelledRun records a forum agent run the poster left before it was
+// answered, and meters the model calls that finished (ADR-0196).
+func (d *Deps) recordCancelledRun(ctx context.Context, collectiveID, aclSubject string, agent Agent, result json.RawMessage, usage *outboxemit.Usage) {
+	recordCtx, done := outboxemit.RecordContext(ctx)
+	defer done()
+	if _, err := d.Outbox.EmitOutbox(recordCtx, collectiveID, "interaction.executed", agentToOutboxAgent(agent), aclSubject, "discussion",
+		json.RawMessage(`{}`), result, outboxemit.StatusCancelled, nil, usage); err != nil {
+		d.Logger.Error("cancelled forum run emit failed", "err", err, "agent", agent.Name)
 	}
 }

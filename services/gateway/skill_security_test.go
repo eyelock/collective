@@ -42,10 +42,13 @@ type fakeSecurityScanStore struct {
 	getErr  error
 	getOK   bool
 	get     securityScanDetail
+
+	insertHash string
 }
 
-func (f *fakeSecurityScanStore) InsertScan(_ context.Context, _, _, _ string, adapters []string) (string, error) {
+func (f *fakeSecurityScanStore) InsertScan(_ context.Context, _, _, _, hash string, adapters []string) (string, error) {
 	f.adapters = adapters
+	f.insertHash = hash
 	return f.insertID, f.insertErr
 }
 func (f *fakeSecurityScanStore) InsertShadowScan(_ context.Context, _, _, _, _ string, adapters []string) (string, error) {
@@ -317,6 +320,10 @@ func TestHandleSecurityScanRun_EnqueuesOnePerAdapter(t *testing.T) {
 	}
 	if len(store.adapters) != 1 || store.adapters[0] != "skillspector" {
 		t.Errorf("expected InsertScan called with ['skillspector'], got %v", store.adapters)
+	}
+	// The scan examines the version frozen at request time (ADR-0186 §2).
+	if store.insertHash != "h-frozen" || len(jobs.calls) != 1 || jobs.calls[0].VersionID != "v-frozen" {
+		t.Errorf("scan hash %q, job version %+v; want the frozen version", store.insertHash, jobs.calls)
 	}
 }
 

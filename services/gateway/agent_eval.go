@@ -60,6 +60,14 @@ type agentEvalCaseRow struct {
 	ReachabilityError string
 }
 
+// agentEvalSkillVersion names one skill version a run tested.
+type agentEvalSkillVersion struct {
+	SkillID   string `json:"skill_id"`
+	Name      string `json:"name"`
+	VersionID string `json:"version_id"`
+	Seq       int    `json:"seq"`
+}
+
 // agentRunListItem is one row of an agent's eval-history list.
 type agentRunListItem struct {
 	RunID     string          `json:"run_id"`
@@ -72,6 +80,9 @@ type agentRunListItem struct {
 	// real dispatch's resolution back to this worker).
 	Vendor string `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// SkillVersions is null when the run recorded none, and [] when it ran
+	// with no skills.
+	SkillVersions []agentEvalSkillVersion `json:"skill_versions"`
 }
 
 // agentRunDetail is one polled run; cases present only at a terminal status.
@@ -84,6 +95,8 @@ type agentRunDetail struct {
 	// Vendor/Model: same JUDGE-not-subject caveat as agentRunListItem above.
 	Vendor string `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// SkillVersions: as on agentRunListItem.
+	SkillVersions []agentEvalSkillVersion `json:"skill_versions"`
 }
 
 // agentCaseDetail is one case in a polled terminal run.
@@ -115,6 +128,8 @@ type agentEvalStore interface {
 	UpdateAgentEvalStatus(ctx context.Context, runID, status string) error
 	CompleteAgentEvalRun(ctx context.Context, runID, status, vendor, model, contentHash string, modelPinned bool, bench json.RawMessage) error
 	InsertAgentEvalCase(ctx context.Context, runID string, c agentEvalCaseRow) error
+	// SetAgentEvalSkillVersions records the skill versions a run loaded.
+	SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error
 	ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error)
 	// GetAgentEvalRun finds a run only through the agent it belongs to.
 	GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error)
@@ -156,6 +171,9 @@ type AgentEvalArgs struct {
 	// §4) — the real-agent dispatch leg always resolves the agent's own model.
 	TargetVendor string `json:"target_vendor,omitempty"`
 	TargetModel  string `json:"target_model,omitempty"`
+	// PartnerRuntime: the agent runs on its Partner's own runtime, which the
+	// gateway hands no skills, so the run records no skill versions.
+	PartnerRuntime bool `json:"partner_runtime,omitempty"`
 }
 
 // Kind is River's job-type discriminator.
@@ -440,6 +458,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		CollectiveID: collectiveID, CollectiveSlug: collectiveSlug, CallerID: callerID,
 		EvalMemberID: evalMemberID, EvalsJSON: canonical, ContentHash: contentHash,
 		TargetVendor: pin.TargetVendor, TargetModel: pin.TargetModel,
+		PartnerRuntime: ar.Agent.RuntimeURL != "",
 	}); err != nil {
 		_ = s.agentEvals.CompleteAgentEvalRun(r.Context(), runID, "error", "", "", contentHash, false, json.RawMessage(`{}`))
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not queue run"})

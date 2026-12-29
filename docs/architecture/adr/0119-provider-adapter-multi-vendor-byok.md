@@ -6,6 +6,8 @@
 **Builds on:** ADR-0117 (the `llm_usage` ledger + `vendor`/`model` it already records), ADR-0086/0097 (the unified, encrypted `integrations` credential substrate BYOK reuses), ADR-0094 §6 / ADR-0049 (the caller-pays lineage), ADR-0061 (concierge — the second call site), ADR-0025 (build on YNH; NFR24 hot-swap intent)
 **Supersedes:** — (the gateway's Anthropic-only `llm.go` becomes the first adapter, not a replaced decision)
 
+> **Amended for [#39](https://github.com/eyelock/collective/issues/39) — an operator's own model server, and models with no price.** See the Amendment at the end.
+
 ---
 
 ## Context
@@ -152,6 +154,33 @@ misconfiguration. NFR26 retry/backoff still covers *transient* vendor errors.
 - **The provider-adapter + resolver stores are pure pgx/seam** — E2E-owned
   diff-cover exclusion (ADR-0030/0036); the resolution precedence and key-source
   logic are unit-tested at the seam with fakes.
+
+## Amendment — an operator's own model server, and models with no price ([#39](https://github.com/eyelock/collective/issues/39))
+
+**The operator's server stands in for the `openai` vendor.** When the gateway has
+`OPENAI_API_BASE` (the API base, such as `http://localhost:11434/v1`, read as the
+concierge reads it), every `openai` call the gateway makes, chat and embeddings,
+goes there. It is an operator setting; nothing a member enters changes it.
+
+It is not a vendor of its own beside `openai`. One setting then moves both the
+gateway and the concierge, and no new vendor runs through pins, defaults, key
+kinds and pickers. The cost: one installation cannot use both OpenAI's service
+and its own server, and the seeded `gpt-*` catalogue rows are sent to the
+operator's server too, so retire those it does not serve.
+
+**Keys (§3 does not apply to this vendor while the setting is on).** The server
+gets `OPENAI_API_KEY`, or no `Authorization` header when that is empty. A key a
+member or a collective saved for OpenAI is never sent to it, not even to be
+checked. Usage is stamped `key_source = platform`. `OPENAI_API_KEY` is read by
+the gateway only together with the address.
+
+**A model with no price can be selected (replaces the price-book condition in
+§2).** `POST /v1/llm/models` with no rates adds the catalogue row with no
+price-book row; a rate of 0 is still a price, and means free. Its usage is
+recorded with its tokens and `priced_at` NULL, and reads **no price set** where
+a cost would otherwise read zero. Because such calls cost nothing to the ledger,
+no spend cap limits them, and skill routing (ADR-0159) never picks an unpriced
+model.
 
 ## References
 

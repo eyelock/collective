@@ -3,6 +3,7 @@
 # purge paths from gateway → registry, exercised via the API directly:
 #
 #   T67.01  Non-admin cannot deactivate (403)
+#   T67.01b An unknown reason → 400, and nothing changes
 #   T67.02  Admin deactivates a member → 200; deactivated_at stamped
 #   T67.03  Deactivated member hidden from /v1/members (non-admin view)
 #   T67.04  Deactivated member visible on /v1/admin/members (admin view)
@@ -227,6 +228,19 @@ trap cleanup EXIT
 # ---- T67.01 — non-admin gate -----------------------------------------------
 step "T67.01" "Non-admin (sam) cannot deactivate noor → 403"
 assert_eq "403" "$(st -X POST -H "Authorization: Bearer $SAM_TOKEN" "$GW/$NOOR_ID/deactivate")"
+
+# ---- T67.01b — unknown reason is refused before anything changes ------------
+step "T67.01b" "An unknown deactivation reason → 400"
+assert_eq "400" "$(st -X POST -H "Authorization: Bearer $KAI_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"reason_category":"holiday"}' \
+  "$GW/$SAM_ID/deactivate")"
+
+step "T67.01c" "  …sam is not marked deactivated"
+assert_eq "t" "$(psql_exec -c "SELECT deactivated_at IS NULL FROM partners WHERE id='$SAM_ID';" | tr -d ' ')"
+
+step "T67.01d" "  …and can still sign in"
+assert_nonempty "$(acquire_token sam)"
 
 # ---- T67.02 — admin deactivates sam ----------------------------------------
 AUDIT_BEFORE=$(psql_exec -c "SELECT count(*) FROM member_status_changes WHERE target_partner='$SAM_ID' AND action='deactivated';" | tr -d ' ')

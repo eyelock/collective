@@ -217,7 +217,11 @@ func (s *server) approvePending(ctx context.Context, w http.ResponseWriter, coll
 	payload := s.gateEvent(resultOutboxID, collectiveID, rec.CallerPartner, agent, agent.OwnerPartner,
 		rec.EngagementLevel, status, rec.RequestPayload, resultWithMarker, occurredAt)
 
-	affected, err := s.pending.Approve(ctx, collectiveID, rec.ID, rec.OwnerPartner, resultOutboxID, payload)
+	// The run has started, so the approval is used up and recorded even if the
+	// owner has left (ADR-0196).
+	recordCtx, done := recordContext(ctx)
+	defer done()
+	affected, err := s.pending.Approve(recordCtx, collectiveID, rec.ID, rec.OwnerPartner, resultOutboxID, payload)
 	if err != nil {
 		s.logger.Error("approve transition failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, apitypes.InteractResponse{Status: "error", Reason: "approve failed"})
@@ -229,7 +233,7 @@ func (s *server) approvePending(ctx context.Context, w http.ResponseWriter, coll
 	}
 	s.logger.Info("interaction approved", "pending_id", rec.ID, "owner", rec.OwnerPartner, "status", status)
 	if llmResp != nil {
-		s.emitLLMUsage(ctx, collectiveID, resultOutboxID, agent, rec.CallerPartner, occurredAt, llmResp)
+		s.emitLLMUsage(recordCtx, collectiveID, resultOutboxID, agent, rec.CallerPartner, occurredAt, llmResp)
 	}
 	httpx.RespondJSON(w, http.StatusOK, apitypes.InteractResponse{
 		Status:          status,

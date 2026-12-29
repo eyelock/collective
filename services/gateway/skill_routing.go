@@ -52,6 +52,9 @@ type skillEvalCandidateRow struct {
 	ModelRetired  bool
 	InputPerMTok  float64
 	OutputPerMTok float64
+	// Unpriced: the price book has no rate for this model. A rate of 0 is a
+	// price and leaves this false.
+	Unpriced bool
 }
 
 // skillRoutingStore is the data seam the derivation reads (ADR-0030): raw
@@ -101,8 +104,9 @@ const (
 // the skill's CURRENT hash (a stale row — the skill was edited since, or a
 // fresher run superseded it — never authorizes spend); its case count clears
 // the collective's LIVE min_case_count (the Goodhart bar: a thin suite must
-// not become a licence to downgrade); and the model is enabled and not
-// retired. Each skill's candidates are returned cheapest-first (blended
+// not become a licence to downgrade); the model is enabled and not
+// retired; and the model has a price, since "cheapest" means nothing without
+// one (a price of 0 is a price). Each skill's candidates are returned cheapest-first (blended
 // input+output $/MTok) so a single-skill caller can still just take index 0.
 // The full set (rather than one per-skill winner) is what lets
 // agentRoutingTarget compute a true cross-skill intersection instead of
@@ -125,6 +129,9 @@ func deriveRoutingTargets(rows []skillEvalCandidateRow, currentHash map[string]s
 		}
 		if !r.ModelEnabled || r.ModelRetired {
 			continue
+		}
+		if r.Unpriced {
+			continue // no price: its zero rate would rank it as the cheapest
 		}
 		rate := r.InputPerMTok + r.OutputPerMTok
 		out[r.SkillID] = append(out[r.SkillID], skillRoutingTarget{Vendor: r.Vendor, Model: r.Model, EvalID: r.EvalID, BlendedRate: rate})

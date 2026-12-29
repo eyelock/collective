@@ -301,8 +301,8 @@ func findLLMModelByID(models []LLMModel, id uuid.UUID) (LLMModel, bool) {
 // platform model-admin role (ADR-0150) — the same gate as retire/replace,
 // since adding is the mirror-image platform-wide catalogue mutation. The
 // catalogue row and its initial price-book rate are created together in one
-// transaction (ADR-0119 §2 — an unpriced model is unselectable, so a partial
-// add would silently ship a broken row). Returns 409 if (vendor, model)
+// transaction. A request that gives no rate at all adds the model with no price
+// (ADR-0119 §2 amendment); a rate of 0 is a price. Returns 409 if (vendor, model)
 // already exists — creating is a distinct action from repricing an existing
 // model (that stays migration-driven, ADR-0149's own skill documents why:
 // historical usage must never be re-priced against a mutated rate).
@@ -320,16 +320,16 @@ func (s *server) handleCreateLLMModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Vendor            string  `json:"vendor"`
-		Model             string  `json:"model"`
-		DisplayName       string  `json:"display_name"`
-		SupportsTools     bool    `json:"supports_tools"`
-		ContextWindow     int     `json:"context_window"`
-		InputPerMTok      float64 `json:"input_per_mtok"`
-		OutputPerMTok     float64 `json:"output_per_mtok"`
-		CacheWritePerMTok float64 `json:"cache_write_per_mtok"`
-		CacheReadPerMTok  float64 `json:"cache_read_per_mtok"`
-		Currency          string  `json:"currency"`
+		Vendor            string   `json:"vendor"`
+		Model             string   `json:"model"`
+		DisplayName       string   `json:"display_name"`
+		SupportsTools     bool     `json:"supports_tools"`
+		ContextWindow     int      `json:"context_window"`
+		InputPerMTok      *float64 `json:"input_per_mtok"`
+		OutputPerMTok     *float64 `json:"output_per_mtok"`
+		CacheWritePerMTok *float64 `json:"cache_write_per_mtok"`
+		CacheReadPerMTok  *float64 `json:"cache_read_per_mtok"`
+		Currency          string   `json:"currency"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "invalid JSON body"})
@@ -346,8 +346,22 @@ func (s *server) handleCreateLLMModel(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "context window must be positive"})
 		return
 	}
-	if req.InputPerMTok < 0 || req.OutputPerMTok < 0 || req.CacheWritePerMTok < 0 || req.CacheReadPerMTok < 0 {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "rates cannot be negative"})
+	var priced bool
+	var rates [4]float64
+	for i, rate := range []*float64{req.InputPerMTok, req.OutputPerMTok, req.CacheWritePerMTok, req.CacheReadPerMTok} {
+		if rate == nil {
+			continue
+		}
+		if *rate < 0 {
+			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "rates cannot be negative"})
+			return
+		}
+		priced, rates[i] = true, *rate
+	}
+	// A price needs both directions: with one left out, its tokens would cost
+	// 0, which reads as free.
+	if priced && (req.InputPerMTok == nil || req.OutputPerMTok == nil) {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": "give both the input and output rates, or no rates for a model with no price"})
 		return
 	}
 	created, err := s.llmDispatch.CreateLLMModel(r.Context(), LLMModel{
@@ -356,10 +370,11 @@ func (s *server) handleCreateLLMModel(w http.ResponseWriter, r *http.Request) {
 		DisplayName:       req.DisplayName,
 		SupportsTools:     req.SupportsTools,
 		ContextWindow:     req.ContextWindow,
-		InputPerMTok:      req.InputPerMTok,
-		OutputPerMTok:     req.OutputPerMTok,
-		CacheWritePerMTok: req.CacheWritePerMTok,
-		CacheReadPerMTok:  req.CacheReadPerMTok,
+		Priced:            priced,
+		InputPerMTok:      rates[0],
+		OutputPerMTok:     rates[1],
+		CacheWritePerMTok: rates[2],
+		CacheReadPerMTok:  rates[3],
 		Currency:          req.Currency,
 	})
 	if err != nil {

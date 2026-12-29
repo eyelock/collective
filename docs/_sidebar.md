@@ -3,6 +3,7 @@
 - **Tutorials** *(start here)*
   - [Your first session](/tutorial/your-first-session.md)
   - [Build your first agent](/tutorial/build-your-first-agent.md)
+  - [Change a skill safely](/tutorial/change-a-skill-safely.md)
   - [Have your first conversation](/tutorial/have-your-first-conversation.md)
   - [Invite someone to your collective](/tutorial/invite-someone.md)
   - [Share your availability and book time](/tutorial/share-availability-and-book-time.md)
@@ -27,6 +28,7 @@
   - [Grading a skill (Medallion ladder)](/guides/skills-ide.md)
   - [Browsing the skill marketplace](/guides/skill-marketplace.md)
   - [Choosing a model & bringing your own key](/guides/model-and-byok-setup.md)
+  - [Running on a local model](/guides/local-model.md)
   - [Offboarding a member](/guides/member-offboarding.md)
   - [Help and finding things](/guides/finding-your-way.md)
   - [Creating a forum](/guides/forums.md)

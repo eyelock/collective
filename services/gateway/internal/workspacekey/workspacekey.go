@@ -16,9 +16,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eyelock/collective/libs/skills"
+	"github.com/eyelock/collective/libs/skillversions"
 )
 
 // LoadRootKeyOrEphemeral reads COLLECTIVE_ROOT_KEY from the environment.
@@ -46,6 +48,27 @@ func LoadRootKeyOrEphemeral(logger *slog.Logger) []byte {
 type PgxKeyStore struct {
 	Pool    *pgxpool.Pool
 	RootKey []byte // 32-byte AES-256 root key from COLLECTIVE_ROOT_KEY
+	tx      pgx.Tx // set by OnTx: read on the caller's transaction, not the pool
+}
+
+var _ skillversions.TxKeyStore = (*PgxKeyStore)(nil)
+
+// OnTx returns the store bound to tx (skillversions.TxKeyStore).
+func (s *PgxKeyStore) OnTx(tx pgx.Tx) skills.KeyStore {
+	return &PgxKeyStore{Pool: s.Pool, RootKey: s.RootKey, tx: tx}
+}
+
+func (s *PgxKeyStore) db() keyDB {
+	if s.tx != nil {
+		return s.tx
+	}
+	return s.Pool
+}
+
+// keyDB is what both a pool and a transaction offer the key store.
+type keyDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 func (s *PgxKeyStore) GetOrCreateWorkspaceKey(ctx context.Context, workspaceID uuid.UUID) ([]byte, error) {
@@ -70,7 +93,7 @@ func (s *PgxKeyStore) GetOrCreateWorkspaceKey(ctx context.Context, workspaceID u
 	copy(combined, iv)
 	copy(combined[len(iv):], ct)
 
-	_, err = s.Pool.Exec(ctx, `
+	_, err = s.db().Exec(ctx, `
 		INSERT INTO workspace_keys (workspace_id, key_ciphertext, algorithm)
 		VALUES ($1, $2, 'AES-256-GCM')
 		ON CONFLICT (workspace_id) DO NOTHING`,
@@ -85,7 +108,7 @@ func (s *PgxKeyStore) GetOrCreateWorkspaceKey(ctx context.Context, workspaceID u
 
 func (s *PgxKeyStore) loadKey(ctx context.Context, workspaceID uuid.UUID) ([]byte, error) {
 	var combined []byte
-	err := s.Pool.QueryRow(ctx,
+	err := s.db().QueryRow(ctx,
 		`SELECT key_ciphertext FROM workspace_keys WHERE workspace_id = $1`,
 		workspaceID,
 	).Scan(&combined)

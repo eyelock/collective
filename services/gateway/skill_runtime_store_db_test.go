@@ -55,8 +55,12 @@ func TestPgxSkillRuntimeStore_OwnWorkspaceUsableSkillsOnly(t *testing.T) {
 	for name, s := range map[string]struct{ ws, status string }{
 		"own": {mine, "native"}, "foreign": {theirs, "native"}, "rejected": {mine, "rejected"},
 	} {
-		id := one(`INSERT INTO skills (collective_id, workspace_id, name, body_encrypted, body_iv, import_status)
-			VALUES ($1, $2, $3, 'x', 'x', $4) RETURNING id::text`, cid, s.ws, name, s.status)
+		// A skill and its live version, in one statement (ADR-0186).
+		id := one(`WITH s AS (
+			INSERT INTO skills (collective_id, workspace_id, name, body_encrypted, body_iv, import_status, live_version_id)
+			VALUES ($1, $2, $3, 'x', 'x', $4, gen_random_uuid()) RETURNING id, live_version_id)
+			INSERT INTO skill_versions (id, skill_id, collective_id, seq, name, body_encrypted, body_iv, content_hash)
+			SELECT live_version_id, id, $1, 1, $3, 'x', 'x', 'x' FROM s RETURNING skill_id::text`, cid, s.ws, name, s.status)
 		one(`INSERT INTO agent_skills (collective_id, agent_id, skill_id, enabled)
 			VALUES ($1, $2, $3, true) RETURNING skill_id::text`, cid, agentID, id)
 	}

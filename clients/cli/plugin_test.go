@@ -483,7 +483,7 @@ func TestCmdPluginSkillReimport_Promoted_SkipsSecurityScan(t *testing.T) {
 	if !strings.Contains(stdout, `"active"`) {
 		t.Errorf("stdout should be the JSON body only, got: %q", stdout)
 	}
-	if !strings.Contains(stderr, "shadow-scanned clean candidate") {
+	if !strings.Contains(stderr, "already scanned clean; it is now a draft") {
 		t.Errorf("stderr should carry the promotion note, got: %q", stderr)
 	}
 	if strings.Contains(stderr, "overwritten with the new fetch") {
@@ -647,5 +647,56 @@ func TestDoAndPrintCapturingID_NonJSONBody(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "not json") {
 		t.Errorf("raw body should still print, got: %q", stdout)
+	}
+}
+
+// --- versions / make-live (ADR-0186) ------------------------------------------
+
+func TestCmdPluginSkillVersions(t *testing.T) {
+	paths := importTestServerCapturing(t, `[{"id":"v2","seq":2,"is_live":true}]`)
+	stdout, _ := captureOutErr(t, func() {
+		if err := cmdPlugin([]string{"skill", "versions", "-skill", "sk-1"}); err != nil {
+			t.Errorf("versions: %v", err)
+		}
+	})
+	if !strings.Contains(stdout, `"is_live"`) || !strings.Contains(strings.Join(*paths, " | "), "GET /v1/skills/sk-1/versions") {
+		t.Errorf("stdout %q, calls %v", stdout, *paths)
+	}
+	if err := cmdPlugin([]string{"skill", "versions"}); err == nil {
+		t.Error("expected error when -skill omitted")
+	}
+}
+
+func TestCmdPluginSkillMakeLive(t *testing.T) {
+	paths := importTestServerCapturing(t, `{"live_version_id":"v1","live_seq":1,"changed":true}`)
+	_, _ = captureOutErr(t, func() {
+		if err := cmdPlugin([]string{"skill", "make-live", "-skill", "sk-1", "-version", "v1", "-reason", "regressed"}); err != nil {
+			t.Errorf("make-live: %v", err)
+		}
+	})
+	if !strings.Contains(strings.Join(*paths, " | "), "POST /v1/skills/sk-1/live") {
+		t.Errorf("make-live hop missing: %v", *paths)
+	}
+	if err := cmdPlugin([]string{"skill", "make-live"}); err == nil {
+		t.Error("expected error when -skill omitted")
+	}
+}
+
+// ADR-0186 §7: an active skill's re-import is a draft — the note says live
+// keeps serving, and the draft is still sent for a scan.
+func TestCmdPluginSkillReimport_Draft(t *testing.T) {
+	paths := importTestServerCapturing(t, `{"id":"sk-1","import_status":"active","draft":true,"draft_seq":4}`)
+	var runErr error
+	_, stderr := captureOutErr(t, func() {
+		runErr = cmdPlugin([]string{"skill", "reimport", "-skill", "sk-1", "-workspace", "kai", "-replace-draft"})
+	})
+	if runErr != nil {
+		t.Fatalf("reimport: %v", runErr)
+	}
+	if !strings.Contains(stderr, "is a draft") || strings.Contains(stderr, "overwritten") {
+		t.Errorf("stderr should carry the draft note, got: %q", stderr)
+	}
+	if !strings.Contains(strings.Join(*paths, " | "), "POST /v1/skills/sk-1/security/runs") {
+		t.Errorf("the draft must still be scanned: %v", *paths)
 	}
 }
