@@ -554,10 +554,10 @@ func (d *Deps) reactToMessage(
 		}
 		invPayload, _ := json.Marshal(map[string]string{"query": body, "message": body})
 		skillsContext := d.Skills.ComposeSkillsContext(ctx, agent.ID, collectiveSlug)
-		result, status, usage := d.LLM.Invoke(ctx, agent, collectiveID, aclSubject, invPayload, skillsContext)
+		result, status, usage, ran := d.LLM.Invoke(ctx, agent, collectiveID, aclSubject, invPayload, skillsContext)
 		// Whoever mentioned the agent is told it was refused. A subscribed
 		// agent stays quiet, or it would say so under every message.
-		if status == StatusNotTakingRequests && slices.Contains(mentions, strings.ToLower(t.AgentName)) {
+		if !ran && status == StatusNotTakingRequests && slices.Contains(mentions, strings.ToLower(t.AgentName)) {
 			var note string
 			if err := json.Unmarshal(result, &note); err != nil || note == "" {
 				continue
@@ -567,16 +567,21 @@ func (d *Deps) reactToMessage(
 			}
 			continue
 		}
-		if status == outboxemit.StatusCancelled {
-			d.recordCancelledRun(ctx, collectiveID, aclSubject, agent, result, usage)
+		// No run was made: it waits for the owner, or nobody can be asked.
+		if !ran {
+			d.Logger.Info("forum agent not run", "agent", t.AgentName, "status", status)
 			continue
 		}
 		if status != "ok" {
-			d.Logger.Warn("forum agent invocation non-ok", "agent", t.AgentName, "status", status)
+			if status != outboxemit.StatusCancelled {
+				d.Logger.Warn("forum agent invocation non-ok", "agent", t.AgentName, "status", status)
+			}
+			d.recordUnansweredRun(ctx, collectiveID, aclSubject, agent, result, status, usage)
 			continue
 		}
 		text := extractResponseText(result, agent.ResponseField)
 		if text == "" {
+			d.recordUnansweredRun(ctx, collectiveID, aclSubject, agent, result, status, usage)
 			continue
 		}
 		if _, err := d.postForumMessage(ctx, collectiveID, collectiveSlug, forumID, discussionID, aclSubject, "", t.AgentID, text, newDepth,
@@ -591,13 +596,14 @@ func (d *Deps) reactToMessage(
 	}
 }
 
-// recordCancelledRun records a forum agent run the poster left before it was
-// answered, and meters the model calls that finished (ADR-0196).
-func (d *Deps) recordCancelledRun(ctx context.Context, collectiveID, aclSubject string, agent Agent, result json.RawMessage, usage *outboxemit.Usage) {
+// recordUnansweredRun records a forum agent run that leaves no reply, because it
+// was cancelled, failed or answered with no text, and meters the model calls
+// that finished (ADR-0196).
+func (d *Deps) recordUnansweredRun(ctx context.Context, collectiveID, aclSubject string, agent Agent, result json.RawMessage, status string, usage *outboxemit.Usage) {
 	recordCtx, done := outboxemit.RecordContext(ctx)
 	defer done()
 	if _, err := d.Outbox.EmitOutbox(recordCtx, collectiveID, "interaction.executed", agentToOutboxAgent(agent), aclSubject, "discussion",
-		json.RawMessage(`{}`), result, outboxemit.StatusCancelled, nil, usage); err != nil {
-		d.Logger.Error("cancelled forum run emit failed", "err", err, "agent", agent.Name)
+		json.RawMessage(`{}`), result, status, nil, usage); err != nil {
+		d.Logger.Error("unanswered forum run emit failed", "err", err, "agent", agent.Name, "status", status)
 	}
 }

@@ -126,12 +126,18 @@ func TestForumMentionOfAgentNotTakingRequestsIsAnswered(t *testing.T) {
 		store := &fakeStore{agents: []ForumAgentMember{{AgentID: "agent-1", AgentName: "bot", TriggerMode: "both"}}}
 		d := depsFor(store)
 		d.Registry = fakeAccessResolver{agent: Agent{ID: "agent-1", Name: "bot"}, allowed: true}
-		d.LLM = &fakeAgentInvoker{result: json.RawMessage(`"not right now"`), status: StatusNotTakingRequests}
+		d.LLM = &fakeAgentInvoker{result: json.RawMessage(`"not right now"`), status: StatusNotTakingRequests, notRun: true}
+		ob := &statusOutbox{}
+		d.Outbox = ob
 
 		d.reactToMessage(context.Background(), "c", "slug", vUUID, vUUID, vCaller, tc.body, 0, true)
 
 		if len(store.posted) != tc.want {
 			t.Fatalf("%q: replies = %d, want %d", tc.body, len(store.posted), tc.want)
+		}
+		// A refused request is not a run, mentioned or not.
+		if len(ob.statuses) != 0 {
+			t.Errorf("%q: recorded = %v, want nothing", tc.body, ob.statuses)
 		}
 		if tc.want == 1 && (store.posted[0].Body != "not right now" || store.posted[0].AuthorAgent != "agent-1") {
 			t.Errorf("reply = %+v", store.posted[0])

@@ -66,7 +66,7 @@ type forumsAgentInvoker struct {
 	srv *server
 }
 
-func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, collectiveID, callerID string, payload json.RawMessage, skillsContext string) (json.RawMessage, string, *outboxemit.Usage) {
+func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, collectiveID, callerID string, payload json.RawMessage, skillsContext string) (json.RawMessage, string, *outboxemit.Usage, bool) {
 	ra := registryAgent{
 		ID:               agent.ID,
 		Name:             agent.Name,
@@ -86,19 +86,19 @@ func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, coll
 		_, _, err := a.srv.park(ctx, collectiveID, ra, callerID, req)
 		if errors.Is(err, pending.ErrOwnerDeactivated) {
 			note, _ := json.Marshal(reasonNotTakingRequests)
-			return note, forums.StatusNotTakingRequests, nil
+			return note, forums.StatusNotTakingRequests, nil, false
 		}
 		if err != nil {
 			a.srv.logger.Error("park for approval failed", "err", err, "agent", ra.Name)
-			return nil, "error", nil
+			return nil, forums.StatusNotQueued, nil, false
 		}
-		return nil, "pending_approval", nil
+		return nil, "pending_approval", nil, false
 	}
 	run := a.srv.runAgent(ctx, agentRun{
 		CollectiveID: collectiveID, CollectiveSlug: authctx.CollectiveSlug(ctx), CallerID: callerID,
 		Agent: ra, Req: req, SkillsContext: &skillsContext,
 	})
-	return run.Result, run.Status, emitUsage(run.Usage)
+	return run.Result, run.Status, emitUsage(run.Usage), true
 }
 
 // ---- SkillContextComposer -------------------------------------------------

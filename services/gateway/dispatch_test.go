@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/eyelock/collective/services/gateway/internal/evals"
+	"github.com/eyelock/collective/services/gateway/internal/forums"
+	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
 
 const (
@@ -179,7 +181,7 @@ func TestForumMention_FollowsApprovalAndRuntime(t *testing.T) {
 		ps, rt := &fakePendingStore{}, okRuntime()
 		inv := forumsAgentInvoker{srv: &server{logger: discardLogger(), llm: nopLLM, pending: ps, runtime: rt}}
 		agent := registryAgentToForums(grant("full", change).Agent)
-		_, status, _ := inv.Invoke(context.Background(), agent, "c-uuid", vCaller, json.RawMessage(`{"query":"hi"}`), "")
+		_, status, _, _ := inv.Invoke(context.Background(), agent, "c-uuid", vCaller, json.RawMessage(`{"query":"hi"}`), "")
 		return status, ps, rt
 	}
 	if status, ps, rt := invoke(approvalGated); status != "pending_approval" || ps.parked == nil || rt.gotURL != "" {
@@ -187,5 +189,13 @@ func TestForumMention_FollowsApprovalAndRuntime(t *testing.T) {
 	}
 	if status, _, rt := invoke(onRuntime); status != "ok" || rt.gotURL != runtimeAgentsURL {
 		t.Errorf("runtime: status = %q, url = %q", status, rt.gotURL)
+	}
+
+	// A refusal to queue is no run, so forums records none and says it was refused.
+	inv := forumsAgentInvoker{srv: &server{logger: discardLogger(), pending: &fakePendingStore{parkErr: pending.ErrOwnerDeactivated}}}
+	agent := registryAgentToForums(grant("full", approvalGated).Agent)
+	_, status, _, ran := inv.Invoke(context.Background(), agent, "c-uuid", vCaller, json.RawMessage(`{"query":"hi"}`), "")
+	if status != forums.StatusNotTakingRequests || ran {
+		t.Errorf("not taking requests: status = %q, ran = %v", status, ran)
 	}
 }
