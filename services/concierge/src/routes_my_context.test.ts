@@ -171,4 +171,25 @@ describe("GET /v1/me/context?area=X (drill-down)", () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it.each([
+    "area=%3Cscript%3E",
+    "area=__proto__",
+    "area=constructor",
+    "area=",
+    "area=tasks&area=tasks",
+  ])("refuses ?%s without calling upstream or echoing it", async (query) => {
+    mockFetchByUrl({});
+    const app = buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: `/v1/me/context?${query}`,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      status: "error",
+      reason: "area must be one of: projects, tasks, reviews, consultancies",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

@@ -112,8 +112,11 @@ export function registerMyContextRoutes(
     "/v1/me/context",
     answersRefusal,
     async (req, reply) => {
-      const area = req.query.area;
-      if (area !== undefined && !VALID_AREAS.includes(area as MyContextArea)) {
+      const requested = req.query.area;
+      // area is the list's own value, so no request text reaches the call or
+      // the reply below.
+      const area = VALID_AREAS.find((a) => a === requested);
+      if (requested !== undefined && area === undefined) {
         reply.code(400);
         return {
           status: "error",
@@ -139,7 +142,7 @@ export function registerMyContextRoutes(
       const ttl = await fetchCacheTTL(registryUrl, token);
 
       if (area !== undefined) {
-        const items = await fetchers[area as MyContextArea]();
+        const items = await fetchers[area]();
         if (items === undefined) {
           reply.code(502);
           return {
