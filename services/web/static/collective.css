@@ -2233,12 +2233,18 @@ section h2 {
    <colgroup>, except the title column, which takes what is left and holds the
    preview under the title. A separate preview column had no room at 1280px and
    the headings printed over each other. table-layout:auto does not honour a
-   per-cell max-width, so keep it fixed. */
+   per-cell max-width, so keep it fixed.
+
+   The other columns total 50.5rem, so a narrower box left the title none at
+   all. min-width keeps 9.5rem for it and the box scrolls sideways instead
+   (collective#303). Keep it that far above the total when a column changes,
+   and no wider than the box at 1280px, which is 61rem beside the sidebar. */
 .col-notif-card > section {
   padding: 0;
 }
 .col-notif-table {
   width: 100%;
+  min-width: 60rem;
   table-layout: fixed;
 }
 .col-notif-col-check {
