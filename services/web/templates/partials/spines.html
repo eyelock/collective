@@ -36,6 +36,9 @@
         <td>
           <strong>{{index . "display_name"}}</strong>
           {{with cfg . "org"}}<div><small class="col-muted">{{.}}</small></div>{{end}}
+          {{if and (eq $kind "jira") (credSet . "token") (not (credSet . "account_email"))}}
+          <div style="white-space:normal;min-width:16rem"><small>No account email: open Manage and add it, so the API token can sign in.</small></div>
+          {{end}}
         </td>
         <td><span class="col-pill">{{$kind}}</span></td>
         <td>
@@ -55,7 +58,7 @@
                   hx-post="{{$.ValidateBase}}/{{$id}}/validate" hx-target="#cred-validate-{{$id}}" hx-swap="innerHTML">
             {{icon "check"}} Validate
           </button>
-          <span id="cred-validate-{{$id}}"></span>
+          <span id="cred-validate-{{$id}}" style="display:inline-block;max-width:24rem;white-space:normal;vertical-align:middle"></span>
           {{if and $.SetSenderBase (eq $kind "email")}}
           {{$isSender := false}}
           {{with index . "meta"}}{{if index . "is_notification_sender"}}{{$isSender = true}}{{end}}{{end}}

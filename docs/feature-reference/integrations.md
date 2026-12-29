@@ -33,7 +33,7 @@ Bindings always reference an instance id — there is no adapter-type fallback.
 | `email` | Discuss | SMTP from env | No credentials stored |
 | `github-discussions` | Discuss | PAT | GitHub GraphQL API; container = repo#category |
 | `github-issues` | Track | PAT | GitHub REST API |
-| `jira` | Track | OAuth 2.0 refresh token *or* PAT | Atlassian Cloud REST API v3 |
+| `jira` | Track | OAuth 2.0 refresh token *or* API token with its account email | Atlassian Cloud REST API v3 |
 | `github-repo` | Store | PAT | Backs github-repo stores (ADR-0079) |
 | `s3` | Store | Endpoint + access/secret key | Backs s3 stores (ADR-0079) |
 
@@ -173,7 +173,8 @@ curl -sS -X POST "$GATEWAY/v1/integrations" \
       "site_url": "https://marcus-prop.atlassian.net"
     }
   }'
-# For dev/local testing, use "token": "<PAT>" instead of refresh_token.
+# To use an API token instead, send "token" and "account_email" (the Atlassian
+# account that made the token) in place of the three OAuth fields.
 ```
 
 #### B2. List your integrations
@@ -186,11 +187,13 @@ curl -sS "$GATEWAY/v1/integrations" \
 #     "creds_present":["bot_token","signing_secret"],"created_at":"…","inbound_ready":true}]}
 ```
 
-One list serves every scope: rows carry `owner_scope`. Sam sees her own rows; collective rows appear only when the caller holds `integration:manage` (omitted otherwise — not an error). Secret values are never returned; `config` carries only the whitelisted non-secret fields (`org`, `api_base`, `site_url`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill, and `creds_present` names the credential keys that hold a value (presence only) so the edit form can show *saved · leave blank to keep it* against write-only secrets instead of an empty field that reads as unconfigured.
+One list serves every scope: rows carry `owner_scope`. Sam sees her own rows; collective rows appear only when the caller holds `integration:manage` (omitted otherwise — not an error). Secret values are never returned; `config` carries only the whitelisted non-secret fields (`org`, `api_base`, `site_url`, `account_email`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill, and `creds_present` names the credential keys that hold a value (presence only) so the edit form can show *saved · leave blank to keep it* against write-only secrets instead of an empty field that reads as unconfigured.
 
 #### B3. Edit an integration (rename, rotate a token)
 
 A JIRA instance's site address is `site_url`. `api_base` is accepted as another name for it: a create or an edit that sends it, and a credential already stored under it, are read as `site_url`, and the next edit saves it under that name. Where both are present, `site_url` wins.
+
+A JIRA instance that signs in with an API token holds two more fields: `token`, the API token, and `account_email`, the email of the Atlassian account that made it. With both, the gateway calls Jira with [Basic authentication](https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/). Create the token with **Create API token**, not **Create API token with scopes**: a token with scopes is [taken at a different address](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/), which the gateway does not call. A `token` with no `account_email` is sent as a Bearer token, as before; if Jira refuses it, the error says to add the email. An OAuth access token (from `refresh_token`) is always sent as Bearer.
 
 One stored value does not survive every edit: an edit that moves a GitHub or JIRA instance to another server (`api_base`, `site_url`) clears its `webhook_secret` unless it sends a different one. Until a new one is set, the instance refuses every delivery.
 

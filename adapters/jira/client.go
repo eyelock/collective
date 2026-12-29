@@ -9,7 +9,10 @@
 // Credential model:
 //
 //	credentials["refresh_token"] — OAuth 2.0 refresh token (production)
-//	credentials["token"]         — PAT for dev/testing (skips OAuth)
+//	credentials["token"]         — API token (skips OAuth)
+//	credentials["account_email"] — the Atlassian account the API token belongs
+//	                               to; with it the token is sent as Basic
+//	                               authentication, without it as Bearer
 //	credentials["client_id"]     — OAuth app client ID
 //	credentials["client_secret"] — OAuth app client secret
 //	credentials["site_url"]      — https://{tenant}.atlassian.net
@@ -44,7 +47,8 @@ type Client struct {
 	refreshToken string
 	clientID     string
 	clientSecret string
-	pat          string // dev override: used directly as Bearer token
+	pat          string // API token; skips OAuth
+	accountEmail string // the account the API token belongs to
 	httpClient   *http.Client
 
 	mu          sync.Mutex
@@ -62,7 +66,8 @@ func SiteURL(creds map[string]string) string {
 }
 
 // NewClient builds a Client from the credential map produced by
-// GetPartnerIntegrationCreds. Accepts either PAT (credentials["token"]) or
+// GetPartnerIntegrationCreds. Accepts either an API token (credentials["token"]
+// with credentials["account_email"]) or
 // OAuth 2.0 (credentials["refresh_token"] + client_id + client_secret).
 func NewClient(creds map[string]string, httpClient *http.Client) *Client {
 	if httpClient == nil {
@@ -74,6 +79,7 @@ func NewClient(creds map[string]string, httpClient *http.Client) *Client {
 		clientID:     creds["client_id"],
 		clientSecret: creds["client_secret"],
 		pat:          creds["token"],
+		accountEmail: strings.TrimSpace(creds["account_email"]),
 		httpClient:   httpClient,
 	}
 }
@@ -98,6 +104,32 @@ func (c *Client) bearerToken(ctx context.Context) (string, error) {
 		return c.accessToken, nil
 	}
 	return c.refresh(ctx)
+}
+
+// authorize signs req. An API token with its account email is sent as Basic
+// authentication, which is how Atlassian documents it; any other token is sent
+// as Bearer.
+func (c *Client) authorize(ctx context.Context, req *http.Request) error {
+	if c.pat != "" && c.accountEmail != "" {
+		req.SetBasicAuth(c.accountEmail, c.pat)
+		return nil
+	}
+	token, err := c.bearerToken(ctx)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return nil
+}
+
+// statusError is the error for a response whose status was not the one wanted.
+// A refused API token with no account email says what to add.
+func (c *Client) statusError(call string, status int) error {
+	err := fmt.Errorf("jira %s: HTTP %d", call, status)
+	if c.pat != "" && c.accountEmail == "" && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+		return fmt.Errorf("%w — add the account email to this Jira credential: an API token signs in with it", err)
+	}
+	return err
 }
 
 // refresh exchanges the stored refresh token for a new access token.
@@ -271,23 +303,21 @@ func (c *Client) UpdateComment(ctx context.Context, issueKey, commentID, body st
 
 // DeleteComment removes a comment.
 func (c *Client) DeleteComment(ctx context.Context, issueKey, commentID string) error {
-	token, err := c.bearerToken(ctx)
-	if err != nil {
-		return err
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
 		c.siteURL+"/rest/api/3/issue/"+issueKey+"/comment/"+commentID, nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if err := c.authorize(ctx, req); err != nil {
+		return err
+	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("jira DELETE comment: HTTP %d", resp.StatusCode)
+		return c.statusError("DELETE comment", resp.StatusCode)
 	}
 	return nil
 }
@@ -295,15 +325,13 @@ func (c *Client) DeleteComment(ctx context.Context, issueKey, commentID string) 
 // --- helpers -----------------------------------------------------------------
 
 func (c *Client) getJSON(ctx context.Context, path string, dst any) error {
-	token, err := c.bearerToken(ctx)
-	if err != nil {
-		return err
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.siteURL+path, nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if err := c.authorize(ctx, req); err != nil {
+		return err
+	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)
@@ -312,7 +340,7 @@ func (c *Client) getJSON(ctx context.Context, path string, dst any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("jira GET %s: HTTP %d", path, resp.StatusCode)
+		return c.statusError("GET "+path, resp.StatusCode)
 	}
 	return json.NewDecoder(resp.Body).Decode(dst)
 }
@@ -326,10 +354,6 @@ func (c *Client) putJSON(ctx context.Context, path string, body any) error {
 }
 
 func (c *Client) writeJSON(ctx context.Context, method, path string, body, dst any, expectStatus int) error {
-	token, err := c.bearerToken(ctx)
-	if err != nil {
-		return err
-	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -338,7 +362,9 @@ func (c *Client) writeJSON(ctx context.Context, method, path string, body, dst a
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if err := c.authorize(ctx, req); err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
@@ -348,7 +374,7 @@ func (c *Client) writeJSON(ctx context.Context, method, path string, body, dst a
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != expectStatus {
-		return fmt.Errorf("jira %s %s: HTTP %d", method, path, resp.StatusCode)
+		return c.statusError(method+" "+path, resp.StatusCode)
 	}
 	if dst != nil && resp.ContentLength != 0 {
 		return json.NewDecoder(resp.Body).Decode(dst)
