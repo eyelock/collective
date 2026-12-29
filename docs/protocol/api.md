@@ -130,7 +130,7 @@ Preview the exact safeguards block the gateway would attach for this agent. 404 
 | Route | Behaviour |
 |---|---|
 | `GET /v1/interactions?status=pending_approval` | `{ caller, pending: [{ id, collective_id, agent_id, agent_name, caller_partner, owner_partner, engagement_level, request_payload, status, created_at }] }`. Only interactions whose agent the caller **owns**; non-owners just see an empty list |
-| `POST /v1/interactions/{id}/approve` | Owner-only. Re-invokes the agent synchronously and returns the real `InteractResponse` (with safeguards where applicable). 404 not found / not owner (silent); 409 no longer pending. The approval is used up once the run starts: if the owner leaves during it, the interaction is `approved`, its record is `cancelled` and the caller is notified |
+| `POST /v1/interactions/{id}/approve` | Owner-only. Re-invokes the agent synchronously and returns the real `InteractResponse` (with safeguards where applicable). 404 not found / not owner (silent); 409 no longer pending. The interaction is `approved` before the run starts, so a second approval or a stop during the run answers 409 and does not run or end anything ([ADR-0197](../architecture/adr/0197-an-approval-is-claimed-before-its-run.md)). A run lost to a gateway restart is recorded as `cancelled` about five minutes after the approval, unmetered. The approval is used up once the run starts: if the owner leaves during it, the interaction is `approved`, its record is `cancelled` and the caller is notified |
 | `POST /v1/interactions/{id}/stop` | Owner-only, terminal. 200 `{ status: "stopped", result: { pending_id, message } }`. 404 / 409 as above |
 
 ### Questions

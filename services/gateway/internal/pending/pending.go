@@ -6,7 +6,7 @@
 // unit-covered (ADR-0176 Tier 1).
 //
 // InteractionInsert/Record/View is the deferred-invocation state (mirrors
-// review_threads / consultancy_engagements). Each transition emits one
+// review_threads / consultancy_engagements). A row ends with one
 // interaction.executed outbox event so the meter / logger / notifier
 // projections work unchanged; this table holds the state the gateway
 // approves or stops.
@@ -35,11 +35,17 @@ type Store interface {
 	// LoadForDecision returns the fields the approve/stop handlers need to
 	// re-invoke + authorise. pgx.ErrNoRows when the row is absent.
 	LoadForDecision(ctx context.Context, collectiveID, id string) (Record, error)
-	// Approve transitions pending_approval→approved (guarded), records the
-	// decision + result_outbox_id, and emits the real interaction.executed
-	// event, atomically. Returns rows affected (0 = lost the race / not
-	// pending) without emitting in that case.
-	Approve(ctx context.Context, collectiveID, id, decidedBy, resultOutboxID string, payloadJSON []byte) (int64, error)
+	// Claim transitions pending_approval→approved (guarded) before the agent is
+	// run, so that only one request runs it (ADR-0197). result_outbox_id stays
+	// NULL until RecordResult. Returns rows affected (0 = not pending).
+	Claim(ctx context.Context, collectiveID, id, decidedBy string) (int64, error)
+	// RecordResult stores result_outbox_id on a claimed row and emits the real
+	// interaction.executed event, atomically. Returns rows affected (0 = the
+	// row is gone or its result is already recorded) without emitting then.
+	RecordResult(ctx context.Context, collectiveID, id, resultOutboxID string, payloadJSON []byte) (int64, error)
+	// ListUnrecorded lists, across collectives, the rows claimed more than
+	// olderThan ago that still have no result, oldest first.
+	ListUnrecorded(ctx context.Context, olderThan time.Duration, limit int) ([]Record, error)
 	// Stop transitions pending_approval→stopped (guarded) and emits the stopped
 	// event, atomically. Returns rows affected (0 = lost the race / not pending).
 	Stop(ctx context.Context, collectiveID, id, decidedBy, outboxID string, payloadJSON []byte) (int64, error)
@@ -142,30 +148,71 @@ func (s PgxStore) LoadForDecision(ctx context.Context, collectiveID, id string) 
 	return r, err
 }
 
-func (s PgxStore) Approve(ctx context.Context, collectiveID, id, decidedBy, resultOutboxID string, payloadJSON []byte) (int64, error) {
-	return s.transition(ctx, collectiveID, id, "approved", decidedBy, resultOutboxID, payloadJSON)
+func (s PgxStore) Claim(ctx context.Context, collectiveID, id, decidedBy string) (int64, error) {
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE pending_interactions
+		SET status = 'approved', decided_at = now(), decided_by = $1
+		WHERE collective_id = $2 AND id = $3 AND status = 'pending_approval'
+	`, decidedBy, collectiveID, id)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (s PgxStore) RecordResult(ctx context.Context, collectiveID, id, resultOutboxID string, payloadJSON []byte) (int64, error) {
+	return s.closeWithEvent(ctx, collectiveID, resultOutboxID, payloadJSON, `
+		UPDATE pending_interactions SET result_outbox_id = $1
+		WHERE collective_id = $2 AND id = $3 AND status = 'approved' AND result_outbox_id IS NULL
+	`, resultOutboxID, collectiveID, id)
+}
+
+func (s PgxStore) ListUnrecorded(ctx context.Context, olderThan time.Duration, limit int) ([]Record, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id::text, collective_id::text, agent_id::text, agent_name,
+		       caller_partner::text, owner_partner::text, engagement_level, status,
+		       request_payload
+		FROM pending_interactions
+		WHERE status = 'approved' AND result_outbox_id IS NULL
+		  AND decided_at < now() - make_interval(secs => $1)
+		ORDER BY decided_at
+		LIMIT $2
+	`, olderThan.Seconds(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Record
+	for rows.Next() {
+		var r Record
+		if err := rows.Scan(&r.ID, &r.CollectiveID, &r.AgentID, &r.AgentName,
+			&r.CallerPartner, &r.OwnerPartner, &r.EngagementLevel, &r.Status,
+			&r.RequestPayload); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 func (s PgxStore) Stop(ctx context.Context, collectiveID, id, decidedBy, outboxID string, payloadJSON []byte) (int64, error) {
-	return s.transition(ctx, collectiveID, id, "stopped", decidedBy, outboxID, payloadJSON)
+	return s.closeWithEvent(ctx, collectiveID, outboxID, payloadJSON, `
+		UPDATE pending_interactions
+		SET status = 'stopped', decided_at = now(), decided_by = $1, result_outbox_id = $2
+		WHERE collective_id = $3 AND id = $4 AND status = 'pending_approval'
+	`, decidedBy, outboxID, collectiveID, id)
 }
 
-// transition flips a pending_approval row to toStatus (guarded), stamps the
-// decision + result_outbox_id, and emits the lifecycle event in one tx. For
-// stopped, outboxID is the stopped event; for approved it is the real
-// interaction.executed (result) event id.
-func (s PgxStore) transition(ctx context.Context, collectiveID, id, toStatus, decidedBy, outboxID string, payloadJSON []byte) (int64, error) {
+// closeWithEvent runs a guarded update and emits the interaction.executed event
+// under outboxID in one tx. When the update matches no row, nothing is emitted.
+func (s PgxStore) closeWithEvent(ctx context.Context, collectiveID, outboxID string, payloadJSON []byte, update string, args ...any) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	tag, err := tx.Exec(ctx, `
-		UPDATE pending_interactions
-		SET status = $1, decided_at = now(), decided_by = $2, result_outbox_id = $3
-		WHERE collective_id = $4 AND id = $5 AND status = 'pending_approval'
-	`, toStatus, decidedBy, outboxID, collectiveID, id)
+	tag, err := tx.Exec(ctx, update, args...)
 	if err != nil {
 		return 0, err
 	}
