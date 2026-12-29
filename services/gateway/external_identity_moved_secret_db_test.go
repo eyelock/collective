@@ -189,7 +189,7 @@ func TestExternalHandles_MoveWithANewWebhookSecret(t *testing.T) {
 	}
 }
 
-// The web form saves a Jira site address as api_base.
+// An older web form saved a Jira site address as api_base.
 func TestExternalHandles_MoveMadeInTheWebFormClearsTheWebhookSecret(t *testing.T) {
 	h := newHooked(t, "jira", "jira")
 	h.secret = "web-" + uuid.NewString()
@@ -209,6 +209,60 @@ func TestExternalHandles_MoveMadeInTheWebFormClearsTheWebhookSecret(t *testing.T
 	}
 	if w := h.f.send(h.delivery(h.secret, "Hello")); w.Code != http.StatusUnauthorized {
 		t.Errorf("signed with the old secret = %d, want 401: %s", w.Code, w.Body.String())
+	}
+}
+
+// A credential saved under the old field name is edited in the web form, which
+// shows its address and sends it back as site_url.
+func TestExternalHandles_OldSiteFieldNameSavedInTheWebForm(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit  map[string]string
+		moves int
+	}{
+		"same address": {map[string]string{"site_url": "https://one.example.invalid"}, 0},
+		"new address":  {map[string]string{"site_url": "https://two.example.invalid", "token": "t"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHooked(t, "jira", "jira")
+			f := h.f
+			// The store saves what it is given, so this row holds the old name.
+			id := f.integration("jira", map[string]string{"token": "t", "api_base": "https://one.example.invalid", "webhook_secret": h.secret})
+			h.integration = id
+
+			list, err := f.store.ListCollectiveIntegrations(f.ctx, f.cid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shown := ""
+			for _, in := range list {
+				if in.ID == id {
+					shown = in.Config["site_url"]
+				}
+			}
+			if shown != "https://one.example.invalid" {
+				t.Errorf("the edit form is given %q", shown)
+			}
+
+			h.patch("", tc.edit)
+
+			var moves int
+			if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM integration_moves WHERE integration_id = $1::uuid`, id).Scan(&moves); err != nil {
+				t.Fatal(err)
+			}
+			if moves != tc.moves {
+				t.Errorf("moves recorded = %d, want %d", moves, tc.moves)
+			}
+			creds, err := f.store.GetPartnerIntegrationCreds(f.ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, old := creds["api_base"]; old || creds["site_url"] != tc.edit["site_url"] {
+				t.Errorf("saved address = %q / %q, want site_url only", creds["site_url"], creds["api_base"])
+			}
+			if kept := creds["webhook_secret"] == h.secret; kept != (tc.moves == 0) {
+				t.Errorf("webhook secret kept = %v", kept)
+			}
+		})
 	}
 }
 

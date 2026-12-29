@@ -13,6 +13,7 @@
 //	credentials["client_id"]     — OAuth app client ID
 //	credentials["client_secret"] — OAuth app client secret
 //	credentials["site_url"]      — https://{tenant}.atlassian.net
+//	                               (SiteURL also accepts the older "api_base")
 //
 // ExternalRef conventions:
 //
@@ -51,6 +52,15 @@ type Client struct {
 	tokenExpiry time.Time
 }
 
+// SiteURL returns the site address in a credential map. Older web forms saved it
+// as api_base, which counts only where no site_url is set.
+func SiteURL(creds map[string]string) string {
+	if a := strings.TrimSpace(creds["site_url"]); a != "" {
+		return a
+	}
+	return strings.TrimSpace(creds["api_base"])
+}
+
 // NewClient builds a Client from the credential map produced by
 // GetPartnerIntegrationCreds. Accepts either PAT (credentials["token"]) or
 // OAuth 2.0 (credentials["refresh_token"] + client_id + client_secret).
@@ -59,7 +69,7 @@ func NewClient(creds map[string]string, httpClient *http.Client) *Client {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	}
 	return &Client{
-		siteURL:      strings.TrimRight(creds["site_url"], "/"),
+		siteURL:      strings.TrimRight(SiteURL(creds), "/"),
 		refreshToken: creds["refresh_token"],
 		clientID:     creds["client_id"],
 		clientSecret: creds["client_secret"],

@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	jiraadapter "github.com/eyelock/collective/adapters/jira"
 	"github.com/eyelock/collective/libs/skills"
 	"github.com/eyelock/collective/services/gateway/internal/identityproof"
 )
@@ -200,7 +201,7 @@ func presentKeys(creds map[string]string) []string {
 // in the SAME change — grep the template for `cfg \$r "` to check every
 // existing key is still covered here after editing either file.
 var nonSecretCredFields = []string{
-	"org", "api_base", "endpoint_url", "bucket", "region", "prefix",
+	"org", "api_base", "site_url", "endpoint_url", "bucket", "region", "prefix",
 	"smtp_host", "smtp_port", "smtp_security", "smtp_username", "from_address", "from_name",
 	"reply_to", "tls_skip_verify", "inbound_mode", "imap_host", "imap_port", "imap_username",
 	"caldav_url", "caldav_username", // caldav (ADR-0162 §6) — server/account identity, not secret
@@ -217,6 +218,29 @@ func nonSecretConfig(creds map[string]string) map[string]string {
 	if len(out) == 0 {
 		return nil
 	}
+	return out
+}
+
+// withSiteURL returns a Jira credential set that names its site address as
+// site_url, filling it from api_base where only that is set (jira.SiteURL).
+// Other kinds are returned as they are.
+func withSiteURL(kind string, creds map[string]string) map[string]string {
+	if kind != "jira" || creds["site_url"] != "" || creds["api_base"] == "" {
+		return creds
+	}
+	out := maps.Clone(creds)
+	out["site_url"] = jiraadapter.SiteURL(creds)
+	return out
+}
+
+// canonicalCreds is the form a credential set is saved in: for Jira the site
+// address is site_url alone.
+func canonicalCreds(kind string, creds map[string]string) map[string]string {
+	if kind != "jira" {
+		return creds
+	}
+	out := maps.Clone(withSiteURL(kind, creds))
+	delete(out, "api_base")
 	return out
 }
 
@@ -373,7 +397,7 @@ func (s PgxStore) listIntegrations(ctx context.Context, query string, collective
 		if err != nil {
 			continue
 		}
-		out[ref.idx].Config = nonSecretConfig(creds)
+		out[ref.idx].Config = nonSecretConfig(withSiteURL(out[ref.idx].Kind, creds))
 		out[ref.idx].CredsPresent = presentKeys(creds)
 		if key := inboundSecretKey(out[ref.idx].Kind); key != "" {
 			out[ref.idx].InboundReady = creds[key] != ""
@@ -493,7 +517,7 @@ func (s PgxStore) UpdateIntegration(ctx context.Context, collectiveID, integrati
 		if err != nil {
 			return err
 		}
-		next := keepSlackTeam(kind, stored, creds)
+		next := canonicalCreds(kind, keepSlackTeam(kind, stored, creds))
 		moved := pointsElsewhere(kind, stored, next)
 		if moved {
 			next = dropKeptWebhookSecret(stored, next)
@@ -583,8 +607,9 @@ func pointsElsewhere(kind string, stored, next map[string]string) bool {
 	case "github":
 		return moved("api_base", "https://api.github.com")
 	case "jira":
-		// The web form saves the site address as api_base.
-		return moved("site_url", "") || moved("api_base", "")
+		// Compared as one address, whichever field name each side holds it under.
+		stored, next = canonicalCreds(kind, stored), canonicalCreds(kind, next)
+		return moved("site_url", "")
 	}
 	return false
 }
