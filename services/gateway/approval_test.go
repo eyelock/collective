@@ -571,3 +571,47 @@ func TestMergePendingID(t *testing.T) {
 		t.Errorf("merged(nil) = %v", m)
 	}
 }
+
+func TestSweepLostApprovals_RecordsEachAsCancelled(t *testing.T) {
+	lost := []pending.Record{{
+		ID: "44444444-4444-4444-4444-444444444444", CollectiveID: "c-uuid", AgentID: vUUID,
+		CallerPartner: "33333333-3333-3333-3333-333333333333", OwnerPartner: vCaller, EngagementLevel: "assistant",
+	}}
+	sweep := func(fp *fakePendingStore) error {
+		return (&ApprovalSweepWorker{srv: approvalServer(fp)}).Work(context.Background(), nil)
+	}
+
+	t.Run("records the run as cancelled for its caller", func(t *testing.T) {
+		fp := &fakePendingStore{lost: lost, recordN: 1}
+		if err := sweep(fp); err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Status          string         `json:"status"`
+			CallerPartner   string         `json:"caller_partner"`
+			ResponsePayload map[string]any `json:"response_payload"`
+		}
+		if err := json.Unmarshal(fp.approvedPayload, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Status != statusCancelled || event.CallerPartner != lost[0].CallerPartner ||
+			event.ResponsePayload["pending_id"] != lost[0].ID {
+			t.Errorf("event = %+v", event)
+		}
+	})
+	t.Run("a run recorded meanwhile is not an error", func(t *testing.T) {
+		if err := sweep(&fakePendingStore{lost: lost}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("list failure is returned", func(t *testing.T) {
+		if err := sweep(&fakePendingStore{lostErr: errTest}); !errors.Is(err, errTest) {
+			t.Errorf("err = %v, want %v", err, errTest)
+		}
+	})
+	t.Run("record failure is returned", func(t *testing.T) {
+		if err := sweep(&fakePendingStore{lost: lost, recordErr: errTest}); !errors.Is(err, errTest) {
+			t.Errorf("err = %v, want %v", err, errTest)
+		}
+	})
+}
