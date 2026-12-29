@@ -23,13 +23,14 @@ interface ToolActionBody {
 
 // callToolOnce opens a short-lived MCP client for this one call and always
 // closes it — these routes are single-shot, unlike the chat loop's
-// per-conversation client.
+// per-conversation client. The tool's error is a 200 carrying the refusal and
+// its reason, so the Partner sees why.
 async function callToolOnce(
   mcpFactory: McpClientFactory,
   token: string,
   name: string,
   args: Record<string, unknown>,
-): Promise<{ status: number; body: unknown }> {
+): Promise<unknown> {
   const client = await mcpFactory(token);
   try {
     const result = await client.callTool({ name, arguments: args });
@@ -44,7 +45,17 @@ async function callToolOnce(
     } catch {
       // non-JSON tool output — return the raw text
     }
-    return { status: result.isError ? 502 : 200, body };
+    if (result.isError) {
+      const refusal = (typeof body === "object" ? body : null) as {
+        status?: unknown;
+        reason?: unknown;
+      } | null;
+      body = {
+        status: "refused",
+        reason: refusalReason(String(refusal?.status ?? ""), refusal?.reason),
+      };
+    }
+    return body;
   } finally {
     await client.close().catch(() => {
       // best-effort close
@@ -171,14 +182,8 @@ export function registerToolConfirmRoutes(
           reason: "unknown or missing tool/confirm_token",
         };
       }
-      const { status, body } = await callToolOnce(
-        mcpFactory,
-        req.rawToken,
-        tool,
-        { confirm_token },
-      );
-      reply.code(status);
-      return body;
+      reply.code(200);
+      return callToolOnce(mcpFactory, req.rawToken, tool, { confirm_token });
     },
   );
 

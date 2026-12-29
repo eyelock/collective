@@ -176,7 +176,8 @@ const cases: Case[] = [
     method: "GET" as const,
     url: `/v1/me/context${query}`,
     lookup,
-    otherwise: 200,
+    // A failed area is an error; the summary names it and still answers.
+    otherwise: query ? 502 : 200,
   })),
 ];
 

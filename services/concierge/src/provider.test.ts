@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  AnthropicProvider,
   OpenAIProvider,
   makeProvider,
   type NeutralToolDef,
@@ -190,5 +191,22 @@ describe("makeProvider", () => {
   it("returns null when the key is missing or vendor unknown", () => {
     expect(makeProvider("openai", {})).toBeNull();
     expect(makeProvider("gemini", { openai: "k" })).toBeNull();
+  });
+});
+
+describe("AnthropicProvider.recordToolRound", () => {
+  it("sends a failed tool result as is_error with its text", () => {
+    const p = new AnthropicProvider("k");
+    p.recordToolRound([], [{ id: "tu_1", content: "why", isError: true }]);
+    const history = (p as unknown as { history: { content: unknown }[] })
+      .history;
+    expect(history.at(-1)?.content).toEqual([
+      {
+        type: "tool_result",
+        tool_use_id: "tu_1",
+        is_error: true,
+        content: "why",
+      },
+    ]);
   });
 });
