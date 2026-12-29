@@ -32,7 +32,7 @@ While deactivated (ADR-0144):
 Rows and tokens are kept, so they work again after reactivation. Collective-owned
 integrations are never affected.
 
-**Purge** (hard delete, GDPR/orphan path) — permanently removes the DB row and
+**Remove** (hard delete, GDPR/orphan path; also called purge) — permanently removes the DB row and
 the Keycloak user. Blocked with 409 if the member has any interaction, discussion,
 or project role history. Designed for never-activated orphans and explicit GDPR
 erasure requests where FR76 covers the audit obligation.
@@ -60,8 +60,9 @@ Collective admin, Members tab with tier, admin and status controls.
 ![Collective admin, Members tab with tier, admin and status controls](images/member-offboarding-admin.png)
 
 ```bash
-# Deactivate a member (their login is disabled immediately)
-collective member deactivate sam
+# Deactivate a member (their login is disabled immediately). -reason is required.
+collective member deactivate sam -reason voluntary_departure
+collective member deactivate sam -reason other -note "Moved to another team"
 
 # Reactivate them
 collective member reactivate sam
@@ -69,6 +70,10 @@ collective member reactivate sam
 # Hard-remove an orphan (will 409 if they have history)
 collective member remove orphan-username
 ```
+
+The reasons are the ones the web UI offers: `voluntary_departure`, `misconduct`,
+`inactivity`, `gdpr_request` and `other`. `-note` is optional. With no reason, or
+another one, the command lists these and changes nothing.
 
 The admin web UI (`/admin/members`) shows a **Status** column:
 - Active members: **Deactivate** button.
