@@ -245,7 +245,10 @@ func gitDiff(base string, worktree bool) (string, error) {
 	if worktree {
 		rangeArg = base
 	}
-	out, err := exec.Command("git", "diff", "--unified=0", rangeArg, "--", "*.go").Output()
+	// parseDiff needs the a/ b/ prefixes and plain text, whatever the user's git
+	// config says: diff.mnemonicPrefix would otherwise match no file and pass.
+	out, err := exec.Command("git", "diff", "--unified=0", "--no-color", "--no-ext-diff",
+		"--src-prefix=a/", "--dst-prefix=b/", rangeArg, "--", "*.go").Output()
 	return string(out), err
 }
 

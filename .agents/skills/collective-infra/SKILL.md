@@ -121,7 +121,7 @@ The scripts live under `tools/sensors/` (`docs-check` is `tools/docs-check.sh`).
 | Script | Surface | Notes |
 |---|---|---|
 | `coverage.sh` | per-service line coverage + overall | JSON to stdout; web is the biggest gap |
-| `diff-coverage.sh` | coverage of changed lines vs the base branch | JSON to stdout |
+| `diff-coverage.sh` | coverage of changed lines vs the base branch | text; exit 1 under threshold, 2 cannot run |
 | `lint.sh` | golangci-lint across every Go module | text, exits 1 on findings |
 | `suppressions.sh` | count of directives that silence a linter or type checker | text, exits 1 if there are any; ratchets on the count |
 | `docs-check.sh` | `docs/feature-reference/` against its `order.yaml` | text, exits 1 on a missing file or entry |
