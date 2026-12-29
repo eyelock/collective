@@ -140,6 +140,20 @@ func TestForumMention_RunNotMadeIsNotRecorded(t *testing.T) {
 	}
 }
 
+// A runtime words its own status, so one that reads like a run that was not
+// made is still the status of a run.
+func TestForumMention_RuntimeStatusIsNotTakenForNoRun(t *testing.T) {
+	for _, status := range []string{"pending_approval", forums.StatusNotQueued, forums.StatusNotTakingRequests} {
+		t.Run(status, func(t *testing.T) {
+			rt := &fakeRuntime{status: status}
+
+			events := mentionHelper(context.Background(), &server{logger: discardLogger(), llm: nopLLM, runtime: rt}, onRuntime)
+
+			checkRecord(t, events, status)
+		})
+	}
+}
+
 type usageTokens struct{ Input, Output int }
 
 func readUsage(t *testing.T, e capturedOutbox) usageTokens {

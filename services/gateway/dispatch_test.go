@@ -179,7 +179,7 @@ func TestForumMention_FollowsApprovalAndRuntime(t *testing.T) {
 		ps, rt := &fakePendingStore{}, okRuntime()
 		inv := forumsAgentInvoker{srv: &server{logger: discardLogger(), llm: nopLLM, pending: ps, runtime: rt}}
 		agent := registryAgentToForums(grant("full", change).Agent)
-		_, status, _ := inv.Invoke(context.Background(), agent, "c-uuid", vCaller, json.RawMessage(`{"query":"hi"}`), "")
+		_, status, _, _ := inv.Invoke(context.Background(), agent, "c-uuid", vCaller, json.RawMessage(`{"query":"hi"}`), "")
 		return status, ps, rt
 	}
 	if status, ps, rt := invoke(approvalGated); status != "pending_approval" || ps.parked == nil || rt.gotURL != "" {

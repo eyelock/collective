@@ -554,10 +554,10 @@ func (d *Deps) reactToMessage(
 		}
 		invPayload, _ := json.Marshal(map[string]string{"query": body, "message": body})
 		skillsContext := d.Skills.ComposeSkillsContext(ctx, agent.ID, collectiveSlug)
-		result, status, usage := d.LLM.Invoke(ctx, agent, collectiveID, aclSubject, invPayload, skillsContext)
+		result, status, usage, ran := d.LLM.Invoke(ctx, agent, collectiveID, aclSubject, invPayload, skillsContext)
 		// Whoever mentioned the agent is told it was refused. A subscribed
 		// agent stays quiet, or it would say so under every message.
-		if status == StatusNotTakingRequests && slices.Contains(mentions, strings.ToLower(t.AgentName)) {
+		if !ran && status == StatusNotTakingRequests && slices.Contains(mentions, strings.ToLower(t.AgentName)) {
 			var note string
 			if err := json.Unmarshal(result, &note); err != nil || note == "" {
 				continue
@@ -568,7 +568,7 @@ func (d *Deps) reactToMessage(
 			continue
 		}
 		// No run was made: it waits for the owner, or nobody can be asked.
-		if status == statusPendingApproval || status == StatusNotQueued || status == StatusNotTakingRequests {
+		if !ran {
 			d.Logger.Info("forum agent not run", "agent", t.AgentName, "status", status)
 			continue
 		}

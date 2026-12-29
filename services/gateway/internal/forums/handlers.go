@@ -76,8 +76,6 @@ type AccessResolver interface {
 const StatusNotTakingRequests = "not_taking_requests"
 
 const (
-	// statusPendingApproval is the status of a run waiting for the agent's owner.
-	statusPendingApproval = "pending_approval"
 	// StatusNotQueued is the status of a request that could not be queued for
 	// the owner's approval.
 	StatusNotQueued = "not_queued"
@@ -86,9 +84,11 @@ const (
 // AgentInvoker dispatches a resolved agent's forum-mention reply — LLM when
 // available, canned otherwise (package main's resolveLLM + invokeAgent
 // pipeline, narrowed to what reactToMessage needs: it doesn't care HOW the
-// vendor/key/skills-context resolve, only the raw result/status/usage).
+// vendor/key/skills-context resolve, only the raw result/status/usage and
+// whether a run was made). ran is false when nothing was run, as when the request
+// waits for the owner; a runtime's status can't say that, as it is free text.
 type AgentInvoker interface {
-	Invoke(ctx context.Context, agent Agent, collectiveID, callerID string, payload json.RawMessage, skillsContext string) (result json.RawMessage, status string, usage *outboxemit.Usage)
+	Invoke(ctx context.Context, agent Agent, collectiveID, callerID string, payload json.RawMessage, skillsContext string) (result json.RawMessage, status string, usage *outboxemit.Usage, ran bool)
 }
 
 // SkillContextComposer composes an agent's injectable-skills system-context
