@@ -16,12 +16,17 @@ locals {
     "wontfix"          = { color = "ffffff", description = "This will not be worked on" }
 
     # Collective's own
+    "accessibility"  = { color = "f143ab", description = "Barrier affecting people with disabilities" }
     "chore"          = { color = "B1D51C", description = "" }
     "refactor"       = { color = "aaaaaa", description = "" }
     "idea"           = { color = "c5def5", description = "An idea from Discussions" }
     "infrastructure" = { color = "1d76db", description = "CI, workflows, branch protection, deployment" }
     "run-e2e"        = { color = "fbca04", description = "Run the full E2E suite on this PR (e2e-nightly.yml)" }
     "walk-finding"   = { color = "e99695", description = "Found while live-driving a partner journey" }
+
+    # How the maintainer merges a pull request
+    "merge: merge commit" = { color = "5319e7", description = "Merge with a merge commit" }
+    "merge: squash"       = { color = "0E8A16", description = "Squash-merge this pull request" }
 
     # Dependabot
     "dependencies"   = { color = "0366d6", description = "Pull requests that update a dependency file" }

@@ -121,9 +121,7 @@ If there is no saved copy, this is what to restore:
 | 30308537 (never delete) | `[]` |
 | 30731688 (hotfix) | `[]` |
 
-The `develop`, `main` and never-delete rulesets are declared in
-`infra/terraform/github-repo/branches.tf`. The hotfix ruleset is not, so no plan will show it
-left loose.
+All four are declared in `infra/terraform/github-repo/branches.tf`.
 
 ## If the button is still greyed out
 

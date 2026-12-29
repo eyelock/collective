@@ -4,7 +4,7 @@ locals {
 
 resource "github_repository" "collective" {
   name        = var.repository
-  description = "The core implementation of the Collective"
+  description = "A platform for trusted groups to pool their professional expertise — amplified by AI agents, governed by per-consumer access policies, and metered from day one."
   visibility  = var.visibility
   topics = [
     "ai-agents",
@@ -15,8 +15,8 @@ resource "github_repository" "collective" {
     "postgresql",
   ]
 
-  # The tutorials, on the default branch.
-  homepage_url = "https://github.com/${var.owner}/${var.repository}/tree/develop/docs/tutorial"
+  # The user-facing docs site (pages.tf).
+  homepage_url = "https://${var.owner}.github.io/${var.repository}/"
 
   has_issues      = true
   has_discussions = true

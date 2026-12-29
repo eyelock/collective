@@ -18,6 +18,7 @@ resource "github_actions_repository_permissions" "collective" {
       "docker/setup-qemu-action@*",
       "dorny/paths-filter@*",
       "pnpm/action-setup@*",
+      "sigstore/cosign-installer@*",
     ]
   }
 }
@@ -29,19 +30,35 @@ resource "github_workflow_repository_permissions" "collective" {
   can_approve_pull_request_reviews = false
 }
 
-# Secrets the workflows use, by name only. GitHub never returns a secret's value, so Terraform
-# owns that each secret exists and writes a value only when it creates one; after that the value
-# is ignored. Each is set with `gh secret set <NAME> -R eyelock/collective` and adopted by the
-# import in imports.tf, so no token passes through Terraform or its state. Rotate with gh.
-locals {
-  actions_secrets = toset([
-    "ANNOUNCE_TOKEN",      # release.yml: announce a prod release to the c1 gateway
-    "ANNOUNCE_TOKEN_EDGE", # release.yml: announce an edge release to the c0 gateway
-  ])
+# The secrets and variables the release announcement uses (release.yml). All are optional: each is
+# managed, and imported, only once it exists on GitHub. Until then plan skips it, and Terraform
+# never creates one. The import blocks are here, not in imports.tf, so they stay when that file is
+# deleted to set up from nothing: without them an apply would overwrite a secret set with gh.
+data "github_actions_secrets" "collective" {
+  name = var.repository
 }
 
-data "github_actions_secrets" "collective" {
-  name = github_repository.collective.name
+data "github_actions_variables" "collective" {
+  name = var.repository
+}
+
+# Secrets, by name only. GitHub never returns a secret's value, so Terraform owns only that each
+# one exists. Set or rotate with `gh secret set <NAME> -R eyelock/collective`, so no token passes
+# through Terraform or its state.
+locals {
+  actions_secrets = setintersection(
+    [
+      "ANNOUNCE_TOKEN",      # release.yml: announce a prod release to the c1 gateway
+      "ANNOUNCE_TOKEN_EDGE", # release.yml: announce an edge release to the c0 gateway
+    ],
+    data.github_actions_secrets.collective.secrets[*].name,
+  )
+}
+
+import {
+  for_each = local.actions_secrets
+  to       = github_actions_secret.this[each.key]
+  id       = "${var.repository}:${each.key}"
 }
 
 resource "github_actions_secret" "this" {
@@ -49,28 +66,36 @@ resource "github_actions_secret" "this" {
 
   repository  = github_repository.collective.name
   secret_name = each.key
-  # The placeholder is never written: the precondition stops a create without a real value, and
+  # The argument is required. The placeholder is never written: the secret is imported, and
   # ignore_changes stops an update.
-  value = lookup(var.actions_secrets, each.key, "unset")
+  value = "unset"
 
   lifecycle {
     ignore_changes = [value]
-
-    precondition {
-      condition     = contains(keys(var.actions_secrets), each.key) || contains(data.github_actions_secrets.collective.secrets[*].name, each.key)
-      error_message = "${each.key} does not exist yet: set it with `gh secret set ${each.key} -R eyelock/collective` (see README.md), then plan again."
-    }
   }
 }
 
-# Repository variables the workflows read (release.yml). Not secrets: the gateway URLs the release
-# announcement posts to. AWS_RELEASE_ROLE_ARN (release.yml's SSM trigger) is not set today; add it
-# here when it is.
-resource "github_actions_variable" "this" {
-  for_each = {
-    ANNOUNCE_GATEWAY_URL      = "https://c1.collectives.eyelock.net"
-    ANNOUNCE_GATEWAY_URL_EDGE = "https://c0.collectives.eyelock.net"
+# Repository variables. Not secrets: the gateway URLs the release announcement posts to. Create one
+# with `gh variable set`; from then on Terraform holds it at the value here. AWS_RELEASE_ROLE_ARN
+# (release.yml's SSM trigger) is not set today; add it here when it is.
+locals {
+  actions_variables = {
+    for name, value in {
+      ANNOUNCE_GATEWAY_URL      = "https://c1.collectives.eyelock.net"
+      ANNOUNCE_GATEWAY_URL_EDGE = "https://c0.collectives.eyelock.net"
+    } : name => value
+    if contains(data.github_actions_variables.collective.variables[*].name, name)
   }
+}
+
+import {
+  for_each = local.actions_variables
+  to       = github_actions_variable.this[each.key]
+  id       = "${var.repository}:${each.key}"
+}
+
+resource "github_actions_variable" "this" {
+  for_each = local.actions_variables
 
   repository    = github_repository.collective.name
   variable_name = each.key
