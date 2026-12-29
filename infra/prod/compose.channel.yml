@@ -135,7 +135,6 @@ services:
     image: ${COLLECTIVE_IMAGE_PREFIX:-collective-}gateway:${COLLECTIVE_IMAGE_TAG:-dev}
     environment:
       <<: [*env-database, *env-login, *env-login-go]
-      AGENT_EVALS_REPO_ROOT:
       ANTHROPIC_API_KEY:
       ANTHROPIC_MODEL:
       COLLECTIVE_CHANNEL:

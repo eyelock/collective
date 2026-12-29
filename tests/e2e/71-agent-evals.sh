@@ -8,7 +8,7 @@
 # simultaneously a behavioural judgment AND an end-to-end ACL/reachability
 # proof (closes #382 gap 3 by construction).
 #
-# Only a member who can edit an agent may write, run or read its evals. Here Kai
+# Only a member who can edit an agent may write, run or read its evals. Here Noor
 # is given that right over onboarding-guide (a baseline-seeded, always-present
 # agent, no demo-seed dependency), saves its shipped starting point
 # (tests/evals/agents/onboarding-guide.evals.json) and runs the stored suite, so the engine, River worker, storage, and real dispatch path all prove
@@ -36,32 +36,34 @@ CID=0c000000-0000-0000-0000-000000000000
 EVAL_MEMBER_ID=$(psql_exec -c "SELECT id FROM partners WHERE collective_id='0c000000-0000-0000-0000-000000000000' AND username='agent-eval-runner';" | tr -d '[:space:]')
 if [ -n "$AGENT_ID" ] && [ -n "$EVAL_MEMBER_ID" ]; then pass; else fail "missing onboarding-guide ($AGENT_ID) or agent-eval-runner ($EVAL_MEMBER_ID) — run migrations"; print_summary; exit 1; fi
 
-KAI_TOKEN=$(acquire_token kai dev)
+NOOR_TOKEN=$(acquire_token noor dev)
 gw() { # method path [body]
   local method="$1" path="$2" body="${3:-}"
   if [ -n "$body" ]; then
     curl -s -X "$method" "$GATEWAY_URL$path" \
-      -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" -d "$body"
+      -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json" -d "$body"
   else
     curl -s -X "$method" "$GATEWAY_URL$path" \
-      -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json"
+      -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json"
   fi
 }
 
-# Kai owns neither the agent nor a role over it. Grant workspace.owner on its
-# workspace (agent:edit, or agent:manage_collective for a collective-owned one).
+# Noor owns neither the agent nor a seeded role over it, so revoke_edit removes
+# only what this chapter granted. Kai would not do: the seed makes Kai the
+# collective.admin. Grant workspace.owner on the agent's workspace (agent:edit)
+# and collective.admin (agent:manage_collective, for a collective-owned one).
 AGENT_WS=$(psql_exec -c "SELECT workspace_id FROM agents WHERE id='$AGENT_ID';" | tr -d '[:space:]')
 grant_edit() {
   psql_exec -c "INSERT INTO role_assignments (partner_id, role_id, scope_type, scope_id, collective_id)
     SELECT p.id, r.id, s.scope_type, s.scope_id, p.collective_id FROM partners p, roles r,
       (VALUES ('workspace', '$AGENT_WS'::uuid), ('collective', '$CID'::uuid)) AS s(scope_type, scope_id)
-    WHERE p.collective_id='$CID' AND p.username='kai' AND r.collective_id IS NULL
+    WHERE p.collective_id='$CID' AND p.username='noor' AND r.collective_id IS NULL
       AND r.slug = CASE s.scope_type WHEN 'workspace' THEN 'workspace.owner' ELSE 'collective.admin' END
     ON CONFLICT DO NOTHING;" >/dev/null
 }
 revoke_edit() {
   psql_exec -c "DELETE FROM role_assignments ra USING partners p, roles r
-    WHERE ra.partner_id=p.id AND ra.role_id=r.id AND p.collective_id='$CID' AND p.username='kai'
+    WHERE ra.partner_id=p.id AND ra.role_id=r.id AND p.collective_id='$CID' AND p.username='noor'
       AND ((r.slug='workspace.owner' AND ra.scope_id='$AGENT_WS') OR (r.slug='collective.admin' AND ra.scope_id='$CID'));" >/dev/null 2>&1
 }
 drop_suite() { psql_exec -c "DELETE FROM agent_eval_suites WHERE agent_id='$AGENT_ID';" >/dev/null 2>&1; }
@@ -71,7 +73,7 @@ trap 'revoke_edit; drop_suite' EXIT
 
 code() { # method path [body] → HTTP status only
   curl -s -o /dev/null -w '%{http_code}' -X "$1" "$GATEWAY_URL$2" \
-    -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" ${3:+-d "$3"}
+    -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json" ${3:+-d "$3"}
 }
 
 step "T71.0c" "A member who can only ask the agent is refused on every eval route"
@@ -139,7 +141,7 @@ SKILL_NAME=e2e-c71-versioned
 reg() { # method path [body]
   local method="$1" path="$2" body="${3:-}"
   curl -s -X "$method" "$REGISTRY_URL$path" \
-    -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" ${body:+-d "$body"}
+    -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json" ${body:+-d "$body"}
 }
 drop_skill() {
   psql_exec -c "DELETE FROM skills WHERE collective_id='$CID' AND name='$SKILL_NAME';" >/dev/null 2>&1
@@ -162,14 +164,16 @@ drop_skill
 trap 'drop_skill; revoke_edit; drop_suite' EXIT
 
 step "T71.7" "A run names the version of each skill the agent had enabled"
-# Kai holds no role on the collective workspace, so grant one to create the skill.
+# Noor holds no role on the collective workspace, so grant one to create the skill.
 psql_exec -c "INSERT INTO role_assignments (partner_id, role_id, scope_type, scope_id, collective_id)
   SELECT p.id, r.id, 'workspace', w.id, w.collective_id FROM partners p, roles r, workspaces w
-  WHERE p.collective_id='$CID' AND p.username='kai' AND r.slug='workspace.owner' AND r.collective_id IS NULL
+  WHERE p.collective_id='$CID' AND p.username='noor' AND r.slug='workspace.owner' AND r.collective_id IS NULL
     AND w.collective_id='$CID' AND w.slug='__collective__';" >/dev/null 2>&1
 SKILL_ID=$(jpath "$(reg POST "/v1/workspaces/__collective__/skills?collective_id=$CID" \
   "{\"name\":\"$SKILL_NAME\",\"frontmatter\":{\"description\":\"version one\"},\"body\":\"# One\"}")" "['id']")
-psql_exec -c "DELETE FROM role_assignments WHERE scope_id IN (SELECT id FROM workspaces WHERE collective_id='$CID' AND slug='__collective__');" >/dev/null 2>&1
+psql_exec -c "DELETE FROM role_assignments ra USING partners p, workspaces w
+  WHERE ra.partner_id=p.id AND p.collective_id='$CID' AND p.username='noor'
+    AND ra.scope_id=w.id AND w.collective_id='$CID' AND w.slug='__collective__';" >/dev/null 2>&1
 grant_edit
 assert_nonempty "$SKILL_ID"
 reg POST "/v1/agents/$AGENT_ID/skills?collective_id=$CID" "{\"skill_id\":\"$SKILL_ID\"}" >/dev/null
