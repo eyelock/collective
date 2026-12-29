@@ -90,7 +90,7 @@ func (a forumsAgentInvoker) Invoke(ctx context.Context, agent forums.Agent, coll
 		}
 		if err != nil {
 			a.srv.logger.Error("park for approval failed", "err", err, "agent", ra.Name)
-			return nil, "error", nil
+			return nil, forums.StatusNotQueued, nil
 		}
 		return nil, "pending_approval", nil
 	}

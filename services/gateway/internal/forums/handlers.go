@@ -75,6 +75,14 @@ type AccessResolver interface {
 // "denied", which clients word as "no match".
 const StatusNotTakingRequests = "not_taking_requests"
 
+const (
+	// statusPendingApproval is the status of a run waiting for the agent's owner.
+	statusPendingApproval = "pending_approval"
+	// StatusNotQueued is the status of a request that could not be queued for
+	// the owner's approval.
+	StatusNotQueued = "not_queued"
+)
+
 // AgentInvoker dispatches a resolved agent's forum-mention reply — LLM when
 // available, canned otherwise (package main's resolveLLM + invokeAgent
 // pipeline, narrowed to what reactToMessage needs: it doesn't care HOW the
