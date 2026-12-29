@@ -179,8 +179,10 @@ import (
 
 func TestF(t *testing.T) {
 	F()
-	if os.Getenv("DATABASE_URL")+os.Getenv("DEMO_SEED_DSN") != "" {
-		t.Fatal("a database variable reached the unit tests")
+	for _, name := range []string{"DATABASE_URL", "DEMO_SEED_DSN"} {
+		if os.Getenv(name) != "" {
+			t.Fatal(name + " reached the unit tests")
+		}
 	}
 }
 `,
