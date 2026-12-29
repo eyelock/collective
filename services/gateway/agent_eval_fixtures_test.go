@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,7 +40,7 @@ func TestDiskAgentEvalFixtures_Load(t *testing.T) {
 	valid := validEvalsJSON(t)
 
 	t.Run("no repo root configured finds nothing", func(t *testing.T) {
-		if _, _, ok := (diskAgentEvalFixtures{}).Load("concierge"); ok {
+		if _, ok := (diskAgentEvalFixtures{}).Load("concierge"); ok {
 			t.Fatal("expected no fixture without a repo root")
 		}
 	})
@@ -49,21 +48,29 @@ func TestDiskAgentEvalFixtures_Load(t *testing.T) {
 	t.Run("finds the fixture by agent name", func(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
-		if _, home, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok || home != "in-repo" {
-			t.Fatalf("Load = (home %q, ok %v), want in-repo, true", home, ok)
+		if _, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); !ok {
+			t.Fatal("expected the fixture")
 		}
 	})
 
 	t.Run("an invalid fixture is not loaded", func(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), []byte(`{"not":"an evals doc"`))
-		if _, _, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); ok {
+		if _, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("helper"); ok {
+			t.Fatal("expected no fixture")
+		}
+	})
+
+	t.Run("an agent name with a path in it reads nothing", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, inRepoAgentEvalDir, "helper.evals.json"), valid)
+		if _, ok := (diskAgentEvalFixtures{repoRoot: root}).Load("../agents/helper"); ok {
 			t.Fatal("expected no fixture")
 		}
 	})
 
 	t.Run("no fixture anywhere", func(t *testing.T) {
-		if _, _, ok := (diskAgentEvalFixtures{repoRoot: t.TempDir()}).Load("helper"); ok {
+		if _, ok := (diskAgentEvalFixtures{repoRoot: t.TempDir()}).Load("helper"); ok {
 			t.Fatal("expected no fixture")
 		}
 	})
@@ -149,17 +156,17 @@ func TestCheckAgentEvalsRepoRoot(t *testing.T) {
 	}
 }
 
-func TestHandleSubmitAgentEvalRun_MisconfiguredRootIs503(t *testing.T) {
-	store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
-	broken := diskAgentEvalFixtures{rootErr: errors.New(`agent-eval fixture root "/nope" has no`)}
-	s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, &fakeAgentEvalJobs{}, broken)
-	rec := httptest.NewRecorder()
-	req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
-	s.handleSubmitAgentEvalRun(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503, body=%s", rec.Code, rec.Body.String())
+// Every shipped suite must be loadable and savable as it stands.
+func TestShippedStartingPoints(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", inRepoAgentEvalDir, "*.evals.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no shipped suites (%v)", err)
 	}
-	if !strings.Contains(rec.Body.String(), "has no") || strings.Contains(rec.Body.String(), "author one") {
-		t.Errorf("body should carry the root error, not the per-agent hint: %s", rec.Body.String())
+	loader := diskAgentEvalFixtures{repoRoot: filepath.Join("..", "..")}
+	for _, f := range files {
+		doc, ok := loader.Load(strings.TrimSuffix(filepath.Base(f), ".evals.json"))
+		if !ok || len(doc.Evals) > maxAgentEvalCases {
+			t.Errorf("%s: loads %v with %d cases, want a valid suite of at most %d", f, ok, len(doc.Evals), maxAgentEvalCases)
+		}
 	}
 }

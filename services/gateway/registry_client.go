@@ -59,6 +59,8 @@ type registryAccessDecision struct {
 type registryAccessResponse struct {
 	Agent  registryAgent          `json:"agent"`
 	Access registryAccessDecision `json:"access"`
+	// Manages says the caller can edit the agent. Set only by ResolveEditor.
+	Manages bool `json:"manages"`
 }
 
 var errAgentNotFound = errors.New("agent not found")
@@ -69,6 +71,12 @@ var errAgentNotFound = errors.New("agent not found")
 // its engagement-level routing can be unit-tested with a fake decision.
 type accessResolver interface {
 	ResolveAccess(ctx context.Context, collectiveSlug, agentID, callerID string) (*registryAccessResponse, error)
+}
+
+// agentEditorResolver answers whether the caller can edit the agent, with the
+// registry's rule for who may read its prompt.
+type agentEditorResolver interface {
+	ResolveEditor(ctx context.Context, collectiveSlug, agentID, callerID string) (*registryAccessResponse, error)
 }
 
 // internalOffboardAudiencePrefix plus the action (deactivate, reactivate,
@@ -104,6 +112,16 @@ var _ perms.Checker = (*registryClient)(nil)
 // naming the collective and the caller. There is deliberately no fallback to the
 // public read: an agent without its prompt would answer with the canned reply.
 func (rc *registryClient) ResolveAccess(ctx context.Context, collectiveSlug, agentID, callerID string) (*registryAccessResponse, error) {
+	return rc.readAgent(ctx, collectiveSlug, agentID, callerID, "")
+}
+
+// ResolveEditor is ResolveAccess that also sets Manages. A registry that does
+// not answer it leaves Manages false, so the caller is refused.
+func (rc *registryClient) ResolveEditor(ctx context.Context, collectiveSlug, agentID, callerID string) (*registryAccessResponse, error) {
+	return rc.readAgent(ctx, collectiveSlug, agentID, callerID, "?editor=1")
+}
+
+func (rc *registryClient) readAgent(ctx context.Context, collectiveSlug, agentID, callerID, query string) (*registryAccessResponse, error) {
 	collectiveID, err := rc.collectives.Resolve(ctx, collectiveSlug)
 	if err != nil {
 		return nil, fmt.Errorf("resolve collective: %w", err)
@@ -119,7 +137,7 @@ func (rc *registryClient) ResolveAccess(ctx context.Context, collectiveSlug, age
 	}
 	u := fmt.Sprintf("%s/v1/internal/agents/%s/access",
 		strings.TrimRight(rc.baseURL, "/"),
-		url.PathEscape(agentID))
+		url.PathEscape(agentID)) + query
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err

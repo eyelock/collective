@@ -11,7 +11,7 @@ import (
 )
 
 // pgxAgentEvalStore is the Postgres-backed agentEvalStore (ADR-0177). SQL
-// covered by E2E chapter 68, excluded from unit diff-coverage (ADR-0036).
+// covered by E2E chapter 71, excluded from unit diff-coverage (ADR-0036).
 type pgxAgentEvalStore struct{ pool *pgxpool.Pool }
 
 func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEvalRunRow) (string, error) {
@@ -204,4 +204,46 @@ func (s pgxAgentEvalStore) AgentSkillContentHashes(ctx context.Context, agentID,
 		out = append(out, hash)
 	}
 	return out, rows.Err()
+}
+
+func (s pgxAgentEvalStore) GetAgentEvalSuite(ctx context.Context, agentID, collectiveID string) (agentEvalSuite, bool, error) {
+	var suite agentEvalSuite
+	var doc []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT evals_json, revision FROM agent_eval_suites
+		WHERE agent_id = $1 AND collective_id = $2`,
+		agentID, collectiveID,
+	).Scan(&doc, &suite.Revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return agentEvalSuite{}, false, nil
+	}
+	if err != nil {
+		return agentEvalSuite{}, false, err
+	}
+	suite.Evals = doc
+	return suite, true, nil
+}
+
+func (s pgxAgentEvalStore) SaveAgentEvalSuite(ctx context.Context, agentID, collectiveID string, doc json.RawMessage, from int) (int, bool, error) {
+	// One statement each way, so two saves from the same revision cannot both win.
+	query := `UPDATE agent_eval_suites SET evals_json = $3, revision = revision + 1, updated_at = now()
+		WHERE agent_id = $1 AND collective_id = $2 AND revision = $4
+		RETURNING revision`
+	args := []any{agentID, collectiveID, []byte(doc), from}
+	if from == 0 {
+		query = `INSERT INTO agent_eval_suites (agent_id, collective_id, evals_json)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (collective_id, agent_id) DO NOTHING
+			RETURNING revision`
+		args = args[:3]
+	}
+	var revision int
+	err := s.pool.QueryRow(ctx, query, args...).Scan(&revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return revision, true, nil
 }
