@@ -43,6 +43,33 @@ export function brokerResultText(httpStatus: number, body: unknown): string {
   return JSON.stringify(body, null, 2);
 }
 
+// The Concierge's card words these two itself when there is no reason
+// (services/concierge/src/routes_tool_confirm.ts). Every refusal here has a
+// reason, so they are the same sentences.
+const STATUS_REASONS: Record<string, string> = {
+  rate_limited: "Too many requests — try again shortly.",
+  "denied:partner_payment":
+    "That agent's runtime did not accept the request because payment is required.",
+};
+
+// reasonedBody gives a refused broker answer a reason if it has none. A failed
+// run has its words in result.error, which the gateway writes itself and never
+// fills with exception text.
+function reasonedBody(r: Response, body: unknown): unknown {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.status !== "string") return refusalBody(r.status, body);
+  if (typeof b.reason === "string" && b.reason !== "") return body;
+  const said = (b.result as { error?: unknown } | null | undefined)?.error;
+  const reason =
+    STATUS_REASONS[b.status] ??
+    (typeof said === "string" && said !== ""
+      ? said
+      : r.ok
+        ? "the agent did not answer"
+        : refusalBody(r.status, body).reason);
+  return { ...b, reason };
+}
+
 // brokerResult is the tool result for a broker answer. The gateway answers 200
 // for some refusals, so the HTTP status is not enough: only "ok" and
 // "pending_approval" are a success.
@@ -51,7 +78,7 @@ function brokerResult(r: Response, body: unknown): ToolResult {
   const refused = !r.ok || (status !== "ok" && status !== "pending_approval");
   const text = brokerResultText(
     r.status,
-    refused && typeof status !== "string" ? refusalBody(r.status, body) : body,
+    refused ? reasonedBody(r, body) : body,
   );
   return {
     content: [{ type: "text", text }],

@@ -278,6 +278,42 @@ describe.each([
     }
   });
 
+  // The gateway's answer for a run that failed: no reason, the words are in
+  // result.error.
+  it.each([
+    ["error", "partner runtime unavailable"],
+    ["timeout", "partner runtime unavailable"],
+    ["rate_limited", "Too many requests — try again shortly."],
+    [
+      "denied:partner_payment",
+      "That agent's runtime did not accept the request because payment is required.",
+    ],
+  ])("gives a failed run with status %s a reason", async (status, reason) => {
+    const body = {
+      interaction_id: ID,
+      agent_id: ID,
+      agent_name: "remote",
+      engagement_level: "assistant",
+      status,
+      result: { error: "partner runtime unavailable", runtime_status: status },
+    };
+    backend(200, body);
+    const { client } = await setup();
+    const result = await call(client, name, args);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.text)).toEqual({ ...body, reason });
+  });
+
+  it("gives a failed run with no words at all a reason", async () => {
+    backend(200, { status: "error" });
+    const { client } = await setup();
+    const result = await call(client, name, args);
+    expect(JSON.parse(result.text)).toEqual({
+      status: "error",
+      reason: "the agent did not answer",
+    });
+  });
+
   // A task-aware client never fetches the result of a failed task, so a
   // refusal has to end "completed" for its reason to arrive.
   it.each([
@@ -292,6 +328,8 @@ describe.each([
   ])("ends %s as a completed task with isError", async (_what, refuse) => {
     refuse();
     const { client } = await setup();
+    // The SDK client takes the task path only for a tool it has seen listed.
+    await client.listTools();
     vi.useFakeTimers();
     const messages = (async () => {
       const seen = [];

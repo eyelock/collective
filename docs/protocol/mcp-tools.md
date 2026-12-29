@@ -32,7 +32,7 @@ A tool result answers one question first: did the call do what was asked?
 
 1. **Yes: an ordinary result.** This includes "accepted and waiting" (`pending_approval`, a question sent). It also includes a partly successful answer, such as a probe where some agents did not reply.
 2. **No: `isError: true`.** This is the same for a denial, a refusal (bad input, already answered, rate limited) and a failure (a service is down).
-3. **The body says why:** `{ "status": "…", "reason": "…" }`. The reason is the platform's own words. The body never holds an empty list beside it. When the platform could not be reached, or answered a server error without a reason, `status` is `error` and the reason is a fixed sentence; the detail goes to the adapter's log.
+3. **The body says why:** `{ "status": "…", "reason": "…" }`. The reason is the platform's own words. An `interact` or `ask` run that fails gives the gateway's `result.error` as its reason; `rate_limited` and `denied:partner_payment` have a fixed sentence each. The body never holds an empty list beside it. When the platform could not be reached, or answered a server error without a reason, `status` is `error` and the reason is a fixed sentence; the detail goes to the adapter's log.
 4. **A denied agent and a missing agent read the same.** On `interact` and `ask`, both give the neutral text `{ "status": "unavailable", "guidance": "…" }` with no reason, and both carry `isError`.
 5. **A JSON-RPC error is only for a request that did not reach a tool,** such as a malformed request. A resource read has no `isError`.
 
