@@ -221,10 +221,12 @@ func (d *Deps) HandleListIntegrations(w http.ResponseWriter, r *http.Request) {
 // ---- POST /v1/integrations ---------------------------------------------------
 
 type createIntegrationRequest struct {
-	OwnerScope  string            `json:"owner_scope"`
-	Kind        string            `json:"kind"`
-	DisplayName string            `json:"display_name"`
-	WorkspaceID string            `json:"workspace_id"`
+	OwnerScope  string `json:"owner_scope"`
+	Kind        string `json:"kind"`
+	DisplayName string `json:"display_name"`
+	WorkspaceID string `json:"workspace_id"`
+	// Credentials holds the kind's fields. Jira with an API token takes
+	// site_url, token and account_email (the account that made the token).
 	Credentials map[string]string `json:"credentials"`
 	Meta        map[string]any    `json:"meta,omitempty"`
 	// EnabledSpines must be a subset of spinesForKind[kind] (validated below);

@@ -144,7 +144,11 @@
     <input class="input" type="url" name="site_url" autocomplete="off" placeholder="https://yoursite.atlassian.net" value="{{cfg $r "site_url"}}">
   </div>
   <div class="field">
-    <label class="label">API token <small>(generate one at id.atlassian.com → Security → API tokens{{if $e}}{{if credSet $r "token"}} — saved · leave blank to keep it{{else}} — not set yet{{end}}{{end}})</small></label>
+    <label class="label">Account email <small>(of the Atlassian account that made the API token{{if and $e (credSet $r "token") (not (credSet $r "account_email"))}} — not set yet: add it{{end}})</small></label>
+    <input class="input" type="email" name="account_email" autocomplete="off" placeholder="you@example.com" value="{{cfg $r "account_email"}}">
+  </div>
+  <div class="field">
+    <label class="label">API token <small>(one without scopes, from id.atlassian.com → Security → API tokens{{if $e}}{{if credSet $r "token"}} — saved · leave blank to keep it{{else}} — not set yet{{end}}{{end}})</small></label>
     <input class="input" type="password" name="token" data-reveal autocomplete="off" placeholder="{{if and $e (credSet $r "token")}}•••••••• saved{{end}}">
   </div>
   <div class="field">
