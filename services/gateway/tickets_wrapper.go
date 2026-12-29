@@ -72,15 +72,15 @@ func (a ticketsBindingsAdapter) TaskScopeAdapters(ctx context.Context, collectiv
 	return taskScopeAdapters(tbindings)
 }
 
-// ticketsExternalAuthorsAdapter forwards to resolveScopeAuthors, the
+// ticketsExternalAuthorsAdapter forwards to resolveRowAuthors, the
 // external_authors domain's own thin package-main wrapper
 // (external_authors_wrapper.go, from the move-external_authors slice) —
 // kept as-is specifically so that domain's callers, including tickets,
 // don't need touching at that domain's own move.
 type ticketsExternalAuthorsAdapter struct{ srv *server }
 
-func (a ticketsExternalAuthorsAdapter) ResolveScopeAuthors(ctx context.Context, collectiveID string, adapters, addresses []string) map[string]inbound.ResolvedAuthor {
-	return a.srv.resolveScopeAuthors(ctx, collectiveID, adapters, addresses)
+func (a ticketsExternalAuthorsAdapter) ResolveRowAuthors(ctx context.Context, collectiveID string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor {
+	return a.srv.resolveRowAuthors(ctx, collectiveID, refs)
 }
 
 // ticketsSupersessionAdapter forwards to rungSupersededError, the

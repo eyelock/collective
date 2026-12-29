@@ -59,6 +59,7 @@ func (s *server) handleSpinesWorkspace(w http.ResponseWriter, r *http.Request) {
 	page := SpinesPage{
 		basePage: basePage{Title: "Spines", Me: sess, Section: "spines"},
 		Slug:     slug,
+		FlashErr: s.pageMessage(w, r, "err"),
 	}
 	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/workspaces/"+url.PathEscape(slug)); err == nil {
 		if id, _ := resp["workspace_id"].(string); id != "" {
@@ -172,16 +173,23 @@ func (s *server) handleCredentialCreateAdmin(w http.ResponseWriter, r *http.Requ
 // one, this also forwards enabled_spines — a non-nil (including empty) form
 // value replaces the row's capability set, validated against the row's kind
 // ceiling gateway-side.
-func (s *server) patchCredential(r *http.Request, id string) (int, error) {
+func (s *server) patchCredential(r *http.Request, id string) (status int, reason string, err error) {
 	sess := sessionFrom(r.Context())
 	body, _ := json.Marshal(map[string]any{
 		"display_name":   strings.TrimSpace(r.FormValue("display_name")),
 		"credentials":    credsFromForm(r),
 		"enabled_spines": credentialEnabledSpines(r),
 	})
-	_, status, err := s.gatewayCall(r.Context(), sess, http.MethodPatch,
+	resp, status, err := s.gatewayCall(r.Context(), sess, http.MethodPatch,
 		"/v1/integrations/"+url.PathEscape(id), body)
-	return status, err
+	// A rejected value comes with a reason the member can act on.
+	var out struct {
+		Reason string `json:"reason"`
+	}
+	if status == http.StatusBadRequest && json.Unmarshal(resp, &out) == nil {
+		reason = out.Reason
+	}
+	return status, reason, err
 }
 
 func (s *server) handleCredentialEditPartner(w http.ResponseWriter, r *http.Request) {
@@ -190,10 +198,12 @@ func (s *server) handleCredentialEditPartner(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	id := r.PathValue("id")
-	status, err := s.patchCredential(r, id)
+	status, reason, err := s.patchCredential(r, id)
 	switch {
 	case err != nil:
 		http.Redirect(w, r, "/workspace/spines?err=credential_unreachable#credentials", http.StatusSeeOther)
+	case reason != "":
+		http.Redirect(w, r, s.messageURL(w, r, "/workspace/spines#credentials", "err", reason), http.StatusSeeOther)
 	case status >= 400:
 		http.Redirect(w, r, "/workspace/spines?err=credential_failed#credentials", http.StatusSeeOther)
 	default:
@@ -207,12 +217,14 @@ func (s *server) handleCredentialEditAdmin(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	id := r.PathValue("id")
-	status, err := s.patchCredential(r, id)
+	status, reason, err := s.patchCredential(r, id)
 	switch {
 	case err != nil:
 		http.Redirect(w, r, "/admin?err=credential_unreachable&tab=credentials", http.StatusSeeOther)
 	case status == http.StatusForbidden:
 		http.Redirect(w, r, "/admin?err=credential_forbidden&tab=credentials", http.StatusSeeOther)
+	case reason != "":
+		http.Redirect(w, r, s.messageURL(w, r, "/admin?tab=credentials", "err", reason), http.StatusSeeOther)
 	case status >= 400:
 		http.Redirect(w, r, "/admin?err=credential_failed&tab=credentials", http.StatusSeeOther)
 	default:

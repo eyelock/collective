@@ -96,7 +96,7 @@ func nativeFanoutServer(slackURL string, handle func(ctx context.Context, collec
 }
 
 func TestMirrorDiscussionViaBindings_SlackNativeIdentity(t *testing.T) {
-	// A member with a linked Slack identity mirrors AS them: real Slack display
+	// A member with a proven Slack identity mirrors AS them: real Slack display
 	// name + avatar, resolved via users.info (ADR-0135 Native).
 	var post map[string]any
 	slackSrv := slackIdentitySrv(t, &post)
@@ -120,7 +120,7 @@ func TestMirrorDiscussionViaBindings_SlackNativeIdentity(t *testing.T) {
 }
 
 func TestMirrorDiscussionViaBindings_SlackLabelledFallback(t *testing.T) {
-	// No linked Slack identity → the labelled fallback "<name> (Collective)" with
+	// No proven Slack identity → the labelled fallback "<name> (Collective)" with
 	// no avatar override (ADR-0135).
 	var post map[string]any
 	slackSrv := slackIdentitySrv(t, &post)

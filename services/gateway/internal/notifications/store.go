@@ -71,6 +71,8 @@ type PgxStore struct {
 //     resolves through whichever of partners/agents actually matches.
 //   - a booking has no topic: its title is the first line of its purpose, and
 //     its actor is the other party to it (the recipient is never the sender).
+//   - the two notices about linked handles have no subject row, so their title
+//     is fixed here.
 //
 // Every join is gated on notification_type so only the relevant source table
 // contributes a non-NULL row; a type with no titled source (question_received,
@@ -79,7 +81,11 @@ const listNotificationsSQL = `
 	SELECT
 		n.id::text, n.recipient_id::text, n.notification_type, n.subject_id::text,
 		n.preview, n.created_at, n.seen_at,
-		COALESCE(rt.topic, ce.topic, d.topic, left(split_part(bk.purpose, E'\n', 1), 80)),
+		COALESCE(rt.topic, ce.topic, d.topic, left(split_part(bk.purpose, E'\n', 1), 80),
+			CASE n.notification_type
+				WHEN 'external_identity_unproven' THEN 'Prove your linked handles'
+				WHEN 'external_identity_ended' THEN 'A handle must be proven again'
+			END),
 		COALESCE(p.display_name, ag.name),
 		(ag.id IS NOT NULL)
 	FROM notifications n

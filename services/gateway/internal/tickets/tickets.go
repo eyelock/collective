@@ -255,11 +255,11 @@ type BindingsMirror interface {
 
 // ExternalAuthorsResolver is the narrow seam onto the external_authors
 // domain's read-time author resolution (ADR-0135) — package main's
-// resolveScopeAuthors (external_authors_wrapper.go, kept as its own thin
+// resolveRowAuthors (external_authors_wrapper.go, kept as its own thin
 // wrapper specifically so that domain's callers, including tickets, don't
 // need touching at that domain's own move).
 type ExternalAuthorsResolver interface {
-	ResolveScopeAuthors(ctx context.Context, collectiveID string, adapters, addresses []string) map[string]inbound.ResolvedAuthor
+	ResolveRowAuthors(ctx context.Context, collectiveID string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor
 }
 
 // SupersessionChecker is the narrow seam onto the transitions domain's

@@ -38,7 +38,7 @@ func (f *fakeInboundResolver) ResolveDiscussionBindingByExternalRef(ctx context.
 	return "", nil
 }
 
-func (f *fakeInboundResolver) ResolvePartnerByChannel(ctx context.Context, collectiveID, channelType, address string) (string, error) {
+func (f *fakeInboundResolver) ResolvePartnerByChannel(ctx context.Context, collectiveID, channelType, address string, _ inbound.Via) (string, error) {
 	return "", nil
 }
 
@@ -86,8 +86,9 @@ func TestResolveAuthors_ResolverErrorDegrades(t *testing.T) {
 	res := &fakeInboundResolver{externalAuthorsErr: errors.New("db down")}
 	d := &Deps{Logger: discardLogger(), InboundResolver: res}
 
-	if got := d.ResolveScopeAuthors(context.Background(), "c1", []string{"slack"}, []string{"U1"}); len(got) != 0 {
-		t.Errorf("ResolveScopeAuthors on error = %v, want empty (degraded)", got)
+	got := d.ResolveRowAuthors(context.Background(), "c1", []inbound.ExternalAuthorRef{{IntegrationID: "i1", Address: "U1"}})
+	if len(got) != 0 {
+		t.Errorf("ResolveRowAuthors on error = %v, want empty (degraded)", got)
 	}
 	ds := d.ResolveExternalStarters(context.Background(), "c1",
 		[]DiscussionSummary{{StartedByExternal: "U1", StartedByExternalAdapter: "slack"}})
@@ -99,7 +100,7 @@ func TestResolveAuthors_ResolverErrorDegrades(t *testing.T) {
 // Empty inputs short-circuit without touching the resolver.
 func TestResolveAuthors_EmptyInputs(t *testing.T) {
 	d := &Deps{Logger: discardLogger()} // nil resolver — must not be called
-	if got := d.ResolveScopeAuthors(context.Background(), "c1", nil, nil); len(got) != 0 {
+	if got := d.ResolveRowAuthors(context.Background(), "c1", nil); len(got) != 0 {
 		t.Errorf("empty = %v, want empty", got)
 	}
 	if ds := d.ResolveExternalStarters(context.Background(), "c1", []DiscussionSummary{{StartedBy: "p1"}}); ds[0].StartedBy != "p1" {
@@ -108,70 +109,63 @@ func TestResolveAuthors_EmptyInputs(t *testing.T) {
 }
 
 // ResolveExternalStarters is the read-time fix for ADR-0135's "started_by
-// lies": a thread opened by an unmapped external author resolves to the
-// member when they link their identity later (retroactively), and otherwise
-// carries a sourced badge instead of an empty/owner name.
+// lies": a thread opened by an unmapped external author resolves to the member
+// who proves the handle later, and otherwise carries a sourced badge instead of
+// an empty/owner name.
 func TestResolveExternalStarters_RetroactiveAndBadge(t *testing.T) {
 	res := &fakeInboundResolver{externalAuthors: map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{
-		{Adapter: "slack", Address: "U1"}: {PartnerID: "p1", Username: "alice"},
+		{IntegrationID: "i1", Address: "U1"}: {PartnerID: "p1", Username: "alice"},
 	}}
 	d := &Deps{Logger: discardLogger(), InboundResolver: res}
+	via := inbound.Origin{IntegrationID: "i1"}
 
 	ds := []DiscussionSummary{
-		{StartedByExternal: "U1", StartedByExternalAdapter: "slack"}, // linked later → resolves
-		{StartedByExternal: "U9", StartedByExternalAdapter: "slack"}, // still unmapped → badge
-		{StartedBy: "p2", StartedByUsername: "bob"},                  // a member → untouched
+		{StartedByExternal: "U1", StartedByExternalAdapter: "slack", ExternalOrigin: via}, // proven later → resolves
+		{StartedByExternal: "U9", StartedByExternalAdapter: "slack", ExternalOrigin: via}, // still unmapped → badge
+		{StartedByExternal: "U1", StartedByExternalAdapter: "slack"},                      // no integration → badge
+		{StartedBy: "p2", StartedByUsername: "bob"},                                       // a member → untouched
 	}
 	out := d.ResolveExternalStarters(context.Background(), "c1", ds)
 
 	if out[0].StartedByUsername != "alice" || out[0].StartedBy != "p1" || out[0].StartedByExternal != "" {
 		t.Errorf("d1 = %+v, want resolved to alice/p1 with external cleared", out[0])
 	}
-	if out[1].StartedBySource != "Slack" || out[1].StartedByExternal != "U9" {
-		t.Errorf("d2 = %+v, want unmapped with a Slack source badge", out[1])
+	for _, i := range []int{1, 2} {
+		if out[i].StartedBySource != "Slack" || out[i].StartedByExternal == "" || out[i].StartedByUsername != "" {
+			t.Errorf("d%d = %+v, want unmapped with a Slack source badge", i+1, out[i])
+		}
 	}
-	if out[2].StartedByUsername != "bob" || out[2].StartedBySource != "" {
-		t.Errorf("d3 = %+v, want member bob untouched, no badge", out[2])
-	}
-}
-
-// ResolveScopeAuthors keys on (adapter, address): a member's Slack handle
-// must not resolve a same-string handle the scope didn't come through, and
-// unmapped handles simply fall through.
-func TestResolveScopeAuthors_NamespacedAndMisses(t *testing.T) {
-	res := &fakeInboundResolver{externalAuthors: map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{
-		{Adapter: "slack", Address: "U1"}: {PartnerID: "p1", Username: "alice"},
-	}}
-	d := &Deps{Logger: discardLogger(), InboundResolver: res}
-
-	got := d.ResolveScopeAuthors(context.Background(), "c1", []string{"slack"}, []string{"U1", "U2"})
-	if ra, ok := got["U1"]; !ok || ra.Username != "alice" {
-		t.Errorf(`got["U1"] = %+v (ok=%v), want alice`, ra, ok)
-	}
-	if _, ok := got["U2"]; ok {
-		t.Errorf("U2 has no mapping; it must stay unresolved")
-	}
-
-	// Wrong adapter for the same address resolves nothing.
-	if none := d.ResolveScopeAuthors(context.Background(), "c1", []string{"github"}, []string{"U1"}); len(none) != 0 {
-		t.Errorf("github/U1 = %+v, want no resolution (slack handle is adapter-namespaced)", none)
+	if out[3].StartedByUsername != "bob" || out[3].StartedBySource != "" {
+		t.Errorf("d4 = %+v, want member bob untouched, no badge", out[3])
 	}
 }
 
-// An empty address in the scope's address list is skipped rather than
-// turned into a spurious (adapter, "") lookup ref.
-func TestResolveScopeAuthors_SkipsEmptyAddress(t *testing.T) {
+// With no row naming an external starter's integration, nothing is asked and the
+// handle is still badged.
+func TestResolveExternalStarters_BadgesWithNoIntegration(t *testing.T) {
+	d := &Deps{Logger: discardLogger(), InboundResolver: &fakeInboundResolver{}}
+	out := d.ResolveExternalStarters(context.Background(), "c1",
+		[]DiscussionSummary{{StartedByExternal: "U1", StartedByExternalAdapter: "slack"}})
+	if out[0].StartedBySource != "Slack" || out[0].StartedByExternal != "U1" {
+		t.Errorf("got %+v, want the handle with a Slack badge", out[0])
+	}
+}
+
+// A row is answered for the integration it arrived through, and no other.
+func TestResolveRowAuthors_ByIntegration(t *testing.T) {
+	proven := inbound.ExternalAuthorRef{IntegrationID: "i1", Address: "U1"}
 	res := &fakeInboundResolver{externalAuthors: map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{
-		{Adapter: "slack", Address: "U1"}: {PartnerID: "p1", Username: "alice"},
+		proven: {PartnerID: "p1", Username: "alice"},
 	}}
 	d := &Deps{Logger: discardLogger(), InboundResolver: res}
 
-	got := d.ResolveScopeAuthors(context.Background(), "c1", []string{"slack"}, []string{"", "U1"})
-	if len(got) != 1 {
-		t.Fatalf("got = %v, want exactly the one non-empty address resolved", got)
+	other := inbound.ExternalAuthorRef{IntegrationID: "i2", Address: "U1"}
+	got := d.ResolveRowAuthors(context.Background(), "c1", []inbound.ExternalAuthorRef{proven, other})
+	if got[proven].Username != "alice" {
+		t.Errorf("got[proven] = %+v, want alice", got[proven])
 	}
-	if ra, ok := got["U1"]; !ok || ra.Username != "alice" {
-		t.Errorf(`got["U1"] = %+v (ok=%v), want alice`, ra, ok)
+	if _, ok := got[other]; ok {
+		t.Errorf("another integration's row was resolved: %+v", got[other])
 	}
 }
 
@@ -204,41 +198,20 @@ func TestHumanizeAdapter(t *testing.T) {
 }
 
 func TestResolveExternalStarters_PersonalOriginMapsOnlyItsOwner(t *testing.T) {
-	ref := inbound.ExternalAuthorRef{Adapter: "slack", Address: "UKAI"}
+	ref := inbound.ExternalAuthorRef{IntegrationID: "i1", Address: "UKAI"}
 	d := &Deps{
 		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 		InboundResolver: &fakeInboundResolver{externalAuthors: map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{ref: {PartnerID: "p-kai", Username: "kai"}}},
 	}
 	row := DiscussionSummary{StartedByExternal: "UKAI", StartedByExternalAdapter: "slack",
-		ExternalOrigin: inbound.Origin{Personal: true, OwnerPartnerID: "p-sam"}}
+		ExternalOrigin: inbound.Origin{IntegrationID: "i1", Personal: true, OwnerPartnerID: "p-sam"}}
 	got := d.ResolveExternalStarters(context.Background(), "c0", []DiscussionSummary{row})[0]
 	if got.StartedByUsername != "" || got.StartedByExternal != "UKAI" || got.StartedBySource != "Slack" {
 		t.Errorf("personal origin: %+v, want still external", got)
 	}
-	row.ExternalOrigin = inbound.Origin{}
+	row.ExternalOrigin = inbound.Origin{IntegrationID: "i1"}
 	got = d.ResolveExternalStarters(context.Background(), "c0", []DiscussionSummary{row})[0]
 	if got.StartedByUsername != "kai" {
 		t.Errorf("no personal origin: %+v, want resolved to kai", got)
-	}
-}
-
-// A handle is linked under the integration's kind ("github"), while bindings and
-// stored starters name the adapter that carried the message.
-func TestResolveAuthors_GitHubAdaptersMatchAGitHubLink(t *testing.T) {
-	member := inbound.ResolvedAuthor{PartnerID: "p1", Username: "alice"}
-	res := &fakeInboundResolver{externalAuthors: map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{
-		{Adapter: "github", Address: "octo"}: member,
-	}}
-	d := &Deps{Logger: discardLogger(), InboundResolver: res}
-	for _, adapter := range []string{"github-issues", "github-discussions"} {
-		if got := d.ResolveScopeAuthors(context.Background(), "c1", []string{adapter}, []string{"octo"}); got["octo"] != member {
-			t.Errorf("%s: ResolveScopeAuthors = %v, want alice", adapter, got)
-		}
-		rows := d.ResolveExternalStarters(context.Background(), "c1", []DiscussionSummary{
-			{StartedByExternal: "octo", StartedByExternalAdapter: adapter},
-		})
-		if rows[0].StartedByUsername != "alice" || rows[0].StartedByExternal != "" {
-			t.Errorf("%s: starter = %+v, want alice", adapter, rows[0])
-		}
 	}
 }

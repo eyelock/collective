@@ -25,7 +25,8 @@ While deactivated (ADR-0144):
 | Personal access token (registry `/git/` routes) | 401 |
 | Calendar feed address | The same 404 as an unknown one |
 | Notification deliveries | Nothing queued; anything waiting is closed unsent |
-| Email from their linked address | Refused and recorded as rejected |
+| Email from their proven address | Refused and recorded as rejected |
+| Proven handles | Stay theirs, so nobody else can prove them until an admin releases them. Comments under them through collective-owned integrations are still credited |
 | Personal integrations | Webhooks refused (401, or 404 when no other instance is registered), nothing sent, calendar not polled, own model key not used |
 | Stores on their own S3 or GitHub credentials | Not read or written; a skill bundle export that includes one fails |
 
@@ -35,7 +36,10 @@ integrations are never affected.
 **Purge** (hard delete, GDPR/orphan path) — permanently removes the DB row and
 the Keycloak user. Blocked with 409 if the member has any interaction, discussion,
 or project role history. Designed for never-activated orphans and explicit GDPR
-erasure requests where FR76 covers the audit obligation.
+erasure requests where FR76 covers the audit obligation. It also deletes the
+member's unproven handle links, email links and codes, and keeps their other
+proofs ended and naming nobody, so a later holder of a handle is not credited
+with their messages (ADR-0144).
 
 ---
 
@@ -48,6 +52,7 @@ erasure requests where FR76 covers the audit obligation.
 | Only active platform model admin cannot be deactivated or purged → 422 `last_platform_admin` | Registry (inside the change's transaction) |
 | Refused deactivate whose login cannot be re-enabled → 502 `login_still_disabled`; try again | Gateway |
 | Already deactivated → 409 | Registry sentinel error |
+| Releasing an active member's handle → 409; releasing twice changes nothing | Registry (`held_handles.go`) |
 | Purge blocked by history → 409 | Registry pre-check (interactions / discussions / role_assignments) |
 | KC not touched on a blocked purge | Registry check runs before KC call |
 
@@ -59,16 +64,41 @@ Collective admin, Members tab with tier, admin and status controls.
 
 ![Collective admin, Members tab with tier, admin and status controls](images/member-offboarding-admin.png)
 
+Run these in one `bash` session from the repository root, with the dev stack up (`make dev`) and the CLI built (`make build-cli`), signed in as an admin (`export REALM=c0`, then `collective login -user kai -password dev`). Deactivating needs a reason. The CLI does not send one yet, so deactivate over the API (below) or from the console.
+
 ```bash
+KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -d "grant_type=password&client_id=collective-platform&username=kai&password=dev" | jq -r .access_token)
+SAM_ID=$(curl -s "http://localhost:7101/v1/partners/sam/profile?collective_id=c0" \
+  -H "Authorization: Bearer $KAI_TOKEN" | jq -r .partner_id)
+deactivate_sam() {
+  curl -s -X POST "http://localhost:7100/v1/admin/members/$SAM_ID/deactivate" \
+    -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+    -d '{"reason_category":"inactivity"}'
+}
+
 # Deactivate a member (their login is disabled immediately)
-collective member deactivate sam
+deactivate_sam
 
 # Reactivate them
 collective member reactivate sam
 
-# Hard-remove an orphan (will 409 if they have history)
+# Hard-remove an orphan: use the username of an account with no history
 collective member remove orphan-username
 ```
+
+A deactivated member still holds the handles they proved. List them, with past
+releases, and release one by its id so that a colleague can prove it:
+
+```bash
+deactivate_sam
+collective member handles
+HANDLE_ID=$(collective member handles | awk '/held by sam$/ {print $2; exit}')
+collective member release-handle "$HANDLE_ID"
+collective member reactivate sam
+```
+
+If Sam holds no proven handle, `handles` says so and there is nothing to release.
 
 The admin web UI (`/admin/members`) shows a **Status** column:
 - Active members: **Deactivate** button.
@@ -96,10 +126,11 @@ own, which the web UI does not list. List it with
 | T67.18–T67.22 | Personal access token and calendar feed |
 | T67.23–T67.25 | Deactivating a member with an approval waiting, and asking afterwards |
 | T67.26–T67.29 | A deactivated admin's rights; the member's agent still answers |
-| T67.30–T67.32 | Email from the member's linked address |
+| T67.30–T67.32 | Email from the member's proven address |
 | T67.33–T67.35 | Notification deliveries |
 | T67.36–T67.38 | A session token issued before deactivation |
 | T67.39–T67.42 | Personal integrations, with a collective-owned one as the control |
 | T67.43–T67.44 | The paused mark on forum and ticket connections, and replacing a paused forum connection with the collective's |
+| T67.45–T67.49 | A deactivated member's proven handle: held, listed, released by an admin, proven by a colleague, and the reactivated member's link |
 
 T67.39 to T67.42 need a gateway started with `SCHEDULE_POLL_INTERVAL=2s`.

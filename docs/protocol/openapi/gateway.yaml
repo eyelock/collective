@@ -485,6 +485,10 @@ definitions:
       credentials:
         additionalProperties:
           type: string
+        description: |-
+          Credentials holds the fields to change; a blank one keeps the stored value,
+          except webhook_secret when the edit points a GitHub or JIRA integration at
+          another server: then it is cleared unless a different one is sent.
         type: object
       display_name:
         type: string
@@ -1962,6 +1966,109 @@ paths:
       summary: Start discussion
       tags:
       - forums
+  /v1/identity-links/{id}/proof:
+    post:
+      description: "Slack and email: sends a code to the handle, valid 15 minutes. GitHub and JIRA: returns a line for the member to post as a new comment, valid 60 minutes."
+      parameters:
+      - description: Identity link UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Start proving a handle
+      tags:
+      - identity-links
+  /v1/identity-links/{id}/proof/confirm:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Identity link UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: code
+        in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties:
+            type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Confirm a code
+      tags:
+      - identity-links
   /v1/inbox:
     get:
       description: Returns open questions (caller as target), open review threads,
@@ -2087,7 +2194,9 @@ paths:
       consumes:
       - application/json
       description: Edit display_name and/or credentials. Blank credential fields keep
-        the stored value (secrets are write-only).
+        the stored value (secrets are write-only). Changing an address (api_base,
+        site_url, endpoint_url, smtp_host, imap_host, caldav_url) needs the secrets
+        used with it in the same request.
       parameters:
       - description: Integration UUID
         in: path

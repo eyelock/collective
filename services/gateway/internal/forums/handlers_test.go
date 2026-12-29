@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -341,7 +342,7 @@ func TestHandleGetDiscussion_ExternalAuthorResolution(t *testing.T) {
 	}
 	d := depsFor(fs)
 	d.Bindings = &fakeBindings{listResult: []BindingRef{{AdapterType: "github"}}}
-	// default fakeExternalAuthors.ResolveScopeAuthors returns nil → the
+	// default fakeExternalAuthors.ResolveRowAuthors answers nothing → the
 	// AuthorExternal message stays unresolved and falls to the badge branch.
 	rec := httptest.NewRecorder()
 	d.HandleGetDiscussion(rec, ctxReq(http.MethodGet, "/", "", vCaller, vSlug, discPath))
@@ -364,5 +365,30 @@ func TestHandleGetDiscussion_PersonalOriginMapsOnlyItsOwner(t *testing.T) {
 	body := rec.Body.String()
 	if strings.Contains(body, `"author_username":"kai"`) || !strings.Contains(body, `"author_external":"UKAI"`) {
 		t.Errorf("want the handle still external, got %s", body)
+	}
+}
+
+// Each unmapped message is asked about by its own integration and time.
+func TestHandleGetDiscussion_ResolvesEachRowByItsOrigin(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
+	fs := &fakeStore{
+		getDisc: DiscussionSummary{ID: vUUID},
+		messages: []MessageView{
+			{ID: "m1", Body: "hi", AuthorExternal: "UKAI", ExternalOrigin: inbound.Origin{IntegrationID: "i1", At: at}},
+			{ID: "m2", Body: "yo", AuthorExternal: "UKAI", ExternalOrigin: inbound.Origin{IntegrationID: "i2", At: at}},
+		},
+	}
+	d := depsFor(fs)
+	d.Bindings = &fakeBindings{}
+	var asked []inbound.ExternalAuthorRef
+	d.ExternalAuthors = fakeExternalAuthors{asked: &asked}
+	rec := httptest.NewRecorder()
+	d.HandleGetDiscussion(rec, ctxReq(http.MethodGet, "/", "", vCaller, vSlug, map[string]string{"id": vUUID}))
+	want := []inbound.ExternalAuthorRef{
+		{IntegrationID: "i1", Address: "UKAI", At: at},
+		{IntegrationID: "i2", Address: "UKAI", At: at},
+	}
+	if !slices.Equal(asked, want) {
+		t.Errorf("asked = %+v, want %+v", asked, want)
 	}
 }

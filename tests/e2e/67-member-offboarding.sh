@@ -64,6 +64,15 @@
 #   T67.41  Deactivated: the collective-owned integration still works
 #   T67.42  Reactivated: all three resume
 #
+# A handle a deactivated member holds, released by a collective admin:
+#   T67.45  Refused to a non-admin (403), and while the member is active (409)
+#   T67.46  Deactivated: listed as held; a colleague cannot prove it yet
+#   T67.47  Released: the record names the admin, the time and the reason, and
+#           releasing again changes nothing. The CLI shows the release
+#   T67.48  The colleague proves it and is credited with new comments; the
+#           earlier ones stay with the member who left
+#   T67.49  Reactivated: the member's link shows not proven
+#
 # Self-contained: the orphan is created and removed within this chapter.
 # Uses kai (collective.admin) and sam (non-admin) from the standard seed.
 
@@ -138,6 +147,8 @@ cleanup() {
   drop_paused_fixtures
   # Live-token fixtures (T67.36-T67.38).
   drop_window_fixtures
+  # Released-handle fixtures (T67.45-T67.49).
+  drop_release_fixtures
   # Delivery-route fixtures (T67.33-T67.35), before the carrier they point at.
   drop_route_fixtures
   # Inbound-email fixtures (T67.30-T67.32).
@@ -162,6 +173,12 @@ drop_paused_fixtures() {
   psql_exec -c "DELETE FROM integrations WHERE display_name LIKE '$PAUSED%';" >/dev/null 2>&1 || true
   if [ -n "${FEED_PID:-}" ]; then kill "$FEED_PID" 2>/dev/null; rm -f "$FEED_LOG"; fi
 }
+REL_HANDLE_PREFIX="e2e67rel-"
+drop_release_fixtures() {
+  psql_exec -c "DELETE FROM external_identity_challenges WHERE address LIKE '$REL_HANDLE_PREFIX%';" >/dev/null 2>&1 || true
+  psql_exec -c "DELETE FROM external_identities WHERE address LIKE '$REL_HANDLE_PREFIX%';" >/dev/null 2>&1 || true
+  [ -n "${REL_BIN_DIR:-}" ] && rm -rf "$REL_BIN_DIR"
+}
 drop_window_fixtures() {
   psql_exec -c "DELETE FROM agents WHERE name='$WINDOW_AGENT';" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM stores WHERE name LIKE '$WINDOW_STORE%';" >/dev/null 2>&1 || true
@@ -185,6 +202,7 @@ drop_mail_fixtures() {
   psql_exec -c "DELETE FROM questions WHERE agent_id IN (SELECT id FROM agents WHERE name='$MAIL_AGENT');" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM agents WHERE name='$MAIL_AGENT';" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM identity_links WHERE address='$MAIL_ADDR';" >/dev/null 2>&1 || true
+  psql_exec -c "DELETE FROM external_identities WHERE address='$MAIL_ADDR';" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM delivery_routes WHERE address='$MAIL_ADDR';" >/dev/null 2>&1 || true
   psql_exec -c "DELETE FROM inbound_messages WHERE external_id LIKE 'email:e2e-67-%';" >/dev/null 2>&1 || true
   if [ -n "${MAIL_INT_ID:-}" ]; then
@@ -611,6 +629,7 @@ sleep $(( ${CREDS_REFRESH_INTERVAL:-10} + 4 ))
 
 assert_eq_setup "$(jpath "$(post "$SAM_TOKEN" "$REGISTRY_URL/v1/partners/sam/identity-links" \
   "{\"adapter\":\"email\",\"address\":\"$MAIL_ADDR\"}")" "['identity_id']")" "could not link sam's address"
+prove_handle sam email "$MAIL_ADDR"
 
 # Sam is emailed at that address while the threads are opened, for the reply
 # token each notification carries.
@@ -915,10 +934,12 @@ bound_ticket() {
 }
 OWN_TICKET=$(bound_ticket own 1 "$OWN_GH")
 SHARED_TICKET=$(bound_ticket shared 2 "$SHARED_GH")
-# webhook <secret> <issue> <comment-id>: a signed GitHub comment; gives the status.
+# webhook <secret> <issue> <comment-id> [login [text]]: a signed GitHub comment;
+# gives the status.
 webhook() {
   local body sig
-  body="{\"action\":\"created\",\"repository\":{\"full_name\":\"e2e67/repo$$\"},\"issue\":{\"number\":$2,\"title\":\"t\",\"state\":\"open\"},\"comment\":{\"id\":$3,\"body\":\"from github\",\"user\":{\"login\":\"e2e67\"}},\"sender\":{\"login\":\"e2e67\"}}"
+  local login="${4:-e2e67}"
+  body="{\"action\":\"created\",\"repository\":{\"full_name\":\"e2e67/repo$$\"},\"issue\":{\"number\":$2,\"title\":\"t\",\"state\":\"open\"},\"comment\":{\"id\":$3,\"body\":\"${5:-from github}\",\"user\":{\"login\":\"$login\"}},\"sender\":{\"login\":\"$login\"}}"
   sig="sha256=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$1" -hex | sed 's/^.* //')"
   st --max-time 10 -X POST -H "X-Hub-Signature-256: $sig" -H "X-GitHub-Event: issue_comment" \
     -H "X-GitHub-Delivery: e2e-67-$3-$$" -H 'Content-Type: application/json' \
@@ -1004,5 +1025,85 @@ BEFORE=$(sent_by "$SHARED_BOT")
 say "$OWN_FORUM"
 assert_eq "$((BEFORE + 1))" "$(poll_until 20 "$((BEFORE + 1))" sent_by "$SHARED_BOT")"
 assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
+
+# ---- T67.45-49 — a collective admin releases a leaver's handle ---------------
+step "T67.45setup" "  …sam proves a GitHub handle on the collective's integration"
+REL_HANDLE="$REL_HANDLE_PREFIX$$"
+REL_URL="$REGISTRY_URL/v1/admin/external-identities"
+SAM_TOKEN=$(acquire_token sam)
+NOOR_TOKEN=$(acquire_token noor)
+# link <token> <user>: the user's link to the handle; gives its id.
+link() {
+  jpath "$(post "$1" "$REGISTRY_URL/v1/partners/$2/identity-links" \
+    "{\"adapter\":\"github\",\"address\":\"$REL_HANDLE\",\"integration_id\":\"$SHARED_GH\"}")" "['identity_id']"
+}
+# prove <token> <identity-id> <comment-id>: proves the link as a member would, by
+# posting the line given out from the handle; gives the state the link is left in.
+prove() {
+  local line
+  line=$(jpath "$(curl -s -X POST -H "Authorization: Bearer $1" "$GATEWAY_URL/v1/identity-links/$2/proof")" "['line']")
+  [ -n "$line" ] || { echo "no line"; return; }
+  webhook "$SHARED_SECRET" 2 "$3" "$REL_HANDLE" "$line" >/dev/null
+  get "$1" "$REGISTRY_URL/v1/partners/$(decode_jwt "$1" | python3 -c 'import sys,json;print(json.load(sys.stdin)["preferred_username"])')/identity-links" |
+    python3 -c 'import sys,json;print(next((l["state"] for l in json.load(sys.stdin)["identities"] if l["identity_id"]==sys.argv[1]), "gone"))' "$2"
+}
+# Each member may start five proofs an hour, so clear those of an earlier run.
+psql_exec -c "DELETE FROM external_identity_challenges WHERE address LIKE '$REL_HANDLE_PREFIX%';" >/dev/null 2>&1 || true
+# credited <text>: who the shared ticket's comment with that text reads as.
+credited() {
+  get "$KAI_TOKEN" "$GATEWAY_URL/v1/tickets/$SHARED_TICKET" |
+    python3 -c 'import sys,json
+rows=json.load(sys.stdin)["comments"]
+print(next((c.get("author_username") or c.get("author_external","") for c in rows if c.get("body")==sys.argv[1]), "none"))' "$1"
+}
+assert_eq_setup "$(webhook "$SHARED_SECRET" 2 6750 "$REL_HANDLE" "before the link" | grep -x 200)" "the webhook was refused"
+SAM_LINK=$(link "$SAM_TOKEN" sam)
+assert_eq_setup "$(prove "$SAM_TOKEN" "$SAM_LINK" 6760 | grep -x proven)" "could not prove sam's handle"
+assert_eq_setup "$(webhook "$SHARED_SECRET" 2 6751 "$REL_HANDLE" "while proven" | grep -x 200)" "the webhook was refused"
+release() { st -X POST -H "Authorization: Bearer $1" "$REL_URL/$SAM_LINK/release"; }
+
+step "T67.45a" "A non-admin can neither list nor release (403)"
+assert_eq "403 403" "$(st -H "Authorization: Bearer $NOOR_TOKEN" "$REL_URL") $(release "$NOOR_TOKEN")"
+step "T67.45b" "While sam is active the release is refused (409)"
+assert_eq "409" "$(release "$KAI_TOKEN")"
+
+assert_eq_setup "$(deactivate_sam | grep -x 200)" "could not deactivate sam"
+NOOR_LINK=$(link "$NOOR_TOKEN" noor)
+assert_eq_setup "$NOOR_LINK" "noor could not link the handle"
+step "T67.46a" "Deactivated: the handle is listed as held by sam"
+assert_eq "sam" "$(jpython "$(get "$KAI_TOKEN" "$REL_URL")" "next((h['username'] for h in d['held'] if h['identity_id']=='$SAM_LINK'), '')")"
+step "T67.46b" "…and noor's proof is held, not granted"
+assert_eq "held" "$(prove "$NOOR_TOKEN" "$NOOR_LINK" 6761)"
+
+record() {
+  psql_exec -c "SELECT end_reason || ' ' || ended_by || ' ' || (ended_at IS NOT NULL) || ' ' || extract(epoch FROM ended_at) FROM external_identities WHERE id='$SAM_LINK';" | sed 's/^ *//' | head -1
+}
+step "T67.47a" "kai releases it: the record names the reason, the admin and the time"
+assert_eq "200 released $KAI_ID true" "$(release "$KAI_TOKEN") $(record | cut -d' ' -f1-3)"
+RECORD=$(record)
+step "T67.47b" "Releasing again changes nothing"
+assert_eq "200 $RECORD" "$(release "$KAI_TOKEN") $(record)"
+step "T67.47c" "The CLI lists it under past releases and no longer as held"
+REL_BIN_DIR=$(mktemp -d)
+(cd "$HERE/../../clients/cli" && go build -o "$REL_BIN_DIR/collective" .)
+cli_kai() {
+  COLLECTIVE_CONFIG_DIR="$REL_BIN_DIR/kai" KEYCLOAK_URL="$KEYCLOAK_URL" REALM="$REALM" CLIENT_ID="$CLIENT_ID" \
+    REGISTRY_URL="$REGISTRY_URL" "$REL_BIN_DIR/collective" "$@"
+}
+cli_kai login -user kai -password dev >/dev/null 2>&1
+OUT=$(cli_kai member handles)
+assert_eq "1 0" "$(grep -c "github $REL_HANDLE  held by sam, released by kai" <<<"$OUT") $(grep -c "  - $SAM_LINK" <<<"$OUT")"
+
+step "T67.48a" "noor proves the handle and a new comment from it is noor's"
+assert_eq "proven 200 noor" \
+  "$(prove "$NOOR_TOKEN" "$NOOR_LINK" 6762) $(webhook "$SHARED_SECRET" 2 6752 "$REL_HANDLE" "after the release") $(credited "after the release")"
+step "T67.48b" "The earlier comments stay sam's"
+assert_eq "sam sam" "$(credited "before the link") $(credited "while proven")"
+
+assert_eq_setup "$(sam_reactivate | grep -x 200)" "could not reactivate sam"
+SAM_TOKEN=$(acquire_token sam)
+step "T67.49" "Reactivated: sam's link to the handle shows not proven"
+assert_eq "not_proven" "$(jpython "$(get "$SAM_TOKEN" "$REGISTRY_URL/v1/partners/sam/identity-links")" \
+  "' '.join(l['state'] for l in d['identities'] if l['address']=='$REL_HANDLE')")"
 
 print_summary

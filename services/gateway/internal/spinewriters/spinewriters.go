@@ -46,7 +46,7 @@ import (
 type InboundResolver interface {
 	// ResolvePartnerByChannel returns the Partner ID for a given external
 	// identity. Returns ("", nil) when no mapping exists (author_status='unmapped').
-	ResolvePartnerByChannel(ctx context.Context, collectiveID, channelType, address string) (partnerID string, err error)
+	ResolvePartnerByChannel(ctx context.Context, collectiveID, channelType, address string, via inbound.Via) (partnerID string, err error)
 	// ResolveExternalAuthors batch-resolves unmapped external handles to members
 	// for read-time attribution — the chokepoint for late-linked identities
 	// (ADR-0135).
@@ -61,6 +61,12 @@ type InboundResolver interface {
 	ResolveForumBindingByExternalRef(ctx context.Context, collectiveID, adapterType, externalRef string, via inbound.Via) (forumID string, partnerIntegrationID *string, err error)
 	// ResolveTaskBindingByExternalRef returns the ticket id for a binding.
 	ResolveTaskBindingByExternalRef(ctx context.Context, collectiveID, adapterType, externalRef string, via inbound.Via) (ticketID string, err error)
+}
+
+// CommentProofs checks whether a new comment is the line that proves a handle.
+// Implemented by internal/identityproof.PgxStore.
+type CommentProofs interface {
+	ProveByComment(ctx context.Context, collectiveID, adapter, sender, body string, via inbound.Via) (matched bool, err error)
 }
 
 // BindingsWriter is the narrow subset of package main's bindingStore
@@ -157,12 +163,23 @@ type Deps struct {
 	Forums          ForumsWriter
 	Tickets         TicketsWriter
 	InboundResolver InboundResolver
+	Proofs          CommentProofs // nil checks no comment
+}
+
+// isProofLine reports whether a new comment is a line proving a handle, proving
+// it if so. Such a comment is not posted into Collective.
+func (d Deps) isProofLine(ctx context.Context, collectiveID, adapter, sender, body string, via inbound.Via) (bool, error) {
+	if d.Proofs == nil {
+		return false, nil
+	}
+	return d.Proofs.ProveByComment(ctx, collectiveID, inbound.IdentityAdapter(adapter), sender, body, via)
 }
 
 // mapSender returns the member an inbound sender is attributed to, or "" when
-// the handle is unlinked or the delivery's integration may not map it.
+// nobody has proven the handle on the delivery's integration, or that
+// integration may not map it.
 func (d Deps) mapSender(ctx context.Context, collectiveID, adapter, address string, via inbound.Via) string {
-	partnerID, _ := d.InboundResolver.ResolvePartnerByChannel(ctx, collectiveID, inbound.IdentityAdapter(adapter), address)
+	partnerID, _ := d.InboundResolver.ResolvePartnerByChannel(ctx, collectiveID, inbound.IdentityAdapter(adapter), address, via)
 	if !via.Origin().MayMap(partnerID) {
 		return ""
 	}
@@ -188,6 +205,14 @@ func (w *DiscussionWriter) AppendStub(ctx context.Context, stub disc.SpineStub) 
 		echoRef := stub.ExternalRef.ThreadRef + ":" + stub.ExternalRef.MessageRef
 		if dup, _ := w.Echos.IsOutboundEcho(ctx, w.CollectiveID, w.ChannelType, echoRef); dup {
 			return nil
+		}
+	}
+	// A proof line is checked before the binding lookup, so any discussion the
+	// webhook covers will do. Only a comment counts, never a discussion's body.
+	if w.ChannelType == "github-discussions" && isCommentRef(stub.ExternalRef.MessageRef) {
+		matched, err := w.isProofLine(ctx, w.CollectiveID, w.ChannelType, stub.AuthorExternal, stub.Body, w.Via)
+		if err != nil || matched {
+			return err
 		}
 	}
 	// Resolve which discussion this event targets via the binding's external_ref.
@@ -434,6 +459,23 @@ func (w *TaskWriter) isComment(ref contract.ExternalRef) bool {
 }
 
 func (w *TaskWriter) AppendTaskStub(ctx context.Context, stub task.TaskStub) error {
+	comment := w.isComment(stub.ExternalRef)
+	if comment {
+		// Echo suppression: if we just posted this exact comment outbound, drop
+		// the inbound webhook event silently.
+		if w.Echos != nil {
+			echoRef := stub.ExternalRef.ThreadRef + ":" + stub.ExternalRef.MessageRef
+			if dup, _ := w.Echos.IsOutboundEcho(ctx, w.CollectiveID, w.Adapter, echoRef); dup {
+				return nil
+			}
+		}
+		// A proof line is checked before the binding lookup, so any issue the
+		// webhook covers will do.
+		matched, err := w.isProofLine(ctx, w.CollectiveID, w.Adapter, stub.AuthorExternal, stub.Body, w.Via)
+		if err != nil || matched {
+			return err
+		}
+	}
 	ticketID := w.resolveTicket(ctx, stub.ExternalRef.ThreadRef)
 	if ticketID == "" {
 		// Issue-creation event for an issue not bound to any ticket. We
@@ -444,18 +486,10 @@ func (w *TaskWriter) AppendTaskStub(ctx context.Context, stub task.TaskStub) err
 		return nil
 	}
 
-	if !w.isComment(stub.ExternalRef) {
+	if !comment {
 		// The issue itself — already bound, nothing to write for the create
 		// event (the ticket exists in our DB; the binding does the work).
 		return nil
-	}
-	// Echo suppression: if we just posted this exact comment outbound, drop
-	// the inbound webhook event silently.
-	if w.Echos != nil {
-		echoRef := stub.ExternalRef.ThreadRef + ":" + stub.ExternalRef.MessageRef
-		if dup, _ := w.Echos.IsOutboundEcho(ctx, w.CollectiveID, w.Adapter, echoRef); dup {
-			return nil
-		}
 	}
 	authorPartner := w.mapSender(ctx, w.CollectiveID, w.Adapter, stub.AuthorExternal, w.Via)
 	return w.Tickets.AddComment(ctx, CommentInsert{

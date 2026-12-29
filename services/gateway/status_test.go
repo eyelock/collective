@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
 )
@@ -255,5 +258,126 @@ func TestCallerIsCollectiveAdmin_ForwardsBearerToPermsCheck(t *testing.T) {
 	}
 	if perms.gotToken != "live-admin-token" {
 		t.Fatalf("perms check saw token %q, want the caller's bearer forwarded", perms.gotToken)
+	}
+}
+
+// countRounds replaces the Postgres ping, which runs once in every round of
+// checks, with one that counts.
+func countRounds(srv *server) *atomic.Int32 {
+	rounds := &atomic.Int32{}
+	srv.dbPing = func(context.Context) error {
+		rounds.Add(1)
+		return nil
+	}
+	return rounds
+}
+
+func getStatus(ctx context.Context, srv *server) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	srv.handleStatus(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/status", nil))
+	return rec
+}
+
+func TestHandleStatus_CallsCloseTogetherShareOneRound(t *testing.T) {
+	for name, authn := range map[string]identityTryer{
+		"anonymous": fakeIdentityTryer{ok: false},
+		"non-admin": fakeIdentityTryer{partnerID: "p1", slug: "c0", ok: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := statusServer(t, authn, false)
+			rounds := countRounds(srv)
+			first := getStatus(t.Context(), srv).Body.String()
+			for range 4 {
+				if got := getStatus(t.Context(), srv).Body.String(); got != first {
+					t.Errorf("body = %s, want %s", got, first)
+				}
+			}
+			if n := rounds.Load(); n != 1 {
+				t.Errorf("rounds = %d, want 1", n)
+			}
+		})
+	}
+}
+
+func TestHandleStatus_CallsArrivingTogetherWaitForOneRound(t *testing.T) {
+	srv, _ := statusServer(t, fakeIdentityTryer{ok: false}, false)
+	var rounds atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	srv.dbPing = func(context.Context) error {
+		if rounds.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		return nil
+	}
+
+	var wg sync.WaitGroup
+	call := func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var body map[string]string
+			if err := json.Unmarshal(getStatus(t.Context(), srv).Body.Bytes(), &body); err != nil {
+				t.Errorf("decode: %v", err)
+			}
+			if body["postgres"] != "OK" {
+				t.Errorf("postgres = %q, want OK", body["postgres"])
+			}
+		}()
+	}
+	call()
+	<-started
+	for range 10 {
+		call()
+	}
+	// Give the later calls time to reach the running round.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if n := rounds.Load(); n != 1 {
+		t.Errorf("rounds = %d, want 1", n)
+	}
+}
+
+func TestHandleStatus_OldSharedResultIsCheckedAgain(t *testing.T) {
+	srv, _ := statusServer(t, fakeIdentityTryer{ok: false}, false)
+	rounds := countRounds(srv)
+	getStatus(t.Context(), srv)
+	srv.shared.checkedAt = time.Now().Add(-statusShareFor)
+	getStatus(t.Context(), srv)
+	if n := rounds.Load(); n != 2 {
+		t.Errorf("rounds = %d, want 2", n)
+	}
+}
+
+func TestHandleStatus_AdminChecksLiveOnEveryCall(t *testing.T) {
+	admin := fakeIdentityTryer{partnerID: "p1", slug: "c0", ok: true}
+	srv, _ := statusServer(t, fakeIdentityTryer{ok: false}, true)
+	rounds := countRounds(srv)
+	getStatus(t.Context(), srv) // fills the shared result
+	srv.authn = admin
+	getStatus(t.Context(), srv)
+	getStatus(t.Context(), srv)
+	if n := rounds.Load(); n != 3 {
+		t.Errorf("rounds = %d, want 3", n)
+	}
+}
+
+func TestHandleStatus_CancelledCallerDoesNotSpoilSharedResult(t *testing.T) {
+	srv, _ := statusServer(t, fakeIdentityTryer{ok: false}, false)
+	srv.dbPing = func(ctx context.Context) error { return ctx.Err() }
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	getStatus(cancelled, srv)
+
+	var body map[string]string
+	if err := json.Unmarshal(getStatus(t.Context(), srv).Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	for _, name := range []string{"registry", "postgres", "keycloak"} {
+		if body[name] != "OK" {
+			t.Errorf("service %q = %q, want OK", name, body[name])
+		}
 	}
 }

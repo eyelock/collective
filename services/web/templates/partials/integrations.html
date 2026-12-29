@@ -136,6 +136,7 @@
       <button type="button" class="btn-sm-outline" data-gen-secret>Generate</button>
       <button type="button" class="btn-sm-outline" data-copy-input>Copy</button>
     </div>
+    {{if and $e (credSet $r "webhook_secret")}}<p style="white-space:normal"><small>Pointing this integration at another server clears the webhook secret: then enter a new one here and on that server.</small></p>{{end}}
   </div>
 {{else if eq .Adapter "jira"}}
   <div class="field">
@@ -153,6 +154,7 @@
       <button type="button" class="btn-sm-outline" data-gen-secret>Generate</button>
       <button type="button" class="btn-sm-outline" data-copy-input>Copy</button>
     </div>
+    {{if and $e (credSet $r "webhook_secret")}}<p style="white-space:normal"><small>Pointing this integration at another server clears the webhook secret: then enter a new one here and on that server.</small></p>{{end}}
   </div>
 {{else if eq .Adapter "s3"}}
   <div class="field">

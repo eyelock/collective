@@ -46,6 +46,8 @@ usage:
   collective analytics [-since YYYY-MM-DD] [-to YYYY-MM-DD]
                                           per-agent interaction analytics (FR73)
   collective recognition                  your recognition signals + badges (FR52)
+  collective member handles               handles deactivated members hold, and past releases (admin)
+  collective member release-handle <id>   let another member prove one of them (admin)
   collective ask <agent_id> -text "the question"
   collective inbox
   collective question <question_id>
@@ -105,13 +107,14 @@ usage:
   collective marketplace [-partner <username>] [-url <collective-base-url>]
 
   collective channels list
-  collective channels carriers -adapter <email|slack>
+  collective channels carriers -adapter <email|slack|github|jira>
   collective channels add -adapter <email|slack> -carrier <id> -address <addr>
   collective channels remove <route_id>
   collective channels test <route_id>
   collective channels enable|disable <route_id>
   collective channels identities
-  collective channels link -adapter <email|slack|github> -address <addr>
+  collective channels link -adapter <email|slack|github|jira> -address <addr> [-integration <id>]
+  collective channels prove <identity_id> [-code <code>]
   collective channels unlink <identity_id>
 
   collective card list|add -name "..." [-skills a,b] [-contact ...] [-annotation ...]

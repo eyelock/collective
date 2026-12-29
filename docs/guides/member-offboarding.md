@@ -26,7 +26,7 @@ Access stops as soon as you deactivate them, including in a browser or command l
 - They cannot sign in, and everything they try with an existing session is refused. That covers reading, posting, approving requests to their agents and managing their stores, as well as any admin rights.
 - Their personal access tokens and their calendar feed address stop working.
 - Nothing is sent to their own email or Slack notification channels. Their notifications are still recorded.
-- Email replies from their linked address are refused.
+- Email replies from their proven address are refused.
 - Their personal integrations are not used: incoming webhooks are refused, nothing is sent out through them, their calendar is not fetched and their own model key is not used.
 - A store that reads from S3 or GitHub with their own credentials cannot be read or written by anyone. Exporting or installing a skill bundle that includes files from such a store fails as a whole, even when the skill belongs to someone else.
 - Approvals waiting on them are stopped, and the people who asked are notified. Invitations they sent that are still pending are revoked, and a pending nomination of them for full membership is declined.
@@ -40,11 +40,23 @@ Integrations and stores that use the collective's own credentials carry on as be
 - **Nothing they made is deleted.** Their past questions, reviews, tickets and forum posts stay where they were, and their name still shows on that history, marked as belonging to a deactivated member.
 - **Their agents keep answering** under the ACLs already set, except those that need their approval.
 - **Skill evaluations they enrolled keep running**, without their own model key.
-- **Comments that arrive through a collective-owned integration** under their linked handle are still recorded as theirs.
+- **Comments that arrive through a collective-owned integration** under a handle they proved are still recorded as theirs, until you release the handle.
 - A page they still have open may notice that something changed, but cannot load anything.
 - Admins still see them in the Members table, with the muted badge.
 
 Deactivating someone does not hand their agents to anyone else. Changing an agent's owner is a separate step.
+
+### Release a handle so that a colleague can use it
+
+A handle a member has proven (their id in Slack, GitHub or Jira, or an email address) stays theirs while they are deactivated, so nobody else can prove it. This matters when, for example, a shared address or account passes to a colleague.
+
+In the **Admin console**, under **Members**, find **Handles held by deactivated members** and click **Release** beside the handle. The colleague then links it on their own profile and proves it.
+
+- Messages already credited to the member who left stay theirs. Only new ones go to the colleague.
+- Handles proven through the member's own integrations are not listed and cannot be released.
+- If you reactivate the member later, their link shows as not proven.
+
+From the command line: `collective member handles`, then `collective member release-handle <id>`.
 
 ### Reconnect a forum or ticket that used their connection
 
@@ -91,4 +103,4 @@ Click **Purge** on the member's row. If they have *any* recorded history — an 
 
 ## Going deeper
 
-The [Member Offboarding](/feature-reference/member-offboarding.md) feature-reference chapter walks the same flow via the CLI (`collective member deactivate/reactivate/purge`) and covers the guard conditions (self-offboarding is blocked, admin-only) in detail — useful if you're scripting this.
+The [Member Offboarding](/feature-reference/member-offboarding.md) feature-reference chapter walks the same flow via the CLI (`collective member reactivate` and `remove`; deactivating is from the console or the API) and covers the guard conditions (self-offboarding is blocked, admin-only) in detail — useful if you're scripting this.

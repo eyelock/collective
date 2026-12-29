@@ -55,6 +55,7 @@ import (
 	"github.com/eyelock/collective/services/gateway/internal/demand"
 	"github.com/eyelock/collective/services/gateway/internal/echo"
 	"github.com/eyelock/collective/services/gateway/internal/forums"
+	"github.com/eyelock/collective/services/gateway/internal/identityproof"
 	"github.com/eyelock/collective/services/gateway/internal/inbound"
 	"github.com/eyelock/collective/services/gateway/internal/integrations"
 	"github.com/eyelock/collective/services/gateway/internal/interactions"
@@ -243,6 +244,7 @@ func main() {
 		platformAudit:       platformmodeladmin.PgxStore{Pool: pool},
 		bindings:            bindings.PgxStore{Pool: pool},
 		inboundResolver:     inbound.PgxResolver{Pool: pool},
+		commentProofs:       identityproof.PgxStore{Pool: pool},
 		echos:               echo.PgxStore{Pool: pool},
 		webhookDedup:        webhooks.PgxStore{Pool: pool},
 		transitions:         transitions.PgxStore{Pool: pool},
@@ -609,6 +611,9 @@ func main() {
 	mux.Handle("POST /v1/bookings/{id}/escalate", authn.Middleware(http.HandlerFunc(scheduleDeps.HandleEscalateBooking)))
 	mux.Handle("GET /v1/bookings/{id}/messages", authn.Middleware(http.HandlerFunc(scheduleDeps.HandleListBookingMessages)))
 	mux.Handle("POST /v1/bookings/{id}/messages", authn.Middleware(http.HandlerFunc(scheduleDeps.HandleCreateBookingMessage)))
+	identityProofDeps := srv.identityProofDeps()
+	mux.Handle("POST /v1/identity-links/{id}/proof", authn.Middleware(http.HandlerFunc(identityProofDeps.HandleStartProof)))
+	mux.Handle("POST /v1/identity-links/{id}/proof/confirm", authn.Middleware(http.HandlerFunc(identityProofDeps.HandleConfirmProof)))
 	mux.Handle("GET /v1/integration-kinds", authn.Middleware(http.HandlerFunc(integrationsDeps.HandleListIntegrationKinds)))
 	mux.Handle("GET /v1/integrations", authn.Middleware(http.HandlerFunc(integrationsDeps.HandleListIntegrations)))
 	mux.Handle("POST /v1/integrations", authn.Middleware(http.HandlerFunc(integrationsDeps.HandleCreateIntegration)))
@@ -740,6 +745,7 @@ type server struct {
 	partnerIntegrations integrations.Store
 	bindings            bindingStore
 	inboundResolver     spinewriters.InboundResolver
+	commentProofs       spinewriters.CommentProofs
 	echos               echo.Store
 	webhookDedup        webhooks.Store
 	inboundLog          inbound.EventLog
@@ -769,7 +775,7 @@ type server struct {
 	delivery *channels.Registry
 	// slackHandleLookup, when non-nil, overrides the DB reverse-lookup of a
 	// member's Slack handle in a given integration (ADR-0135 Native) — a DI seam
-	// for tests. Production leaves it nil and memberSlackHandle queries identity_links.
+	// for tests. Production leaves it nil and memberSlackHandle queries external_identities.
 	slackHandleLookup func(ctx context.Context, collectiveID, partnerID, integrationID string) string
 	// releaseAnnounceToken gates POST /v1/internal/release-announce (ADR-0142).
 	// "" disables the endpoint (404), matching the versionProbeToken pattern.
@@ -826,6 +832,10 @@ type server struct {
 	// agent-eval worker can dispatch through the exact same real path a live
 	// member's call takes (ADR-0177 §4) instead of a synthetic bypass.
 	interactHandler http.Handler
+
+	// shared is the status result that callers who are not collective admins
+	// read (status.go).
+	shared sharedStatus
 }
 
 // callerCollectiveUUID resolves the collective slug from ctx to its UUID.

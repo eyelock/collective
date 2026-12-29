@@ -14,6 +14,7 @@ import (
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
 	"github.com/eyelock/collective/services/gateway/internal/collective"
+	"github.com/eyelock/collective/services/gateway/internal/inbound"
 )
 
 // ---- GET /v1/tickets --------------------------------------------------------
@@ -283,22 +284,22 @@ func (d *Deps) HandleGetTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Read-time external-author resolution (ADR-0135): inbound GitHub-issue
-	// comments from a member who linked their identity later resolve here.
+	// comments from a member who proves their handle later resolve here.
 	if d.Bindings != nil {
-		adapters, badge := d.Bindings.TaskScopeAdapters(r.Context(), collectiveID, ticketID)
-		addrs := make([]string, 0, len(comments))
+		_, badge := d.Bindings.TaskScopeAdapters(r.Context(), collectiveID, ticketID)
+		refs := make([]inbound.ExternalAuthorRef, 0, len(comments))
 		for _, c := range comments {
 			if c.AuthorExternal != "" && c.AuthorUsername == "" && c.AuthorAgentName == "" {
-				addrs = append(addrs, c.AuthorExternal)
+				refs = append(refs, c.ExternalOrigin.Ref(c.AuthorExternal))
 			}
 		}
-		resolved := d.ExternalAuthors.ResolveScopeAuthors(r.Context(), collectiveID, adapters, addrs)
+		resolved := d.ExternalAuthors.ResolveRowAuthors(r.Context(), collectiveID, refs)
 		for i := range comments {
 			c := &comments[i]
 			if c.AuthorExternal == "" || c.AuthorUsername != "" || c.AuthorAgentName != "" {
 				continue
 			}
-			if ra, ok := resolved[c.AuthorExternal]; ok && c.ExternalOrigin.MayMap(ra.PartnerID) {
+			if ra, ok := resolved[c.ExternalOrigin.Ref(c.AuthorExternal)]; ok && c.ExternalOrigin.MayMap(ra.PartnerID) {
 				c.AuthorPartner = ra.PartnerID
 				c.AuthorUsername = ra.Username
 				c.AuthorExternal = ""

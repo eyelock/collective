@@ -152,6 +152,9 @@ func (d *Deps) integrationRowGuard(w http.ResponseWriter, r *http.Request, colle
 // valid credentials; deep-links fall back to app_redirect. Returns the meta
 // patch when the workspace URL was learned, nil otherwise.
 func (d *Deps) slackEnrich(ctx context.Context, creds map[string]string) map[string]any {
+	// The team id is what auth.test says of this token, never what was stored or
+	// submitted: absent means the workspace is not confirmed.
+	delete(creds, "team_id")
 	client := slackadapter.NewClient(creds["api_base"], creds["bot_token"], outbound.Client(10*time.Second))
 	ws, err := client.AuthTest(ctx)
 	if err != nil {
@@ -329,7 +332,10 @@ func (d *Deps) HandleCreateIntegration(w http.ResponseWriter, r *http.Request) {
 // ---- PATCH /v1/integrations/{id} ----------------------------------------------
 
 type patchIntegrationRequest struct {
-	DisplayName string            `json:"display_name"`
+	DisplayName string `json:"display_name"`
+	// Credentials holds the fields to change; a blank one keeps the stored value,
+	// except webhook_secret when the edit points a GitHub or JIRA integration at
+	// another server: then it is cleared unless a different one is sent.
 	Credentials map[string]string `json:"credentials"`
 	// EnabledSpines is nil to leave the capability set untouched; a non-nil
 	// (including empty) slice replaces it, validated against
@@ -353,13 +359,47 @@ func mergeCreds(stored, overlay map[string]string) map[string]string {
 	return out
 }
 
+// addressSecrets pairs each credential field that names a server with the
+// write-only fields that are presented to that server.
+var addressSecrets = []struct {
+	address string
+	secrets []string
+}{
+	{"api_base", []string{"bot_token", "token"}},
+	{"site_url", []string{"token", "refresh_token"}},
+	{"endpoint_url", []string{"access_key", "secret_key"}},
+	{"smtp_host", []string{"smtp_password"}},
+	{"imap_host", []string{"imap_password"}},
+	{"caldav_url", []string{"app_password"}},
+}
+
+// secretsToReenter reports the first address the overlay changes whose stored
+// secrets it does not also submit, and those secrets. A stored secret goes only
+// to the address it was saved with unless the caller enters it again.
+func secretsToReenter(stored, overlay map[string]string) (address string, missing []string) {
+	for _, a := range addressSecrets {
+		if overlay[a.address] == "" || overlay[a.address] == stored[a.address] {
+			continue
+		}
+		for _, secret := range a.secrets {
+			if stored[secret] != "" && overlay[secret] == "" {
+				missing = append(missing, secret)
+			}
+		}
+		if len(missing) > 0 {
+			return a.address, missing
+		}
+	}
+	return "", nil
+}
+
 // HandlePatchIntegration edits an instance in place: display_name and/or
 // credential fields. kind is immutable (a different system is a
 // different instance — Remove covers that), and the id never changes, so
 // bindings survive the edit by construction.
 //
 //	@Summary      Update integration
-//	@Description  Edit display_name and/or credentials. Blank credential fields keep the stored value (secrets are write-only).
+//	@Description  Edit display_name and/or credentials. Blank credential fields keep the stored value (secrets are write-only). Changing an address (api_base, site_url, endpoint_url, smtp_host, imap_host, caldav_url) needs the secrets used with it in the same request.
 //	@Tags         integrations
 //	@Accept       json
 //	@Produce      json
@@ -407,6 +447,11 @@ func (d *Deps) HandlePatchIntegration(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		d.Logger.Error("integration creds load failed", "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "credential load failed"})
+		return
+	}
+	if address, missing := secretsToReenter(stored, req.Credentials); address != "" {
+		reason := fmt.Sprintf("changing %s needs %s entered again", address, strings.Join(missing, " and "))
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": reason})
 		return
 	}
 	merged := mergeCreds(stored, req.Credentials)

@@ -1,5 +1,7 @@
 package inbound
 
+import "time"
+
 // Via is the integration whose secret verified a delivery. It decides which
 // bindings the delivery may reach (its own) and which handles it may map
 // (ADR-0093). The zero value has no id: it reaches nothing.
@@ -21,6 +23,14 @@ type Origin struct {
 	IntegrationID  string
 	Personal       bool
 	OwnerPartnerID string
+	// At is when the row was stored. Set on reads only: it decides whose proof
+	// of a handle applies to the row.
+	At time.Time
+}
+
+// Ref is the question read-time resolution asks about a row's external handle.
+func (o Origin) Ref(address string) ExternalAuthorRef {
+	return ExternalAuthorRef{IntegrationID: o.IntegrationID, Address: address, At: o.At}
 }
 
 // MayMap reports whether the row's external handle may be shown as partnerID:

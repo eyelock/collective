@@ -9,22 +9,21 @@
 //	  DELETE /v1/delivery-routes/{id}                  remove a route
 //	  POST   /v1/delivery-routes/{id}/test            send a test notification
 //
-//	identity links (inbound — "recognise me as this"):
-//	  POST   /v1/partners/{username}/identity-links    add an identity
-//	  GET    /v1/partners/{username}/identity-links    list the partner's identities
-//	  DELETE /v1/identity-links/{id}                   remove an identity
+//	identity links (inbound — "this handle is mine", counted once proven):
+//	  POST   /v1/partners/{username}/identity-links    add a link, not yet proven
+//	  GET    /v1/partners/{username}/identity-links    list the partner's links
+//	  DELETE /v1/identity-links/{id}                   remove a link
 //
 // Auth posture: callers manage only their own routes/identities. Co-admins get
-// no back door — contact preferences are the partner's own.
+// no back door — contact preferences are the partner's own. The one exception: a
+// collective admin releases a handle a deactivated member still holds
+// (held_handles.go).
 package main
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // requireOwnPartner resolves {username} and confirms it is the caller. Writes
@@ -254,12 +253,18 @@ func (s *server) handleCreateIdentity(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "adapter and address are required"})
 		return
 	}
-	// When an integration is named it must be one this member may use for the
-	// adapter — the same gate the delivery carrier uses. The web form always names
-	// one (an identity is "I am U123 in *this* workspace"); it's optional at the
-	// API because an inbound-only link attributes fine on adapter+address alone —
-	// the integration scopes OUTBOUND ("post as them in that workspace") only.
-	if req.IntegrationID != "" {
+	// A Slack, GitHub or JIRA handle means something only inside one integration,
+	// so the link names it and it must be one this member may use: the same gate
+	// the delivery carrier uses. An email address names none, so one sent with it
+	// is dropped.
+	switch req.Adapter {
+	case "email":
+		req.IntegrationID = ""
+	case "slack", "github", "jira":
+		if req.IntegrationID == "" {
+			respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "name the " + req.Adapter + " integration this handle is in"})
+			return
+		}
 		if ok, err := s.channels.CarrierValid(r.Context(), cid, caller, req.Adapter, req.IntegrationID); err != nil {
 			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "integration check failed"})
 			return
@@ -267,12 +272,11 @@ func (s *server) handleCreateIdentity(w http.ResponseWriter, r *http.Request) {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "unknown integration for this adapter"})
 			return
 		}
-	}
-	id, err := s.channels.CreateIdentity(r.Context(), cid, caller, req.Adapter, req.Address, req.IntegrationID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respondJSON(w, http.StatusConflict, map[string]string{"status": "error", "reason": "that id is already linked to another member on this integration"})
+	default:
+		respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "adapter must be slack, github, jira or email"})
 		return
 	}
+	id, err := s.channels.CreateIdentity(r.Context(), cid, caller, req.Adapter, req.Address, req.IntegrationID)
 	if err != nil {
 		s.logger.Error("identity insert failed", "err", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "insert failed"})

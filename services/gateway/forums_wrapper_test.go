@@ -15,6 +15,7 @@ import (
 
 	"github.com/eyelock/collective/services/gateway/internal/bindings"
 	"github.com/eyelock/collective/services/gateway/internal/forums"
+	"github.com/eyelock/collective/services/gateway/internal/inbound"
 )
 
 // --- forumsRegistryAdapter (ResolveAccess) ----------------------------------
@@ -183,7 +184,7 @@ func TestForumsExternalAuthorsAdapter_NoInboundResolverConfigured(t *testing.T) 
 		t.Errorf("got %+v, want the input passed through unresolved", out)
 	}
 
-	resolved := a.ResolveScopeAuthors(context.Background(), "c1", []string{"github"}, []string{"octocat"})
+	resolved := a.ResolveRowAuthors(context.Background(), "c1", []inbound.ExternalAuthorRef{{IntegrationID: "i1", Address: "octocat"}})
 	if len(resolved) != 0 {
 		t.Errorf("got %+v, want empty (no InboundResolver configured)", resolved)
 	}

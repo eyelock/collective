@@ -233,7 +233,7 @@ func TestVerifySenderDomain_ThreadMark(t *testing.T) {
 }
 
 // A reply routed by its address needs one To, Subject and Message-ID, and a
-// signature that covers Message-ID. The header-token route asks for neither.
+// signature that covers Message-ID.
 func TestVerifySenderDomain_ByAddress(t *testing.T) {
 	signed := signedReply(t, "From", "To", "Subject", "Message-ID")
 	change := func(old, replacement string) []byte {
@@ -270,9 +270,5 @@ func TestVerifySenderDomain_ByAddress(t *testing.T) {
 				t.Errorf("verifySenderDomain = %q, want %q", got, c.want)
 			}
 		})
-	}
-	unsigned := signedReply(t, "From", "To", "Subject")
-	if err := verifySenderDomain(context.Background(), unsigned, "sam@x.io", testMailbox().LookupTXT, ""); err != nil {
-		t.Errorf("header-token route: %v", err)
 	}
 }

@@ -10,10 +10,16 @@
 --     slug) and refuses if 0 or >1 partners match;
 --   * only deletes a workspace the member SOLELY owns (skips shared ones).
 --
--- It deletes the known no-cascade blockers (agents the member owns / in their
--- workspace, invitations referencing them), then the sole-owned workspace
--- (cascading its scoped rows), then the partner (role_assignments,
--- contractor_profiles, sessions, etc. cascade).
+-- It deletes the known no-cascade blockers (their records of external handles,
+-- agents the member owns / in their workspace, invitations referencing them),
+-- then the sole-owned workspace (cascading its scoped rows), then the partner
+-- (role_assignments, contractor_profiles, sessions, etc. cascade).
+--
+-- External handles are left as the product's member purge leaves them: codes,
+-- unproven links and email links are deleted; a proof made through an
+-- integration is kept, ended, and names no member. Their tables arrive with
+-- v0.9.4. The script runs with or without them, so it also works on a database
+-- that has not had that upgrade.
 --
 -- Dry-run:  psql ... -v realm=c1 -v target=alex -f delete-partner.sql
 -- Apply:    psql ... -v realm=c1 -v target=alex -v apply=yes -f delete-partner.sql
@@ -45,6 +51,7 @@ DECLARE
   r       record;
   n       bigint;
   d_ag bigint := 0; d_ws bigint := 0; d_inv bigint := 0; d_p bigint := 0;
+  d_code bigint := 0; d_link bigint := 0; k_proof bigint := 0;
 BEGIN
   SELECT id INTO v_cid FROM collectives WHERE lower(slug) = v_slug;
   IF v_cid IS NULL THEN
@@ -103,6 +110,29 @@ BEGIN
   RAISE NOTICE 'sole-owned workspaces to delete: %', wsids;
 
   -- Delete no-cascade blockers, then workspace (cascades scoped rows), then partner.
+  -- External handles first: the same statements, in the same order, as the
+  -- product's member purge (clearExternalIdentities in services/registry).
+  IF to_regclass('external_identities') IS NOT NULL THEN
+    DELETE FROM external_identity_challenges
+     WHERE collective_id = v_cid AND partner_id = pid;
+    GET DIAGNOSTICS d_code = ROW_COUNT;
+
+    DELETE FROM external_identities
+     WHERE collective_id = v_cid AND partner_id = pid
+       AND (proven_at IS NULL OR adapter = 'email');
+    GET DIAGNOSTICS d_link = ROW_COUNT;
+
+    UPDATE external_identities
+       SET partner_id = NULL,
+           ended_at   = COALESCE(ended_at, now()),
+           end_reason = COALESCE(end_reason, 'purged')
+     WHERE collective_id = v_cid AND partner_id = pid;
+    GET DIAGNOSTICS k_proof = ROW_COUNT;
+
+    RAISE NOTICE 'handle records: codes deleted=%  links deleted=%  proofs kept with no member=%',
+      d_code, d_link, k_proof;
+  END IF;
+
   DELETE FROM agents
    WHERE owner_partner = pid OR workspace_id = ANY (wsids);
   GET DIAGNOSTICS d_ag = ROW_COUNT;

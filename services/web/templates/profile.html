@@ -334,81 +334,138 @@
   <div class="card">
   <section>
     <h3>Integration identities</h3>
+    {{if .IdentityError}}<div class="alert alert-destructive" role="alert" style="margin-bottom:1rem">{{icon "error"}}<section><p>{{.IdentityError}}</p></section></div>{{end}}
     <p class="col-panel-help">
-      Link your accounts on the systems this collective integrates with (Slack, GitHub, Jira, email).
-      When you post in a bound system — a reply in a Slack channel, a comment on a GitHub issue —
-      the platform attributes it to you; and when the collective mirrors your messages out, they
-      go as <em>you</em> rather than an anonymous app.
+      Link your accounts on the systems this collective integrates with (Slack, GitHub, Jira, email),
+      then prove each one is yours. A proven handle is credited to you: a reply in a Slack channel or a
+      comment on a GitHub issue shows as yours, and messages mirrored out name <em>you</em> there.
+      A handle that is not proven counts for nothing.
     </p>
     {{if .Identities}}
       <div class="overflow-x-auto">
       <table class="table">
-        <thead><tr><th>Integration</th><th>Type</th><th>Address</th><th></th></tr></thead>
+        <thead><tr><th>Handle</th><th></th></tr></thead>
         <tbody>
           {{range .Identities}}
+            {{$state := index . "state"}}
             <tr>
-              <td>{{with index . "integration_name"}}<strong>{{.}}</strong>{{else}}<small class="col-warn">—</small>{{end}}</td>
-              <td>{{index . "adapter"}}</td>
-              <td><code>{{index . "address"}}</code></td>
+              <td style="white-space:normal">
+                <code style="word-break:break-all">{{index . "address"}}</code>
+                <div><small class="col-muted">{{adapterLabel (index . "adapter")}}{{with index . "integration_name"}} · {{.}}{{end}}</small></div>
+                <div style="margin-top:0.25rem">
+                  {{if eq $state "proven"}}<span class="badge badge-success">Proven</span>
+                  {{else if index . "relink"}}<span class="badge-outline">Not proven</span> <small class="col-warn">Remove it and link again.</small>
+                  {{else if eq $state "waiting"}}<span class="badge-secondary">Waiting</span>
+                  {{else if eq $state "held"}}<span class="badge-destructive" style="white-space:normal">Already proven by another member</span>
+                  {{else}}<span class="badge-outline">Not proven</span>{{end}}
+                </div>
+              </td>
               <td>
-                <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/delete" style="display:inline"
-                      onsubmit="return confirm('Remove this identity?')">
-                  <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
-                </form>
+                <div class="col-row-actions" style="justify-content:flex-end;flex-wrap:wrap">
+                  {{if and (ne $state "proven") (ne $state "waiting") (not (index . "relink"))}}
+                  <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/proof">
+                    <button type="submit" class="btn-sm-outline">{{icon "checkBadge"}} Prove it</button>
+                  </form>
+                  {{end}}
+                  <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/delete"
+                        onsubmit="return confirm({{if eq $state "proven"}}'Remove this handle? Messages already credited to you stay yours. New ones will not be.'{{else}}'Remove this handle?'{{end}})">
+                    <button type="submit" class="btn-sm-destructive">{{icon "trash"}} Remove</button>
+                  </form>
+                </div>
               </td>
             </tr>
           {{end}}
         </tbody>
       </table>
       </div>
-    {{else if .Carriers}}
-      <section class="empty"><header><h3>No integration identities linked yet.</h3><p>Pick a bound integration below and add your id in it, so your posts there are attributed to you.</p></header></section>
     {{else}}
-      <section class="empty"><header><h3>No integration identities linked yet.</h3><p>You'll need a bound integration first — see below.</p></header></section>
+      <section class="empty"><header><h3>No handles linked yet.</h3><p>Link one below, then prove it is yours.</p></header></section>
     {{end}}
   </section>
   </div>
 
+  {{range .Identities}}
+  {{if eq (index . "state") "waiting"}}
   <div class="card">
   <section>
-    <h3>Link an identity</h3>
-    {{if .Carriers}}
-      <form class="form" action="/workspace/identity-links" method="post">
-        <div class="grid">
-          <div class="field">
-            <label class="label" for="identity-integration">Integration</label>
-            <select class="select" id="identity-integration" name="integration" required>
-              <option value="">— choose an integration —</option>
-              {{range .Carriers}}
-                <option value="{{index . "adapter"}}:{{index . "id"}}">{{index . "name"}} ({{index . "adapter"}}{{if eq (index . "scope") "collective"}}, collective{{end}})</option>
-              {{end}}
-            </select>
-          </div>
-          <div class="field">
-            <label class="label" for="identity-address">Your id there</label>
-            <input class="input" id="identity-address" name="address" type="text" required placeholder="U12345678 / you@example.com / alice / Jira account id">
-          </div>
+    <h3>Prove <code>{{index . "address"}}</code></h3>
+    {{if index . "by_comment"}}
+      {{if index . "line"}}
+        <p>Post this line as a new comment, from the account <code>{{index . "address"}}</code>, on
+          {{if eq (index . "adapter") "jira"}}a Jira issue{{else}}a GitHub issue or discussion{{end}}
+          that the <strong>{{index . "integration_name"}}</strong> integration covers. The line must be the whole comment.
+          Editing an old comment does not count. The line works for 60 minutes.</p>
+        <div class="col-copyrow">
+          <input class="input" type="text" readonly value="{{index . "line"}}" aria-label="Line to post" onclick="this.select()">
+          <button type="button" class="btn-outline" data-copy-input>{{icon "copy"}} Copy</button>
         </div>
-        <button type="submit" class="btn">Link identity</button>
-      </form>
-      <details class="col-inline-help">
-        <summary>How do I find my Slack user id?</summary>
-        <ol>
-          <li><small>In Slack, click your profile picture (top right) → <strong>Profile</strong>.</small></li>
-          <li><small>In the profile panel, click the <strong>⋯ More</strong> button.</small></li>
-          <li><small>Choose <strong>Copy member ID</strong> — it's the <code>U…</code> value to paste above.</small></li>
-        </ol>
-      </details>
-      <details class="col-inline-help">
-        <summary>How do I find my Jira account id?</summary>
-        <ol>
-          <li><small>In Jira, click your profile picture (top right) → <strong>Profile</strong>.</small></li>
-          <li><small>Copy the last part of the page address, after <code>/people/</code>, without any <code>?…</code> suffix.</small></li>
-        </ol>
-      </details>
+      {{else}}
+        <p>A line was given out for this handle and has not been seen yet. If you no longer have it, get a new one.</p>
+      {{end}}
+      <div class="col-row-actions" style="margin-top:1rem">
+        <a href="/profile?tab=integration-identities" role="button" class="btn-sm">{{icon "reset"}} Check again</a>
+        <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/proof">
+          <button type="submit" class="btn-sm-outline">Get a new line</button>
+        </form>
+      </div>
     {{else}}
-      <section class="empty"><header><h3>No integrations bound yet.</h3><p>An identity needs a bound integration to link into — ask a collective admin to add a Slack, GitHub, Jira, or email credential under Collective admin → Spines, then come back here to link your identity in it.</p></header></section>
+      <p>A code was sent to <code>{{index . "address"}}</code>. It works for 15 minutes.</p>
+      <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/proof/confirm">
+        <div class="field">
+          <label class="label" for="proof-code-{{index . "identity_id"}}">Code</label>
+          <input class="input" id="proof-code-{{index . "identity_id"}}" name="code" type="text" required maxlength="16" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false">
+        </div>
+        <button type="submit" class="btn">{{icon "check"}} Confirm code</button>
+      </form>
+      <form class="form" method="post" action="/workspace/identity-links/{{index . "identity_id"}}/proof" style="margin-top:0.5rem">
+        <button type="submit" class="btn-sm-outline">Send a new code</button>
+      </form>
     {{end}}
+  </section>
+  </div>
+  {{end}}
+  {{end}}
+
+  <div class="card">
+  <section>
+    <h3>Link a handle</h3>
+    <form class="form" action="/workspace/identity-links" method="post">
+      <div class="grid">
+        <div class="field">
+          <label class="label" for="identity-integration">Where</label>
+          <select class="select" id="identity-integration" name="integration" required>
+            <option value="">— choose —</option>
+            <option value="email">Email address</option>
+            {{range .Carriers}}
+              <option value="{{index . "adapter"}}:{{index . "id"}}">{{index . "name"}} ({{adapterLabel (index . "adapter")}}{{if eq (index . "scope") "collective"}}, collective{{end}})</option>
+            {{end}}
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="identity-address">Your id there</label>
+          <input class="input" id="identity-address" name="address" type="text" required placeholder="U12345678 / you@example.com / alice / Jira account id">
+        </div>
+      </div>
+      <button type="submit" class="btn">Link handle</button>
+    </form>
+    {{if not .Carriers}}
+      <p class="col-panel-help">To link a Slack, GitHub or Jira account, ask a collective admin to add that integration under Collective admin → Spines.</p>
+    {{end}}
+    <details class="col-inline-help">
+      <summary>How do I find my Slack user id?</summary>
+      <ol>
+        <li><small>In Slack, click your profile picture (top right) → <strong>Profile</strong>.</small></li>
+        <li><small>In the profile panel, click the <strong>⋯ More</strong> button.</small></li>
+        <li><small>Choose <strong>Copy member ID</strong> — it's the <code>U…</code> value to paste above.</small></li>
+      </ol>
+    </details>
+    <details class="col-inline-help">
+      <summary>How do I find my Jira account id?</summary>
+      <ol>
+        <li><small>In Jira, click your profile picture (top right) → <strong>Profile</strong>.</small></li>
+        <li><small>Copy the last part of the page address, after <code>/people/</code>, without any <code>?…</code> suffix.</small></li>
+      </ol>
+    </details>
   </section>
   </div>
 </div>

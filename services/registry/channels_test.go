@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -34,12 +35,32 @@ type fakeChannelStore struct {
 	carrierErr     error
 	createIdentity string
 	createIDErr    error
-	identities     []IdentityLink
-	identitiesErr  error
-	delIDAffected  int64
-	delIDErr       error
-	collectiveRtes []CollectiveRoute
-	collectiveErr  error
+	// createdIntegration is what the last CreateIdentity was given.
+	createdIntegration string
+	identities         []IdentityLink
+	identitiesErr      error
+	delIDAffected      int64
+	delIDErr           error
+	collectiveRtes     []CollectiveRoute
+	collectiveErr      error
+	held               []HeldHandle
+	heldErr            error
+	released           []ReleasedHandle
+	releasedErr        error
+	releaseErr         error
+	// releasedBy is "id collective admin" of each ReleaseHandle call.
+	releasedBy []string
+}
+
+func (f *fakeChannelStore) ListHeldHandles(_ context.Context, _ string) ([]HeldHandle, error) {
+	return f.held, f.heldErr
+}
+func (f *fakeChannelStore) ListReleasedHandles(_ context.Context, _ string) ([]ReleasedHandle, error) {
+	return f.released, f.releasedErr
+}
+func (f *fakeChannelStore) ReleaseHandle(_ context.Context, id, cid, admin string) error {
+	f.releasedBy = append(f.releasedBy, id+" "+cid+" "+admin)
+	return f.releaseErr
 }
 
 func (f *fakeChannelStore) CreateRoute(_ context.Context, _, _, _, _, _ string) (string, error) {
@@ -66,7 +87,8 @@ func (f *fakeChannelStore) ListCarriers(_ context.Context, _, _, _ string) ([]Ca
 func (f *fakeChannelStore) CarrierValid(_ context.Context, _, _, _, _ string) (bool, error) {
 	return f.carrierOK, f.carrierErr
 }
-func (f *fakeChannelStore) CreateIdentity(_ context.Context, _, _, _, _, _ string) (string, error) {
+func (f *fakeChannelStore) CreateIdentity(_ context.Context, _, _, _, _, integrationID string) (string, error) {
+	f.createdIntegration = integrationID
 	return f.createIdentity, f.createIDErr
 }
 func (f *fakeChannelStore) ListIdentities(_ context.Context, _, _ string) ([]IdentityLink, error) {
@@ -346,11 +368,36 @@ func TestHandleIdentityLinks(t *testing.T) {
 			t.Fatalf("status = %d, want 400", rec.Code)
 		}
 	})
-	t.Run("create without an integration → 200 (inbound-only link; integration is optional at the API)", func(t *testing.T) {
+	for _, adapter := range []string{"slack", "github", "jira"} {
+		t.Run("create a "+adapter+" link without an integration → 400", func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			channelServer(&fakeChannelStore{createIdentity: "id1"}, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, `{"adapter":"`+adapter+`","address":"a1"}`, uPath))
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "name the "+adapter+" integration") {
+				t.Fatalf("status = %d body = %s, want 400 naming the integration", rec.Code, rec.Body)
+			}
+		})
+	}
+	t.Run("create an email link with no integration → 200", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		channelServer(&fakeChannelStore{createIdentity: "id1"}, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, `{"adapter":"slack","address":"U1"}`, uPath))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200 (no integration is allowed; the form still requires one)", rec.Code)
+		st := &fakeChannelStore{createIdentity: "id1"}
+		channelServer(st, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, `{"adapter":"email","address":"me@x.io"}`, uPath))
+		if rec.Code != http.StatusOK || st.createdIntegration != "" {
+			t.Fatalf("status = %d integration = %q, want 200 and none", rec.Code, st.createdIntegration)
+		}
+	})
+	t.Run("an integration sent with an email link is not stored", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		st := &fakeChannelStore{createIdentity: "id1"}
+		channelServer(st, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, `{"adapter":"email","address":"me@x.io","integration_id":"i1"}`, uPath))
+		if rec.Code != http.StatusOK || st.createdIntegration != "" {
+			t.Fatalf("status = %d integration = %q, want 200 and none", rec.Code, st.createdIntegration)
+		}
+	})
+	t.Run("create with an unknown adapter → 400", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		channelServer(&fakeChannelStore{}, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, `{"adapter":"irc","address":"a1"}`, uPath))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", rec.Code)
 		}
 	})
 	t.Run("create with an unknown integration → 400", func(t *testing.T) {
@@ -360,11 +407,11 @@ func TestHandleIdentityLinks(t *testing.T) {
 			t.Fatalf("status = %d, want 400 (integration not valid for adapter)", rec.Code)
 		}
 	})
-	t.Run("create conflict → 409", func(t *testing.T) {
+	t.Run("create store failure → 500", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		channelServer(&fakeChannelStore{carrierOK: true, createIDErr: pgx.ErrNoRows}, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, good, uPath))
-		if rec.Code != http.StatusConflict {
-			t.Fatalf("status = %d, want 409", rec.Code)
+		channelServer(&fakeChannelStore{carrierOK: true, createIDErr: errors.New("boom")}, ownerWS()).handleCreateIdentity(rec, req(http.MethodPost, q, good, uPath))
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", rec.Code)
 		}
 	})
 	t.Run("create success → 200", func(t *testing.T) {

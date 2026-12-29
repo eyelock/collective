@@ -33,10 +33,12 @@ type fakeInboundResolver struct {
 	// taskByAdapter, when set, answers task binding lookups per adapter type.
 	taskByAdapter  map[string]string
 	partnerAdapter string
+	partnerVia     inbound.Via
 }
 
-func (f *fakeInboundResolver) ResolvePartnerByChannel(_ context.Context, _, adapter, _ string) (string, error) {
+func (f *fakeInboundResolver) ResolvePartnerByChannel(_ context.Context, _, adapter, _ string, via inbound.Via) (string, error) {
 	f.partnerAdapter = adapter
+	f.partnerVia = via
 	return f.partnerID, nil
 }
 func (f *fakeInboundResolver) ResolveExternalAuthors(_ context.Context, _ string, refs []inbound.ExternalAuthorRef) (map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor, error) {
@@ -238,6 +240,10 @@ func TestTaskWriter_AppendTaskStub_CommentWithExternalRef(t *testing.T) {
 	}
 	if ts.addedComment.TicketID != "t1" {
 		t.Errorf("comment.TicketID = %q, want t1", ts.addedComment.TicketID)
+	}
+	// The sender is looked up on the integration that delivered the comment.
+	if resolver.partnerVia != collectiveVia {
+		t.Errorf("sender looked up via %+v, want %+v", resolver.partnerVia, collectiveVia)
 	}
 }
 

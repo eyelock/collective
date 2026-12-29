@@ -3,13 +3,14 @@
 // (inbound attribution).
 //
 //	collective channels list                                              # delivery routes
-//	collective channels carriers -adapter <email|slack>                   # carrier choices
+//	collective channels carriers -adapter <email|slack|github|jira>       # carrier / integration choices
 //	collective channels add -adapter <email|slack> -carrier <id> -address <addr>
 //	collective channels remove <route_id>
 //	collective channels test <route_id>
 //	collective channels enable|disable <route_id>
 //	collective channels identities                                        # inbound identity links
-//	collective channels link -adapter <email|slack|github> -address <addr>
+//	collective channels link -adapter <email|slack|github|jira> -address <addr> [-integration <id>]
+//	collective channels prove <identity_id> [-code <code>]
 //	collective channels unlink <identity_id>
 package main
 
@@ -24,7 +25,7 @@ import (
 
 func cmdChannels(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: collective channels {list|carriers|add|remove|test|enable|disable|identities|link|unlink}")
+		return fmt.Errorf("usage: collective channels {list|carriers|add|remove|test|enable|disable|identities|link|prove|unlink}")
 	}
 	verb, rest := args[0], args[1:]
 	switch verb {
@@ -46,6 +47,8 @@ func cmdChannels(args []string) error {
 		return cmdIdentitiesList()
 	case "link":
 		return cmdIdentityLink(rest)
+	case "prove":
+		return cmdIdentityProve(rest)
 	case "unlink":
 		return cmdIdentityUnlink(rest)
 	default:
@@ -89,12 +92,12 @@ func cmdRoutesList() error {
 
 func cmdCarriersList(args []string) error {
 	fs := flag.NewFlagSet("channels carriers", flag.ContinueOnError)
-	adapter := fs.String("adapter", "", "adapter: email | slack")
+	adapter := fs.String("adapter", "", "adapter: email | slack | github | jira")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *adapter == "" {
-		return fmt.Errorf("usage: collective channels carriers -adapter <email|slack>")
+		return fmt.Errorf("usage: collective channels carriers -adapter <email|slack|github|jira>")
 	}
 	username, err := cliUsername()
 	if err != nil {
@@ -221,37 +224,131 @@ func cmdIdentitiesList() error {
 	}
 	for _, i := range ids {
 		row, _ := i.(map[string]any)
-		fmt.Printf("  - %s  %s  %s\n", row["adapter"], row["address"], row["identity_id"])
+		printIdentity(row)
 	}
 	return nil
 }
 
+// identityStates are the words for the states a link is listed in.
+var identityStates = map[string]string{
+	"proven":     "proven",
+	"not_proven": "not proven",
+	"waiting":    "waiting",
+	"held":       "already proven by another member",
+}
+
+func printIdentity(row map[string]any) {
+	adapter, _ := row["adapter"].(string)
+	state, _ := row["state"].(string)
+	name, _ := row["integration_name"].(string)
+	integration, _ := row["integration_id"].(string)
+	line := fmt.Sprintf("  - %s  %s  %s  [%s]", adapter, row["address"], row["identity_id"], identityStates[state])
+	if name != "" {
+		line += "  via " + name
+	}
+	if adapter != "email" && integration == "" && state != "proven" {
+		line += "  (remove it and link again)"
+	}
+	fmt.Println(line)
+}
+
 func cmdIdentityLink(args []string) error {
+	const usage = "usage: collective channels link -adapter <email|slack|github|jira> -address <addr> [-integration <id>]"
 	fs := flag.NewFlagSet("channels link", flag.ContinueOnError)
-	adapter := fs.String("adapter", "", "adapter: email | slack | github")
-	address := fs.String("address", "", "address (email / slack user id / github login)")
+	adapter := fs.String("adapter", "", "adapter: email | slack | github | jira")
+	address := fs.String("address", "", "address (email / slack user id / github login / jira account id)")
+	integration := fs.String("integration", "", "integration the handle is in, not for email (see: collective channels carriers)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *adapter == "" || *address == "" {
-		return fmt.Errorf("usage: collective channels link -adapter <email|slack|github> -address <addr>")
+		return fmt.Errorf("%s", usage)
+	}
+	if *adapter != "email" && *integration == "" {
+		return fmt.Errorf("-integration is needed for %s; list the choices with: collective channels carriers -adapter %s", *adapter, *adapter)
 	}
 	username, err := cliUsername()
 	if err != nil {
 		return err
 	}
-	body, status, err := regCall(http.MethodPost, "/v1/partners/"+url.PathEscape(username)+"/identity-links",
-		map[string]string{"adapter": *adapter, "address": *address}, nil)
+	req := map[string]string{"adapter": *adapter, "address": *address}
+	if *integration != "" {
+		req["integration_id"] = *integration
+	}
+	body, status, err := regCall(http.MethodPost, "/v1/partners/"+url.PathEscape(username)+"/identity-links", req, nil)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
-		return fmt.Errorf("link failed (status %d): %s", status, strings.TrimSpace(string(body)))
+		return fmt.Errorf("link failed (status %d): %s", status, refusalReason(body))
 	}
 	var resp map[string]any
 	_ = json.Unmarshal(body, &resp)
 	fmt.Printf("Linked %s identity: %s\n", *adapter, resp["identity_id"])
+	fmt.Printf("It counts once proven: collective channels prove %s\n", resp["identity_id"])
 	return nil
+}
+
+// cmdIdentityProve asks for a code or a line for one link, or, with -code,
+// confirms the code that was sent to the handle.
+func cmdIdentityProve(args []string) error {
+	const usage = "usage: collective channels prove <identity_id> [-code <code>]"
+	fs := flag.NewFlagSet("channels prove", flag.ContinueOnError)
+	code := fs.String("code", "", "the code that was sent to the handle")
+	// The id may come before or after -code.
+	var ids []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if args = fs.Args(); len(args) > 0 {
+			ids, args = append(ids, args[0]), args[1:]
+		}
+	}
+	if len(ids) != 1 {
+		return fmt.Errorf("%s", usage)
+	}
+	path := "/v1/identity-links/" + url.PathEscape(ids[0]) + "/proof"
+	var req any
+	if *code != "" {
+		path, req = path+"/confirm", map[string]string{"code": *code}
+	}
+	body, status, err := gwCall(http.MethodPost, path, req)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("prove failed (status %d): %s", status, refusalReason(body))
+	}
+	if *code != "" {
+		fmt.Println("Proven.")
+		return nil
+	}
+	var resp map[string]string
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return fmt.Errorf("prove failed: unreadable answer: %w", err)
+	}
+	if resp["method"] == "comment" {
+		fmt.Println("Post this line as a new comment, from the linked account, on a GitHub issue or discussion,")
+		fmt.Println("or a Jira issue, that the integration covers. The line must be the whole comment.")
+		fmt.Printf("\n  %s\n\n", resp["line"])
+		fmt.Printf("It works until %s. Then check: collective channels identities\n", resp["expires_at"])
+		return nil
+	}
+	fmt.Printf("A code was sent to the handle. It works until %s.\n", resp["expires_at"])
+	fmt.Printf("Confirm it: collective channels prove %s -code <code>\n", ids[0])
+	return nil
+}
+
+// refusalReason is the reason a service gave, or its whole answer.
+func refusalReason(body []byte) string {
+	var env struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(body, &env) == nil && env.Reason != "" {
+		return env.Reason
+	}
+	return strings.TrimSpace(string(body))
 }
 
 func cmdIdentityUnlink(args []string) error {

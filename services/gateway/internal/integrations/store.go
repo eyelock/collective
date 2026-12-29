@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eyelock/collective/libs/skills"
+	"github.com/eyelock/collective/services/gateway/internal/identityproof"
 )
 
 // ErrOwnerDeactivated is returned for the credentials of a personal
@@ -467,46 +470,123 @@ func (s PgxStore) DeleteIntegration(ctx context.Context, collectiveID, integrati
 }
 
 func (s PgxStore) UpdateIntegration(ctx context.Context, collectiveID, integrationID, displayName string, creds map[string]string, meta map[string]any, enabledSpines []string) error {
-	// The row's own key (workspace for partner rows, collective for collective
-	// rows) re-encrypts the full merged set — never a partial write.
-	var ownerScope string
-	var workspaceID *uuid.UUID
-	err := s.Pool.QueryRow(ctx, `
-		SELECT owner_scope, workspace_id FROM integrations
-		WHERE collective_id = $1 AND id = $2::uuid
-	`, collectiveID, integrationID).Scan(&ownerScope, &workspaceID)
-	if err != nil {
-		return err
-	}
-	keyID, err := integrationKeyID(ownerScope, collectiveID, workspaceID)
-	if err != nil {
-		return err
-	}
-	credsJSON, err := json.Marshal(creds)
-	if err != nil {
-		return err
-	}
-	ct, iv, err := skills.Encrypt(ctx, keyID, credsJSON, s.KeyStore)
-	if err != nil {
-		return err
-	}
-	var metaArg any
-	if meta != nil {
-		metaArg, err = json.Marshal(meta)
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		// The row's own key (workspace for partner rows, collective for collective
+		// rows) re-encrypts the full merged set — never a partial write.
+		var ownerScope, kind, name string
+		var workspaceID *uuid.UUID
+		var oldCT, oldIV []byte
+		err := tx.QueryRow(ctx, `
+			SELECT owner_scope, workspace_id, kind, display_name, credentials_encrypted, credentials_iv
+			FROM integrations
+			WHERE collective_id = $1 AND id = $2::uuid
+			FOR UPDATE
+		`, collectiveID, integrationID).Scan(&ownerScope, &workspaceID, &kind, &name, &oldCT, &oldIV)
 		if err != nil {
 			return err
 		}
+		keyID, err := integrationKeyID(ownerScope, collectiveID, workspaceID)
+		if err != nil {
+			return err
+		}
+		stored, err := s.decryptCreds(ctx, keyID, oldCT, oldIV)
+		if err != nil {
+			return err
+		}
+		next := keepSlackTeam(kind, stored, creds)
+		moved := pointsElsewhere(kind, stored, next)
+		if moved {
+			next = dropKeptWebhookSecret(stored, next)
+		}
+		credsJSON, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		ct, iv, err := skills.Encrypt(ctx, keyID, credsJSON, s.KeyStore)
+		if err != nil {
+			return err
+		}
+		var metaArg any
+		if meta != nil {
+			metaArg, err = json.Marshal(meta)
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE integrations
+			SET display_name = COALESCE(NULLIF($3, ''), display_name),
+			    credentials_encrypted = $4,
+			    credentials_iv = $5,
+			    meta = COALESCE($6, meta),
+			    enabled_spines = COALESCE($7, enabled_spines)
+			WHERE collective_id = $1 AND id = $2::uuid
+		`, collectiveID, integrationID, displayName, ct, iv, metaArg, enabledSpinesArg(enabledSpines)); err != nil {
+			return err
+		}
+		if !moved {
+			return nil
+		}
+		if displayName != "" {
+			name = displayName
+		}
+		return identityproof.EndForIntegration(ctx, tx, collectiveID, integrationID, name)
+	})
+}
+
+// keepSlackTeam returns the credentials to store. An edit that leaves the Slack
+// token as it was keeps the team already learned for it.
+func keepSlackTeam(kind string, stored, next map[string]string) map[string]string {
+	if kind != "slack" || stored["team_id"] == "" || next["bot_token"] != stored["bot_token"] {
+		return next
 	}
-	_, err = s.Pool.Exec(ctx, `
-		UPDATE integrations
-		SET display_name = COALESCE(NULLIF($3, ''), display_name),
-		    credentials_encrypted = $4,
-		    credentials_iv = $5,
-		    meta = COALESCE($6, meta),
-		    enabled_spines = COALESCE($7, enabled_spines)
-		WHERE collective_id = $1 AND id = $2::uuid
-	`, collectiveID, integrationID, displayName, ct, iv, metaArg, enabledSpinesArg(enabledSpines))
-	return err
+	out := make(map[string]string, len(next))
+	for k, v := range next {
+		out[k] = v
+	}
+	out["team_id"] = stored["team_id"]
+	return out
+}
+
+// dropKeptWebhookSecret returns the credentials of a moved integration without a
+// webhook secret carried over from before the move, so the system it pointed at
+// can no longer sign a delivery. Inbound stays off until another one is set.
+func dropKeptWebhookSecret(stored, next map[string]string) map[string]string {
+	if next["webhook_secret"] != stored["webhook_secret"] {
+		return next
+	}
+	out := maps.Clone(next)
+	delete(out, "webhook_secret")
+	return out
+}
+
+// pointsElsewhere reports whether an edit points the integration at another
+// system, so that a handle proven through it may no longer be the same person's:
+// a changed address, or a new Slack token not confirmed as the same team.
+func pointsElsewhere(kind string, stored, next map[string]string) bool {
+	moved := func(field, unset string) bool {
+		address := func(creds map[string]string) string {
+			if a := strings.TrimRight(strings.TrimSpace(creds[field]), "/"); a != "" {
+				return a
+			}
+			return unset
+		}
+		return address(stored) != address(next)
+	}
+	switch kind {
+	case "slack":
+		if moved("api_base", "https://slack.com/api") {
+			return true
+		}
+		return next["bot_token"] != stored["bot_token"] &&
+			(next["team_id"] == "" || next["team_id"] != stored["team_id"])
+	case "github":
+		return moved("api_base", "https://api.github.com")
+	case "jira":
+		// The web form saves the site address as api_base.
+		return moved("site_url", "") || moved("api_base", "")
+	}
+	return false
 }
 
 // enabledSpinesArg passes nil through as SQL NULL (COALESCE keeps the stored
