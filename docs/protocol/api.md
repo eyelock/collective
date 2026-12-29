@@ -361,6 +361,7 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 | Route | Auth | Behaviour |
 |---|---|---|
 | `GET /v1/admin/members` | admin | Every Partner + their collective-scoped roles. Paginated |
+| `POST /v1/admin/members/{partner_id}/deactivate` | admin, not self | `{ reason_category, reason_note? }` → `{ status }`. `reason_category` is `voluntary_departure`, `misconduct`, `inactivity`, `gdpr_request` or `other`. **400** `unknown_reason_category` for any other value, before anything changes |
 | `GET /v1/members` | member | Directory for pickers: `{ members: [{ partner_id, username, display_name, profile_visibility }], … }`. **Private profiles filtered out** unless caller is self or admin (FR69) |
 | `PATCH /v1/partners/{username}` | self or admin | `{ display_name?, profile_visibility?: "public"\|"collective"\|"private" }` |
 | `GET /v1/public/collective` | **none** | FR71 public showcase: `{ name, tagline, agents: [{ name, owner_username, description, classification }] }` — public-visibility partners + open-ACL agents only. 404 if the profile is disabled |

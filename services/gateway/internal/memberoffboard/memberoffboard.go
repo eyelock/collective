@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/eyelock/collective/libs/httpx"
+	"github.com/eyelock/collective/libs/offboard"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
 	"github.com/eyelock/collective/services/gateway/internal/collective"
 	"github.com/eyelock/collective/services/gateway/internal/perms"
@@ -60,7 +61,7 @@ type deactivateRequest struct {
 }
 
 // HandleDeactivateMember disables the member's Keycloak account then stamps
-// deactivated_at in the registry. When the registry answers that it did not
+// deactivated_at in the registry. An unknown reason is refused before either. When the registry answers that it did not
 // deactivate, the login is given back. With no answer the outcome is unknown,
 // so the login stays disabled and the caller is told. Both sides are
 // idempotent; a retry is safe.
@@ -77,6 +78,14 @@ func (d *Deps) HandleDeactivateMember(w http.ResponseWriter, r *http.Request) {
 	var req deactivateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ReasonCategory == "" {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "reason_category required"})
+		return
+	}
+	if !offboard.ValidDeactivationReason(req.ReasonCategory) {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{
+			"status":  "error",
+			"reason":  "unknown_reason_category",
+			"message": offboard.UnknownDeactivationReasonMessage(),
+		})
 		return
 	}
 

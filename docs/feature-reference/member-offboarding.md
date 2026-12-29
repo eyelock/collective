@@ -45,6 +45,7 @@ erasure requests where FR76 covers the audit obligation.
 |---|---|
 | `collective:admin` required | Gateway (`s.perms.HasPermission`) |
 | Cannot deactivate/purge self | Gateway (callerID == targetID → 403) |
+| Deactivate needs a `reason_category` of `voluntary_departure`, `misconduct`, `inactivity`, `gdpr_request` or `other`; anything else → 400, nothing changed | Gateway (before the login is disabled) and registry (before the member is marked) |
 | Only active platform model admin cannot be deactivated or purged → 422 `last_platform_admin` | Registry (inside the change's transaction) |
 | Refused deactivate whose login cannot be re-enabled → 502 `login_still_disabled`; try again | Gateway |
 | Registry answers a deactivate with an error → the login is re-enabled, 502 `deactivate failed`; if it cannot be re-enabled, 502 `deactivate_failed_login_disabled`; try again | Gateway |

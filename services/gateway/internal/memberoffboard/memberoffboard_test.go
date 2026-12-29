@@ -41,6 +41,7 @@ func (f *fakeIdP) DeleteUser(context.Context, string, string) error {
 
 // fakeOffboarder satisfies Offboarder for handler unit tests.
 type fakeOffboarder struct {
+	deactivateCalls  int
 	deactivateStatus int
 	deactivateErr    error
 	reactivateStatus int
@@ -50,6 +51,7 @@ type fakeOffboarder struct {
 }
 
 func (f *fakeOffboarder) DeactivateMemberDB(_ context.Context, _, _, _, _, _ string) (int, error) {
+	f.deactivateCalls++
 	return f.deactivateStatus, f.deactivateErr
 }
 
@@ -136,6 +138,26 @@ func TestHandleDeactivateMember_MissingReasonCategory(t *testing.T) {
 	deps.HandleDeactivateMember(rec, r)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestHandleDeactivateMember_UnknownReasonChangesNothing(t *testing.T) {
+	kc := &fakeIdP{}
+	mo := &fakeOffboarder{deactivateStatus: http.StatusOK}
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/x", `{"reason_category":"holiday"}`, vCaller, vSlug,
+		map[string]string{"partner_id": "target-uuid"})
+	offboardDeps(kc, mo, true).HandleDeactivateMember(rec, r)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	for _, want := range []string{`"reason":"unknown_reason_category"`, "voluntary_departure, misconduct, inactivity, gdpr_request, other"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body %s lacks %q", rec.Body.String(), want)
+		}
+	}
+	if len(kc.calls) != 0 || mo.deactivateCalls != 0 {
+		t.Errorf("keycloak calls %v, registry calls %d; want none", kc.calls, mo.deactivateCalls)
 	}
 }
 
