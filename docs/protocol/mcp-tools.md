@@ -334,6 +334,8 @@ Resource templates:
 | `collective://questions/{question_id}` | `GET /v1/questions/{question_id}` |
 | `collective://forums/discussions/{discussion_id}` | `GET /v1/discussions/{discussion_id}` (push on new message) |
 
+Subscriptions are served by the **HTTP adapter**: a dedicated Postgres `LISTEN mcp_resource_updated` connection fans `resources/updated` notifications out to the affected sessions (partner-scoped resources only reach that Partner's sessions). The stdio adapter advertises basic `resources` capability without `listChanged` push.
+
 ### Refused and failed reads
 
 A resource read that is refused or fails is a JSON-RPC error, never content. `data` holds the URI: `{ "uri": "…" }`.
@@ -345,7 +347,7 @@ A resource read that is refused or fails is a JSON-RPC error, never content. `da
 
 A denial and a missing resource read the same, and neither gives the platform's reason. The detail of a failure goes to the adapter's log. `-32002` is the code of the 2025-11-25 [specification](https://modelcontextprotocol.io/specification/2025-11-25/server/resources); its 2026-07-28 revision replaces it with `-32602`.
 
-Subscriptions are served by the **HTTP adapter**: a dedicated Postgres `LISTEN mcp_resource_updated` connection fans `resources/updated` notifications out to the affected sessions (partner-scoped resources only reach that Partner's sessions). The stdio adapter advertises basic `resources` capability without `listChanged` push.
+A malformed id in a resource template URI is refused before any request, with `-32603`, a message such as `invalid agent_id: expected a UUID`, and no `data`.
 
 ## Response envelope
 
