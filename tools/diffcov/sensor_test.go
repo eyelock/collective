@@ -23,10 +23,24 @@ import "testing"
 func TestF(t *testing.T) { F() }
 `
 
+// cleanEnv is the environment without any GIT_* variable. git sets GIT_DIR for
+// hooks and `git rebase --exec` in a linked worktree; inherited, it would point
+// every git command here at the caller's repository instead of the throwaway one.
+func cleanEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
 func sh(t *testing.T, dir, name string, args ...string) {
 	t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
+	cmd.Env = cleanEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
 	}
@@ -64,6 +78,20 @@ func sensorRepo(t *testing.T) string {
 		"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "base")
 	sh(t, dir, "git", "checkout", "-q", "-b", "feature")
 	return dir
+}
+
+func TestSensorRepoIgnoresCallersGitDir(t *testing.T) {
+	caller := t.TempDir()
+	sh(t, caller, "git", "init", "-q", "-b", "develop")
+	t.Setenv("GIT_DIR", filepath.Join(caller, ".git"))
+	sensorRepo(t)
+	count := exec.Command("git", "count-objects")
+	count.Dir = caller
+	count.Env = cleanEnv()
+	out, err := count.CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(out), "0 objects") {
+		t.Errorf("the caller's repository was written to: %v: %s", err, out)
+	}
 }
 
 func TestSensorScript(t *testing.T) {
@@ -121,6 +149,46 @@ func TestSensorScript(t *testing.T) {
 			code:  2, want: "no origin/develop or develop ref",
 		},
 		{
+			name: "no merge base",
+			setup: func(t *testing.T, dir string) {
+				sh(t, dir, "git", "checkout", "-q", "--orphan", "unrelated")
+				sh(t, dir, "git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+					"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "unrelated")
+			},
+			code: 2, want: "no merge base",
+		},
+		{
+			name: "diffcov gives no verdict",
+			setup: func(t *testing.T, dir string) {
+				sh(t, dir, "git", "rm", "-r", "-q", "tools/diffcov")
+				write(t, dir, "go.work", "go 1.26.0\n\nuse ./m\n")
+				covered(t, dir)
+			},
+			code: 2, want: "diffcov gave no verdict",
+		},
+		{
+			name: "database variables are unset",
+			setup: staged(map[string]string{
+				"m/f.go": goodSrc,
+				"m/f_test.go": `package m
+
+import (
+	"os"
+	"testing"
+)
+
+func TestF(t *testing.T) {
+	F()
+	if os.Getenv("DATABASE_URL")+os.Getenv("DEMO_SEED_DSN") != "" {
+		t.Fatal("a database variable reached the unit tests")
+	}
+}
+`,
+			}),
+			env:  []string{"DATABASE_URL=postgres://x", "DEMO_SEED_DSN=postgres://x"},
+			code: 0, want: "gate passed",
+		},
+		{
 			name:  "environment cannot relax it",
 			setup: uncovered,
 			env:   []string{"DIFFCOV_THRESHOLD=0", "DIFFCOV_EXCLUDE=*.go"},
@@ -140,7 +208,7 @@ func TestSensorScript(t *testing.T) {
 			tc.setup(t, dir)
 			cmd := exec.Command("bash", script)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), tc.env...)
+			cmd.Env = append(cleanEnv(), tc.env...)
 			out, _ := cmd.CombinedOutput()
 			if got := cmd.ProcessState.ExitCode(); got != tc.code || !strings.Contains(string(out), tc.want) {
 				t.Errorf("exit %d, want %d with %q:\n%s", got, tc.code, tc.want, out)

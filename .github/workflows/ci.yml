@@ -284,7 +284,7 @@ jobs:
           (cd services/mock-runtime && go test ./...)
           (cd services/web      && go test ./...)
           (cd clients/cli       && go test ./...)
-          (cd tools/diffcov     && go test ./...)
+          (cd tools/diffcov     && go test -count=1 ./...)
           (cd tools/fk-preflight && go test ./...)
           (cd tools/migrate     && go test ./...)
           (cd tools/provision-partner && go test ./...)

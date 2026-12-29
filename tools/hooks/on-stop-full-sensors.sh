@@ -148,11 +148,11 @@ fi
 # --- diff-coverage (changed-line gate; local mirror of CI #58 / ADR-0036) ---
 ./tools/sensors/diff-coverage.sh >"$LAST/diff-coverage.txt" 2>&1
 dc_rc=$?
-dc_head=$(grep -m1 -e 'diff coverage' -e 'no changed' -e 'CANNOT RUN' "$LAST/diff-coverage.txt" 2>/dev/null || true)
+dc_head=$(grep -m1 -e 'diff coverage' -e 'no changed' "$LAST/diff-coverage.txt" 2>/dev/null || true)
 if [ "$dc_rc" -eq 0 ]; then
   add_result "diff-cov" "OK" "$dc_head"
 elif [ "$dc_rc" -eq 2 ]; then
-  add_result "diff-cov" "ERR" "cannot run, see tools/sensors/.last/diff-coverage.txt"
+  add_result "diff-cov" "FAIL" "cannot run, see tools/sensors/.last/diff-coverage.txt"
 else
   add_result "diff-cov" "FAIL" "see tools/sensors/.last/diff-coverage.txt"
 fi
