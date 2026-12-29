@@ -241,7 +241,7 @@ On top of the anchor, the author and assignee always see their own tickets. The 
 
 ### Integrations (ADR-0086/0097)
 
-ONE resource for both owner scopes; **authorization derives from the loaded row's `owner_scope`, never the URL** — partner rows answer only to their owning partner (anyone else's request is a silent 404, indistinguishable from a missing row), collective rows to `integration:manage` (registry check, ADR-0091). Secrets are **write-only** (never returned; encrypted at rest under the row's own key). `config` carries ONLY the whitelisted non-secret fields (`org`, `api_base`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill.
+ONE resource for both owner scopes; **authorization derives from the loaded row's `owner_scope`, never the URL** — partner rows answer only to their owning partner (anyone else's request is a silent 404, indistinguishable from a missing row), collective rows to `integration:manage` (registry check, ADR-0091). Secrets are **write-only** (never returned; encrypted at rest under the row's own key). `config` carries ONLY the whitelisted non-secret fields (`org`, `api_base`, `site_url`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill.
 
 | Route | Auth | Behaviour |
 |---|---|---|

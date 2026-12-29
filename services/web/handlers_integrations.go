@@ -16,7 +16,7 @@ import (
 // (s3 per ADR-0079 brings the bucket coords). Secrets are write-only — never
 // re-displayed once saved; the gateway's edit merge keeps blank fields.
 var credFormKeys = []string{
-	"bot_token", "signing_secret", "token", "webhook_secret", "org", "api_base",
+	"bot_token", "signing_secret", "token", "webhook_secret", "org", "api_base", "site_url",
 	"endpoint_url", "access_key", "secret_key", "bucket", "prefix", "region",
 	"smtp_host", "smtp_port", "smtp_security", "smtp_username", "smtp_password",
 	"from_address", "from_name", "reply_to", "tls_skip_verify",

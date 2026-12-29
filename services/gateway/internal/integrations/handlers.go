@@ -289,6 +289,8 @@ func (d *Deps) HandleCreateIntegration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Credentials = canonicalCreds(req.Kind, req.Credentials)
+
 	params := CreatePartnerIntegrationParams{
 		CollectiveID:  collectiveID,
 		OwnerScope:    req.OwnerScope,
@@ -449,6 +451,9 @@ func (d *Deps) HandlePatchIntegration(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": "credential load failed"})
 		return
 	}
+	// A Jira site address counts the same under either of its field names, on
+	// both sides: one already saved is not new, and a new one needs its secrets.
+	stored, req.Credentials = withSiteURL(head.Kind, stored), withSiteURL(head.Kind, req.Credentials)
 	if address, missing := secretsToReenter(stored, req.Credentials); address != "" {
 		reason := fmt.Sprintf("changing %s needs %s entered again", address, strings.Join(missing, " and "))
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"status": "denied", "reason": reason})

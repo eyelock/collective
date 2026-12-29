@@ -141,7 +141,7 @@
 {{else if eq .Adapter "jira"}}
   <div class="field">
     <label class="label">Atlassian site URL</label>
-    <input class="input" type="url" name="api_base" autocomplete="off" placeholder="https://yoursite.atlassian.net" value="{{cfg $r "api_base"}}">
+    <input class="input" type="url" name="site_url" autocomplete="off" placeholder="https://yoursite.atlassian.net" value="{{cfg $r "site_url"}}">
   </div>
   <div class="field">
     <label class="label">API token <small>(generate one at id.atlassian.com → Security → API tokens{{if $e}}{{if credSet $r "token"}} — saved · leave blank to keep it{{else}} — not set yet{{end}}{{end}})</small></label>

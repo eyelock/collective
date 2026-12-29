@@ -186,9 +186,11 @@ curl -sS "$GATEWAY/v1/integrations" \
 #     "creds_present":["bot_token","signing_secret"],"created_at":"…","inbound_ready":true}]}
 ```
 
-One list serves every scope: rows carry `owner_scope`. Sam sees her own rows; collective rows appear only when the caller holds `integration:manage` (omitted otherwise — not an error). Secret values are never returned; `config` carries only the whitelisted non-secret fields (`org`, `api_base`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill, and `creds_present` names the credential keys that hold a value (presence only) so the edit form can show *saved · leave blank to keep it* against write-only secrets instead of an empty field that reads as unconfigured.
+One list serves every scope: rows carry `owner_scope`. Sam sees her own rows; collective rows appear only when the caller holds `integration:manage` (omitted otherwise — not an error). Secret values are never returned; `config` carries only the whitelisted non-secret fields (`org`, `api_base`, `site_url`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill, and `creds_present` names the credential keys that hold a value (presence only) so the edit form can show *saved · leave blank to keep it* against write-only secrets instead of an empty field that reads as unconfigured.
 
 #### B3. Edit an integration (rename, rotate a token)
+
+A JIRA instance's site address is `site_url`. `api_base` is accepted as another name for it: a create or an edit that sends it, and a credential already stored under it, are read as `site_url`, and the next edit saves it under that name. Where both are present, `site_url` wins.
 
 One stored value does not survive every edit: an edit that moves a GitHub or JIRA instance to another server (`api_base`, `site_url`) clears its `webhook_secret` unless it sends a different one. Until a new one is set, the instance refuses every delivery.
 
