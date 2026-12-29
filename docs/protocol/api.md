@@ -373,16 +373,35 @@ ACL resolution order is documented in [`schema.md#agent_acls`](../architecture/s
 |---|---|---|
 | `GET /v1/admin/channels` | admin | Every notification channel + delivery-health rollup |
 | `GET /v1/admin/audit` | admin | Collective-wide ACL audit trail (≤100 rows) |
+| `GET /v1/admin/external-identities` | admin | `{ held, released }`: proofs of external handles held by deactivated members (email, and collective-owned integrations only), and the last 100 releases |
+| `POST /v1/admin/external-identities/{id}/release` | admin | Ends the proof so another member can prove the handle, and leaves the member the link, not proven. Messages already credited stay credited. 404 if not held here; 409 if the member is active; releasing again changes nothing |
 
-### Notification channels
+### Delivery routes
+
+Where a member is reached outside the bell ([ADR-0122](../architecture/adr/0122-notification-routing-one-model.md)). A route needs no proof.
 
 | Route | Auth | Behaviour |
 |---|---|---|
-| `POST /v1/partners/{username}/channels` | self | `{ channel_type: "email"\|"slack"\|"web"\|"github", address }` → `{ status, channel_id }`. `github` is an identity mapping (no delivery, ADR-0066) |
-| `GET /v1/partners/{username}/channels` | self | `{ channels: [{ channel_id, collective_id, partner_id, channel_type, address, enabled, created_at }] }` |
-| `PATCH /v1/channels/{id}` | owner | `{ enabled }` toggle. 404 if not yours |
-| `DELETE /v1/channels/{id}` | owner | 404 if not yours |
-| `POST /v1/channels/{id}/test` | owner | Inserts a synthetic notification + delivery targeting only this channel |
+| `GET /v1/partners/{username}/carriers?adapter=` | self | `{ carriers: [{ id, name, scope }] }`: the integrations that can carry a route, or hold a handle, for the adapter |
+| `POST /v1/partners/{username}/delivery-routes` | self | `{ adapter, carrier_id, address }` → `{ status, route_id }`. 400 when the carrier is not available for the adapter |
+| `GET /v1/partners/{username}/delivery-routes` | self | `{ routes: [{ route_id, adapter, address, carrier_id?, carrier_name, enabled, created_at }] }` |
+| `PATCH /v1/delivery-routes/{id}` | owner | `{ enabled }` toggle. 404 if not yours |
+| `DELETE /v1/delivery-routes/{id}` | owner | 404 if not yours |
+| `POST /v1/delivery-routes/{id}/test` | owner | Queues a test notification for this route. 400 when disabled or without a carrier |
+
+### Identity links
+
+A link records that a member says an external handle is theirs. It credits them with nothing until it is proven. Links are served by the registry, proofs by the gateway.
+
+| Route | Auth | Behaviour |
+|---|---|---|
+| `POST /v1/partners/{username}/identity-links` | self | `{ adapter: "slack"\|"github"\|"jira"\|"email", address, integration_id? }` → `{ status, identity_id }`. `slack`, `github` and `jira` must name an integration the member may use; an email link names none, and one sent with it is ignored. 400 otherwise. Always starts not proven. Another member's link to the same handle is not a conflict; making your own again returns the same id |
+| `GET /v1/partners/{username}/identity-links` | self | `{ identities: [{ identity_id, adapter, address, integration_id?, integration_name?, created_at, state, proven_at? }] }`, `state` one of `proven`, `not_proven`, `waiting` (a code or line is still usable), `held` (another member has already proven the handle) |
+| `DELETE /v1/identity-links/{id}` | owner | Removes the link. A proven one is ended, which frees the handle; messages already credited stay credited. 404 if not yours |
+| `POST /v1/identity-links/{id}/proof` | owner | Starts a proof → `{ status, method, expires_at, line? }`. `method: "code"` (slack, email): an 8-character code is sent to the handle, valid 15 minutes. Slack takes a member id (`U…`/`W…`), never a channel; email always goes through the notification sender (409 when none is set). `method: "comment"` (github, jira): post `line` as a new comment from the handle, within 60 minutes, on any issue or discussion the integration's webhook covers (400 when it has no webhook secret). A new code or line cancels the earlier one. 429 past 5 an hour for a member, or 10 for a handle |
+| `POST /v1/identity-links/{id}/proof/confirm` | owner | `{ code }` → `{ status }`. Five wrong codes end a code. 400 wrong code or none waiting; 409 `already proven by another member`, said only once the code is right. A line needs no call: the comment proves the link and is not copied into Collective, and the link's `state` shows the result |
+
+A proof counts only on the integration it was made through (email: in the collective). Changing a Slack, GitHub or JIRA integration's address, or giving a Slack integration a token not confirmed as the same team, ends its proofs: each member keeps the link, not proven, and active members get an `external_identity_ended` notification. Such a change to a GitHub or JIRA integration's address also clears its `webhook_secret` unless the request sends a different one, so deliveries are answered 401 until one is set.
 
 ### Workspaces
 

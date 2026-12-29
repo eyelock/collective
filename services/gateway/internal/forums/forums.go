@@ -409,12 +409,10 @@ func (d *Deps) authorMirrorLabel(ctx context.Context, authorPartner, authorAgent
 	return name + " (Collective)"
 }
 
-// MemberSlackHandle returns partnerID's linked Slack user id for posting AS them
-// with their real Slack name + avatar (ADR-0135 Native). It returns the identity
-// tied to integrationID (the workspace being mirrored to), preferring an exact
-// match and falling back to a legacy NULL-integration link — never a DIFFERENT
-// workspace's id (that would be the wrong person, and users.info would fail
-// there anyway). "" when the member has no usable linked Slack identity.
+// MemberSlackHandle returns partnerID's Slack user id for posting AS them with
+// their real Slack name + avatar (ADR-0135 Native): the one they have proven on
+// integrationID, the workspace being mirrored to. A proof made on another
+// integration does not count. "" when they have none there.
 // Exported — bindings (package main, not yet moved) calls this via a thin
 // wrapper that preserves the original *server-method call site
 // (binding_fanout.go).
@@ -425,22 +423,18 @@ func (d *Deps) MemberSlackHandle(ctx context.Context, collectiveID, partnerID, i
 	if d.SlackHandleLookup != nil {
 		return d.SlackHandleLookup(ctx, collectiveID, partnerID, integrationID)
 	}
-	if d.DB == nil {
+	if d.DB == nil || integrationID == "" {
 		return ""
-	}
-	var integ any
-	if integrationID != "" {
-		integ = integrationID
 	}
 	var addr string
 	_ = d.DB.QueryRow(ctx, `
-		SELECT address FROM identity_links
+		SELECT address FROM external_identities
 		WHERE collective_id = $1 AND adapter = 'slack'
-		  AND recipient_id = $2 AND recipient_kind = 'partner'
-		  AND (integration_id = $3::uuid OR integration_id IS NULL)
-		ORDER BY (integration_id = $3::uuid) DESC NULLS LAST
+		  AND partner_id = $2 AND integration_id = $3::uuid
+		  AND proven_at IS NOT NULL AND ended_at IS NULL
+		ORDER BY proven_at, id
 		LIMIT 1
-	`, collectiveID, partnerID, integ).Scan(&addr)
+	`, collectiveID, partnerID, integrationID).Scan(&addr)
 	return addr
 }
 

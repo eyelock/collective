@@ -257,7 +257,8 @@ const discussionSummarySelect = `
 	       d.opened_at, d.last_activity_at,
 	       COALESCE(d.started_by_external, ''), COALESCE(d.started_by_external_adapter, ''),
 	       (SELECT COUNT(*) FROM discussion_messages m WHERE m.discussion_id = d.id),
-	       d.inbound_personal, COALESCE(d.inbound_owner_id::text, '')
+	       d.inbound_personal, COALESCE(d.inbound_owner_id::text, ''),
+	       COALESCE(d.inbound_integration_id::text, '')
 	FROM discussions d
 	JOIN forums   f  ON f.id  = d.forum_id
 	LEFT JOIN partners ps ON ps.id = d.started_by`
@@ -268,9 +269,10 @@ func scanDiscussionSummary(sc rowScanner) (DiscussionSummary, error) {
 	if err := sc.Scan(&v.ID, &v.ForumID, &v.ForumName, &v.Topic, &v.StartedBy,
 		&v.StartedByUsername, &v.Status, &v.SlackThreadTS, &openedAt, &lastActivity,
 		&v.StartedByExternal, &v.StartedByExternalAdapter, &v.MessageCount,
-		&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID); err != nil {
+		&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID, &v.ExternalOrigin.IntegrationID); err != nil {
 		return DiscussionSummary{}, err
 	}
+	v.ExternalOrigin.At = openedAt
 	v.OpenedAt = openedAt.UTC().Format(time.RFC3339)
 	v.LastActivityAt = lastActivity.UTC().Format(time.RFC3339)
 	return v, nil
@@ -445,7 +447,8 @@ const messageScanSelect = `
 	       m.body, m.chain_depth, m.posted_at,
 	       m.inbound_personal, COALESCE(m.inbound_owner_id::text, ''),
 	       COALESCE(a.owner_partner::text, ''), COALESCE(ap.username, ''),
-	       COALESCE(a.owner_scope, '')
+	       COALESCE(a.owner_scope, ''),
+	       COALESCE(m.inbound_integration_id::text, '')
 	FROM discussion_messages m
 	LEFT JOIN partners pp ON pp.id = m.author_partner
 	LEFT JOIN agents   a  ON a.id  = m.author_agent
@@ -462,9 +465,10 @@ func scanMessages(rows pgx.Rows) ([]MessageView, error) {
 		if err := rows.Scan(&v.ID, &v.AuthorPartner, &v.AuthorUsername,
 			&v.AuthorAgent, &v.AuthorAgentName, &v.AuthorExternal, &v.Body, &v.ChainDepth, &postedAt,
 			&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID,
-			&ownerPartner, &ownerUsername, &ownerScope); err != nil {
+			&ownerPartner, &ownerUsername, &ownerScope, &v.ExternalOrigin.IntegrationID); err != nil {
 			return nil, err
 		}
+		v.ExternalOrigin.At = postedAt
 		v.postedAt = postedAt.UTC()
 		v.PostedAt = v.postedAt.Format(time.RFC3339)
 		if v.AuthorAgent != "" {

@@ -77,7 +77,7 @@ Collective admin     (admins only)
 
 The bell in the top bar opens notifications, and **Help** opens these pages. The **user menu** (top-right, click your username) holds Profile, Data & privacy, Costs, Settings (workspace settings), About and Log out. There is no separate web API: every page reads the same registry and gateway endpoints the CLI does.
 
-> **My profile** (`/profile`) has tabs for your profile, API tokens, data and privacy, integration identities and the Concierge.
+> **My profile** (`/profile`) has tabs for your profile, API tokens, data and privacy, integration identities and the Concierge. On **Integration identities** you link your handle in Slack, GitHub, Jira or email, then prove it with **Prove it**: a handle counts only once proven.
 
 > Older addresses redirect: `/analytics` to Collective admin, `/gaps` to Discover's *Opportunities to fill*, and `/activity`, `/recognition` and `/suggestions` to tabs on `/me`.
 

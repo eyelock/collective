@@ -140,9 +140,17 @@ func (f *fakeBindingsMirror) TaskScopeAdapters(_ context.Context, _, _ string) (
 // fakeExternalAuthorsResolver fakes ExternalAuthorsResolver — the
 // external_authors domain's read-time author resolution (ADR-0135).
 type fakeExternalAuthorsResolver struct {
-	hits map[string]inbound.ResolvedAuthor
+	hits  map[string]inbound.ResolvedAuthor // by address
+	asked []inbound.ExternalAuthorRef
 }
 
-func (f *fakeExternalAuthorsResolver) ResolveScopeAuthors(_ context.Context, _ string, _, _ []string) map[string]inbound.ResolvedAuthor {
-	return f.hits
+func (f *fakeExternalAuthorsResolver) ResolveRowAuthors(_ context.Context, _ string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor {
+	out := map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor{}
+	for _, ref := range refs {
+		f.asked = append(f.asked, ref)
+		if ra, ok := f.hits[ref.Address]; ok {
+			out[ref] = ra
+		}
+	}
+	return out
 }

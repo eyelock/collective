@@ -58,7 +58,8 @@ presses Reply in their mail app reaches that thread. Check two things first:
 The notification's `Reply-To` replaces the **Reply-to** field. Messages from discussion mirroring keep
 the **Reply-to** field, and replying to one of those from a mail app does not reach the discussion.
 
-The reply must come from an address the member has linked as their email identity, and the sender's
+The reply must come from an address the member has linked as their email identity and
+[proven](/guides/channels.md#prove-it), and the sender's
 domain must sign it with DKIM. See [Inbound Channels](/feature-reference/inbound-channels.md) for
 everything a message must meet.
 

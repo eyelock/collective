@@ -1,4 +1,4 @@
-// external_authors_wrapper.go — resolveScopeAuthors/resolveExternalStarters
+// external_authors_wrapper.go — resolveRowAuthors/resolveExternalStarters
 // are called from internal/forums (via forumsExternalAuthorsAdapter,
 // forums_wrapper.go); taskScopeAdapters is called from internal/tickets (via
 // ticketsExternalAuthorsAdapter, tickets_wrapper.go) — both domains not moved
@@ -31,10 +31,9 @@ func (s *server) externalAuthorsDeps() *externalauthors.Deps {
 	}
 }
 
-// resolveScopeAuthors resolves a set of external handles that all belong to
-// one scope, trying each adapter bound to that scope (ADR-0135 §2).
-func (s *server) resolveScopeAuthors(ctx context.Context, collectiveID string, adapters, addresses []string) map[string]inbound.ResolvedAuthor {
-	return s.externalAuthorsDeps().ResolveScopeAuthors(ctx, collectiveID, adapters, addresses)
+// resolveRowAuthors resolves the external handles of a scope's rows (ADR-0135).
+func (s *server) resolveRowAuthors(ctx context.Context, collectiveID string, refs []inbound.ExternalAuthorRef) map[inbound.ExternalAuthorRef]inbound.ResolvedAuthor {
+	return s.externalAuthorsDeps().ResolveRowAuthors(ctx, collectiveID, refs)
 }
 
 // resolveExternalStarters fills StartedByUsername for discussions whose

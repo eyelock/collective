@@ -42,7 +42,7 @@ type fakeInboundResolver struct {
 	externalAuthorsErr        error
 }
 
-func (f *fakeInboundResolver) ResolvePartnerByChannel(_ context.Context, _, _, address string) (string, error) {
+func (f *fakeInboundResolver) ResolvePartnerByChannel(_ context.Context, _, _, address string, _ inbound.Via) (string, error) {
 	f.lastPartnerChannelAddress = address
 	return f.partnerID, nil
 }

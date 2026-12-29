@@ -6,6 +6,7 @@
 **Relates:** ADR-0120 (collective-direct invite — the on-ramp this inverts), ADR-0121 (Keycloak user creation at activation — Keycloak is also touched at deactivation), ADR-0077 (assignments dissolve — informs owned-resource handling), #235 (agent ownership transfer — deferred follow-on), compliance FR76 (GDPR erasure — the purge path addresses this)
 **Closes:** #288
 **Amended 2026-12-22:** corrected to what deactivation does: tokens already issued are refused, personal integrations and own-credential stores stop, waiting approvals are `stopped`, the member's agents keep answering, and reactivation does not restore what deactivation closed.
+**Amended 2026-12-29:** external handles are proven before they count. An admin can release a deactivated member's handle, and purge clears a member's handle records; see [External handles](#external-handles-amended-2026-12-29).
 
 ## Context
 
@@ -121,7 +122,7 @@ appears as an active participant, a "deactivated" indicator is shown in admin
 contexts. The partner can create nothing new. Content can still appear that
 involves them: their agents keep answering, skill evaluations they enrolled keep
 running, and a comment arriving through a collective-owned integration under their
-linked handle is still attributed to them.
+proven handle is still attributed to them, until an admin releases it.
 
 | Entity | Column | Policy |
 |---|---|---|
@@ -184,8 +185,8 @@ A partner owns ≥1 workspace and the agents in it. On deactivation:
   integration replaces it. Collective-owned integrations are unaffected.
 - **Stores** — one that reads with the partner's own S3 or GitHub credentials is
   not read or written, so exporting a skill bundle that includes it fails.
-- **Notification routes and identity links** — remain in DB; nothing is sent to
-  the partner, and email from their linked address is refused.
+- **Notification routes, handle links and proofs** — remain in DB; nothing is
+  sent to the partner, and email from their proven address is refused.
 
 Ownership transfer is deferred to #235. It is needed to give an agent an owner
 who can approve requests and manage it.
@@ -200,6 +201,22 @@ and the notification fan-out and delivery.
 
 Deactivation and purge are both refused (422 `last_platform_admin`) for the
 only active platform model admin ([ADR-0150](0150-platform-model-admin.md)).
+
+---
+
+## External handles (amended 2026-12-29)
+
+A handle is proven before it counts ([ADR-0135](0135-external-identity-resolution.md)), and one member at a time holds a proven handle. A deactivated member keeps their proofs, and cannot remove them, so nobody else can prove those handles.
+
+**Admin release.** A collective admin releases such a handle, in the console under **Members** → **Handles held by deactivated members**, with `collective member release-handle <id>`, or with `POST /v1/admin/external-identities/{id}/release`.
+
+- It reaches email proofs and proofs made through collective-owned integrations. A proof on the member's personal integration stays theirs.
+- It is refused while the member is active: they remove the link themselves.
+- The ended proof is the record of which handle was released, whose it was, who released it and when. The list shows the last 100 releases.
+- The member keeps the link, not proven, so it is there if they are reactivated. They are not notified.
+- A colleague then proves the handle themselves. Messages already credited to the member stay theirs.
+
+**Purge** takes the member out of the handle records in its own transaction. Unproven links, email links (proven, ended or released) and codes are deleted. A proof made through an integration is kept with no member, ended if it was not already, so a later holder is never credited with the earlier messages. So the record of releasing an email handle lasts only until the member is purged.
 
 ---
 

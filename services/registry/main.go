@@ -183,6 +183,8 @@ func main() {
 	mux.HandleFunc("POST /v1/forums/{id}/archive", srv.handleArchiveForum)
 	mux.HandleFunc("GET /v1/admin/channels", srv.handleListAdminChannels)
 	mux.HandleFunc("GET /v1/admin/audit", srv.handleListAdminAudit)
+	mux.HandleFunc("GET /v1/admin/external-identities", srv.handleListHeldHandles)
+	mux.HandleFunc("POST /v1/admin/external-identities/{id}/release", srv.handleReleaseHandle)
 	// Collective-direct Partner invites (ADR-0120) — the collective on-ramp,
 	// gated collective:admin (NOT network:invite). Card-less, no introducer edge.
 	mux.HandleFunc("POST /v1/admin/invitations", srv.handleCreateCollectiveInvitation)

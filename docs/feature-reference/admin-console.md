@@ -197,6 +197,10 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 (There is no custom-role management surface yet; the executable twin stands the
 role up directly in the database to prove the permission split.)
 
+## Handles held by deactivated members
+
+Under **Members**, this section lists the outside handles that deactivated members still hold proven: email, and handles proven on collective-owned integrations. **Release** ends the proof so that another member can prove the handle. Messages already credited stay with the member who held it, and past releases are listed below ([ADR-0144](../architecture/adr/0144-member-offboarding-deactivate-and-purge.md#external-handles-amended-2026-12-29)). The CLI has `collective member handles` and `collective member release-handle <id>`.
+
 ## Manual test plan
 
 1. **Admin lands cleanly.** Log in as kai, click **Collective → Admin**. All
@@ -248,6 +252,8 @@ a grant/revoke flips access. The grant endpoint's own gating is covered by
   all behind a shared `adminGate` (`collective:admin`), over the `aclStore`
   (`ListCollectiveMembers`, `ListCollectiveACLChanges`) and `channelStore`
   (`ListCollectiveChannels`) seams.
+- **Held handles:** `services/registry/held_handles.go` — `GET /v1/admin/external-identities`,
+  `POST /v1/admin/external-identities/{id}/release`, behind the same `adminGate`.
 - **Web:** `services/web/handlers_admin.go` (`handleAdmin` + the
   `handleAdminGrant`/`handleAdminRevoke` POST handlers) + `templates/admin.html`;
   the sidebar entry in `templates/base.html` gates on the session's cached

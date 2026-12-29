@@ -52,11 +52,12 @@ deleted on a bound issue then does the same on the task.
 To have your JIRA comments show as yours, open **your profile → Integration
 identities**, pick the JIRA integration and enter your Atlassian account id:
 in JIRA, open your profile and copy the last part of the page address, after
-`/people/`.
+`/people/`. Then [prove it](/guides/channels.md#prove-it): click **Prove it**
+and post the line shown as a new comment on a JIRA issue the webhook covers.
 
 > **Watch out:** it is not yet confirmed against a live site that this id is the
-> one Jira sends with a comment. If your comments still show as external after
-> linking, check the id first.
+> one Jira sends with a comment. If the line does not prove your id, or your
+> comments still show as external afterwards, check the id first.
 
 ## Connect and verify
 

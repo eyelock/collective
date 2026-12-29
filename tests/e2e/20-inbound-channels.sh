@@ -9,7 +9,7 @@
 #   - inbound_messages row records the outcome
 #   - Dedupe: same Message-Id a second time is a no-op
 #   - Missing X-Collective-Subject-ID → rejected
-#   - Unknown sender (no identity link) → rejected
+#   - Unknown sender (an address nobody has proven) → rejected
 #   - A mail app's reply finds its thread by the address it is sent to
 #   - Unknown subject_id → rejected
 #   - An unsigned reply, or one without the reply token → rejected
@@ -47,6 +47,7 @@ CREDS_REFRESH="${CREDS_REFRESH_INTERVAL:-10}"
 # Idempotency — clean prior state
 psql_exec -c "DELETE FROM inbound_messages WHERE external_id LIKE 'email:e2e-20-%';" >/dev/null
 psql_exec -c "DELETE FROM identity_links WHERE address IN ('$KAI_EMAIL','$STRANGER_EMAIL');" >/dev/null
+psql_exec -c "DELETE FROM external_identities WHERE address IN ('$KAI_EMAIL','$STRANGER_EMAIL');" >/dev/null
 psql_exec -c "DELETE FROM integrations WHERE display_name LIKE 'e2e-20-%';" >/dev/null
 
 step "T20.1" "Kai creates a collective email integration pointing to GreenMail"
@@ -71,6 +72,8 @@ RESP=$(curl -s -X POST -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/partners/kai/identity-links")
 KAI_CH=$(jpath "$RESP" "['identity_id']")
 [ -n "$KAI_CH" ] || { echo "identity setup failed: $RESP"; exit 1; }
+# A reply is accepted from a proven address.
+prove_handle kai email "$KAI_EMAIL"
 
 # Email Kai's notifications to that address: the reply token arrives in them.
 KAI_ROUTE=$(jpath "$(curl -s -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $KAI_TOKEN" \
@@ -130,7 +133,7 @@ poll_until 15 "1" psql_count "inbound_messages WHERE external_id = 'email:e2e-20
 ROW=$(psql_exec -c "SELECT status || '|' || COALESCE(rejection_reason,'') FROM inbound_messages WHERE external_id = 'email:e2e-20-nosubj-$$';" | xargs)
 echo "$ROW" | grep -q '^rejected|missing X-Collective-Subject-ID' && pass || fail "row was: $ROW"
 
-step "T20.9" "Reject: sender has no identity link"
+step "T20.9" "Reject: nobody has proven the sender's address"
 send_email "$STRANGER_EMAIL" "$INBOUND_ADDR" \
   "$THREAD_ID" "e2e-20-stranger-$$" \
   "unsolicited"
@@ -197,6 +200,7 @@ assert_eq "1" "$(psql_count "review_turns WHERE thread_id = '$THREAD_ID' AND bod
 # Cleanup
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/delivery-routes/$KAI_ROUTE" >/dev/null
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/identity-links/$KAI_CH" >/dev/null
+psql_exec -c "DELETE FROM external_identities WHERE address='$KAI_EMAIL';" >/dev/null
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$COLL_INT_ID" >/dev/null
 
 print_summary

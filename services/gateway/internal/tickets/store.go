@@ -328,7 +328,8 @@ func (s PgxStore) ListComments(ctx context.Context, ticketID string) ([]TicketCo
 		       COALESCE(c.author_agent::text, ''),  COALESCE(a.name, ''),
 		       COALESCE(c.author_external, ''),
 		       c.body, c.created_at,
-		       c.inbound_personal, COALESCE(c.inbound_owner_id::text, '')
+		       c.inbound_personal, COALESCE(c.inbound_owner_id::text, ''),
+		       COALESCE(c.inbound_integration_id::text, '')
 		FROM ticket_comments c
 		LEFT JOIN partners pp ON pp.id = c.author_partner
 		LEFT JOIN agents   a  ON a.id  = c.author_agent
@@ -345,9 +346,10 @@ func (s PgxStore) ListComments(ctx context.Context, ticketID string) ([]TicketCo
 		var createdAt time.Time
 		if err := rows.Scan(&v.ID, &v.AuthorPartner, &v.AuthorUsername,
 			&v.AuthorAgent, &v.AuthorAgentName, &v.AuthorExternal, &v.Body, &createdAt,
-			&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID); err != nil {
+			&v.ExternalOrigin.Personal, &v.ExternalOrigin.OwnerPartnerID, &v.ExternalOrigin.IntegrationID); err != nil {
 			return nil, err
 		}
+		v.ExternalOrigin.At = createdAt
 		v.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 		out = append(out, v)
 	}

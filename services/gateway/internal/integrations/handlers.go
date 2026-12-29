@@ -152,6 +152,9 @@ func (d *Deps) integrationRowGuard(w http.ResponseWriter, r *http.Request, colle
 // valid credentials; deep-links fall back to app_redirect. Returns the meta
 // patch when the workspace URL was learned, nil otherwise.
 func (d *Deps) slackEnrich(ctx context.Context, creds map[string]string) map[string]any {
+	// The team id is what auth.test says of this token, never what was stored or
+	// submitted: absent means the workspace is not confirmed.
+	delete(creds, "team_id")
 	client := slackadapter.NewClient(creds["api_base"], creds["bot_token"], outbound.Client(10*time.Second))
 	ws, err := client.AuthTest(ctx)
 	if err != nil {
@@ -329,7 +332,10 @@ func (d *Deps) HandleCreateIntegration(w http.ResponseWriter, r *http.Request) {
 // ---- PATCH /v1/integrations/{id} ----------------------------------------------
 
 type patchIntegrationRequest struct {
-	DisplayName string            `json:"display_name"`
+	DisplayName string `json:"display_name"`
+	// Credentials holds the fields to change; a blank one keeps the stored value,
+	// except webhook_secret when the edit points a GitHub or JIRA integration at
+	// another server: then it is cleared unless a different one is sent.
 	Credentials map[string]string `json:"credentials"`
 	// EnabledSpines is nil to leave the capability set untouched; a non-nil
 	// (including empty) slice replaces it, validated against

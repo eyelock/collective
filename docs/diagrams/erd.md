@@ -71,6 +71,8 @@ erDiagram
     PARTNERS ||--o{ DISCUSSIONS : "started_by"
     LLM_MODELS ||--o{ EMBEDDING_INDEX_MODELS : "llm_model_id"
     PARTNERS ||--o{ EXTERNAL_BUSY_INTERVALS : "partner_id"
+    PARTNERS ||--o{ EXTERNAL_IDENTITIES : "partner_id"
+    PARTNERS ||--o{ EXTERNAL_IDENTITY_CHALLENGES : "partner_id"
     PARTNERS ||--o{ FORUMS : "archived_by"
     PARTNERS ||--o{ FORUMS : "created_by"
     INTEGRATIONS ||--o{ IDENTITY_LINKS : "integration_id"
@@ -264,6 +266,7 @@ erDiagram
         uuid agent_id PK
         uuid skill_id PK
         boolean enabled
+        uuid collective_id FK
     }
     AGENTS {
         uuid id PK
@@ -594,6 +597,9 @@ erDiagram
         text author_external "nullable"
         text author_status
         jsonb attributes "nullable"
+        uuid inbound_integration_id "nullable"
+        boolean inbound_personal
+        uuid inbound_owner_id "nullable"
     }
     DISCUSSION_PARTICIPANTS {
         uuid collective_id FK
@@ -614,6 +620,9 @@ erDiagram
         timestamptz last_activity_at
         text started_by_external "nullable"
         text started_by_external_adapter "nullable"
+        uuid inbound_integration_id "nullable"
+        boolean inbound_personal
+        uuid inbound_owner_id "nullable"
     }
     EMBEDDING_INDEX_MODELS {
         uuid id PK
@@ -627,6 +636,33 @@ erDiagram
         text source
         timestamptz starts_at
         timestamptz ends_at
+        timestamptz created_at
+    }
+    EXTERNAL_IDENTITIES {
+        uuid id PK
+        uuid collective_id FK
+        uuid partner_id FK "nullable"
+        text adapter
+        text address
+        uuid integration_id "nullable"
+        timestamptz created_at
+        timestamptz proven_at "nullable"
+        timestamptz ended_at "nullable"
+        text end_reason "nullable"
+        uuid ended_by "nullable"
+    }
+    EXTERNAL_IDENTITY_CHALLENGES {
+        uuid id PK
+        uuid collective_id FK
+        uuid partner_id FK
+        uuid identity_id
+        text adapter
+        text address
+        text method
+        text code_hash
+        integer attempts
+        text outcome "nullable"
+        timestamptz expires_at
         timestamptz created_at
     }
     FORUMS {
@@ -675,6 +711,11 @@ erDiagram
         text rejection_reason "nullable"
         timestamptz received_at
         timestamptz processed_at "nullable"
+    }
+    INTEGRATION_MOVES {
+        uuid collective_id FK
+        uuid integration_id
+        timestamptz moved_at
     }
     INTEGRATIONS {
         uuid id PK
@@ -960,6 +1001,7 @@ erDiagram
     PLUGIN_SKILLS {
         uuid plugin_id PK
         uuid skill_id PK
+        uuid collective_id FK
     }
     PLUGINS {
         uuid id PK
@@ -1371,6 +1413,10 @@ erDiagram
         text external_ref "nullable"
         text author_external "nullable"
         text author_status
+        text inbound_adapter "nullable"
+        uuid inbound_integration_id "nullable"
+        boolean inbound_personal
+        uuid inbound_owner_id "nullable"
     }
     TICKET_LABELS {
         uuid id PK

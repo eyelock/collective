@@ -133,6 +133,60 @@
 </section>
 </div>
 
+<h3 id="held-handles">Handles held by deactivated members</h3>
+{{if .HandlesError}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>The held handles could not be read. Reload the page to try again.</p></section></div>
+{{else}}
+<div class="card">
+<section>
+  {{if .HeldHandles}}
+  <p><small>A deactivated member cannot remove their own link. Releasing a handle lets another member prove it. Messages already credited stay with the member who held it.</small></p>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Member</th><th>Handle</th><th>Integration</th><th>Proven</th><th></th></tr></thead>
+    <tbody>
+      {{range .HeldHandles}}
+      <tr>
+        <td>{{.username}}</td>
+        <td>{{adapterLabel .adapter}} <code>{{.address}}</code></td>
+        <td>{{if .integration_name}}{{.integration_name}}{{else}}<small>—</small>{{end}}</td>
+        <td>{{shortDate .proven_at}}</td>
+        <td>
+          <form class="form" method="post" action="/admin/handles/{{.identity_id}}/release" onsubmit="return confirm('Release {{.address}}, held by {{.username}}? Messages already credited stay with {{.username}}.')">
+            <button type="submit" class="btn-sm-destructive">{{icon "ban"}} Release</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <section class="empty"><header><h3>No deactivated member holds a handle.</h3></header></section>
+  {{end}}
+  {{if .ReleasedHandles}}
+  <h4>Past releases</h4>
+  <div class="overflow-x-auto">
+  <table class="table">
+    <thead><tr><th>Member</th><th>Handle</th><th>Integration</th><th>Released</th><th>Released by</th></tr></thead>
+    <tbody>
+      {{range .ReleasedHandles}}
+      <tr>
+        <td>{{if .username}}{{.username}}{{else}}<small>a removed member</small>{{end}}</td>
+        <td>{{adapterLabel .adapter}} <code>{{.address}}</code></td>
+        <td>{{if .integration_name}}{{.integration_name}}{{else}}<small>—</small>{{end}}</td>
+        <td>{{shortDate .released_at}}</td>
+        <td>{{if .released_by}}{{.released_by}}{{else}}<small>a removed member</small>{{end}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
+</section>
+</div>
+{{end}}
+
 </div>
 
 <div role="tabpanel" id="invitations" aria-labelledby="admin-tab-invitations" tabindex="-1" hidden>

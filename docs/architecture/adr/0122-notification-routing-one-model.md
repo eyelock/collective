@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-06-21
 - Amends: ADR-0102 (retires the email-only "designated notification sender" as a special concept), ADR-0066 (splits the `channels` table's two jobs)
+- Amended 2026-12-29: an identity link counts only once its member has proven the address is theirs. Email identity needs proof too. See [the amendment](#amended-2026-12-29-an-identity-counts-once-proven).
 - Relates: ADR-0030 (channel deliveries), ADR-0070 (partner-level integrations), ADR-0086 (unified instances, `owner_scope`), ADR-0092 (one shared Integrations surface), ADR-0097 (one-resource integrations API)
 - This is a design-consolidation ADR: it replaces several scattered, half-aligned decisions with one model. Implementation choices (web-bell placement, credential boundary, identity scope, slice scope, reach-validation, migration backfill) are resolved inline below; see [Slicing](#slicing).
 
@@ -66,6 +67,16 @@ When a recipient adds a route, the carrier integration is chosen explicitly from
 ### Delivery executes where the keys are
 
 Per-route delivery means *something* must decrypt an arbitrary integration's credentials per send. That decryption stays in **one** place: the **gateway**, which already decrypts per-integration for the forum fan-out (`resolveCredentials`). The notifier remains the orchestrator — it owns the `channel_deliveries` queue, retries, and status — but it **never holds credentials**. To send, it calls a gateway-internal dispatch endpoint ("send via integration `X` to address `A` with payload `P`"); the gateway decrypts, builds the adapter, sends, and returns the `StatusOK/Retry/PermanentFailure` verdict. This deliberately does **not** widen the credential blast radius (the notifier does not become a second service able to read every partner's integration secrets) — the rejected alternative was a gateway endpoint handing raw creds to the notifier.
+
+## Amended 2026-12-29: an identity counts once proven
+
+An identity link records what a member says is theirs. It credits them with nothing until it is proven ([ADR-0135](0135-external-identity-resolution.md)).
+
+- Links and their proofs are in `external_identities`. `identity_links`, named below, is neither read nor written.
+- **Email identity needs proof.** Collective sends a code to the address through the collective's notification sender, and the member enters it.
+- `LookupSender` reads the active email proof for the address in the mailbox's collective, letter case ignored. A collective has one mailbox, so the integration is not compared, and choosing another notification sender keeps email proofs.
+- In a collective, one member at a time holds a proven email address. A second member can link it but cannot prove it.
+- A delivery route needs no proof: it is where a member is reached, not who they are.
 
 ## Slicing
 

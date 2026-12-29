@@ -426,8 +426,10 @@ func parseTemplates() (map[string]*template.Template, error) {
 			switch a, _ := adapterType.(string); a {
 			case "slack":
 				return "Slack"
-			case "github-issues":
+			case "github-issues", "github":
 				return "GitHub"
+			case "jira":
+				return "JIRA"
 			case "email":
 				return "email"
 			case "anthropic":
@@ -1364,6 +1366,8 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /workspaces/{slug}/delivery-routes/{route_id}/test", srv.requireAuth(srv.handleTestRoute))
 	mux.HandleFunc("POST /workspaces/{slug}/identity-links", srv.requireAuth(srv.handleAddIdentity))
 	mux.HandleFunc("POST /workspaces/{slug}/identity-links/{identity_id}/delete", srv.requireAuth(srv.handleDeleteIdentity))
+	mux.HandleFunc("POST /workspaces/{slug}/identity-links/{identity_id}/proof", srv.requireAuth(srv.handleProveIdentity))
+	mux.HandleFunc("POST /workspaces/{slug}/identity-links/{identity_id}/proof/confirm", srv.requireAuth(srv.handleConfirmIdentity))
 	mux.HandleFunc("POST /workspaces/{slug}/transfer", srv.requireAuth(srv.handleSettingsTransfer))
 	mux.HandleFunc("POST /workspaces/{slug}/delete", srv.requireAuth(srv.handleSettingsDelete))
 	// /workspace alias — one workspace per partner, slug derived from session.
@@ -1419,6 +1423,8 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /workspace/delivery-routes/{route_id}/test", withSlug(srv.handleTestRoute))
 	mux.HandleFunc("POST /workspace/identity-links", withSlug(srv.handleAddIdentity))
 	mux.HandleFunc("POST /workspace/identity-links/{identity_id}/delete", withSlug(srv.handleDeleteIdentity))
+	mux.HandleFunc("POST /workspace/identity-links/{identity_id}/proof", withSlug(srv.handleProveIdentity))
+	mux.HandleFunc("POST /workspace/identity-links/{identity_id}/proof/confirm", withSlug(srv.handleConfirmIdentity))
 	mux.HandleFunc("POST /workspace/llm-default", withSlug(srv.handlePartnerLLMDefaultSave))
 	mux.HandleFunc("POST /workspace/llm-keys", withSlug(srv.handlePartnerLLMKeyCreate))
 	mux.HandleFunc("GET /workspace/plugins", withSlug(srv.handlePluginList))
@@ -1565,6 +1571,7 @@ func (srv *server) routes(docsDir string) *http.ServeMux {
 	mux.HandleFunc("POST /admin/members/{partner_id}/deactivate", srv.requireAuth(srv.handleAdminDeactivateMember))
 	mux.HandleFunc("POST /admin/members/{partner_id}/reactivate", srv.requireAuth(srv.handleAdminReactivateMember))
 	mux.HandleFunc("POST /admin/members/{partner_id}/remove", srv.requireAuth(srv.handleAdminPurgeMember))
+	mux.HandleFunc("POST /admin/handles/{id}/release", srv.requireAuth(srv.handleAdminReleaseHandle))
 	mux.HandleFunc("GET /admin/invite", srv.requireAuth(srv.handleAdminInviteNew))
 	mux.HandleFunc("POST /admin/invite", srv.requireAuth(srv.handleAdminInvite))
 	mux.HandleFunc("POST /admin/invitations/{id}/revoke", srv.requireAuth(srv.handleAdminInviteRevoke))

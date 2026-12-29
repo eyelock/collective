@@ -164,19 +164,23 @@ poll_until 15 "1" psql_count "channel_deliveries WHERE route_id = '$SLACK_ROUTE'
 SLACK_OK=$(psql_count "channel_deliveries WHERE route_id = '$SLACK_ROUTE' AND status = 'ok'")
 [ "$SLACK_OK" -ge "1" ] && pass || fail "slack delivery did not reach ok (per-route carrier creds path)"
 
-# Tidy the Slack carrier (its route cascades).
-curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$SLACK_CARRIER" >/dev/null
-
-step "T18.13" "Identity links: add an inbound identity, list it, remove it"
+step "T18.13" "Identity links: a Slack link names its integration; add it, list it not proven, remove it"
+STATUS=$(http_status -X POST -H 'Content-Type: application/json' -d '{"adapter":"slack","address":"U18E2E"}' \
+  -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/partners/kai/identity-links")
+assert_eq "400" "$STATUS"
 RESP=$(curl -s -X POST -H 'Content-Type: application/json' \
-  -d '{"adapter":"slack","address":"U18E2E"}' \
+  -d "{\"adapter\":\"slack\",\"address\":\"U18E2E\",\"integration_id\":\"$SLACK_CARRIER\"}" \
   -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/partners/kai/identity-links")
 IDENT_ID=$(jpath "$RESP" "['identity_id']")
 [ -n "$IDENT_ID" ] && pass || fail "no identity_id: $RESP"
 LIST=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/partners/kai/identity-links")
-assert_eq "1" "$(jpython "$LIST" "len([i for i in d['identities'] if i['identity_id']=='$IDENT_ID'])")"
+assert_eq "not_proven|" "$(jpython "$LIST" "next(i['state']+'|'+i.get('proven_at','') for i in d['identities'] if i['identity_id']=='$IDENT_ID')")"
 STATUS=$(http_status -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$REGISTRY_URL/v1/identity-links/$IDENT_ID")
 assert_eq "200" "$STATUS"
+assert_eq "0" "$(psql_count "external_identities WHERE id='$IDENT_ID'")"
+
+# Tidy the Slack carrier (its route cascades).
+curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$SLACK_CARRIER" >/dev/null
 
 # Tidy the carrier
 curl -s -X DELETE -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations/$CARRIER_ID" >/dev/null

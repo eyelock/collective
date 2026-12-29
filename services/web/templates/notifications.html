@@ -141,6 +141,8 @@
                 {{else if or (eq $type "booking_hold") (eq $type "booking_confirmed") (eq $type "booking_declined") (eq $type "booking_cancelled") (eq $type "booking_escalated")}}
                   {{/* ADR-0162 — the schedule spine's hold/lifecycle notifications. */}}
                   <a href="/bookings/{{$sid}}" role="button" class="btn-sm-outline">Open booking →</a>
+                {{else if or (eq $type "external_identity_unproven") (eq $type "external_identity_ended")}}
+                  <a href="/profile?tab=integration-identities" role="button" class="btn-sm-outline">Open my handles →</a>
                 {{end}}
               {{end}}
             </td>

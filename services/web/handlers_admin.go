@@ -53,7 +53,13 @@ type AdminPage struct {
 	UserAgents       []map[string]any
 	Channels         []map[string]any // every notification channel + delivery health
 	Audit            []map[string]any // collective-wide ACL audit trail
-	Integrations     []map[string]any // configured external adapters (tokens redacted)
+	// HeldHandles are the handles deactivated members still hold, which an admin
+	// can release; ReleasedHandles are the past releases. HandlesError says the
+	// list could not be read, so an empty one is never mistaken for none held.
+	HeldHandles     []map[string]any
+	ReleasedHandles []map[string]any
+	HandlesError    bool
+	Integrations    []map[string]any // configured external adapters (tokens redacted)
 	// KindOptions is the credential-kind catalog (/v1/integration-kinds) —
 	// backs the Spines group's Credentials tab add-form (ADR-0180 S3).
 	KindOptions []map[string]any
@@ -167,6 +173,8 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "Member reactivated — their login has been re-enabled.", ""
 	case q.Get("ok") == "member_removed":
 		return "Member permanently removed.", ""
+	case q.Get("ok") == "handle_released":
+		return "Handle released. Another member can now prove it.", ""
 	case q.Get("ok") == "live_updates_saved":
 		return "Live-update cadence updated.", ""
 	case q.Get("ok") == "invite_ttl_saved":
@@ -259,6 +267,14 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "", "Registry unreachable — the invitation wasn't revoked."
 	case "invite_failed":
 		return "", "That invitation couldn't be revoked — it may already be used or revoked."
+	case "handle_holder_active":
+		return "", "That member is active again — they remove the link themselves."
+	case "handle_not_held":
+		return "", "That handle is no longer held by a deactivated member."
+	case "handle_release_failed":
+		return "", "The handle wasn't released — try again."
+	case "handle_unreachable":
+		return "", "Registry unreachable — the handle wasn't released."
 	case "member_unreachable":
 		return "", "Gateway unreachable — the member change didn't go through."
 	case "member_already_deactivated":
@@ -436,6 +452,12 @@ func (s *server) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sessi
 	}
 	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/admin/audit"); err == nil {
 		page.Audit = listFromMap(resp, "changes")
+	}
+	if resp, err := s.registryGetJSON(r.Context(), sess, "/v1/admin/external-identities"); err == nil {
+		page.HeldHandles = listFromMap(resp, "held")
+		page.ReleasedHandles = listFromMap(resp, "released")
+	} else {
+		page.HandlesError = true
 	}
 
 	// Collective-owned integration instances (ADR-0097 unified resource; rows
@@ -835,4 +857,26 @@ func (s *server) handleAdminPurgeMember(w http.ResponseWriter, r *http.Request) 
 	default:
 		http.Redirect(w, r, "/admin?ok=member_removed#members", http.StatusSeeOther)
 	}
+}
+
+// handleAdminReleaseHandle releases a handle a deactivated member holds. The
+// registry gates it and records who released it; web only narrates the answer.
+func (s *server) handleAdminReleaseHandle(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	_, status, err := s.registryCall(r.Context(), sess, http.MethodPost,
+		"/v1/admin/external-identities/"+url.PathEscape(r.PathValue("id"))+"/release", nil)
+	code := "err=handle_release_failed"
+	switch {
+	case err != nil:
+		code = "err=handle_unreachable"
+	case status == http.StatusOK:
+		code = "ok=handle_released"
+	case status == http.StatusForbidden:
+		code = "err=forbidden"
+	case status == http.StatusNotFound:
+		code = "err=handle_not_held"
+	case status == http.StatusConflict:
+		code = "err=handle_holder_active"
+	}
+	http.Redirect(w, r, "/admin?"+code+"#members", http.StatusSeeOther)
 }

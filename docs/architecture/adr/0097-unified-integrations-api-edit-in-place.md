@@ -71,6 +71,10 @@ also gains `creds_present`: the NAMES of credential keys holding a value
 "nothing configured" and sends the owner hunting for tokens they already saved
 (dogfood 2026-06-07).
 
+**One secret does not outlive a move.** An edit that points a GitHub or JIRA
+integration at another server clears its `webhook_secret` unless it brings a
+different one ([ADR-0135](0135-external-identity-resolution.md)).
+
 **Web.** Each row on the shared integrations surface (ADR-0092 — Workspace
 settings and the admin console alike) gains an Edit disclosure, reusing the
 add form's per-adapter field set (`integration_cred_fields`, extracted shared —

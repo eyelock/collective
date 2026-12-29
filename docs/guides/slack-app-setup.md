@@ -77,7 +77,7 @@ isn't reachable yet; outbound posting is unaffected.
 
 | Scope | Why the platform needs it |
 |---|---|
-| `chat:write` | Post messages to channels on your behalf |
+| `chat:write` | Post messages to channels on your behalf, and send a member the code that proves their Slack id |
 | `chat:write.customize` | Mirror messages under the member's own name/avatar instead of the bare app |
 | `users:read` | Resolve a member's real Slack display name + avatar (native attribution) |
 | `channels:read` | List public channels so you can pick one when binding a context |
@@ -139,7 +139,8 @@ soon as the URL is reachable.
 > secret of **every registered Slack instance — yours or the collective's** (ADR-0093): the platform
 > tries each one, so several Slack workspaces can coexist. A collective-owned instance reaches any
 > Slack binding. A personal one reaches only the bindings recorded against it, and shows only your
-> own Slack id as you; other senders appear as external authors.
+> own Slack id as you; other senders appear as external authors. A Slack id shows as its member only
+> once [proven](/guides/channels.md#prove-it): the app sends the member a code.
 
 ## Gotchas
 

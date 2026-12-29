@@ -77,7 +77,9 @@ your gateway. Store the matching secret on **the instance your binding uses**, o
 on a collective-owned one (ADR-0093). A collective-owned instance's secret reaches
 any binding of its type. A personal instance's secret reaches only the bindings
 recorded against that instance, and shows only your own handle as you; other
-senders appear as external authors.
+senders appear as external authors. A handle shows as its member only once
+[proven](/guides/channels.md#prove-it); for GitHub the proof is a comment that
+this webhook delivers, so the instance needs the secret and the comment events.
 
 Repo → Settings → Webhooks → **Add webhook**:
 

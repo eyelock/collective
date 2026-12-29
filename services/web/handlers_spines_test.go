@@ -484,6 +484,30 @@ func TestSpinesWorkspace_JIRAFormHasWebhookSecretOnCreateAndEdit(t *testing.T) {
 	}
 }
 
+// Only a saved webhook secret can be cleared, so only an edit form says when.
+func TestSpinesPage_WebhookSecretSaysAMoveClearsIt(t *testing.T) {
+	const note = "Pointing this integration at another server clears the webhook secret"
+	for _, kind := range []string{"github", "jira"} {
+		t.Run(kind, func(t *testing.T) {
+			reg := newFake()
+			reg.on(http.MethodGet, "/v1/workspaces/alice", http.StatusOK, `{"workspace_id":"ws-1"}`)
+			reg.on(http.MethodGet, "/v1/workspaces/alice/stores", http.StatusOK, `{"stores":[]}`)
+			gw := newFake()
+			gw.on(http.MethodGet, "/v1/integrations", http.StatusOK, `{"integrations":[
+				{"id":"i-1","owner_scope":"partner","kind":"`+kind+`","enabled_spines":["tasks"],"display_name":"Acme","creds_present":["webhook_secret"]}
+			]}`)
+			gw.on(http.MethodGet, "/v1/integration-kinds", http.StatusOK, `{"kinds":[{"kind":"`+kind+`","label":"Acme","spines":["tasks"]}]}`)
+			s := newTestServer(t, reg, gw, nil)
+
+			rec := httptest.NewRecorder()
+			s.handleSpinesWorkspace(rec, ctxReq(http.MethodGet, "/workspace/spines", "", map[string]string{"slug": "alice"}))
+			if got := strings.Count(rec.Body.String(), note); got != 1 {
+				t.Errorf("forms saying a move clears the secret = %d, want 1 (the edit form)", got)
+			}
+		})
+	}
+}
+
 func TestCredentialEditPartner_BlankWebhookSecretIsNotSent(t *testing.T) {
 	gw := newFake()
 	gw.on(http.MethodPatch, "/v1/integrations/j-1", http.StatusOK, `{"status":"ok"}`)
