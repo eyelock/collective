@@ -43,10 +43,14 @@ pure `computeDistribution`:
 
 - **`method`** splits the *agent-attributable* cost (rows with an `owner_partner`):
   `usage_proportional` / `agent_owner` give each Partner their own rows; `even`
-  spreads the pool across participants.
+  spreads the pool across participants. The record of a skill eval run a member
+  starts, and of an agent eval run's grading calls, names that member as
+  `owner_partner` (ADR-0156 §4), so under the first two methods it is theirs.
 - **`concierge_cost_allocation`** is a separate dial for the collective-borne
   *concierge-discovery* cost (NULL `owner_partner`, ADR-0117 §5): `even` (default)
   spreads the pool; `per_caller` attributes each row to the recorded caller.
+  Every other record with no owner is split the same way, including scheduled
+  Gold runs, routing sweeps and skill-drafting calls.
 - An Associate's caller-attributed cost folds into their introducing Partner
   (ADR-0046/0049), exactly as the interaction proxy did.
 

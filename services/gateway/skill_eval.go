@@ -227,7 +227,7 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 
 	// Meter the spend (ADR-0117) when the model actually ran.
 	if llmResp != nil {
-		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, sk.ID, "bronze", llmResp)
+		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, callerID, sk.ID, "bronze", llmResp)
 	}
 	out.EvalID = s.recordEval(r.Context(), sk, collectiveID, callerID, out, prompt)
 	httpx.RespondJSON(w, http.StatusOK, out)
@@ -255,12 +255,14 @@ func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID,
 	return id
 }
 
-// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117). Mirrors the
-// concierge emit; agent/owner left NULL (the cost is the Partner's eval click).
+// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117). agent is
+// left NULL. ownerID is the member billed for the call (ADR-0156 §4): the one who
+// started the run. It is empty, so NULL, for a call that names nobody, which the
+// cost split shares as collective overhead (ADR-0118 §3).
 // skillID/evalKind (ADR-0146 amends 0117/0118) let the Gold spend cap query
 // per-skill, per-tier eval spend — omit (empty string) where the skill/kind
 // isn't known or doesn't apply.
-func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, skillID, evalKind string, resp *LLMResponse) {
+func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, ownerID, skillID, evalKind string, resp *LLMResponse) {
 	id := uuid.New().String()
 	payload := map[string]any{
 		"outbox_id":          id,
@@ -274,6 +276,7 @@ func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, s
 		"cache_read_tokens":  resp.Tokens.CacheRead,
 		"output_tokens":      resp.Tokens.Output,
 		"caller_partner":     callerID,
+		"owner_partner":      ownerID,
 		"occurred_at":        time.Now().UTC().Format(time.RFC3339Nano),
 		"skill_id":           skillID,
 		"eval_kind":          evalKind,

@@ -197,6 +197,16 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	return nil
 }
 
+// usageOwner is the member billed for a run's calls: the one who started a Silver
+// run (ADR-0156 §4). Gold (ADR-0146) and routing sweeps (ADR-0159) name nobody,
+// and neither does a drafting call, which has no run.
+func (a SilverEvalArgs) usageOwner() string {
+	if a.RunID != "" && (a.RunKind == "" || a.RunKind == "silver") {
+		return a.CallerID
+	}
+	return ""
+}
+
 // runEvalLeg runs one prompt through the metered dispatch and meters the spend.
 // Returns the answer text, the raw LLM response (for tokens), wall seconds, and
 // whether the model answered: when ok is false the text is not an answer.
@@ -210,7 +220,7 @@ func (s *server) runEvalLeg(ctx context.Context, args SilverEvalArgs, harness re
 		if kind == "" {
 			kind = "silver"
 		}
-		s.emitEvalLLMUsage(ctx, args.CollectiveID, args.CallerID, args.SkillID, kind, resp)
+		s.emitEvalLLMUsage(ctx, args.CollectiveID, args.CallerID, args.usageOwner(), args.SkillID, kind, resp)
 	}
 	if status != "ok" {
 		return "", resp, secs, false
