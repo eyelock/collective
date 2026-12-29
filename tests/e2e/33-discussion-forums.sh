@@ -351,6 +351,16 @@ PLIST=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrati
 assert_eq "True" "$(jpython "$PLIST" "any(i['id']=='$KAI_INBOUND_PI' and 'RENAMED' in i['display_name'] for i in d['integrations'])")"
 assert_eq "True" "$(jpython "$PLIST" "any(i['id']=='$KAI_INBOUND_PI' and i['inbound_ready'] for i in d['integrations'])")"
 
+step "T33.18e" "  …a new address needs its secret again → 400 naming it; with the token entered → 200"
+RESP=$(curl -s -X PATCH -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"credentials":{"api_base":"https://slack.invalid/api"}}' "$GATEWAY_URL/v1/integrations/$KAI_INBOUND_PI")
+assert_eq "changing api_base needs bot_token entered again" "$(jpath "$RESP" "['reason']")"
+PLIST=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$GATEWAY_URL/v1/integrations")
+assert_eq "False" "$(jpython "$PLIST" "any(i['id']=='$KAI_INBOUND_PI' and (i.get('config') or {}).get('api_base') for i in d['integrations'])")"
+status=$(http_status -X PATCH -H "Authorization: Bearer $KAI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"credentials":{"api_base":"https://slack.invalid/api","bot_token":"xoxb-e2e-fake"}}' "$GATEWAY_URL/v1/integrations/$KAI_INBOUND_PI")
+assert_eq "200" "$status"
+
 step "T33.18d" "  …per-row authz: Sam PATCHing Kai's instance is a silent 404 (indistinguishable from missing)"
 status=$(http_status -X PATCH -H "Authorization: Bearer $SAM_TOKEN" -H 'Content-Type: application/json' \
   -d '{"display_name":"sam was here"}' "$GATEWAY_URL/v1/integrations/$KAI_INBOUND_PI")

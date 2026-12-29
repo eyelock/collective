@@ -2194,7 +2194,9 @@ paths:
       consumes:
       - application/json
       description: Edit display_name and/or credentials. Blank credential fields keep
-        the stored value (secrets are write-only).
+        the stored value (secrets are write-only). Changing an address (api_base,
+        site_url, endpoint_url, smtp_host, imap_host, caldav_url) needs the secrets
+        used with it in the same request.
       parameters:
       - description: Integration UUID
         in: path

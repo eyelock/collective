@@ -356,6 +356,10 @@ func splitAgentsByScope(agents []map[string]any) (collective, user []map[string]
 func (s *server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	flash, flashErr := adminFlash(r.URL.Query())
+	// A reason known only at run time travels in the message cookie, not the address.
+	if r.URL.Query().Get("err") == detailCode {
+		flashErr = s.pageMessage(w, r, "err")
+	}
 	s.renderAdmin(w, r, sess, AdminPage{
 		basePage: basePage{Title: "Collective admin", Me: sess, Section: "admin"},
 		Flash:    flash,

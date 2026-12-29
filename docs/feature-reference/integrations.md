@@ -204,6 +204,26 @@ curl -sS -X PATCH "$GATEWAY/v1/integrations/$PARTNER_INTEGRATION_ID" \
 
 Credential merge semantics (ADR-0097): **non-empty fields overwrite, blank or absent fields keep the stored value** — secrets are write-only, so the form can't round-trip them; blank means "unchanged". Here the bot token rotates and the signing secret survives. `adapter_type` is immutable (a different system is a different instance), and the id never changes, so existing bindings survive the edit by construction. In the web UI, each row on Workspace settings → Integrations (and the admin console — same surface, ADR-0092) carries an **Edit** disclosure with exactly this form.
 
+A saved secret stays with the address it was saved for. To change an address, enter its secret again in the same edit:
+
+| Address | Enter again |
+|---|---|
+| `api_base` | `bot_token` or `token` |
+| `site_url` | `token` or `refresh_token` |
+| `endpoint_url` | `access_key` and `secret_key` |
+| `smtp_host` | `smtp_password` |
+| `imap_host` | `imap_password` |
+| `caldav_url` | `app_password` |
+
+Only secrets the integration already holds are asked for. Without them the edit is refused and nothing is saved:
+
+```bash
+curl -sS -X PATCH "$GATEWAY/v1/integrations/$PARTNER_INTEGRATION_ID" \
+  -H "Authorization: Bearer $SAM_TOKEN" \
+  -d '{"credentials": {"api_base": "https://slack.example.com/api"}}'
+# → 400 {"status":"denied","reason":"changing api_base needs bot_token entered again"}
+```
+
 #### B4. Remove an integration
 
 ```bash
