@@ -278,6 +278,36 @@ describe.each([
     }
   });
 
+  // A task-aware client never fetches the result of a failed task, so a
+  // refusal has to end "completed" for its reason to arrive.
+  it.each([
+    [
+      "a refusal",
+      () => backend(429, { status: "rate_limited", reason: "why" }),
+    ],
+    [
+      "a thrown error",
+      () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(0)),
+    ],
+  ])("ends %s as a completed task with isError", async (_what, refuse) => {
+    refuse();
+    const { client } = await setup();
+    vi.useFakeTimers();
+    const messages = (async () => {
+      const seen = [];
+      for await (const m of client.experimental.tasks.callToolStream({
+        name,
+        arguments: args,
+      })) {
+        seen.push(m);
+      }
+      return seen;
+    })();
+    await vi.runAllTimersAsync();
+    const last = (await messages).at(-1);
+    expect(last).toMatchObject({ type: "result", result: { isError: true } });
+  });
+
   it.each(["ok", "pending_approval"])(
     "gives an ordinary result for status %s",
     async (status) => {
