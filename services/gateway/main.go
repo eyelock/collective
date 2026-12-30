@@ -216,6 +216,7 @@ func main() {
 		logger:              logger,
 		db:                  pool,
 		registry:            registry,
+		agentEditors:        registry,
 		perms:               registry,
 		skillRuntime:        pgxSkillRuntimeStore{pool: pool},
 		keyStore:            keyStore,
@@ -279,8 +280,8 @@ func main() {
 		agentEvalFixtures:   evalFixtures,
 	}
 	if err := evalFixtures.RootErr(); err != nil {
-		// Not fatal: the rest of the gateway serves; agent-eval runs answer 503 with this reason.
-		logger.Warn("agent evals unavailable", "err", err)
+		// Not fatal: stored suites run without them.
+		logger.Warn("agent eval starting points unavailable", "err", err)
 	}
 
 	// Raw inbound-event archive (replay/backfill insurance) — on by default,
@@ -543,6 +544,8 @@ func main() {
 	mux.Handle("GET /v1/agents/{id}/skills", authn.Middleware(http.HandlerFunc(srv.handleAgentEnabledSkills)))
 	// Agent behavioural evals (ADR-0177, #501) — mirrors the skill evals runner
 	// shape, but dispatches through the real /v1/interact path (§4).
+	mux.Handle("GET /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvals)))
+	mux.Handle("PUT /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutAgentEvals)))
 	mux.Handle("POST /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleSubmitAgentEvalRun)))
 	mux.Handle("GET /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleListAgentEvalRuns)))
 	mux.Handle("GET /v1/agents/{id}/evals/runs/{run_id}", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvalRun)))
@@ -838,7 +841,8 @@ type server struct {
 	routingCandidateSweepToken string
 	// Agent behavioural evals (ADR-0177, #501).
 	agentEvals        agentEvalStore         // agent_evals/agent_eval_cases persistence
-	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json fixtures
+	agentEvalFixtures agentEvalFixtureLoader // the suites shipped as starting points
+	agentEditors      agentEditorResolver    // who may use an agent's evals
 	agentEvalJobs     agentEvalJobEnqueuer   // River enqueue seam for agent-eval runs
 	// interactHandler is the fully-wrapped POST /v1/interact chain
 	// (authn.Middleware(handleInteract)), captured once at boot so the

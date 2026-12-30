@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyelock/collective/services/gateway/internal/evals"
 	"github.com/eyelock/collective/services/gateway/internal/forums"
 	"github.com/eyelock/collective/services/gateway/internal/pending"
 )
@@ -152,19 +151,6 @@ func TestHandleAgentEnabledSkills_BoundedGrant(t *testing.T) {
 	s := interactServer(fakeAccessResolver{resp: grant("bounded", nil)}, &fakeQuestionStore{}, &fakeOutboxStore{})
 	if rec := enabledSkillsPreview(s, vCaller, vUUID); rec.Code != http.StatusForbidden {
 		t.Errorf("status = %d, want 403", rec.Code)
-	}
-}
-
-func TestHandleSubmitAgentEvalRun_BoundedGrant(t *testing.T) {
-	ar := allowedAccess("pick-me-some-music")
-	ar.Access.Level = "bounded"
-	jobs := &fakeAgentEvalJobs{}
-	s := submitServer(fakeAccessResolver{resp: ar}, &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}, jobs,
-		fakeAgentEvalFixtures{docs: map[string]evals.EvalsDoc{"pick-me-some-music": oneCaseDoc()}, home: "plugin"})
-	rec := httptest.NewRecorder()
-	s.handleSubmitAgentEvalRun(rec, ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID}))
-	if rec.Code != http.StatusForbidden || len(jobs.enqueued) != 0 {
-		t.Errorf("status = %d, enqueued = %d, want 403 and none", rec.Code, len(jobs.enqueued))
 	}
 }
 

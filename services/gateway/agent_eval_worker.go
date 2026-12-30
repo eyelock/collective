@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -54,6 +55,18 @@ func (w *AgentEvalWorker) Work(ctx context.Context, job *river.Job[AgentEvalArgs
 // cannot succeed; transient infra errors return an error so River's bounded
 // retry applies.
 func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
+	// The right to edit is checked again here: it may have gone since the run
+	// was submitted (ADR-0177 §7).
+	ar, err := s.agentEditors.ResolveEditor(ctx, args.CollectiveSlug, args.AgentID, args.CallerID)
+	if errors.Is(err, errAgentNotFound) || (err == nil && !ar.Manages) {
+		s.logger.Warn("agent-eval: run not started: the member who submitted it can no longer edit the agent",
+			"run", args.RunID, "agent", args.AgentName)
+		return s.failAgentEval(ctx, args)
+	}
+	if err != nil {
+		return fmt.Errorf("check the runner may edit the agent: %w", err) // transient
+	}
+
 	_ = s.agentEvals.UpdateAgentEvalStatus(ctx, args.RunID, "running")
 
 	doc, cerrs, verr := evals.ValidateEvals(args.EvalsJSON)
@@ -72,7 +85,7 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 	}
 	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, args.CallerID, "")
 
-	ctx, err := s.pinAgentEvalSkills(ctx, args)
+	ctx, err = s.pinAgentEvalSkills(ctx, args)
 	if err != nil {
 		return err // transient — let River retry
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -84,12 +85,11 @@ func TestAggregateAgentBenchmark(t *testing.T) {
 
 type fakeAgentEvalFixtures struct {
 	docs map[string]evals.EvalsDoc
-	home string
 }
 
-func (f fakeAgentEvalFixtures) Load(name string) (evals.EvalsDoc, string, bool) {
+func (f fakeAgentEvalFixtures) Load(name string) (evals.EvalsDoc, bool) {
 	d, ok := f.docs[name]
-	return d, f.home, ok
+	return d, ok
 }
 
 func oneCaseDoc() evals.EvalsDoc {
@@ -104,6 +104,44 @@ type fakeAgentEvalStore struct {
 	completed     []string
 	skillVersions []agentEvalSkillVersion
 	runAgentID    string // the agent the one stored run belongs to
+	suite         json.RawMessage
+	revision      int
+}
+
+func (f *fakeAgentEvalStore) GetAgentEvalSuite(context.Context, string, string) (agentEvalSuite, bool, error) {
+	return agentEvalSuite{Evals: f.suite, Revision: f.revision}, f.revision > 0, nil
+}
+func (f *fakeAgentEvalStore) SaveAgentEvalSuite(_ context.Context, _, _ string, doc json.RawMessage, from int) (int, bool, error) {
+	if from != f.revision {
+		return 0, false, nil
+	}
+	f.suite, f.revision = doc, f.revision+1
+	return f.revision, true, nil
+}
+
+// storedStore is a fakeAgentEvalStore that holds a saved suite and an eval member.
+func storedStore() *fakeAgentEvalStore {
+	raw, _ := json.Marshal(oneCaseDoc())
+	return &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true, suite: raw, revision: 1}
+}
+
+// fakeAgentEditor answers the editor question with resp, saying the caller can
+// edit the agent unless refuse is set. It records who was asked about.
+type fakeAgentEditor struct {
+	resp    *registryAccessResponse
+	err     error
+	refuse  bool
+	callers []string
+}
+
+func (f *fakeAgentEditor) ResolveEditor(_ context.Context, _, _, callerID string) (*registryAccessResponse, error) {
+	f.callers = append(f.callers, callerID)
+	if f.err != nil {
+		return nil, f.err
+	}
+	resp := *f.resp
+	resp.Manages = !f.refuse
+	return &resp, nil
 }
 
 func (f *fakeAgentEvalStore) InsertAgentEvalRun(context.Context, agentEvalRunRow) (string, error) {
@@ -149,11 +187,13 @@ func (f *fakeAgentEvalJobs) enqueueAgentEval(_ context.Context, args AgentEvalAr
 	return nil
 }
 
-func submitServer(reg accessResolver, store *fakeAgentEvalStore, jobs *fakeAgentEvalJobs, fixtures agentEvalFixtureLoader) *server {
+// submitServer lets the caller edit the agent reg describes.
+func submitServer(reg fakeAccessResolver, store *fakeAgentEvalStore, jobs *fakeAgentEvalJobs, fixtures agentEvalFixtureLoader) *server {
 	return &server{
 		logger:            discardLogger(),
 		collectives:       happyResolver(),
 		registry:          reg,
+		agentEditors:      &fakeAgentEditor{resp: reg.resp, err: reg.err},
 		agentEvals:        store,
 		agentEvalJobs:     jobs,
 		agentEvalFixtures: fixtures,
@@ -161,10 +201,10 @@ func submitServer(reg accessResolver, store *fakeAgentEvalStore, jobs *fakeAgent
 }
 
 func TestHandleSubmitAgentEvalRun(t *testing.T) {
-	fixtures := fakeAgentEvalFixtures{docs: map[string]evals.EvalsDoc{"pick-me-some-music": oneCaseDoc()}, home: "in-repo"}
+	fixtures := fakeAgentEvalFixtures{docs: map[string]evals.EvalsDoc{"pick-me-some-music": oneCaseDoc()}}
 
 	t.Run("happy path enqueues a job", func(t *testing.T) {
-		store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
+		store := storedStore()
 		jobs := &fakeAgentEvalJobs{}
 		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, jobs, fixtures)
 		rec := httptest.NewRecorder()
@@ -190,7 +230,7 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 			{"without a RuntimeURL", "", false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
+				store := storedStore()
 				jobs := &fakeAgentEvalJobs{}
 				access := allowedAccess("pick-me-some-music")
 				access.Agent.RuntimeURL = tc.runtimeURL
@@ -211,20 +251,21 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 		}
 	})
 
-	t.Run("no fixture for this agent -> 400", func(t *testing.T) {
+	t.Run("no suite saved -> 400, even with a shipped one", func(t *testing.T) {
 		store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
 		jobs := &fakeAgentEvalJobs{}
-		s := submitServer(fakeAccessResolver{resp: allowedAccess("no-such-fixture")}, store, jobs, fixtures)
+		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, jobs, fixtures)
 		rec := httptest.NewRecorder()
 		req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
 		s.handleSubmitAgentEvalRun(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400", rec.Code)
+		if rec.Code != http.StatusBadRequest || len(jobs.enqueued) != 0 {
+			t.Fatalf("status = %d, enqueued %d, want 400 and none", rec.Code, len(jobs.enqueued))
 		}
 	})
 
 	t.Run("no eval-runner member provisioned -> 400", func(t *testing.T) {
-		store := &fakeAgentEvalStore{memberFound: false}
+		store := storedStore()
+		store.memberFound = false
 		jobs := &fakeAgentEvalJobs{}
 		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, jobs, fixtures)
 		rec := httptest.NewRecorder()
@@ -238,106 +279,67 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 		}
 	})
 
-	t.Run("submitter denied access to the agent -> 403", func(t *testing.T) {
-		store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
-		jobs := &fakeAgentEvalJobs{}
-		denied := &registryAccessResponse{
-			Agent:  registryAgent{ID: vUUID, Name: "pick-me-some-music"},
-			Access: registryAccessDecision{Allowed: false, Reason: "no policy match"},
-		}
-		s := submitServer(fakeAccessResolver{resp: denied}, store, jobs, fixtures)
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
-		s.handleSubmitAgentEvalRun(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("status = %d, want 403", rec.Code)
-		}
-	})
 }
 
-// --- list/get handlers: ResolveAccess gate (bug: these leaked full eval ------
-// transcripts to any tenant member regardless of ACL) --------------------------
+// --- the editor gate (ADR-0177 §7) -------------------------------------------
 
-// deniedAgentAccess builds a deny decision, matching the submit handler's own
-// "submitter denied access" fixture shape.
-func deniedAgentAccess() *registryAccessResponse {
-	return &registryAccessResponse{
-		Agent:  registryAgent{ID: vUUID, Name: "pick-me-some-music"},
-		Access: registryAccessDecision{Allowed: false, Reason: "no policy match"},
+func TestAgentEvalRoutes_OnlyEditors(t *testing.T) {
+	// The caller may ask the agent, and cannot edit it.
+	s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, storedStore(), &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
+	editor := &fakeAgentEditor{resp: allowedAccess("pick-me-some-music"), refuse: true}
+	s.agentEditors = editor
+	ids := map[string]string{"id": vUUID, "run_id": vUUID}
+	for name, h := range map[string]http.HandlerFunc{
+		"get suite": s.handleGetAgentEvals,
+		"put suite": s.handlePutAgentEvals,
+		"submit":    s.handleSubmitAgentEvalRun,
+		"list runs": s.handleListAgentEvalRuns,
+		"get run":   s.handleGetAgentEvalRun,
+	} {
+		t.Run(name, func(t *testing.T) {
+			editor.callers = nil
+			rec := httptest.NewRecorder()
+			h(rec, ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals", "{}", vCaller, vSlug, ids))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), reasonNotAgentEditor) {
+				t.Fatalf("status = %d, body=%s, want 403 %q", rec.Code, rec.Body.String(), reasonNotAgentEditor)
+			}
+			if len(editor.callers) != 1 || editor.callers[0] != vCaller {
+				t.Fatalf("asked about %v, want the caller", editor.callers)
+			}
+		})
 	}
 }
 
-func TestHandleListAgentEvalRuns_ACLGate(t *testing.T) {
-	t.Run("member with no access to the agent is denied", func(t *testing.T) {
-		store := &fakeAgentEvalStore{}
-		s := submitServer(fakeAccessResolver{resp: deniedAgentAccess()}, store, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs", "", vCaller, vSlug, map[string]string{"id": vUUID})
-		s.handleListAgentEvalRuns(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("status = %d, want 403, body=%s", rec.Code, rec.Body.String())
-		}
-	})
-
-	t.Run("member with access is allowed through to the store", func(t *testing.T) {
-		store := &fakeAgentEvalStore{}
-		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs", "", vCaller, vSlug, map[string]string{"id": vUUID})
-		s.handleListAgentEvalRuns(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-		}
-	})
-}
-
-func TestHandleGetAgentEvalRun_ACLGate(t *testing.T) {
-	t.Run("member with no access to the agent is denied", func(t *testing.T) {
-		store := &fakeAgentEvalStore{}
-		s := submitServer(fakeAccessResolver{resp: deniedAgentAccess()}, store, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs/"+vUUID, "", vCaller, vSlug,
-			map[string]string{"id": vUUID, "run_id": vUUID})
-		s.handleGetAgentEvalRun(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("status = %d, want 403, body=%s", rec.Code, rec.Body.String())
-		}
-	})
-
-	t.Run("member with access is allowed through to the store", func(t *testing.T) {
-		store := &fakeAgentEvalStore{}
-		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs/"+vUUID, "", vCaller, vSlug,
-			map[string]string{"id": vUUID, "run_id": vUUID})
-		s.handleGetAgentEvalRun(rec, req)
-		// Not found (fakeAgentEvalStore.GetAgentEvalRun returns ok=false), but
-		// crucially it got PAST the ACL gate to reach the store at all.
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404 (past the ACL gate, run just doesn't exist), body=%s", rec.Code, rec.Body.String())
-		}
-	})
-}
-
-func TestHandleAgentEvalRunReads_SameAccessLevelAsSubmit(t *testing.T) {
-	bounded := allowedAccess("pick-me-some-music")
-	bounded.Access.Level = accessLevelBounded
-	s := submitServer(fakeAccessResolver{resp: bounded}, &fakeAgentEvalStore{runAgentID: vUUID}, &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
-
+func TestAgentEvalRoutes_GateFailures(t *testing.T) {
 	for name, tc := range map[string]struct {
-		handler http.HandlerFunc
-		paths   map[string]string
+		err  error
+		want int
 	}{
-		"list": {s.handleListAgentEvalRuns, map[string]string{"id": vUUID}},
-		"get":  {s.handleGetAgentEvalRun, map[string]string{"id": vUUID, "run_id": vUUID}},
+		"no such agent":    {errAgentNotFound, http.StatusNotFound},
+		"registry is down": {errors.New("boom"), http.StatusBadGateway},
 	} {
 		t.Run(name, func(t *testing.T) {
+			s := submitServer(fakeAccessResolver{err: tc.err}, storedStore(), &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
 			rec := httptest.NewRecorder()
-			tc.handler(rec, ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs", "", vCaller, vSlug, tc.paths))
-			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), reasonBoundedOnly) {
-				t.Fatalf("status = %d, want 403 %q, body=%s", rec.Code, reasonBoundedOnly, rec.Body.String())
+			s.handleGetAgentEvals(rec, ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals", "", vCaller, vSlug, map[string]string{"id": vUUID}))
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
 			}
 		})
+	}
+}
+
+// An editor whom the live access rules refuse still reads the runs.
+func TestAgentEvalRoutes_EditorNeedNotBeAbleToAsk(t *testing.T) {
+	denied := &registryAccessResponse{
+		Agent:  registryAgent{ID: vUUID, Name: "pick-me-some-music"},
+		Access: registryAccessDecision{Allowed: false, Reason: "no policy match"},
+	}
+	s := submitServer(fakeAccessResolver{resp: denied}, storedStore(), &fakeAgentEvalJobs{}, fakeAgentEvalFixtures{})
+	rec := httptest.NewRecorder()
+	s.handleListAgentEvalRuns(rec, ctxReq(http.MethodGet, "/v1/agents/"+vUUID+"/evals/runs", "", vCaller, vSlug, map[string]string{"id": vUUID}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
 }
 

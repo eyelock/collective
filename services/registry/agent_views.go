@@ -23,6 +23,9 @@ type agentView struct {
 type accessView struct {
 	Agent  agentView      `json:"agent"`
 	Access AccessDecision `json:"access"`
+	// Manages answers managesAgent. Only the internal read sets it, and only
+	// when asked (?editor=1).
+	Manages bool `json:"manages,omitempty"`
 }
 
 // viewAgent shapes a; withConfig adds the prompt and runtime address.
@@ -89,7 +92,8 @@ func (s *server) agentVisible(w http.ResponseWriter, r *http.Request, cid, agent
 // address: a member in partner standing who owns it, or who could change it
 // (the PATCH gate: agent:edit on its workspace, or agent:manage_collective for
 // a collective-owned agent). Being allowed to ask the agent is not enough. Any
-// failed lookup answers no.
+// failed lookup answers no. The gateway gates an agent's evals on the same
+// answer (ADR-0177 §7).
 func (s *server) managesAgent(ctx context.Context, cid, caller string, a Agent) bool {
 	if _, err := uuid.Parse(caller); err != nil {
 		return false

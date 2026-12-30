@@ -117,11 +117,17 @@ Preview the exact safeguards block the gateway would attach for this agent. 404 
 
 ### Agent evals (ADR-0177)
 
+Only a member who can edit the agent may use these routes: its owner, a member with `agent:edit` on its workspace, or with `agent:manage_collective` for a collective-owned agent. Anyone else gets **403**, including a member who can ask the agent.
+
 | Route | Behaviour |
 |---|---|
-| `POST /v1/agents/{id}/evals/runs` | Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", fixture_home }` |
+| `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases }`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
+| `PUT /v1/agents/{id}/evals` | Body `{ evals, revision }`, `revision` being the one the edit started from → **200** `{ status, revision, case_count }`. **409** if the suite was saved since; **400** for an invalid suite or more than 20 cases |
+| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`; **400** if none is saved |
 | `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, created_at, benchmark, vendor, model, skill_versions }` |
 | `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished |
+
+A run ends in `error`, with nothing sent to the agent, if the member who submitted it can no longer edit the agent when it starts. `evals` is an `evals.json` document (ADR-0140 §1).
 
 `vendor` and `model` name the judge's model, not the agent's. `skill_versions` lists the skill versions the run tested, `[{ skill_id, name, version_id, seq }]`, fixed when the run starts. It is `null` when no versions were recorded (an earlier run, one that has not started, or an agent on its Partner's own runtime) and `[]` when the run had no skills.
 
@@ -323,7 +329,7 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 | `GET /v1/agents/{id}` | member | One agent: `{ agent_id, name, description, classification, owner_scope, owner_partner, owner_username, system_prompt?, response_field, runtime_url?, hosted, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing or withdrawn, or an Associate has no share of it |
 | `GET /v1/agents/{id}/access` | member | `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }`. **The caller is resolved from the verified token** (ADR-0031). For an Associate, 404 unless the agent is shared with them or the decision allows them |
 | `PATCH /v1/agents/{id}` | `agent:write` | Update agent fields |
-| `DELETE /v1/agents/{id}` | owner | Delete agent. **409** if it has history (questions, reviews, discussions and other records that refer to it); nothing is removed. Withdraw it instead. Also **409** while it is a scheduling front desk (schedule `confirmation_mode: agent`): change the mode to `human` or `auto` with [`PUT /v1/schedule/settings`](openapi/gateway.yaml), then delete. No withdrawal is needed for that |
+| `DELETE /v1/agents/{id}` | owner | Delete agent. **409** if it has history (questions, reviews, discussions and other records that refer to it); nothing is removed. Withdraw it instead. Its eval suite and eval runs are not history: they are deleted with it. Also **409** while it is a scheduling front desk (schedule `confirmation_mode: agent`): change the mode to `human` or `auto` with [`PUT /v1/schedule/settings`](openapi/gateway.yaml), then delete. No withdrawal is needed for that |
 | `PUT /v1/agents/{id}/runtime` | owner | Set `runtime_url` (Partner-hosted runtime) |
 | `POST /v1/agents/{id}/withdraw` | owner | Terminal withdrawal (EU AI Act): stamps `withdrawn_at`, unpublishes, notifies callers. **202** |
 

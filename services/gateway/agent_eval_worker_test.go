@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -24,14 +25,19 @@ func workerTestServer(t *testing.T, reg accessResolver) (*server, *fakeAgentEval
 	authn.EnableMemberTokens(signer.PublicJWKS(), signer.Issuer())
 
 	store := &fakeAgentEvalStore{}
+	var access *registryAccessResponse
+	if fake, ok := reg.(fakeAccessResolver); ok {
+		access = fake.resp
+	}
 	srv := &server{
-		logger:      discardLogger(),
-		collectives: happyResolver(),
-		registry:    reg,
-		outbox:      &fakeOutboxStore{},
-		llm:         nopLLM, // never available → canned invocation path
-		signer:      signer,
-		agentEvals:  store,
+		agentEditors: &fakeAgentEditor{resp: access},
+		logger:       discardLogger(),
+		collectives:  happyResolver(),
+		registry:     reg,
+		outbox:       &fakeOutboxStore{},
+		llm:          nopLLM, // never available → canned invocation path
+		signer:       signer,
+		agentEvals:   store,
 	}
 	srv.interactHandler = authn.Middleware(http.HandlerFunc(srv.handleInteract))
 	return srv, store
@@ -133,4 +139,42 @@ func TestRunAgentEval_EndToEnd(t *testing.T) {
 	if len(store.completed) != 1 || store.completed[0] != "run-1:failed" {
 		t.Fatalf("expected run-1 completed as failed, got %+v", store.completed)
 	}
+}
+
+// The right to edit is checked again when the job starts: without it nothing is
+// sent to the agent.
+func TestRunAgentEval_ChecksTheEditorAgain(t *testing.T) {
+	raw, _ := json.Marshal(oneCaseDoc())
+	args := AgentEvalArgs{
+		RunID: "run-1", AgentID: vUUID, AgentName: "tell-me-a-joke", CallerID: vCaller,
+		CollectiveID: "c-uuid", CollectiveSlug: vSlug, EvalMemberID: vCaller, EvalsJSON: raw,
+	}
+	for name, editor := range map[string]*fakeAgentEditor{
+		"can no longer edit": {resp: allowedAccess("tell-me-a-joke"), refuse: true},
+		"agent is gone":      {err: errAgentNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, store := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("tell-me-a-joke")})
+			srv.agentEditors = editor
+			if err := srv.runAgentEval(context.Background(), args); err != nil {
+				t.Fatalf("runAgentEval: %v", err)
+			}
+			if len(store.completed) != 1 || store.completed[0] != "run-1:error" {
+				t.Fatalf("completed = %v, want run-1:error", store.completed)
+			}
+			if events := srv.outbox.(*fakeOutboxStore).events; len(events) != 0 {
+				t.Fatalf("outbox = %d events, want none", len(events))
+			}
+		})
+	}
+	t.Run("registry down is retried", func(t *testing.T) {
+		srv, store := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("tell-me-a-joke")})
+		srv.agentEditors = &fakeAgentEditor{err: errors.New("boom")}
+		if err := srv.runAgentEval(context.Background(), args); err == nil {
+			t.Fatal("want an error so River retries")
+		}
+		if len(store.completed) != 0 {
+			t.Fatalf("completed = %v, want none", store.completed)
+		}
+	})
 }
