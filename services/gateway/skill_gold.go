@@ -407,6 +407,11 @@ func (s *server) handleGoldStatus(w http.ResponseWriter, r *http.Request) {
 //
 // POST /v1/skills/{id}/gold/targets/{target_id}/run
 func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) {
+	callerID := authctx.PartnerID(r.Context())
+	if callerID == "" {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "no caller identity"})
+		return
+	}
 	collectiveID := s.callerCollectiveUUID(r.Context(), w)
 	if collectiveID == "" {
 		return
@@ -447,7 +452,22 @@ func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	runID, err := s.enqueueGoldRun(r.Context(), t, hash)
+	// Whoever starts a check by hand is its runner: the collective's payer
+	// setting applies to it as to a Bronze or Silver run (ADR-0156 §4).
+	payer, err := s.evalPayer(r.Context(), collectiveID)
+	if err != nil {
+		s.logger.Error("eval settings read failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who pays for this run"})
+		return
+	}
+	harness := silverHarness(callerID, t.Vendor, t.Model)
+	resolved := s.resolveLLM(r.Context(), harness, collectiveID, evalKeyHolder(payer, callerID), "")
+	if why := s.evalKeyRefusal(resolved, payer); why != "" {
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
+		return
+	}
+
+	runID, err := s.enqueueGoldRun(r.Context(), t, hash, callerID, payer)
 	if err != nil {
 		s.logger.Error("gold: manual run enqueue failed", "target", targetID, "err", err)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start the run"})

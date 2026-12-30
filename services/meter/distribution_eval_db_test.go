@@ -17,41 +17,11 @@ import (
 // shared as collective overhead under the default allocation. Opt-in: needs a
 // migrated database in DEMO_SEED_DSN.
 func TestEvalSpendIsBilledToItsRunner(t *testing.T) {
-	dsn := os.Getenv("DEMO_SEED_DSN")
-	if dsn == "" {
-		t.Skip("DEMO_SEED_DSN not set — skipping live-DB test")
-	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, q, args...); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-
-	var cid, runner, other string
-	if err := pool.QueryRow(ctx, `INSERT INTO collectives (slug, name) VALUES ($1, $1) RETURNING id::text`,
-		"db-eval-"+strconv.FormatInt(time.Now().UnixNano(), 36)).Scan(&cid); err != nil {
-		t.Fatalf("insert collective: %v", err)
-	}
-	t.Cleanup(func() {
-		exec(`DELETE FROM llm_usage WHERE collective_id = $1`, cid)
-		exec(`DELETE FROM collectives WHERE id = $1`, cid)
-	})
-	if err := pool.QueryRow(ctx, `SELECT gen_random_uuid()::text, gen_random_uuid()::text`).Scan(&runner, &other); err != nil {
-		t.Fatalf("member ids: %v", err)
-	}
+	f := newEvalSpendFixture(t)
+	ctx, pool, cid, runner, other := f.ctx, f.pool, f.cid, f.runner, f.other
 	record := func(caller string, owner any, cost float64) {
 		t.Helper()
-		exec(`INSERT INTO llm_usage (outbox_id, collective_id, source, vendor, model, computed_cost,
-				priced_at, key_source, caller_partner, owner_partner, occurred_at)
-			VALUES (gen_random_uuid(), $1, 'eval', 'anthropic', 'm', $2, now(), 'platform', $3, $4, now())`,
-			cid, cost, caller, owner)
+		f.record(t, caller, owner, nil, cost)
 	}
 
 	store := pgxDistributionStore{pool: pool}
@@ -94,4 +64,91 @@ func TestEvalSpendIsBilledToItsRunner(t *testing.T) {
 	// The control: a record that names nobody is still shared evenly.
 	record(runner, nil, 2)
 	check(5, 2)
+}
+
+// Live-Postgres test of an eval run the collective pays for: the record says so,
+// and the split shares it evenly under every method and allocation (ADR-0118).
+func TestCollectivePaidEvalSpendIsSharedEvenly(t *testing.T) {
+	f := newEvalSpendFixture(t)
+	store := pgxDistributionStore{pool: f.pool}
+	// Both members take part through a run of their own.
+	f.record(t, f.runner, f.runner, "member", 1)
+	f.record(t, f.other, f.other, "member", 2)
+	// The runner's run that the collective pays for.
+	f.record(t, f.runner, nil, "collective", 8)
+
+	for method, own := range map[string][2]float64{
+		"usage_proportional": {1, 2}, "agent_owner": {1, 2}, "even": {1.5, 1.5},
+	} {
+		for _, allocation := range []string{"even", "per_caller"} {
+			policy, err := store.GetPolicy(f.ctx, f.cid)
+			if err != nil {
+				t.Fatalf("policy: %v", err)
+			}
+			policy.Method, policy.ConciergeAllocation = method, allocation
+			rows, err := store.PartnerCost(f.ctx, f.cid, method, time.Time{})
+			if err != nil {
+				t.Fatalf("cost: %v", err)
+			}
+			got := map[string]float64{}
+			for _, p := range computeDistribution(policy, rows, nil).Partners {
+				got[p.PartnerID] = p.Cost
+			}
+			if math.Abs(got[f.runner]-own[0]-4) > 1e-9 || math.Abs(got[f.other]-own[1]-4) > 1e-9 {
+				t.Errorf("%s/%s: runner pays %v and the other member %v, want %v and %v",
+					method, allocation, got[f.runner], got[f.other], own[0]+4, own[1]+4)
+			}
+		}
+	}
+}
+
+type evalSpendFixture struct {
+	ctx                context.Context
+	pool               *pgxpool.Pool
+	cid, runner, other string
+}
+
+// newEvalSpendFixture makes a throwaway collective and two member ids.
+func newEvalSpendFixture(t *testing.T) *evalSpendFixture {
+	t.Helper()
+	dsn := os.Getenv("DEMO_SEED_DSN")
+	if dsn == "" {
+		t.Skip("DEMO_SEED_DSN not set — skipping live-DB test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
+	var cid, runner, other string
+	if err := pool.QueryRow(ctx, `INSERT INTO collectives (slug, name) VALUES ($1, $1) RETURNING id::text`,
+		"db-eval-"+strconv.FormatInt(time.Now().UnixNano(), 36)).Scan(&cid); err != nil {
+		t.Fatalf("insert collective: %v", err)
+	}
+	t.Cleanup(func() {
+		exec(`DELETE FROM llm_usage WHERE collective_id = $1`, cid)
+		exec(`DELETE FROM collectives WHERE id = $1`, cid)
+	})
+	if err := pool.QueryRow(ctx, `SELECT gen_random_uuid()::text, gen_random_uuid()::text`).Scan(&runner, &other); err != nil {
+		t.Fatalf("member ids: %v", err)
+	}
+	return &evalSpendFixture{ctx: ctx, pool: pool, cid: cid, runner: runner, other: other}
+}
+
+func (f *evalSpendFixture) record(t *testing.T, caller string, owner, payer any, cost float64) {
+	t.Helper()
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO llm_usage (outbox_id, collective_id, source, vendor, model, computed_cost,
+			priced_at, key_source, caller_partner, owner_partner, payer, occurred_at)
+		VALUES (gen_random_uuid(), $1, 'eval', 'anthropic', 'm', $2, now(), 'platform', $3, $4, $5, now())`,
+		f.cid, cost, caller, owner, payer); err != nil {
+		t.Fatalf("record: %v", err)
+	}
 }

@@ -815,7 +815,8 @@ func (s *server) handleWorkspaceSkillUpdate(w http.ResponseWriter, r *http.Reque
 
 // POST /workspaces/{slug}/skills/{id}/bronze — run an on-demand Bronze smoke run
 // (ADR-0138). Proxies to the gateway (which owns the metered runtime) and swaps
-// the result fragment into the editor. The Partner is billed for the run.
+// the result fragment into the editor. Who pays for the run is the collective's
+// eval payer setting (ADR-0156 §4).
 func (s *server) handleSkillBronzeRun(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	skillID := r.PathValue("id")

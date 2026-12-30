@@ -46,6 +46,10 @@ pure `computeDistribution`:
   spreads the pool across participants. The record of a skill eval run a member
   starts, and of an agent eval run's grading calls, names that member as
   `owner_partner` (ADR-0156 §4), so under the first two methods it is theirs.
+- **A record the collective pays for** (`payer = 'collective'`, a skill eval run
+  under the [eval payer setting](./bronze-smoke-run.md#who-pays)) is shared
+  evenly across participants under every `method` and every
+  `concierge_cost_allocation`.
 - **`concierge_cost_allocation`** is a separate dial for the collective-borne
   *concierge-discovery* cost (NULL `owner_partner`, ADR-0117 §5): `even` (default)
   spreads the pool; `per_caller` attributes each row to the recorded caller.
