@@ -521,6 +521,12 @@ The gateway's skill routes (evals, description improvement, Gold, routing candid
 | `GET /v1/evals/settings` | any member | `{ eval_payer }`: `member` (default) or `collective` |
 | `PUT /v1/evals/settings` | `billing:configure` | Body `{ eval_payer }`. 400 for any other value; 403 `{ status: "denied", reason }` without the permission |
 
+`GET /v1/skills/{id}/evals/estimate?tier=bronze|silver|gold` shows a skill run's cost before it starts (skill write access). `silver` takes `target_vendor` and `target_model`; `gold` takes `target_id`. It answers `{ tier, amount_usd, price_status, answer_model, grading_model, payer, key_source, basis, cases, estimate_code }`. `amount_usd` is null and `price_status` is `no_price_set` for a model with no price. `grading_model` is null for Bronze. `basis` is `length` or `last_run`. It answers 409 when there is no usable key.
+
+Send `estimate_code` in the body of either run route below. If the suite, the model, the payer or the key that pays has changed, nothing runs: **409** `{ error, estimate }` with the new estimate. A start without a code is not checked.
+
+A finished run in the eval history carries `cost: { status, actual_usd }`. `status` is `final`, `pending` (the usage ledger is not complete yet), `no_price_set` or `not_recorded` (a run from before costs were recorded, or one that stopped before it recorded its calls); `actual_usd` is set only when `final`.
+
 `POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep or a scheduled Gold run).
 
 ### Publishing + marketplace

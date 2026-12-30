@@ -326,6 +326,9 @@ func AssertionResults(assertions []string, verdicts []JudgeVerdict, judged bool)
 		} else if v, ok := byIndex[i]; ok {
 			ar.Passed = v.Passed
 			ar.Evidence = v.Evidence
+			if !ar.Passed && strings.TrimSpace(ar.Evidence) == "" {
+				ar.Evidence = "the judge gave no reason"
+			}
 		} else {
 			ar.Evidence = "no verdict returned"
 		}

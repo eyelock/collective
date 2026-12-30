@@ -175,7 +175,7 @@ const insertLLMUsageSQL = `
 			interaction_id, caller_partner, agent_id, owner_partner, occurred_at, key_source,
 			skill_id, eval_kind, routed_skill_id, routing_eval_id, routing_dial,
 			counterfactual_vendor, counterfactual_model, counterfactual_output_tokens_est, counterfactual_output_estimator,
-			payer
+			payer, eval_run_id
 		)
 		SELECT
 			$1, $2, $3, $4, $5,
@@ -185,7 +185,7 @@ const insertLLMUsageSQL = `
 			p.effective_from,
 			$10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
 			$21, $22, $23, $24,
-			$25
+			$25, $26
 		FROM (SELECT 1) AS one
 		LEFT JOIN LATERAL (
 			SELECT input_per_mtok, cache_write_per_mtok, cache_read_per_mtok, output_per_mtok, currency, effective_from
@@ -227,7 +227,8 @@ func (s pgxOutboxStore) InsertLLMUsage(ctx context.Context, outboxID string, ev 
 		occurredAt, keySource, nullableUUID(ev.SkillID), nullableString(ev.EvalKind),
 		nullableUUID(ev.RoutedSkillID), nullableUUID(ev.RoutingEvalID), nullableString(ev.RoutingDial),
 		nullableString(ev.CounterfactualVendor), nullableString(ev.CounterfactualModel),
-		counterfactualOutputTokensEst, nullableString(ev.CounterfactualOutputEstimator), nullableString(ev.Payer))
+		counterfactualOutputTokensEst, nullableString(ev.CounterfactualOutputEstimator), nullableString(ev.Payer),
+		nullableUUID(ev.EvalRunID))
 	return err
 }
 

@@ -181,4 +181,45 @@ RUN_ID=$(last_run id)
 assert_eq "200" "$(set_payer "$KAI_TOKEN" member)"
 assert_eq "collective" "$(jpath "$(curl -s "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/runs/$RUN_ID" -H "Authorization: Bearer $KAI_TOKEN")" "['payer']")"
 
+# ---- The cost before a run and after it (ADR-0156 §4) ------------------------
+estimate() {
+  curl -s "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/estimate?tier=bronze" -H "Authorization: Bearer $KAI_TOKEN"
+}
+bronze_with_code() { # code → body, then the HTTP status on its own line
+  curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/runs" \
+    -d "{\"tier\":\"bronze\",\"estimate_code\":\"$1\"}" \
+    -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json"
+}
+
+step "T61.11" "The estimate names the model, who pays, and an amount or that there is no price"
+EST=$(estimate)
+CODE=$(jpath "$EST" "['estimate_code']")
+assert_nonempty "$CODE"
+assert_nonempty "$(jpath "$EST" "['answer_model']['model']")"
+assert_eq "member" "$(jpath "$EST" "['payer']")"
+assert_eq "True" "$(jpython "$EST" "(d.get('amount_usd') or 0) > 0 if d.get('price_status') == 'estimated' else d.get('amount_usd') is None and d.get('price_status') == 'no_price_set'")"
+
+step "T61.12" "A changed payer refuses the run and shows a new estimate"
+assert_eq "200" "$(set_payer "$KAI_TOKEN" collective)"
+BEFORE=$(run_count)
+RES=$(bronze_with_code "$CODE")
+assert_eq "409" "$(echo "$RES" | tail -1)"
+NEW_CODE=$(jpath "$(echo "$RES" | sed '$d')" "['estimate']['estimate_code']")
+[ -n "$NEW_CODE" ] && [ "$NEW_CODE" != "$CODE" ] && pass || fail "expected a new code, got '$NEW_CODE'"
+assert_eq "$BEFORE" "$(run_count)"
+
+step "T61.13" "The new code starts the run, and the run states its actual cost"
+RES=$(bronze_with_code "$NEW_CODE")
+assert_eq "200" "$(echo "$RES" | tail -1)"
+RUN_ID=$(last_run id)
+COST_STATUS=""
+for _ in $(seq 1 20); do
+  RUN=$(curl -s "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/runs/$RUN_ID" -H "Authorization: Bearer $KAI_TOKEN")
+  COST_STATUS=$(jpython "$RUN" "d.get('cost', {}).get('status', '')")
+  [ "$COST_STATUS" != "pending" ] && break
+  sleep 1
+done
+assert_eq "final" "$COST_STATUS"
+assert_eq "200" "$(set_payer "$KAI_TOKEN" member)"
+
 print_summary

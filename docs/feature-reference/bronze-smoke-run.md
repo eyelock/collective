@@ -61,6 +61,26 @@ says why.
 
 ---
 
+## What a run costs
+
+Ask before the run (`tier` is `bronze`, `silver` or `gold`):
+
+```bash
+curl "$GATEWAY/v1/skills/<skill_id>/evals/estimate?tier=bronze" -H "Authorization: Bearer $TOKEN"
+# → {"amount_usd":0.0052,"price_status":"estimated","answer_model":{…},"payer":"member",
+#    "key_source":"partner","basis":"length","estimate_code":"…",…}
+```
+
+The amount covers the answers and the grading. It is an estimate, not a spending
+limit. A model with no price shows `no_price_set` and no amount. Send
+`estimate_code` with the run: if the suite, the model or who pays has changed, the
+run does not start and the `409` answer carries the new estimate.
+
+After the run, `GET /v1/skills/<skill_id>/evals/runs/<run_id>` shows the actual
+cost as `cost`. It reads `pending` until the usage ledger has every call.
+
+---
+
 ## Walkthrough
 
 Bronze smoke run panel with the Run Bronze button.
