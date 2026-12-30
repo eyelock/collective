@@ -71,17 +71,8 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	}
 	runnable, skipped := evals.RunnableCases(doc)
 
-	harness := registryAgent{
-		Name:          "skill-eval-harness",
-		OwnerPartner:  args.CallerID,
-		SystemPrompt:  evalHarnessPrompt,
-		ResponseField: "answer",
-		// An explicit target pins the harness ahead of every other resolution
-		// tier (ADR-0146 §3) — Gold always sets this; Silver only on request.
-		PreferredVendor: args.TargetVendor,
-		PreferredModel:  args.TargetModel,
-	}
-	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, args.CallerID, "")
+	harness := silverHarness(args.CallerID, args.TargetVendor, args.TargetModel)
+	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, evalKeyHolder(args.Payer, args.CallerID), "")
 	withCtx := composeOneSovereignSkill(ctx, sk, args.CollectiveSlug, s.nativeCap)
 
 	// The Dispatcher/Judge closures own everything Silver-specific about
@@ -197,14 +188,45 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	return nil
 }
 
-// usageOwner is the member billed for a run's calls: the one who started a Silver
-// run (ADR-0156 §4). Gold (ADR-0146) and routing sweeps (ADR-0159) name nobody,
-// and neither does a drafting call, which has no run.
-func (a SilverEvalArgs) usageOwner() string {
-	if a.RunID != "" && (a.RunKind == "" || a.RunKind == "silver") {
-		return a.CallerID
+// silverHarness is the neutral persona a run dispatches as. The submit handler
+// builds the same one to check there is a key before the run starts.
+func silverHarness(callerID, targetVendor, targetModel string) registryAgent {
+	return registryAgent{
+		Name:          "skill-eval-harness",
+		OwnerPartner:  callerID,
+		SystemPrompt:  evalHarnessPrompt,
+		ResponseField: "answer",
+		// An explicit target pins the harness ahead of every other resolution
+		// tier (ADR-0146 §3) — Gold always sets this; Silver only on request.
+		PreferredVendor: targetVendor,
+		PreferredModel:  targetModel,
 	}
-	return ""
+}
+
+// alertPartner is who a Gold run's alerts go to: the enrolling member. A job
+// queued before the field existed was run as that member.
+func (a SilverEvalArgs) alertPartner() string {
+	if a.EnrolledBy != "" {
+		return a.EnrolledBy
+	}
+	return a.CallerID
+}
+
+// usagePayer is who pays for a run's calls: the payer a run a member started
+// was given (ADR-0156 §4), a Gold check started by hand included. A Silver job
+// queued before the setting existed has none and is the member's. A scheduled
+// Gold run has none and keeps Gold's rules (ADR-0146), as routing sweeps
+// (ADR-0159) do. A drafting call has no run.
+func (a SilverEvalArgs) usagePayer() string {
+	switch {
+	case a.RunID == "" || a.RunKind == "routing":
+		return ""
+	case a.Payer == payerCollective:
+		return payerCollective
+	case a.RunKind == "gold" && a.Payer != payerMember:
+		return ""
+	}
+	return payerMember
 }
 
 // runEvalLeg runs one prompt through the metered dispatch and meters the spend.
@@ -220,7 +242,7 @@ func (s *server) runEvalLeg(ctx context.Context, args SilverEvalArgs, harness re
 		if kind == "" {
 			kind = "silver"
 		}
-		s.emitEvalLLMUsage(ctx, args.CollectiveID, args.CallerID, args.usageOwner(), args.SkillID, kind, resp)
+		s.emitEvalLLMUsage(ctx, args.CollectiveID, args.CallerID, args.usagePayer(), args.SkillID, kind, resp)
 	}
 	if status != "ok" {
 		return "", resp, secs, false

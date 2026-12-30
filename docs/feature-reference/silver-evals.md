@@ -79,7 +79,7 @@ GET  /v1/skills/{id}/evals/runs/{run_id} → poll; benchmark + cases at terminal
 |---|---|
 | **Trigger** | On-demand **Run Silver** button, disabled until evals exist. |
 | **Threshold** | Collective floor (default 60%), which a Partner may raise — never lower. The applied value is snapshotted onto the run so the grade is auditable. |
-| **Cost** | Partner-billed; each model call is a `source=eval` `llm.usage` event. The button shows the estimate (`~3 × case_count` calls). |
+| **Cost** | Billed to whoever starts the run, or shared when the collective pays for eval runs ([who pays](./bronze-smoke-run.md#who-pays)); each model call is a `source=eval` `llm.usage` event. The button shows the estimate (`~3 × case_count` calls). A run with no usable key answers `409` and does not start. |
 | **Storage** | Cases unencrypted in `skills.evals_json`; the run summary in `skill_evals.benchmark`; per-case scorecards in `skill_eval_cases`. |
 | **Grade** | Live-derived from `skill_evals` (the highest passing rung) — Silver outranks Bronze. A grade belongs to the content it examined (ADR-0186): the run grades a frozen version of your edits, and the skill's own grade is its **live** version's. |
 
@@ -126,7 +126,7 @@ curl "$GATEWAY/v1/skills/<id>/evals/runs/<run_id>" -H "Authorization: Bearer $TO
 #    "benchmark":{"run_summary":{"with_skill":{"pass_rate":1},"without_skill":{"pass_rate":1},"delta":{"pass_rate":0}}},
 #    "cases":[{"case_id":1,"results":{"check_results":[{"type":"no_error","passed":true}]}}]}
 
-# With no usable model the same run fails:
+# If the model calls get no answer the run fails:
 # → {"status":"failed", …,
 #    "cases":[{"case_id":1,"results":{"dispatch_error":"the model call failed with the skill and without the skill (baseline)", …}}]}
 ```

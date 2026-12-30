@@ -599,6 +599,11 @@ definitions:
       title:
         type: string
     type: object
+  main.evalSettingsBody:
+    properties:
+      eval_payer:
+        type: string
+    type: object
   notifications.View:
     properties:
       actor_is_agent:
@@ -1820,6 +1825,45 @@ paths:
       summary: Unmute discussion
       tags:
       - forums
+  /v1/evals/settings:
+    get:
+      description: 'Who pays for an eval run a member starts: "member" (default) or
+        "collective".'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.evalSettingsBody'
+      security:
+      - BearerAuth: []
+      summary: Get eval settings
+      tags:
+      - evals
+    put:
+      consumes:
+      - application/json
+      description: 'Body {"eval_payer": "member"|"collective"}. Needs billing:configure.'
+      parameters:
+      - description: settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.evalSettingsBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.evalSettingsBody'
+      security:
+      - BearerAuth: []
+      summary: Set eval settings
+      tags:
+      - evals
   /v1/forums:
     get:
       produces:

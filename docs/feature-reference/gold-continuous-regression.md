@@ -61,6 +61,17 @@ for this case (ADR-0146 §2).
 
 ---
 
+## Who pays
+
+Scheduled runs are billed to the Partner who enrolled the skill. A check a
+member starts by hand (**Run now**) is that member's run: it follows the
+collective's eval payer setting ([who pays](./bronze-smoke-run.md#who-pays)),
+so it is billed to them with their key, or shared evenly when the collective
+pays. It does not start without a usable key. The regression alert still goes to
+the Partner who enrolled the skill, and the pass threshold is theirs.
+
+---
+
 ## Regression
 
 Scored per target, against that target's *own* history:
@@ -98,6 +109,7 @@ PATCH  /v1/skills/{id}/gold/enroll                  {paused?, cadence_days?, spe
 DELETE /v1/skills/{id}/gold/enroll
 POST   /v1/skills/{id}/gold/targets                 {vendor, model}   — add one model to a live enrollment
 DELETE /v1/skills/{id}/gold/targets/{target_id}
+POST   /v1/skills/{id}/gold/targets/{target_id}/run   — check one model now
 GET    /v1/skills/{id}/gold                         → {enrollment, targets:[{vendor,model,next_check_at,last_status,last_pass_rate,regressed}]}
 ```
 

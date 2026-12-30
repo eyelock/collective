@@ -21,7 +21,13 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "=== Tutorial 61 — Bronze smoke run (ADR-0156) ====================="
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-61-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+drop_own_key() {
+  psql_exec -c "DELETE FROM integrations WHERE display_name='e2e-c61-own-key';" >/dev/null 2>&1 || true
+}
+reset_payer() {
+  psql_exec -c "UPDATE collective_eval_settings SET eval_payer='member';" >/dev/null 2>&1 || true
+}
+trap 'rm -rf "$WORK_DIR"; eval_dummy_key_drop; drop_own_key; reset_payer' EXIT
 BIN_DIR="$WORK_DIR/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/collective"
@@ -52,6 +58,7 @@ cli_as() {
   COLLECTIVE_CONFIG_DIR="$dir" REGISTRY_URL="$REGISTRY_URL" "$BIN" "$@"
 }
 KAI_TOKEN=$(acquire_token kai dev)
+eval_dummy_key "$KAI_TOKEN"
 
 # ---- Create a spec-valid skill ---------------------------------------------
 step "T61.1" "Kai creates a plugin + a spec-valid skill"
@@ -115,5 +122,63 @@ else
 
   echo "    (Bronze pass + grade flip need ANTHROPIC_API_KEY — skipped on the no-key path)"
 fi
+
+# ---- Who pays (ADR-0156 §4) -------------------------------------------------
+SAM_TOKEN=$(acquire_token sam dev)
+payer_of() {
+  curl -s "$GATEWAY_URL/v1/evals/settings" -H "Authorization: Bearer $1"
+}
+set_payer() { # token payer → HTTP status
+  curl -s -o /dev/null -w '%{http_code}' -X PUT "$GATEWAY_URL/v1/evals/settings" \
+    -H "Authorization: Bearer $1" -H "Content-Type: application/json" -d "{\"eval_payer\":\"$2\"}"
+}
+last_run() { # column of the skill's newest run
+  psql_exec -c "SELECT $1 FROM skill_evals WHERE skill_id='$SKILL_ID' ORDER BY created_at DESC LIMIT 1;" | tr -d '[:space:]'
+}
+run_count() { psql_count "skill_evals WHERE skill_id='$SKILL_ID'"; }
+reset_payer
+
+step "T61.7" "A member without billing:configure reads who pays and cannot change it"
+assert_eq "member" "$(jpath "$(payer_of "$SAM_TOKEN")" "['eval_payer']")"
+assert_eq "403" "$(set_payer "$SAM_TOKEN" collective)"
+assert_eq "member" "$(jpath "$(payer_of "$KAI_TOKEN")" "['eval_payer']")"
+
+step "T61.8" "A collective admin turns on 'the collective pays'"
+assert_eq "200" "$(set_payer "$KAI_TOKEN" collective)"
+assert_eq "collective" "$(jpath "$(payer_of "$SAM_TOKEN")" "['eval_payer']")"
+
+# Key order, shown without a model: which keys let a run start.
+if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+  eval_dummy_key_drop
+  drop_own_key
+  curl -s -o /dev/null -X POST "$GATEWAY_URL/v1/integrations" \
+    -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
+    -d "{\"owner_scope\":\"partner\",\"workspace_id\":\"$KAI_WS_ID\",\"kind\":\"anthropic\",\"display_name\":\"e2e-c61-own-key\",\"credentials\":{\"api_key\":\"sk-ant-e2e-fake-own\"}}"
+
+  step "T61.9" "The collective pays: the runner's own key is not used, so the run does not start"
+  BEFORE=$(run_count)
+  REFUSED=$(bronze)
+  echo "$REFUSED" | grep -q "Your own key is not used" && pass || fail "expected a refusal that says why, got: $REFUSED"
+  assert_eq "$BEFORE" "$(run_count)"
+
+  step "T61.9b" "Setting off: the same key starts the run, stored as the member's"
+  assert_eq "200" "$(set_payer "$KAI_TOKEN" member)"
+  BEFORE=$(run_count)
+  bronze >/dev/null
+  assert_eq "$((BEFORE + 1))" "$(run_count)"
+  assert_eq "member" "$(last_run payer)"
+  drop_own_key
+  eval_dummy_key "$KAI_TOKEN"
+  assert_eq "200" "$(set_payer "$KAI_TOKEN" collective)"
+fi
+
+step "T61.10" "With the setting on, a run stores that the collective pays"
+assert_eq "collective" "$(jpath "$(bronze)" "['payer']")"
+assert_eq "collective" "$(last_run payer)"
+
+step "T61.10b" "A later change of the setting does not change the past run"
+RUN_ID=$(last_run id)
+assert_eq "200" "$(set_payer "$KAI_TOKEN" member)"
+assert_eq "collective" "$(jpath "$(curl -s "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/runs/$RUN_ID" -H "Authorization: Bearer $KAI_TOKEN")" "['payer']")"
 
 print_summary

@@ -29,7 +29,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "=== Tutorial 63 — Trigger-evals + description optimization (ADR-0142) =="
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-63-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'rm -rf "$WORK_DIR"; eval_dummy_key_drop' EXIT
 BIN_DIR="$WORK_DIR/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/collective"
@@ -61,6 +61,7 @@ cli_as() {
   COLLECTIVE_CONFIG_DIR="$dir" REGISTRY_URL="$REGISTRY_URL" "$BIN" "$@"
 }
 KAI_TOKEN=$(acquire_token kai dev)
+eval_dummy_key "$KAI_TOKEN"
 
 gw() { # method path [body]
   local method="$1" path="$2" body="${3:-}"

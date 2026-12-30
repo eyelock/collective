@@ -39,7 +39,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "=== Tutorial 64 — Gold grade (ADR-0146) ==========================="
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-64-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'rm -rf "$WORK_DIR"; eval_dummy_key_drop' EXIT
 BIN_DIR="$WORK_DIR/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/collective"
@@ -139,6 +139,9 @@ EMPTY=$(gw POST "/v1/skills/$SKILL_ID/gold/enroll" '{"targets":[]}')
 assert_nonempty "$(jpath "$EMPTY" "['error']")"
 
 step "T64.4" "Run Silver so Gold has a prerequisite to build on"
+# A run needs a key to start (ADR-0156 §4); the stand-in goes as soon as the
+# run ends, so what follows sees no collective key.
+eval_dummy_key "$KAI_TOKEN"
 SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" '{"tier":"silver"}')
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
@@ -150,6 +153,7 @@ for _ in $(seq 1 40); do
   case "$RUN_STATUS" in passed|failed|error) break;; esac
   sleep 1
 done
+eval_dummy_key_drop
 { [ "$RUN_STATUS" = "passed" ] || [ "$RUN_STATUS" = "failed" ] || [ "$RUN_STATUS" = "error" ]; } && pass || fail "Silver run stuck (status=$RUN_STATUS)"
 
 # Without a live LLM key that run fails (no model call is answered), so seed the
