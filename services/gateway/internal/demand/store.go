@@ -175,7 +175,7 @@ const matchUnusedAgentsSQL = `
 	  AND (a.name ILIKE '%' || $3 || '%' OR a.description ILIKE '%' || $3 || '%')
 	  AND NOT EXISTS (
 		SELECT 1 FROM interactions i
-		WHERE i.caller_partner = $2 AND i.agent_id = a.id
+		WHERE i.caller_partner = $2 AND i.agent_id = a.id AND NOT i.is_test
 	  )
 	ORDER BY a.name
 	LIMIT $4`

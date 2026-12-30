@@ -263,6 +263,7 @@ erDiagram
         uuid run_by FK "nullable"
         timestamptz created_at
         jsonb skill_versions "nullable"
+        text reason
     }
     AGENT_NOMINATIONS {
         uuid id PK
@@ -769,6 +770,7 @@ erDiagram
         timestamptz occurred_at
         timestamptz recorded_at
         boolean is_historical
+        boolean is_test
     }
     INVITATIONS {
         uuid id PK

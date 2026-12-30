@@ -226,3 +226,42 @@ func TestHandleInternalAgentAccessRejects(t *testing.T) {
 		})
 	}
 }
+
+// A deactivated owner manages nothing: a run they queued does not start. An
+// unreadable state refuses too.
+func TestManagesAgentDeactivatedOwner(t *testing.T) {
+	const owner = "00000000-0000-0000-0000-000000000002"
+	agent := Agent{ID: "a1", OwnerScope: "partner", OwnerPartner: owner}
+	for name, visibility := range map[string]*fakeVisibilityDB{
+		"deactivated": {deactivated: map[string]bool{owner: true}},
+		"unreadable":  {deactErr: errors.New("down")},
+	} {
+		s := &server{logger: discardLogger(), visibility: visibility, rbac: &fakeRBAC{hasAllowed: true}}
+		if s.managesAgent(context.Background(), "c1", owner, agent) {
+			t.Errorf("%s owner must not manage the agent", name)
+		}
+	}
+}
+
+func TestMemberAccess(t *testing.T) {
+	const owner = "o1"
+	for name, tc := range map[string]struct {
+		rows []ACLRow
+		want string
+	}{
+		"no grant":                {nil, accessNobody},
+		"collective":              {[]ACLRow{{"collective", "full"}}, accessEveryone},
+		"open":                    {[]ACLRow{{"open", "full"}}, accessEveryone},
+		"collective deny":         {[]ACLRow{{"collective", "denied"}, {"open", "full"}}, accessNobody},
+		"collective probe only":   {[]ACLRow{{"collective", "bounded"}}, accessNobody},
+		"one named member":        {[]ACLRow{{"partner:m1", "full"}}, accessNamedMembers},
+		"named over a deny":       {[]ACLRow{{"collective", "denied"}, {"partner:m1", "full"}}, accessNamedMembers},
+		"a named deny only":       {[]ACLRow{{"partner:m1", "denied"}}, accessNobody},
+		"the owner's own grant":   {[]ACLRow{{"partner:" + owner, "full"}}, accessNobody},
+		"everyone but one denied": {[]ACLRow{{"partner:m1", "denied"}, {"collective", "full"}}, accessEveryone},
+	} {
+		if got := memberAccess(tc.rows, owner); got != tc.want {
+			t.Errorf("%s: access = %q, want %q", name, got, tc.want)
+		}
+	}
+}

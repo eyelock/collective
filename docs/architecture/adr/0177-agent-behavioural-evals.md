@@ -11,7 +11,7 @@ not duplicates), ADR-0140 (Silver — the case-loop/checks/judge engine this bui
 extracts and reuses), ADR-0156 (Bronze — the smoke-run precedent), ADR-0094
 (collective-owned agents + the `decideAccess` 'collective' ACL case this build's
 dispatch path exercises for real), ADR-0048 (member session tokens — the
-mechanism the eval-runner identity rides), ADR-0117/0118/0119 (true-cost
+mechanism a test run rides), ADR-0117/0118/0119 (true-cost
 metering — the billing rail the judge calls use)
 **Relates:** #382 (epic — "LLM/behavioural evals for shipped agents + concierge
 front door"), #501 (this build)
@@ -111,6 +111,9 @@ backfilled), a run that never started, or an agent on its Partner's own runtime,
 which the gateway hands no skills. `[]` means the run had no skills. The list
 and poll routes (§7) return it. It plays no part in `content_hash`.
 
+*Amended 2026-12-30:* `agent_evals` also has `reason TEXT`, which says why a run
+ended in `error` and is empty otherwise. `interactions` has `is_test` (§4).
+
 No `without_output` / two-leg columns: unlike Silver's with/without-skill
 comparison, an agent eval has no meaningful "baseline" leg — the agent either
 answers as itself through the real path, or it doesn't. Single leg, single
@@ -149,54 +152,63 @@ and nobody could write their own.
   no `example` is offered and stored suites still run.
 - **A suite and its runs go when the agent is deleted**, as its prompt does.
 
-### 4. Dispatch — the real `/v1/interact` path, as a real collective member (the inversion)
+### 4. Dispatch — the real `/v1/interact` path, as the runner
 
-This is the one deliberate reversal of ADR-0156's harness stance. Two
-implementation options were considered:
+*Amended 2026-12-30.* Until then every case was asked as a seeded member,
+`agent-eval-runner`, so an editor could not test a closed agent, a run for an
+agent that needs approval waited for its owner, and every run counted as live
+use.
+
+The one deliberate reversal of ADR-0156's harness stance stands: the answer comes
+from the agent's real path, not a synthetic persona. Two options were considered:
 
 - **A — genuine loopback HTTP call** to this gateway's own public `/v1/interact`.
-  Correct in principle, but requires a new `GATEWAY_SELF_URL`-style config knob
-  and a real TCP hop into the same process for no added correctness.
+  Requires a new `GATEWAY_SELF_URL`-style config knob and a real TCP hop into the
+  same process for no added correctness.
 - **B — in-process handler invocation with a genuinely-verified token** (chosen):
-  mint a real collective member session token (ADR-0048,
-  `s.signer.MintMemberToken`) for a **designated per-collective eval-member
-  Partner**, build a real `*http.Request` carrying it as a Bearer header, and
-  drive it through the **exact same wrapped handler chain the real route
-  uses** — `authn.Middleware(http.HandlerFunc(srv.handleInteract))`, captured
-  once at boot as `srv.interactHandler` and reused by both the live mux route
-  and the eval worker.
+  mint a member session token (ADR-0048, `s.signer.MintMemberToken`) for **the
+  member who started the run**, build a real `*http.Request` carrying it, and
+  drive it through the exact wrapped handler chain the live route uses
+  (`srv.interactHandler`). The `Authenticator` verifies the token and refuses a
+  deactivated member, and the registry is asked over a real HTTP call.
 
-(B) is not a shortcut: the token is independently verified by the same
-`Authenticator` instance the real route uses (real signature check against
-this gateway's own published JWKS); `handleInteract` forwards that verified
-token to the registry over a real HTTP call
-(`registryClient.ResolveAccess` → `tokenFromContext`), so ACL resolution is
-the registry's **real, network-crossing** decision — `decideAccess`, the
-`collective`/`open`/`partner` rows, the lot. The only thing skipped is a
-redundant TCP round-trip into the same process, which carries no semantic
-weight. This satisfies #382 gap 3 by construction: a missing
-'collective' case in `decideAccess` would fail **every** agent-eval run for every
-collective-owned agent, distinguishably (§1's `reachability_error` column),
-not silently.
+**The test mark.** The eval worker marks the context of each dispatch. The key is
+private to the gateway package and nothing reads it from a request, so no header
+and no body field can set it. The mark does three things:
 
-**The eval-member identity.** One Partner row per collective, fixed username
-`agent-eval-runner`, seeded by migration (no Keycloak login, no workspace — it
-never authenticates any other way and owns nothing). It carries no
-`network_membership` row, so the registry's `Standing()` resolves it to
-`'partner'` — an ordinary full member, exactly the caller a `collective`/`open`
-ACL grant is written for. **To prove a denial distinguishably** (the acceptance
-criterion), a test seeds a `partner:<agent-eval-runner-id>` deny row before the
-run — the same mechanism a real ACL misconfiguration would trip.
+1. **It admits an editor** whom the live access rules refuse: the dispatch asks
+   the registry the editor question of §7 in place of the access question, and a
+   runner who cannot edit the agent is refused.
+2. **It skips the owner's approval step** (FR31, ADR-0054).
+3. **It tags what is written.** The interaction is stored with `is_test` true,
+   and the answer's spend is recorded as `source='eval'`, `eval_kind='agent'`,
+   with no routing trace.
 
-**Per-run model pin** (optional, mirrors Silver §3's `target_vendor`/
-`target_model` shape) applies only to the **judge** call (§5) — the real-agent
-leg dispatches through `/v1/interact`, which resolves the agent's *own*
-configured model chain (ADR-0119) exactly as a real member's call would; there
-is deliberately no per-eval-run override of that resolution; overriding it
-would make the run test a different model than the agent actually ships with,
-defeating the reachability proof's point.
+**A test is never live use.** A tagged interaction is left out of usage counts and
+analytics, notifications, the owner's and the asker's lists of asks, a
+workspace's recent activity, the callers told of an agent's withdrawal, project
+and agent suggestions and collaboration parties. It stays in a member's data
+export and consent summary, which say what is held about them, and a deletion
+removes it. Its cost is real spend and counts in the cost views.
+
+**The access line.** Since a test no longer goes through the access rules, the
+suite read says separately whether other members can ask the agent today, as
+`access`: `everyone` (a member with no grant of their own can), `named_members`
+(only members named in a grant) or `nobody`. The registry works it out with
+`decideAccess`, the live rule, so a rule that stops resolving (a missing
+`collective` case, #382 gap 3) still shows. A grant that only lets a member probe
+does not count. The line is no part of a grade and never fails a test. The
+`agent-eval-runner` member is no longer used by a run.
+
+**Per-run model pin** (optional, `target_vendor`/`target_model`) applies only to
+the **judge** call (§5). The agent resolves its own model chain (ADR-0119) for the
+runner, as it would if they asked it.
 
 ### 5. Grading — reused case loop + judge, one new deterministic check
+
+*Amended 2026-12-30:* the list of a run's cases gives each failed case a
+`reason`: why the agent did not answer, or each check and assertion it did not
+meet.
 
 Per case: dispatch once (§4); if the response is not `status="ok"`, the case
 is `reachability_error`-flagged and fails outright (assertions/checks are
@@ -251,30 +263,35 @@ editor need not be allowed to ask it. Everyone else gets `403`. This replaces th
 earlier rule, which admitted anyone who could ask the agent.
 
 The right to edit is checked when a run is submitted, and again when the job
-starts: a run whose submitter has lost it ends in `error` with nothing sent to the
-agent. A run is read through the agent it belongs to: any other agent's URL →
+starts: a run whose submitter has lost it, or has been deactivated, ends in
+`error` with nothing sent to the agent. A run that ends in `error` stores why and
+returns it as `reason`.
+
+*Amended 2026-12-30: retry.* A run is started at most 3 times (River's default is
+25). An answer is recorded as soon as the agent gives it, before it is graded, so
+another attempt asks only the cases with no answer and grades only the answers
+with no grade. If the agent's skills changed between two attempts the run ends in
+`error` rather than grading two definitions as one.
+
+A run is read through the agent it belongs to: any other agent's URL →
 `404`. No stored suite (§3) → `400`. The River job (`AgentEvalArgs`, worker
 `AgentEvalWorker`) rides the same `river.Client` Silver/Gold/security-scan jobs
 already share (ADR-0140 §5).
 
 ### 8. Metering
 
-The real-agent dispatch leg's cost is metered **automatically, unchanged** —
-`/v1/interact`'s existing `emitOutbox` → `emitLLMUsage` path fires exactly as
-it would for a real member's call (`source='gateway'`, attributed to the agent
-normally). Only the **judge** call is new spend, emitted via
-`emitAgentEvalLLMUsage` (`source='eval'`, `eval_kind='agent'`,
-`agent_id` populated so it attributes to the agent under evaluation — llm_usage
-already carries `agent_id`/`owner_partner` generically; ADR-0146's
-`skill_id`/`eval_kind` columns are reused as-is, `skill_id` left null for an
-agent-kind row).
+*Amended 2026-12-30.* The answer is metered by `/v1/interact`'s own emit path,
+tagged by the test mark (§4): `source='eval'`, `eval_kind='agent'`, with the
+runner as `caller_partner`, so the key chain and the cost split follow the runner.
+The judge call is emitted by `emitAgentEvalLLMUsage` with the same source and
+kind. ADR-0146's `skill_id`/`eval_kind` columns are reused as they are,
+`skill_id` null for an agent row.
 
 ## Consequences
 
 **Positive**
-- Closes #382 gap 3 (ACL reachability) *by construction*, not by a bolted-on
-  extra check — any future `decideAccess` regression on a collective-owned
-  agent fails every one of that agent's eval runs, distinguishably.
+- #382 gap 3 (ACL reachability) shows in the access line (§4): a `decideAccess`
+  regression on a collective-owned agent reads `nobody`.
 - Reuses Silver's entire grading core (checks, judge, case loop) with zero
   duplicated logic — same package, same functions.
 - The three fixture-home/seeding-mechanism pilots (plugin-seeded, migration-

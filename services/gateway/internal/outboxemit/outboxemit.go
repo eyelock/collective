@@ -82,6 +82,10 @@ type Emitter struct {
 	// tokens (and the estimator that produced them) to routed llm.usage
 	// events. Nil omits only the estimate, never the event.
 	Counterfactual CounterfactualEstimator
+	// Test marks what is written as a test of the agent (ADR-0177 §4): the
+	// interaction is tagged, so it never counts as live use, and its spend is
+	// recorded as eval spend with no routing trace.
+	Test bool
 }
 
 // EmitOutbox writes one outbox event of eventType (e.g. interaction.executed)
@@ -120,6 +124,9 @@ func (e *Emitter) EmitOutbox(
 	}
 	if safeguards != nil {
 		payload["safeguards"] = safeguards
+	}
+	if e.Test {
+		payload["test"] = true
 	}
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -167,9 +174,13 @@ func (e *Emitter) EmitLLMUsage(ctx context.Context, collectiveID, interactionID 
 		"owner_partner":      AttributedOwner(agent, callerID),
 		"occurred_at":        occurredAt,
 	}
+	if e.Test {
+		payload["source"], payload["eval_kind"] = "eval", "agent"
+	}
 	// The dispatch trace stays absent on every non-routed llm.usage event, so
-	// those events remain byte-identical to before ADR-0159 slice 1.
-	if usage.RoutedSkillID != "" {
+	// those events remain byte-identical to before ADR-0159 slice 1. A test
+	// carries none either: it is not part of the routing statistics.
+	if usage.RoutedSkillID != "" && !e.Test {
 		payload["routed_skill_id"] = usage.RoutedSkillID
 		payload["routing_eval_id"] = usage.RoutingEvalID
 		payload["routing_dial"] = usage.RoutingDial

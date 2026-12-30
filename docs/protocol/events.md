@@ -50,6 +50,8 @@ The downstream projection is driven primarily by `engagement_level` and `status`
 
 ### `interaction.executed`
 
+A test of an agent by one of its editors carries `"test": true` (ADR-0177 §4). The logger stores it as `interactions.is_test`, and it never counts as live use. Its `llm.usage` has `source` `eval` and `eval_kind` `agent`.
+
 #### assistant — `status="ok"`
 
 An agent invocation succeeded (local LLM, canned fallback, or Partner runtime).

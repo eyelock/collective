@@ -42,6 +42,14 @@ func (s pgxAgentEvalStore) CompleteAgentEvalRun(ctx context.Context, runID, stat
 	return err
 }
 
+func (s pgxAgentEvalStore) FailAgentEvalRun(ctx context.Context, runID, reason, contentHash string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE agent_evals SET status = 'error', reason = $2, content_hash = $3 WHERE id = $1`,
+		runID, reason, contentHash,
+	)
+	return err
+}
+
 func (s pgxAgentEvalStore) SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error {
 	raw, err := json.Marshal(versions)
 	if err != nil {
@@ -61,12 +69,8 @@ func decodeSkillVersions(raw []byte) ([]agentEvalSkillVersion, error) {
 	return out, err
 }
 
-// InsertAgentEvalCase upserts one case row. A River retry after a partial
-// failure re-dispatches every runnable case, including ones an earlier
-// attempt already recorded — ON CONFLICT means the retry's fresh result
-// always replaces the stale one instead of duplicating the row (the unique
-// constraint on (eval_id, case_id) is what makes this an upsert rather than
-// a plain insert).
+// InsertAgentEvalCase upserts one case row, on the unique (eval_id, case_id). A
+// case is written when the agent has answered and again when it is graded.
 func (s pgxAgentEvalStore) InsertAgentEvalCase(ctx context.Context, runID string, c agentEvalCaseRow) error {
 	results, _ := json.Marshal(c.Results)
 	_, err := s.pool.Exec(ctx, `
@@ -88,7 +92,7 @@ func (s pgxAgentEvalStore) InsertAgentEvalCase(ctx context.Context, runID string
 
 func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, status, created_at, benchmark, vendor, model, skill_versions
+		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions
 		FROM agent_evals
 		WHERE agent_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -103,7 +107,7 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 		var it agentRunListItem
 		var created time.Time
 		var bench, versions []byte
-		if err := rows.Scan(&it.RunID, &it.Status, &created, &bench, &it.Vendor, &it.Model, &versions); err != nil {
+		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions); err != nil {
 			return nil, err
 		}
 		if it.SkillVersions, err = decodeSkillVersions(versions); err != nil {
@@ -121,11 +125,11 @@ func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, 
 	var created time.Time
 	var bench, versions []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, status, created_at, benchmark, vendor, model, skill_versions
+		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions
 		FROM agent_evals
 		WHERE id = $1 AND agent_id = $2 AND collective_id = $3`,
 		runID, agentID, collectiveID,
-	).Scan(&d.RunID, &d.Status, &created, &bench, &d.Vendor, &d.Model, &versions)
+	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentRunDetail{}, false, nil
 	}
@@ -163,21 +167,6 @@ func (s pgxAgentEvalStore) GetAgentEvalRunCases(ctx context.Context, runID strin
 		out = append(out, c)
 	}
 	return out, rows.Err()
-}
-
-func (s pgxAgentEvalStore) EvalMemberID(ctx context.Context, collectiveID string) (string, bool, error) {
-	var id string
-	err := s.pool.QueryRow(ctx,
-		`SELECT id::text FROM partners WHERE collective_id = $1 AND username = 'agent-eval-runner'`,
-		collectiveID,
-	).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return id, true, nil
 }
 
 func (s pgxAgentEvalStore) AgentSkillContentHashes(ctx context.Context, agentID, collectiveID string) ([]string, error) {

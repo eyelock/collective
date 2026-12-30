@@ -19,6 +19,15 @@ type fakeVisibilityDB struct {
 	introErr    error             // error for IsIntroducer only
 	names       []memberNameRow
 	err         error
+	deactivated map[string]bool // partnerID → deactivated
+	deactErr    error           // error for Deactivated only
+}
+
+func (f *fakeVisibilityDB) Deactivated(_ context.Context, _, partnerID string) (bool, error) {
+	if f.deactErr != nil {
+		return false, f.deactErr
+	}
+	return f.deactivated[partnerID], f.err
 }
 
 func (f *fakeVisibilityDB) Standing(_ context.Context, _, partnerID string) (string, error) {
