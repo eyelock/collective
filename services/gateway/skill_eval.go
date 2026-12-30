@@ -202,7 +202,11 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
 	}
-	if s.refuseStaleEstimate(w, r, sent.EstimateCode, skillEstimateInput{
+	// With no usable key the code is not checked: the start is refused for the
+	// key below, not as a changed estimate. A skill that fails the spec makes
+	// no call, so it needs no key.
+	noKey := s.evalKeyRefusal(resolved, payer)
+	if noKey == "" && s.refuseStaleEstimate(w, r, sent.EstimateCode, skillEstimateInput{
 		tier: tierBronze, skill: sk, collectiveID: collectiveID,
 		collectiveSlug: authctx.CollectiveSlug(r.Context()), payer: payer, resolved: resolved,
 	}) {
@@ -225,8 +229,8 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	// injected (ADR-0137), exactly as a real run would compose it.
 	prompt := smokePrompt(sk.Frontmatter)
 	skillsContext := composeOneSovereignSkill(r.Context(), sk, authctx.CollectiveSlug(r.Context()), s.nativeCap)
-	if why := s.evalKeyRefusal(resolved, payer); why != "" {
-		httpx.RespondJSON(w, http.StatusConflict, BronzeResult{Status: "error", Detail: why})
+	if noKey != "" {
+		httpx.RespondJSON(w, http.StatusConflict, BronzeResult{Status: "error", Detail: noKey})
 		return
 	}
 	payload, _ := json.Marshal(map[string]string{"query": prompt})

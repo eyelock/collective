@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ type fakeEvalCosts struct {
 	lastFound     bool
 	calls, failed int
 	recorded      []string
+	askedKind     string
 	costs         map[string]evalRunCost
 }
 
@@ -29,7 +31,8 @@ func (f *fakeEvalCosts) EvalPrice(context.Context, string, string) (evalPrice, b
 	return f.price, !f.unpriced, nil
 }
 
-func (f *fakeEvalCosts) LastRunTokens(context.Context, string, string, string, pricedModel) (evalTokens, bool, error) {
+func (f *fakeEvalCosts) LastRunTokens(_ context.Context, _, _, kind string, _ pricedModel) (evalTokens, bool, error) {
+	f.askedKind = kind
 	return f.last, f.lastFound, nil
 }
 
@@ -311,5 +314,176 @@ func TestEvalCaseAlwaysGivesAReason(t *testing.T) {
 	got := evals.AssertionResults([]string{"a", "b"}, []evals.JudgeVerdict{{Index: 0}, {Index: 1, Passed: true}}, true)
 	if got[0].Evidence == "" || got[1].Evidence != "" {
 		t.Errorf("results = %+v", got)
+	}
+}
+
+// goldEstimateServer adds a Gold target to estimateServer.
+func goldEstimateServer(s *server) {
+	s.gold = &fakeGoldStore{
+		getTarget:   dueTarget{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", Vendor: anthropicVendor, Model: failTestModel, SpendCapCents: 500},
+		getTargetOK: true,
+		hashes:      map[string]string{vUUID: "h"},
+		hashFound:   map[string]bool{vUUID: true},
+	}
+}
+
+func startGold(s *server, code string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	r := silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", `{"estimate_code":"`+code+`"}`, vUUID)
+	r.SetPathValue("target_id", "t1")
+	s.handleGoldRunTargetNow(rec, r)
+	return rec
+}
+
+func startTier(s *server, tier, code string) *httptest.ResponseRecorder {
+	if tier == tierGold {
+		return startGold(s, code)
+	}
+	return startRun(s, tier, code)
+}
+
+// A key removed after the estimate is named as the reason, not as a change.
+func TestEvalEstimate_KeyRemovedAfterwards(t *testing.T) {
+	for _, tier := range []string{tierBronze, tierSilver, tierGold} {
+		t.Run(tier, func(t *testing.T) {
+			llm, used := keyedModel(t, platformsKey)
+			s, _, jobs := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+			goldEstimateServer(s)
+			est, rec := getEstimate(t, s, "tier="+tier+"&target_id=t1")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("estimate: HTTP %d: %s", rec.Code, rec.Body.String())
+			}
+			s.llm.APIKey, s.llmDispatch = "", payerKeys("", "")
+			rec = startTier(s, tier, est.Code)
+			assertRefused(t, rec, payerMember)
+			if strings.Contains(rec.Body.String(), estimateChanged) || len(*used) != 0 || len(jobs.enqueued) != 0 {
+				t.Errorf("answer %s, calls %v, jobs %v", rec.Body.String(), *used, jobs.enqueued)
+			}
+		})
+	}
+}
+
+// A skill that fails the spec makes no call, so it is checked with no key.
+func TestEvalEstimate_SpecFailureNeedsNoKey(t *testing.T) {
+	llm, used := keyedModel(t, "")
+	s, _, _ := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+	s.llmDispatch = payerKeys("", "")
+	sk := ownerTestSkill()
+	sk.data.Frontmatter = json.RawMessage(`{}`)
+	s.evalLoader = sk
+	rec := startRun(s, tierBronze, "")
+	coded := startRun(s, tierBronze, "an-earlier-code")
+	for _, r := range []*httptest.ResponseRecorder{rec, coded} {
+		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "skill spec") {
+			t.Errorf("HTTP %d: %s", r.Code, r.Body.String())
+		}
+	}
+	if len(*used) != 0 {
+		t.Errorf("made calls: %v", *used)
+	}
+}
+
+// writeDenied lets a caller read a skill but not change it.
+type writeDenied struct{}
+
+func (writeDenied) HasPermission(_ context.Context, _, _, permission, _, _ string) (bool, error) {
+	return permission == "skill:read", nil
+}
+
+func TestEvalEstimate_NeedsTheRightToStartARun(t *testing.T) {
+	llm, _ := keyedModel(t, platformsKey)
+	s, _, _ := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+	s.perms = &writeDenied{}
+	for _, tier := range []string{tierBronze, tierSilver} {
+		if _, rec := getEstimate(t, s, "tier="+tier); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: a reader got HTTP %d: %s", tier, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// The payer and the key that pays each change the code on their own.
+func TestEvalEstimate_PayerAndKeyEachChangeTheCode(t *testing.T) {
+	for name, change := range map[string]func(s *server, settings *fakeEvalSettings){
+		// On the platform's key only the payer differs.
+		"payer alone": func(_ *server, settings *fakeEvalSettings) { settings.payer = payerCollective },
+		"key alone":   func(s *server, _ *fakeEvalSettings) { s.llmDispatch = payerKeys(runnersKey, "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			llm, _ := keyedModel(t, platformsKey)
+			settings := &fakeEvalSettings{}
+			s, _, jobs := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, settings)
+			s.llmDispatch = payerKeys("", "")
+			est, _ := getEstimate(t, s, "tier=silver")
+			change(s, settings)
+			if rec := startRun(s, tierSilver, est.Code); rec.Code != http.StatusConflict ||
+				!strings.Contains(rec.Body.String(), estimateChanged) || len(jobs.enqueued) != 0 {
+				t.Errorf("HTTP %d: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// A call with no answer is recorded as failed, so the run is no basis for the
+// next estimate.
+func TestEvalRunCalls_RecordsFailedCalls(t *testing.T) {
+	for _, tier := range []string{tierBronze, tierSilver} {
+		t.Run(tier, func(t *testing.T) {
+			costs := &fakeEvalCosts{price: dollarPrice()}
+			llm := evalModel(t, func(evalModelCall) bool { return true })
+			s, _, jobs := estimateServer(llm, costs, &fakeEvalSettings{})
+			s.llmDispatch = payerKeys("", "")
+			startRun(s, tier, "")
+			if tier == tierSilver {
+				runQueued(t, s, jobs)
+			}
+			if costs.failed == 0 {
+				t.Errorf("recorded %d calls, %d failed", costs.calls, costs.failed)
+			}
+		})
+	}
+}
+
+// A trigger case the judge fails without a usable reason still gets one.
+func TestEvalTriggerCaseAlwaysGivesAReason(t *testing.T) {
+	for reply, want := range map[string]string{
+		`{"index":1}`: "the judge did not pick this skill, and gave no reason",
+		"no idea":     "the judge's reply could not be read",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			text := reply
+			if strings.Contains(string(raw), "near-miss") {
+				text = `{"decoys":["a decoy skill"]}`
+			}
+			out, _ := json.Marshal(map[string]any{
+				"type": "message", "model": failTestModel,
+				"content": []map[string]string{{"type": "text", "text": text}},
+				"usage":   map[string]int{"input_tokens": 1, "output_tokens": 1},
+			})
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(out)
+		}))
+		t.Cleanup(srv.Close)
+		llm := &LLMClient{APIKey: platformsKey, Model: failTestModel, Endpoint: srv.URL, HTTP: srv.Client()}
+		s, _, _ := estimateServer(llm, &fakeEvalCosts{}, &fakeEvalSettings{})
+		harness := silverHarness(vCaller, "", "")
+		trig, _ := s.runTriggerLeg(context.Background(), SilverEvalArgs{SkillID: vUUID}, ownerTestSkill().data, harness,
+			s.resolveLLM(context.Background(), harness, "c-uuid", vCaller, ""), []evalCase{{ID: 1, Prompt: "say hello"}})
+		if trig == nil || len(trig.Cases) != 1 || trig.Cases[0].Evidence != want {
+			t.Errorf("%q: %+v", reply, trig)
+		}
+	}
+}
+
+// The last run an estimate is based on is one of the same tier.
+func TestEvalEstimate_LastRunOfTheSameTier(t *testing.T) {
+	llm, _ := keyedModel(t, platformsKey)
+	costs := &fakeEvalCosts{price: dollarPrice()}
+	s, _, _ := estimateServer(llm, costs, &fakeEvalSettings{})
+	goldEstimateServer(s)
+	for _, tier := range []string{tierBronze, tierSilver, tierGold} {
+		if _, rec := getEstimate(t, s, "tier="+tier+"&target_id=t1"); rec.Code != http.StatusOK || costs.askedKind != tier {
+			t.Errorf("%s: HTTP %d, asked for %q", tier, rec.Code, costs.askedKind)
+		}
 	}
 }

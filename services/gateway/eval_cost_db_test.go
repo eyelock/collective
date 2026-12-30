@@ -130,6 +130,17 @@ func TestPgxEvalCost(t *testing.T) {
 	if c := costOf(); c.Status != costNoPriceSet || c.ActualUSD != nil {
 		t.Errorf("with an unpriced record: %+v", c)
 	}
+	// The vendor's dated name is the model asked for; a variant of it is not.
+	for stored, want := range map[string]bool{
+		model + "-20251001":   true,
+		model + "-2025-10-01": true,
+		model + "-mini":       false,
+	} {
+		exec(`UPDATE skill_evals SET model = $2 WHERE id = $1`, runID, stored)
+		if _, found, err := store.LastRunTokens(ctx, cid, skillID, "bronze", m); err != nil || found != want {
+			t.Errorf("run stored as %q: found = %v, %v, want %v", stored, found, err, want)
+		}
+	}
 	if err := store.AddRunCalls(ctx, runID, 1, 1); err != nil {
 		t.Fatalf("record calls: %v", err)
 	}

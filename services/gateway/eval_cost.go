@@ -151,7 +151,11 @@ func (s pgxEvalCostStore) LastRunTokens(ctx context.Context, collectiveID, skill
 			       -- a Bronze run is one case and stores no case rows
 			       GREATEST((SELECT count(*) FROM skill_eval_cases c WHERE c.eval_id = e.id AND NOT c.skipped), 1) AS cases
 			FROM skill_evals e
-			WHERE e.collective_id = $1 AND e.skill_id = $2 AND e.kind = $3 AND e.vendor = $4 AND e.model = $5
+			WHERE e.collective_id = $1 AND e.skill_id = $2 AND e.kind = $3 AND e.vendor = $4
+			  -- a Bronze run stores the vendor's name, which may be a dated
+			  -- snapshot of the model asked for
+			  AND (e.model = $5 OR (starts_with(e.model, $5::text || '-')
+			       AND substr(e.model, length($5::text) + 2) ~ '^([0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2})$'))
 			  AND e.status IN ('passed', 'failed') AND e.usage_calls > 0 AND e.failed_calls = 0
 			ORDER BY e.created_at DESC
 			LIMIT 1
