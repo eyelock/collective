@@ -64,9 +64,11 @@ for this case (ADR-0146 §2).
 ## Who pays
 
 Scheduled runs are billed to the Partner who enrolled the skill. A check a
-member starts by hand follows the collective's eval payer setting while the
-collective pays ([who pays](./bronze-smoke-run.md#who-pays)): it uses the
-collective's or the platform's key, and its cost is shared evenly.
+member starts by hand (**Run now**) is that member's run: it follows the
+collective's eval payer setting ([who pays](./bronze-smoke-run.md#who-pays)),
+so it is billed to them with their key, or shared evenly when the collective
+pays. It does not start without a usable key. The regression alert still goes to
+the Partner who enrolled the skill, and the pass threshold is theirs.
 
 ---
 

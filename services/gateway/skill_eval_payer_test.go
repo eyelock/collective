@@ -437,52 +437,84 @@ func TestEvalPayer_DraftingCallsDoNotChange(t *testing.T) {
 	}
 }
 
-// A Gold check a member starts by hand is a run they start: while the
-// collective pays it uses no member's own key. Otherwise it is unchanged.
+// A Gold check a member starts by hand is billed as a run they start: the
+// starter's key and record, not the enrolling member's. The threshold and the
+// regression alert stay with the enrolling member.
 func TestEvalPayer_GoldRunNow(t *testing.T) {
-	runNow := func(t *testing.T, setting, platKey, collective string) (*server, *fakeSilverStore, *fakeEvalJobs, *[]string, *httptest.ResponseRecorder) {
+	const enroller = "33333333-3333-3333-3333-333333333333"
+	const enrollersKey = "sk-enroller"
+	runNow := func(t *testing.T, setting, platKey string, keys scopedKeys) (*server, *fakeSilverStore, *fakeEvalJobs, *fakeGoldStore, *[]string, *httptest.ResponseRecorder) {
 		t.Helper()
 		llm, used := keyedModel(t, platKey)
-		s, st, jobs := silverPayerServer(llm, payerKeys(runnersKey, collective), &fakeEvalSettings{payer: setting})
-		s.gold = &fakeGoldStore{
-			getTarget: dueTarget{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", EnrolledBy: vCaller,
+		s, st, jobs := silverPayerServer(llm, keys, &fakeEvalSettings{payer: setting})
+		gold := &fakeGoldStore{
+			getTarget: dueTarget{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", EnrolledBy: enroller,
 				Vendor: "anthropic", Model: failTestModel, SpendCapCents: 500},
 			getTargetOK: true,
 			hashes:      map[string]string{vUUID: "h"},
 			hashFound:   map[string]bool{vUUID: true},
+			// The earlier run passed, so this failing suite is a regression.
+			prevFound: true, prevRate: 1, prevStatus: "passed",
 		}
+		s.gold = gold
 		req := goldReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", "", vUUID)
 		req.SetPathValue("target_id", "t1")
 		rec := httptest.NewRecorder()
 		s.handleGoldRunTargetNow(rec, req)
-		return s, st, jobs, used, rec
+		return s, st, jobs, gold, used, rec
 	}
+	both := scopedKeys{own: map[string]string{vCaller: runnersKey, enroller: enrollersKey}, collective: collectivesKey}
 
 	for _, c := range []struct {
-		name, setting, wantKey, storedPayer string
-		want                                billed
+		name, setting, wantKey string
+		want                   billed
 	}{
-		{"collective pays", payerCollective, collectivesKey, payerCollective, billed{vCaller, "", payerCollective, keySourceCollective}},
-		{"setting off", payerMember, runnersKey, "", billed{vCaller, "", "", keySourcePartner}},
+		{"collective pays", payerCollective, collectivesKey, billed{vCaller, "", payerCollective, keySourceCollective}},
+		{"setting off bills the starter", payerMember, runnersKey, billed{vCaller, vCaller, payerMember, keySourcePartner}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, st, jobs, used, rec := runNow(t, c.setting, platformsKey, collectivesKey)
+			s, st, jobs, gold, used, rec := runNow(t, c.setting, platformsKey, both)
 			if rec.Code != http.StatusAccepted {
 				t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
 			}
-			if st.insertRow.Payer != c.storedPayer {
-				t.Errorf("stored payer = %q, want %q", st.insertRow.Payer, c.storedPayer)
+			if st.insertRow.RunBy != vCaller || st.insertRow.Payer != c.setting {
+				t.Errorf("stored run_by %q payer %q, want the starter and %q", st.insertRow.RunBy, st.insertRow.Payer, c.setting)
+			}
+			if st.partAsked != enroller {
+				t.Errorf("threshold read for %q, want the enrolling member", st.partAsked)
 			}
 			runQueued(t, s, jobs)
 			assertRun(t, *used, c.wantKey, billedRecords(t, s.outbox), c.want)
+			if len(gold.notifiedTo) != 1 || gold.notifiedTo[0] != enroller {
+				t.Errorf("alert went to %v, want the enrolling member", gold.notifiedTo)
+			}
 		})
 	}
 
-	t.Run("collective pays with only a member's key does not start", func(t *testing.T) {
-		_, st, jobs, used, rec := runNow(t, payerCollective, "", "")
-		assertRefused(t, rec, payerCollective)
-		if len(*used) != 0 || len(jobs.enqueued) != 0 || st.insertRow.SkillID != "" {
-			t.Errorf("a refused run was stored or queued: %+v %+v", st.insertRow, jobs.enqueued)
-		}
-	})
+	// The enrolling member's key never stands in for the starter's.
+	for _, c := range []struct {
+		name, setting string
+		keys          scopedKeys
+	}{
+		{"setting off with only the enroller's key does not start", payerMember,
+			scopedKeys{own: map[string]string{enroller: enrollersKey}}},
+		{"collective pays with only members' keys does not start", payerCollective,
+			scopedKeys{own: map[string]string{vCaller: runnersKey, enroller: enrollersKey}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, st, jobs, _, used, rec := runNow(t, c.setting, "", c.keys)
+			assertRefused(t, rec, c.setting)
+			if len(*used) != 0 || len(jobs.enqueued) != 0 || st.insertRow.SkillID != "" {
+				t.Errorf("a refused run was stored or queued: %+v %+v", st.insertRow, jobs.enqueued)
+			}
+		})
+	}
+}
+
+// A Gold job queued before it named the enrolling member was run as them.
+func TestEvalPayer_GoldJobFromBeforeTheStarter(t *testing.T) {
+	a := SilverEvalArgs{RunID: "run-1", RunKind: "gold", CallerID: vCaller}
+	if a.alertPartner() != vCaller || a.usagePayer() != "" {
+		t.Errorf("alert to %q, payer %q", a.alertPartner(), a.usagePayer())
+	}
 }

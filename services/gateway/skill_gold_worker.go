@@ -58,13 +58,15 @@ const goldUnansweredRetry = 24 * time.Hour
 // enqueueGoldRun inserts the queued skill_evals row and enqueues the River
 // job for one target run — shared by the hourly sweep and the manual
 // "Run now" endpoint (skill_gold.go::handleGoldRunTargetNow). hash is the
-// content hash observed at decision time (ADR-0146 §2). payer is
-// payerCollective for a run a member starts while the collective pays
-// (ADR-0156 §4), else empty: Gold's own rules.
-func (s *server) enqueueGoldRun(ctx context.Context, t dueTarget, hash, payer string) (string, error) {
+// content hash observed at decision time (ADR-0146 §2). runBy is the member
+// the run is made as: the enrolling member for a scheduled run, the starter for
+// a check started by hand, which also carries the payer (ADR-0156 §4). A
+// scheduled run has no payer. The pass threshold and the alerts stay with the
+// enrolling member either way.
+func (s *server) enqueueGoldRun(ctx context.Context, t dueTarget, hash, runBy, payer string) (string, error) {
 	threshold, _, _ := s.resolveThreshold(ctx, t.CollectiveID, t.EnrolledBy)
 	runID, err := s.silver.InsertSilverRun(ctx, silverRunRow{
-		SkillID: t.SkillID, CollectiveID: t.CollectiveID, RunBy: t.EnrolledBy,
+		SkillID: t.SkillID, CollectiveID: t.CollectiveID, RunBy: runBy,
 		AppliedThreshold: threshold, Kind: "gold", Payer: payer,
 	})
 	if err != nil {
@@ -72,7 +74,7 @@ func (s *server) enqueueGoldRun(ctx context.Context, t dueTarget, hash, payer st
 	}
 	if err := s.evalJobs.enqueueSilver(ctx, SilverEvalArgs{
 		RunID: runID, SkillID: t.SkillID, CollectiveID: t.CollectiveID,
-		CallerID: t.EnrolledBy, AppliedThreshold: threshold, RunKind: "gold",
+		CallerID: runBy, EnrolledBy: t.EnrolledBy, AppliedThreshold: threshold, RunKind: "gold",
 		TargetVendor: t.Vendor, TargetModel: t.Model,
 		GoldTargetID: t.TargetID, GoldContentHash: hash, Payer: payer,
 	}); err != nil {
@@ -125,7 +127,7 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 			continue
 		}
 
-		if _, err := s.enqueueGoldRun(ctx, t, hash, ""); err != nil {
+		if _, err := s.enqueueGoldRun(ctx, t, hash, t.EnrolledBy, ""); err != nil {
 			s.logger.Error("gold sweep: enqueue failed", "target", t.TargetID, "err", err)
 		}
 	}
@@ -176,7 +178,7 @@ func (s *server) finishGoldRun(ctx context.Context, args SilverEvalArgs, current
 	}
 	preview := fmt.Sprintf("Gold regression on %s/%s: pass rate dropped from %.0f%% to %.0f%%.",
 		args.TargetVendor, args.TargetModel, prevRate*100, currentPassRate*100)
-	if err := s.gold.NotifyPartner(ctx, args.CollectiveID, args.CallerID, "skill.gold.regressed", preview); err != nil {
+	if err := s.gold.NotifyPartner(ctx, args.CollectiveID, args.alertPartner(), "skill.gold.regressed", preview); err != nil {
 		s.logger.Error("gold: regression notify failed", "skill", args.SkillID, "err", err)
 	}
 }

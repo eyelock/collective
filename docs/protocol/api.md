@@ -521,7 +521,7 @@ The gateway's skill routes (evals, description improvement, Gold, routing candid
 | `GET /v1/evals/settings` | any member | `{ eval_payer }`: `member` (default) or `collective` |
 | `PUT /v1/evals/settings` | `billing:configure` | Body `{ eval_payer }`. 400 for any other value; 403 `{ status: "denied", reason }` without the permission |
 
-`POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Gold check started by hand answers this only while the collective pays. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep, or Gold under its own rules).
+`POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep or a scheduled Gold run).
 
 ### Publishing + marketplace
 

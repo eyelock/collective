@@ -38,6 +38,8 @@ type fakeSilverStore struct {
 	partFound bool
 
 	siblings []string
+
+	partAsked string // whose threshold was last read
 }
 
 type completion struct {
@@ -86,7 +88,8 @@ func (f *fakeSilverStore) GetRunCases(_ context.Context, _ string) ([]caseDetail
 func (f *fakeSilverStore) CollectiveEvalSettings(_ context.Context, _ string) (float64, int, bool, error) {
 	return f.collT, f.collMin, f.collFound, nil
 }
-func (f *fakeSilverStore) PartnerEvalSettings(_ context.Context, _ string) (float64, bool, error) {
+func (f *fakeSilverStore) PartnerEvalSettings(_ context.Context, partnerID string) (float64, bool, error) {
+	f.partAsked = partnerID
 	return f.partT, f.partFound, nil
 }
 func (f *fakeSilverStore) LoadSiblingDescriptions(_ context.Context, _, _ string) ([]string, error) {

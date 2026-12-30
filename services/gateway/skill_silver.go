@@ -177,6 +177,9 @@ type SilverEvalArgs struct {
 	// (finishRoutingSweepRun, skill_routing_candidates_worker.go) re-derives
 	// the skill's routable bar against it once every sweep run is terminal.
 	RoutingCandidateID string `json:"routing_candidate_id,omitempty"`
+	// EnrolledBy is the member a Gold run's alerts go to (ADR-0146 §8). Set
+	// only when RunKind == "gold"; CallerID is the member the run is made as.
+	EnrolledBy string `json:"enrolled_by,omitempty"`
 	// Payer is who pays for a run a member started (ADR-0156 §4), as set at
 	// submit, so a later change of the setting does not reach it.
 	Payer string `json:"payer,omitempty"`

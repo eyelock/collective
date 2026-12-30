@@ -33,7 +33,7 @@ ADR-0133 sketched Bronze as "computed **on save**; cheap" and the engine as "reu
 
 - The payer is decided when the run starts. It is stored on the run (`skill_evals.payer`, and on a queued job) and on each usage record (`llm_usage.payer`), so a later change of the setting changes no past or queued run.
 - A run with no usable key does not start: the answer is **409** with the reason, and nothing is recorded. This holds for both payers.
-- The setting covers Bronze and Silver runs (with their trigger evals) that a member starts. While the collective pays, it also covers a Gold check a member starts by hand (ADR-0146 §6).
+- The setting covers Bronze and Silver runs (with their trigger evals) and Gold checks that a member starts by hand (ADR-0146 §6).
 - It does not cover scheduled Gold runs, routing sweeps, skill-drafting calls (suggest, improve, capture) or agent eval runs (ADR-0177).
 - The model is chosen as before, so the runner's default model still applies when the collective pays. If neither the collective nor the platform has a working key for that vendor, the run does not start.
 

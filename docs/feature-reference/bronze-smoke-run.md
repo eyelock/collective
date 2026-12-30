@@ -38,8 +38,8 @@ a Bronze run is those composed, not a new execution path.
 
 ## Who pays
 
-One collective setting decides who pays for a Bronze or Silver run a member
-starts (ADR-0156 §4). Any member can read it; changing it needs
+One collective setting decides who pays for a Bronze or Silver run, or a Gold
+check, that a member starts (ADR-0156 §4). Any member can read it; changing it needs
 `billing:configure`.
 
 ```bash

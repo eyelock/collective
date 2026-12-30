@@ -6,7 +6,7 @@
 --   * collective_eval_settings.eval_payer — the collective's setting: 'member'
 --     (the default, the member who starts the run) or 'collective'.
 --   * skill_evals.payer — the setting as it was when the run started. NULL on a
---     run nobody started under it (Gold, routing sweeps) and on a run from
+--     run no member started (scheduled Gold, routing sweeps) and on a run from
 --     before this migration. Nothing is backfilled.
 --   * llm_usage.payer — the same, on each call's record. The cost split shares
 --     a 'collective' record evenly (ADR-0118). NULL on every other record.
