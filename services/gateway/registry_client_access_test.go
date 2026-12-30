@@ -90,3 +90,36 @@ func TestResolveAccessFailures(t *testing.T) {
 		})
 	}
 }
+
+// ResolveEditor asks the same route for the editor answer. A registry that does
+// not give it leaves the caller refused.
+func TestResolveEditorAsksForTheEditorAnswer(t *testing.T) {
+	signer, err := auth.GenerateSigner("https://gateway.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"says yes":  {`{"manages":true}`, true},
+		"says none": {`{"access":{"allowed":true,"level":"full"}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var query string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query = r.URL.RawQuery
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			rc := &registryClient{baseURL: srv.URL, signer: signer, http: srv.Client(), collectives: staticCollectives{id: "c-uuid"}}
+			got, err := rc.ResolveEditor(context.Background(), "c0", "a1", "p-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if query != "editor=1" || got.Manages != tc.want {
+				t.Errorf("query = %q, manages = %v, want editor=1 and %v", query, got.Manages, tc.want)
+			}
+		})
+	}
+}

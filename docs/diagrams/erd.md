@@ -11,6 +11,8 @@ erDiagram
     PARTNERS ||--o{ AGENT_DRAFTS : "partner_id"
     WORKSPACES ||--o{ AGENT_DRAFTS : "workspace_id"
     AGENT_EVALS ||--o{ AGENT_EVAL_CASES : "eval_id"
+    AGENTS ||--o{ AGENT_EVAL_SUITES : "agent_id"
+    AGENTS ||--o{ AGENT_EVALS : "agent_id"
     PARTNERS ||--o{ AGENT_EVALS : "run_by"
     AGENTS ||--o{ AGENT_NOMINATIONS : "agent_id"
     PARTNERS ||--o{ AGENT_NOMINATIONS : "nominated_by"
@@ -240,9 +242,16 @@ erDiagram
         text reachability_error
         timestamptz created_at
     }
+    AGENT_EVAL_SUITES {
+        uuid collective_id PK
+        uuid agent_id PK
+        jsonb evals_json
+        integer revision
+        timestamptz updated_at
+    }
     AGENT_EVALS {
         uuid id PK
-        uuid agent_id
+        uuid agent_id FK
         uuid collective_id FK
         text kind
         text status

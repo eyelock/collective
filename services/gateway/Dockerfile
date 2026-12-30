@@ -25,6 +25,9 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/gateway ./services/gateway && \
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/gateway /usr/local/bin/gateway
 COPY --from=build /out/healthcheck /usr/local/bin/healthcheck
+# The eval suites offered as starting points for an agent's own (ADR-0177 §3).
+COPY --from=build /src/tests/evals/agents /usr/local/share/collective/tests/evals/agents
+ENV AGENT_EVALS_REPO_ROOT=/usr/local/share/collective
 EXPOSE 7100
 USER nonroot
 ENTRYPOINT ["/usr/local/bin/gateway"]

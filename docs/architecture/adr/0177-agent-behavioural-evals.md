@@ -3,8 +3,8 @@
 **Status:** Accepted
 **Implementation:** Implemented (build #501, part of epic #382). Gateway eval engine
 (`services/gateway/agent_eval*.go`) + River worker + 3 pilot suites + keyless E2E
-chapter 70. The follow-up suites have since landed (14 in all); the seeded `scheduling-agent`
-has none.
+chapter 71. The follow-up suites have since landed (14 in all); the seeded `scheduling-agent`
+has none. Suites are stored with their agents since 2026-12-29 (§3).
 **Date:** 2026-07-06
 **Builds on:** ADR-0133 (Skills IDE — the Medallion ladder this coordinates with,
 not duplicates), ADR-0140 (Silver — the case-loop/checks/judge engine this build
@@ -125,29 +125,29 @@ from `skill_silver.go` — agent evals live in the same Go package
 same functions/types, not by copy-pasting a second definition. The only new
 check type is `safeguards_present` (§5).
 
-### 3. Fixture home — colocated with the agent's own definition, two homes
+### 3. Suite storage — one stored suite per agent, with shipped starting points
 
-- **Plugin-seeded agents** (pick-me-some-music and the rest of
-  `.agents/plugins/*/agents/*.md`): `<plugin>/agents/<name>.evals.json`,
-  sibling to the agent's own `.md`.
-- **Migration-seeded agents** (prompts live in SQL — onboarding-guide,
-  gardening-guidance, the rest of the PRD/founding cast): no natural sibling
-  file, so `tests/evals/agents/<name>.evals.json` in-repo.
+*Amended 2026-12-29.* Until then every run read its cases from a repository
+checkout on the gateway's disk, so a deployment built from images could run none,
+and nobody could write their own.
 
-The runner resolves a fixture by **agent name**, trying the plugin glob first,
-then the in-repo path (`agentEvalFixturePath` in `agent_eval.go`). Both homes
-are **read from the repo checkout at submit time** (not stored in the DB) and
-snapshotted into the queued job's args as the cases the run executes — a run
-already in flight is immune to a fixture edit landing mid-run, matching
-Silver's `GoldContentHash`-at-decision-time reasoning (ADR-0146 §2).
-
-**Deployment constraint, recorded not solved here:** this requires the gateway
-process to have the repo checkout on disk (`AGENT_EVALS_REPO_ROOT`, auto-detected
-via the `go.work` walk otherwise). True in dev/CI (mprocs/air run the gateway
-from the checkout) and where this build's E2E chapter runs. A gateway container
-image without the checkout mounted cannot resolve fixtures — out of scope here;
-flagged as a follow-up if/when eval suites need to run against a built image
-rather than a dev/CI checkout.
+- **One suite per agent, in the gateway's database** (`agent_eval_suites`), in the
+  `evals.json` format of §2. It extends the gateway's existing evals domain
+  (ADR-0178). A suite holds at most 20 cases, so a run fits the worker's ten
+  minutes.
+- **A save names the revision it started from**, `0` when nothing is stored. If
+  another save came first, this one is refused (`409`) and nothing is lost.
+  Anything else that adds a case, such as saving one from a test of the agent
+  (ADR-0193), reads and saves the same way.
+- **A run reads only the stored suite**, and copies it into the queued job's args,
+  so a save during a run does not reach it (ADR-0146 §2's reasoning).
+- **The suites in `tests/evals/agents/<name>.evals.json` ship inside the gateway
+  image** as starting points (ADR-0189). For an agent of that name with nothing
+  stored, `GET` returns the shipped suite as `example`. Nothing is stored until
+  somebody saves it. `AGENT_EVALS_REPO_ROOT` names the directory they are read
+  from: the image sets it, and a checkout is found by its `go.work`. Without them
+  no `example` is offered and stored suites still run.
+- **A suite and its runs go when the agent is deleted**, as its prompt does.
 
 ### 4. Dispatch — the real `/v1/interact` path, as a real collective member (the inversion)
 
@@ -231,21 +231,31 @@ chosen in §1.
 
 ### 7. Runner — mirrors Silver's submit/poll/list shape
 
+*Amended 2026-12-29: the suite routes, and who may use any of them.*
+
 ```
-POST /v1/agents/{id}/evals/runs        submit → 202 {"run_id","status":"queued"}
+GET  /v1/agents/{id}/evals             the suite, its revision, and the example
+PUT  /v1/agents/{id}/evals             save from a revision → 200, or 409
+POST /v1/agents/{id}/evals/runs        submit → 202 {"run_id","status":"queued","suite_revision"}
 GET  /v1/agents/{id}/evals/runs        list, newest first
 GET  /v1/agents/{id}/evals/runs/{id}   poll one → benchmark + cases once terminal
 ```
 
-Submission requires the SUBMITTING caller to already pass `ResolveAccess` for
-the agent themselves (reuses the existing ACL call — no new permission
-surface): only someone who can reach the agent may ask it to prove it can be
-reached by others. Listing and reading runs ask for the same access level as
-submitting (a `bounded` grant, which allows probe only, is refused), and a run is
-read through the agent it belongs to: any other agent's URL → `404`. A missing fixture (§3) → `400`. The River job
-(`AgentEvalArgs`, worker `AgentEvalWorker`) rides the same `river.Client`
-Silver/Gold/security-scan jobs already share (ADR-0140 §5) — one more
-`river.AddWorker` registration, no new infrastructure.
+**Only a member who can edit the agent** may use these routes. A run holds the
+agent's real answers, and a suite says what its owner expects of it. The gateway
+asks the registry, which decides with the rule that guards the agent's prompt
+(`managesAgent`): a member in partner standing who owns it, who holds
+`agent:edit` on its workspace, or who holds `agent:manage_collective` for a
+collective-owned agent. Being allowed to ask the agent is not enough, and an
+editor need not be allowed to ask it. Everyone else gets `403`. This replaces the
+earlier rule, which admitted anyone who could ask the agent.
+
+The right to edit is checked when a run is submitted, and again when the job
+starts: a run whose submitter has lost it ends in `error` with nothing sent to the
+agent. A run is read through the agent it belongs to: any other agent's URL →
+`404`. No stored suite (§3) → `400`. The River job (`AgentEvalArgs`, worker
+`AgentEvalWorker`) rides the same `river.Client` Silver/Gold/security-scan jobs
+already share (ADR-0140 §5).
 
 ### 8. Metering
 
@@ -273,8 +283,6 @@ agent-kind row).
   fixture authoring against a proven engine.
 
 **Costs / deferred**
-- Fixture resolution requires repo-checkout disk access from the gateway
-  process (§3) — dev/CI-true, not yet solved for a bare container image.
 - Per-run model pin only reaches the judge call, not the real-agent dispatch
   leg (§4) — intentional, but means an agent-eval run cannot force-test an
   agent against a model other than its own configured one.
