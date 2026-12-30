@@ -305,7 +305,7 @@ func (s *store) UpsertCollective(ctx context.Context, id, slug, name, hostname, 
 
 // SeedEvalRunner inserts the collective's agent-eval-runner Partner, the same
 // row c0's migration (20260706120000_agent_evals) creates: an ordinary member
-// with no network_membership, so agent evals resolve ACLs as a real member.
+// with no network_membership. An eval run no longer asks as it (ADR-0177 §4).
 // Idempotent on (collective_id, username); created reports a fresh insert.
 func (s *store) SeedEvalRunner(ctx context.Context, collectiveID string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `

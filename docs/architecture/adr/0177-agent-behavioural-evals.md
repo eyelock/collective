@@ -41,9 +41,11 @@ actually answers a real member — which is exactly what agent evals must prove.
 
 This ADR extends the Silver/Bronze engine's *machinery* to agents while
 deliberately **inverting its one defining choice**: agent evals dispatch
-through the real `/v1/interact` path as a real collective member, so every
-run is simultaneously a behavioural judgment AND an end-to-end ACL/reachability
-proof.
+through the real `/v1/interact` path.
+
+*Amended 2026-12-30:* a run is asked as the member who started it and does not go
+through the access rules, so it judges behaviour and proves no reachability. The
+suite read reports who can ask the agent instead (§4).
 
 ## Decision
 

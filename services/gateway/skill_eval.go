@@ -287,11 +287,13 @@ func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, s
 	}
 }
 
+// firstN cuts s to at most n bytes, on a character boundary, and marks the cut:
+// Postgres refuses text that is not valid UTF-8.
 func firstN(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return strings.ToValidUTF8(s[:n], "") + "…"
 }
 
 // extractEvalText pulls the response field out of invokeAgent's JSON body.

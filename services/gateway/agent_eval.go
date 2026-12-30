@@ -2,8 +2,9 @@
 // SKILL helps once loaded (via a synthetic in-process harness that deliberately
 // bypasses ACL resolution — ADR-0156 §3), an agent eval proves a shipped AGENT
 // stays on-task, respects grounding, and emits required safeguards — dispatched
-// through the REAL /v1/interact path as a real collective member, so every run
-// is also an end-to-end ACL/reachability proof (closes #382 gap 3).
+// through the REAL /v1/interact path, as the member who started the run and
+// marked as a test. A run does not go through the access rules; the suite read
+// says separately who can ask the agent.
 //
 // This file owns the suite format (reused directly from skill_silver.go —
 // same package, same evalCase/evals.ValidateEvals/evals.RunChecks/judge

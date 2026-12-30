@@ -308,8 +308,8 @@ func (s *server) dispatchAgentEvalCase(ctx context.Context, args AgentEvalArgs, 
 
 // runJudgeCall runs one grading prompt through the metered dispatch, billed as
 // source='eval', eval_kind='agent', attributed to the agent under evaluation
-// (ADR-0177 §8 — unlike the real-agent leg, which meters itself unchanged via
-// the normal /v1/interact path).
+// (ADR-0177 §8). The answer's own call is metered by /v1/interact, which the
+// test mark tags the same way.
 func (s *server) runJudgeCall(ctx context.Context, args AgentEvalArgs, harness registryAgent, resolved *resolvedLLM, prompt string) (string, *LLMResponse, float64) {
 	started := time.Now()
 	payload, _ := json.Marshal(map[string]string{"query": prompt})
