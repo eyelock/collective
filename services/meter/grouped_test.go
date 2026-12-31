@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/eyelock/collective/libs/usagequery"
 )
 
 func TestBuildGroupedQuery(t *testing.T) {
@@ -98,4 +100,25 @@ func TestWriteCSV(t *testing.T) {
 			t.Errorf("content-disposition = %q", cd)
 		}
 	})
+}
+
+// The names callers send (libs/usagequery) are the names the query builders read.
+func TestUsageQueriesFilterBySharedParameterNames(t *testing.T) {
+	q := map[string][]string{usagequery.Partner: {"p1"}, usagequery.Agent: {"a1"}}
+	granular, gargs := buildUsageQuery("c1", viewer{admin: true}, q)
+	q[usagequery.GroupBy] = []string{"caller"}
+	grouped, args, _ := buildGroupedQuery("c1", viewer{admin: true}, q)
+	for name, got := range map[string]struct {
+		sql  string
+		args []any
+	}{"granular": {granular, gargs}, "grouped": {grouped, args}} {
+		for _, want := range []string{"ua.caller_partner = $2::uuid", "ua.agent_id = $3::uuid"} {
+			if !strings.Contains(got.sql, want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+		if len(got.args) < 3 || got.args[1] != "p1" || got.args[2] != "a1" {
+			t.Errorf("%s: args = %v", name, got.args)
+		}
+	}
 }

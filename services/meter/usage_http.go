@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eyelock/collective/libs/svcclient"
+	"github.com/eyelock/collective/libs/usagequery"
 )
 
 // usageStore is the data-access seam for the usage and analytics reads. Every
@@ -55,10 +56,10 @@ func (a usageAPI) usage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	format := first(q, "format")
+	format := first(q, usagequery.Format)
 
 	// Grouped path
-	if first(q, "group_by") != "" {
+	if first(q, usagequery.GroupBy) != "" {
 		grouped, gb, err := a.store.GroupedUsage(r.Context(), cid, v, q)
 		if err != nil {
 			a.logger.Error("grouped usage query failed", "err", err)
