@@ -109,7 +109,7 @@ func (s *server) handleDraftFromTranscript(w http.ResponseWriter, r *http.Reques
 // exactly like eval and Gold spend. skillID is empty in "new" mode (no skill
 // exists yet) → NULL skill_id.
 func (s *server) emitCaptureLLMUsage(ctx context.Context, collectiveID, callerID, skillID string, resp *LLMResponse) {
-	s.emitEvalLLMUsage(ctx, collectiveID, callerID, "", skillID, "capture", resp)
+	s.emitEvalLLMUsage(ctx, collectiveID, callerID, skillID, "capture", resp)
 }
 
 // draftSkillPrompt asks for a complete SKILL.md about the SUBJECT the Partner

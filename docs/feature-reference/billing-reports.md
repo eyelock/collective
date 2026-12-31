@@ -54,6 +54,8 @@ You'll see:
 - Totals strip: total interactions, OK count, denied count, row count
 - Breakdown table per the active group-by
 
+These `curl` reads need a bearer token, and return what that member may see: an admin (`collective:admin`) gets every agent, and a member gets the agents they own, their own calls to other members' agents, and collective-owned agents. The totals and CSV follow the same rule.
+
 ### 2. Group by agent
 
 Pick **agent** under Group by, hit **Apply**. The table now shows one row per agent with the summed interaction count, ordered by activity.

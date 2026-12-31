@@ -221,7 +221,7 @@ func (a SilverEvalArgs) alertPartner() string {
 // was given (ADR-0156 §4), a Gold check started by hand included. A Silver job
 // queued before the setting existed has none and is the member's. A scheduled
 // Gold run has none and keeps Gold's rules (ADR-0146), as routing sweeps
-// (ADR-0159) do. A drafting call has no run.
+// (ADR-0159) do. Args with no run name no payer.
 func (a SilverEvalArgs) usagePayer() string {
 	switch {
 	case a.RunID == "" || a.RunKind == "routing":

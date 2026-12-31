@@ -26,7 +26,7 @@ go run . discover -q joke
 | `collective whoami` | Decode the cached token and show selected claims |
 | `collective discover [-q <term>]` | Search the registry through the concierge |
 | `collective interact <agent_id> [-payload '{…}'] [-engagement <level>]` | Broker a call to the gateway via the concierge |
-| `collective usage [-partner <uuid>] [-agent <uuid>] [-since YYYY-MM-DD] [-status <s>]` | Query the meter's usage aggregates |
+| `collective usage [-partner <uuid>] [-agent <uuid>] [-since YYYY-MM-DD] [-status <s>]` | Query the meter's usage aggregates: your agents, your own calls and collective-owned agents; admins see every agent |
 | `collective ask <agent_id> -text "..."` | Submit a question to a Partner via their agent (FR27) |
 | `collective inbox` | List open questions targeting the authenticated Partner |
 | `collective question <question_id>` | Fetch one question (with its answer if answered) |

@@ -40,7 +40,7 @@ type groupedRow struct {
 // buildGroupedQuery returns SQL + args for an aggregated usage query.
 // Returns an empty string if group_by is missing or unknown — caller
 // should fall back to buildUsageQuery in that case.
-func buildGroupedQuery(collectiveID string, q map[string][]string) (string, []any, string) {
+func buildGroupedQuery(collectiveID string, v viewer, q map[string][]string) (string, []any, string) {
 	groupBy := first(q, "group_by")
 	if groupBy == "" {
 		return "", nil, ""
@@ -91,21 +91,22 @@ func buildGroupedQuery(collectiveID string, q map[string][]string) (string, []an
 		args = append(args, value)
 		conds = append(conds, strings.Replace(cond, "$?", "$"+strconv.Itoa(len(args)), 1))
 	}
-	if v := first(q, "partner"); v != "" {
-		add("ua.caller_partner = $?::uuid", v)
+	if s := first(q, "partner"); s != "" {
+		add("ua.caller_partner = $?::uuid", s)
 	}
-	if v := first(q, "agent"); v != "" {
-		add("ua.agent_id = $?::uuid", v)
+	if s := first(q, "agent"); s != "" {
+		add("ua.agent_id = $?::uuid", s)
 	}
-	if v := first(q, "since"); v != "" {
-		add("ua.period_day >= $?::date", v)
+	if s := first(q, "since"); s != "" {
+		add("ua.period_day >= $?::date", s)
 	}
-	if v := first(q, "to"); v != "" {
-		add("ua.period_day <= $?::date", v)
+	if s := first(q, "to"); s != "" {
+		add("ua.period_day <= $?::date", s)
 	}
-	if v := first(q, "status"); v != "" {
-		add("ua.status = $?", v)
+	if s := first(q, "status"); s != "" {
+		add("ua.status = $?", s)
 	}
+	conds, args = v.restrict(usageVisibility, conds, args)
 
 	sql := `
 		SELECT ` + selectCols + `, SUM(ua.interaction_count)::bigint

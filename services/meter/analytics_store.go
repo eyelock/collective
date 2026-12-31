@@ -10,8 +10,8 @@ import (
 
 // queryAgentAnalytics runs the per-agent rollup and assembles one
 // agentAnalytics per agent, computing escalation stats in Go.
-func queryAgentAnalytics(ctx context.Context, pool *pgxpool.Pool, collectiveID string, q map[string][]string) ([]agentAnalytics, error) {
-	sql, args := buildAgentAnalyticsQuery(collectiveID, q)
+func queryAgentAnalytics(ctx context.Context, pool *pgxpool.Pool, collectiveID string, v viewer, q map[string][]string) ([]agentAnalytics, error) {
+	sql, args := buildAgentAnalyticsQuery(collectiveID, v, q)
 	rows, err := pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err

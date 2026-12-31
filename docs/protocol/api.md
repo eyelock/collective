@@ -667,7 +667,9 @@ Read-model over `usage_aggregates` + analytics. **Validates forwarded partner JW
 
 ### `GET /v1/usage[?partner=&agent=&since=&to=&status=&group_by=&format=csv&limit=&offset=]`
 
-Joined with `partners.username` and `agents.name` for human-readable rows. All filters optional and combinable. `group_by` rolls up by `agent | caller | owner | day | week | month | status`; `format=csv` exports.
+Joined with `partners.username` and `agents.name` for human-readable rows. An admin (`collective:admin`) sees every agent in the collective. A member sees the agents they own, their own calls to other members' agents, and collective-owned agents. This holds for every `group_by` and for CSV; filters only narrow it. A failed permission check returns `502`.
+
+All filters optional and combinable. `group_by` rolls up by `agent | caller | owner | day | week | month | status`; `format=csv` exports.
 
 **Response (200):**
 ```json
@@ -686,7 +688,7 @@ Joined with `partners.username` and `agents.name` for human-readable rows. All f
 | Route | Auth | Behaviour |
 |---|---|---|
 | `GET /v1/errors/recent` | JWT | The caller's own 20 most recent non-`ok` interactions |
-| `GET /v1/analytics/agents[?since=&to=]` | JWT | Per-agent analytics (escalation rate, recognition inputs) |
+| `GET /v1/analytics/agents[?since=&to=]` | JWT | Per-agent analytics (escalation rate, recognition inputs). An admin (`collective:admin`) gets every agent in the collective; a member gets the agents they own and collective-owned agents |
 | `GET /v1/usage/distribution[?since=YYYY-MM-DD]` | JWT + `billing:read` | Per-Partner true-cost split (`Σ computed_cost` over `llm_usage`, ADR-0118) under the collective's policy. Each partner row carries `interactions`, `cost` (billed), `true_cost`, `unpriced_calls` (their calls on a model with no price); the response carries `total_cost` (billed), `total_true_cost`, `unpriced_calls`, `unattributed_cost` / `unattributed_true_cost` (the part of those totals that no partner row carries, from usage that names no member), the policy markups + `concierge_cost_allocation`. An unpriced call adds 0 to the JSON costs; where that leaves a figure at zero, the Costs page reads **no price set** |
 
 ## Notifier (`:7400`)
