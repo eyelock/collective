@@ -75,12 +75,20 @@ KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
   | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
 ```
 
+This chapter uses Kai's own copy of the joke agent, which you find by name. The seeded `tell-me-a-joke` template belongs to the collective, so every member sees it. The second command lets Sam call Kai's copy:
+
+```bash
+JOKE_ID=$(curl -s "$REGISTRY_URL/v1/workspaces/kai/agents?collective_id=c0" -H "Authorization: Bearer $KAI_TOKEN" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
+curl -s -X PUT "$REGISTRY_URL/v1/agents/$JOKE_ID/acls" -H "Authorization: Bearer $KAI_TOKEN" \
+  -H "Content-Type: application/json" -d '{"acls":[{"subject":"open","level":"full"}]}'
+```
+
 ## T28.1–T28.2: Generate an interaction profile
 
 Sam makes one **assistant** call to Kai's joke agent, then opens a **review** thread on it. That's one non-escalating interaction and one escalation — exactly what makes the escalation rate non-zero.
 
 ```bash
-JOKE_ID="10000000-0000-0000-0000-000000000001"
 curl -s -X POST "$GATEWAY_URL/v1/interactions" -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$JOKE_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"text\":\"tell me a joke\"}}"
@@ -101,8 +109,8 @@ curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $KAI_TOKEN" |
 {
   "agents": [
     {
-      "agent_id": "10000000-0000-0000-0000-000000000001",
-      "agent_name": "joke",
+      "agent_id": "<the id in JOKE_ID>",
+      "agent_name": "tell-me-a-joke",
       "total": 2,
       "by_status": { "ok": 2 },
       "by_engagement": { "assistant": 1, "review": 1 },
@@ -119,10 +127,8 @@ Sam called Kai's agent but does not own it, so Kai's agent is not in Sam's analy
 
 ```bash
 curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
-curl -s "$METER_URL/v1/usage?agent=10000000-0000-0000-0000-000000000001" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
+curl -s "$METER_URL/v1/usage?agent=$JOKE_ID" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
 ```
-
-(Use the id of Kai's own copy of the joke agent.)
 
 ## T28.7–T28.9: Read the recognition signals
 
