@@ -413,6 +413,9 @@ definitions:
       credentials:
         additionalProperties:
           type: string
+        description: |-
+          Credentials holds the kind's fields. Jira with an API token takes
+          site_url, token and account_email (the account that made the token).
         type: object
       display_name:
         type: string

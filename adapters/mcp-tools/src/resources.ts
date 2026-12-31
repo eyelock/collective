@@ -13,6 +13,7 @@ import {
   McpServer,
   ResourceTemplate,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { Variables } from "@modelcontextprotocol/sdk/shared/uriTemplate.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type {
@@ -24,16 +25,58 @@ import { pathId } from "./ids.js";
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-function textContent(uri: string, body: unknown) {
-  return {
-    contents: [
-      {
-        uri,
-        mimeType: "application/json",
-        text: JSON.stringify(body, null, 2),
-      },
-    ],
-  };
+// The 2025-11-25 specification's code for a resource that is not there. The SDK
+// has no constant for it. The 2026-07-28 revision replaces it with -32602.
+const RESOURCE_NOT_FOUND = -32002;
+
+// The SDK sends a thrown error's code, message and data as the JSON-RPC error.
+// Its McpError puts "MCP error <code>:" into the message, so it is not used.
+class ResourceError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data: { uri: string },
+  ) {
+    super(message);
+  }
+}
+
+// read is the one way a resource reaches the backend. The status is checked
+// before the body is used, so a refusal or a failure is never returned as the
+// resource's content. A 403 and a 404 read the same: a denial gives nothing
+// away. Every other failure says nothing either; the detail can hold internal
+// addresses and body snippets, so it goes to the process log only.
+async function read(uri: URL, url: string, init: RequestInit) {
+  const href = uri.toString();
+  let status: number | undefined;
+  try {
+    const r = await fetch(url, init);
+    status = r.status;
+    if (!r.ok) {
+      throw new Error(`HTTP ${status}: ${(await r.text()).slice(0, 200)}`);
+    }
+    return {
+      contents: [
+        {
+          uri: href,
+          mimeType: "application/json",
+          text: JSON.stringify(await readJson(r), null, 2),
+        },
+      ],
+    };
+  } catch (err) {
+    console.error(`mcp-tools: resource ${href} failed:`, err);
+    if (status === 403 || status === 404) {
+      throw new ResourceError(RESOURCE_NOT_FOUND, "Resource not found", {
+        uri: href,
+      });
+    }
+    throw new ResourceError(
+      ErrorCode.InternalError,
+      "the resource could not be read",
+      { uri: href },
+    );
+  }
 }
 
 export function registerResources(
@@ -56,11 +99,10 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, extra: Extra) => {
-      const r = await fetch(`${base}/v1/notifications`, {
+      return read(uri, `${base}/v1/notifications`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 
@@ -74,11 +116,10 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, extra: Extra) => {
-      const r = await fetch(`${base}/v1/inbox`, {
+      return read(uri, `${base}/v1/inbox`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 
@@ -92,11 +133,10 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, extra: Extra) => {
-      const r = await fetch(`${base}/v1/interactions`, {
+      return read(uri, `${base}/v1/interactions`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 
@@ -109,11 +149,10 @@ export function registerResources(
       mimeType: "application/json",
     },
     async (uri: URL, extra: Extra) => {
-      const r = await fetch(`${base}/v1/members`, {
+      return read(uri, `${base}/v1/members`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 
@@ -130,11 +169,10 @@ export function registerResources(
     },
     async (uri: URL, variables: Variables, extra: Extra) => {
       const id = pathId("agent_id", variables["agent_id"]);
-      const r = await fetch(`${base}/v1/agents/${id}`, {
+      return read(uri, `${base}/v1/agents/${id}`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 
@@ -151,11 +189,10 @@ export function registerResources(
     },
     async (uri: URL, variables: Variables, extra: Extra) => {
       const id = pathId("question_id", variables["question_id"]);
-      const r = await fetch(`${base}/v1/questions/${id}`, {
+      return read(uri, `${base}/v1/questions/${id}`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 
@@ -172,11 +209,10 @@ export function registerResources(
     },
     async (uri: URL, variables: Variables, extra: Extra) => {
       const id = pathId("discussion_id", variables["discussion_id"]);
-      const r = await fetch(`${base}/v1/discussions/${id}`, {
+      return read(uri, `${base}/v1/discussions/${id}`, {
         headers: auth,
         signal: extra.signal,
       });
-      return textContent(uri.toString(), await readJson(r));
     },
   );
 }
