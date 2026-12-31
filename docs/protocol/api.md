@@ -520,7 +520,9 @@ A proof counts only on the integration it was made through (email: in the collec
 
 The gateway's skill routes (evals, description improvement, Gold, routing candidates, security scans, and `POST /v1/skills/draft-from-transcript` in `append` mode) share one permission check. Reading needs `skill:read` on the skill's workspace. Changing anything, spending money or returning model output based on the skill needs `skill:write` on that workspace, or `collective:admin`; for a skill in the collective-owned workspace it needs `agent:manage_collective` instead. A refusal answers **404**. A run or scan is readable only through the skill it belongs to. Where a collective's routing sweeps are platform-approved, accepting a sweep needs platform model admin instead.
 
-### Who pays for skill evals (ADR-0156 §4)
+### Who pays for evals (ADR-0156 §4)
+
+The setting covers an eval run a member starts, for a skill or an agent (ADR-0177 §8).
 
 | Route | Auth | Behaviour |
 |---|---|---|
@@ -539,6 +541,8 @@ A skill run a member starts must carry `estimate_code` in the body, on `POST /v1
 With no usable key, Bronze does not check the code, as there is no estimate to take one from. It calls no model: it answers **409** with the key reason or, for a skill that fails the spec, **200** with `status: failed`, and records that result.
 
 Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs (`POST /v1/agents/{id}/evals/runs`) take none.
+
+An agent eval run does not start either when there is no usable model key: **409** with the reason. It needs a key for the model that answers, unless the agent runs on its Partner's own runtime, and one for the judge when a case has assertions. A run in an agent's run list, and a polled run, carry `payer`, which is absent on a run from before it was stored.
 
 A finished run in the eval history carries `cost: { status, actual_usd }`. `status` is `final`, `pending` (the usage ledger is not complete yet), `no_price_set` or `not_recorded` (a run from before costs were recorded, or one that stopped before it recorded its calls); `actual_usd` is set only when `final`.
 

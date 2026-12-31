@@ -141,7 +141,13 @@ func (s *server) platformFloor(ctx context.Context) (vendor, model string) {
 // routing-fallback path (a re-resolution against a DIFFERENT vendor when the
 // routed one's key doesn't resolve) can call it twice without duplicating the
 // tier logic.
+//
+// In a test of an agent that the collective pays for, no member's own key is
+// used, whatever the call (ADR-0156 §4).
 func (s *server) resolveLLMKeyForVendor(ctx context.Context, collectiveID, callerID, vendor string) (apiKey, keySource string) {
+	if payer := testRunPayer(ctx); payer != "" {
+		callerID = evalKeyHolder(payer, callerID)
+	}
 	// The operator's own server takes the operator's key or none: a saved
 	// OpenAI key belongs to OpenAI and is not sent elsewhere.
 	if s.llm.operatorServes(vendor) {

@@ -107,6 +107,7 @@ type fakeAgentEvalStore struct {
 	insertErr     error
 	skillVersions []agentEvalSkillVersion
 	runAgentID    string // the agent the one stored run belongs to
+	inserted      []agentEvalRunRow
 	suite         json.RawMessage
 	revision      int
 }
@@ -147,7 +148,8 @@ func (f *fakeAgentEditor) ResolveEditor(_ context.Context, _, _, callerID string
 	return &resp, nil
 }
 
-func (f *fakeAgentEvalStore) InsertAgentEvalRun(context.Context, agentEvalRunRow) (string, error) {
+func (f *fakeAgentEvalStore) InsertAgentEvalRun(_ context.Context, row agentEvalRunRow) (string, error) {
+	f.inserted = append(f.inserted, row)
 	return "run-1", nil
 }
 func (f *fakeAgentEvalStore) UpdateAgentEvalStatus(context.Context, string, string) error { return nil }
@@ -213,6 +215,7 @@ func (f *fakeAgentEvalJobs) enqueueAgentEval(_ context.Context, args AgentEvalAr
 func submitServer(reg fakeAccessResolver, store *fakeAgentEvalStore, jobs *fakeAgentEvalJobs, fixtures agentEvalFixtureLoader) *server {
 	return &server{
 		logger:            discardLogger(),
+		llm:               keyedLLM, // a platform key, so a submit is not refused for want of one
 		collectives:       happyResolver(),
 		registry:          reg,
 		agentEditors:      &fakeAgentEditor{resp: reg.resp, err: reg.err},

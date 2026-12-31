@@ -113,6 +113,9 @@ backfilled), a run that never started, or an agent on its Partner's own runtime,
 which the gateway hands no skills. `[]` means the run had no skills. The list
 and poll routes (§7) return it. It plays no part in `content_hash`.
 
+*Amended 2026-12-31:* `agent_evals` also has `payer`, `member` or `collective`
+(§8), returned by the list and poll routes. `NULL` on a run from before it.
+
 *Amended 2026-12-30:* `agent_evals` also has `reason TEXT`, which says why a run
 ended in `error` and is empty otherwise. `interactions` has `is_test` (§4).
 
@@ -276,22 +279,36 @@ with no grade. If the agent's skills changed between two attempts the run ends i
 `error` rather than grading two definitions as one.
 
 A run is read through the agent it belongs to: any other agent's URL →
-`404`. No stored suite (§3) → `400`. The River job (`AgentEvalArgs`, worker
+`404`. No stored suite (§3) → `400`. No usable model key (§8) → `409`. The River job (`AgentEvalArgs`, worker
 `AgentEvalWorker`) rides the same `river.Client` Silver/Gold/security-scan jobs
 already share (ADR-0140 §5).
 
 ### 8. Metering
 
-*Amended 2026-12-30.* The answer is metered by `/v1/interact`'s own emit path,
-tagged by the test mark (§4): `source='eval'`, `eval_kind='agent'`, with the
-runner as `caller_partner`, so the key chain and the cost split follow the runner.
-The judge call is emitted by `emitAgentEvalLLMUsage` with the same source and
-kind. ADR-0146's `skill_id`/`eval_kind` columns are reused as they are,
-`skill_id` null for an agent row.
+*Amended 2026-12-31, [#38](https://github.com/eyelock/collective/issues/38).* The
+member who starts a run pays for the answers and the grading, unless the
+collective's eval payer setting says the collective pays (ADR-0156 §4). The
+payer is read when the run is submitted, stored on it (`agent_evals.payer`, and
+on the queued job) and named on every usage record of the run (`llm_usage.payer`),
+so a later change of the setting changes no queued or finished run.
 
-The judge record also names the member who started the run as its
-`owner_partner`, so that member is billed for grading (ADR-0156 §4). The agent
-under evaluation stays on the record as `agent_id`.
+| | `member` (default) | `collective` |
+|---|---|---|
+| Key, in order (ADR-0119) | the runner's own, the collective's, the platform's | the collective's, the platform's. The runner's own key is never used |
+| Usage record | `owner_partner` is the runner | no `owner_partner` |
+| Cost split (ADR-0118) | the runner's under `usage_proportional` and `agent_owner`, whoever owns the agent | shared evenly under every method |
+
+The answer is metered by `/v1/interact`'s own emit path, tagged by the test mark
+(§4), which also carries the payer: `source='eval'`, `eval_kind='agent'`, with the
+runner as `caller_partner`. The judge call is emitted by `emitAgentEvalLLMUsage`
+with the same source, kind and payer. The agent under evaluation stays on both
+records as `agent_id`. ADR-0146's `skill_id`/`eval_kind` columns are reused as
+they are, `skill_id` null for an agent row.
+
+A run with no usable key does not start: **409** with the reason, and nothing is
+recorded. It needs a key for the model that answers, unless the agent runs on its
+Partner's own runtime (whose spend is the Partner's, `key_source='partner'`), and
+one for the judge when a case has assertions.
 
 ## Consequences
 

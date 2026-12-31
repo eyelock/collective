@@ -82,10 +82,12 @@ type Emitter struct {
 	// tokens (and the estimator that produced them) to routed llm.usage
 	// events. Nil omits only the estimate, never the event.
 	Counterfactual CounterfactualEstimator
-	// Test marks what is written as a test of the agent (ADR-0177 §4): the
-	// interaction is tagged, so it never counts as live use, and its spend is
-	// recorded as eval spend with no routing trace.
-	Test bool
+	// TestPayer, when set, marks what is written as a test of the agent
+	// (ADR-0177 §4): the interaction is tagged, so it never counts as live use,
+	// and its spend is recorded as eval spend with no routing trace. It is who
+	// pays for the run (ADR-0156 §4): "member" names the caller as the spend's
+	// owner, "collective" names no owner.
+	TestPayer string
 }
 
 // EmitOutbox writes one outbox event of eventType (e.g. interaction.executed)
@@ -125,7 +127,7 @@ func (e *Emitter) EmitOutbox(
 	if safeguards != nil {
 		payload["safeguards"] = safeguards
 	}
-	if e.Test {
+	if e.TestPayer != "" {
 		payload["test"] = true
 	}
 	payloadJSON, err := json.Marshal(payload)
@@ -174,13 +176,20 @@ func (e *Emitter) EmitLLMUsage(ctx context.Context, collectiveID, interactionID 
 		"owner_partner":      AttributedOwner(agent, callerID),
 		"occurred_at":        occurredAt,
 	}
-	if e.Test {
+	if e.TestPayer != "" {
 		payload["source"], payload["eval_kind"] = "eval", "agent"
+		payload["payer"] = e.TestPayer
+		// The cost split bills an agent's owner by owner_partner, so a test
+		// names whoever pays for it, not the owner of the agent.
+		payload["owner_partner"] = ""
+		if e.TestPayer == "member" {
+			payload["owner_partner"] = callerID
+		}
 	}
 	// The dispatch trace stays absent on every non-routed llm.usage event, so
 	// those events remain byte-identical to before ADR-0159 slice 1. A test
 	// carries none either: it is not part of the routing statistics.
-	if usage.RoutedSkillID != "" && !e.Test {
+	if usage.RoutedSkillID != "" && e.TestPayer == "" {
 		payload["routed_skill_id"] = usage.RoutedSkillID
 		payload["routing_eval_id"] = usage.RoutingEvalID
 		payload["routing_dial"] = usage.RoutingDial
