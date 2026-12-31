@@ -98,12 +98,47 @@ func TestEvalSpendOwner_AgentRunGrading(t *testing.T) {
 	assertOwners(t, s.outbox, vCaller)
 }
 
-// Drafting calls are not eval runs, so their records are unchanged.
-func TestEvalSpendOwner_DraftingCallNamesNobody(t *testing.T) {
-	s := silverServer(&fakeSilverStore{}, &fakeEvalJobs{})
-	s.llm = answeringModel(t)
-	s.evalLoader = ownerTestSkill()
-	rec := httptest.NewRecorder()
-	s.handleSuggestEvals(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/suggest", "", vUUID))
-	assertOwners(t, s.outbox, "")
+// A call that helps write a skill or grade an answer is not part of a run. It
+// writes one record, which names the member who asks and no payer.
+func TestEvalSpendOwner_HelpingCalls(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(*server, *httptest.ResponseRecorder)
+	}{
+		{"suggest cases", func(s *server, rec *httptest.ResponseRecorder) {
+			s.handleSuggestEvals(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/suggest", "", vUUID))
+		}},
+		{"improve description", func(s *server, rec *httptest.ResponseRecorder) {
+			s.handleImproveDescription(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/description/improve", "", vUUID))
+		}},
+		{"draft from a transcript", func(s *server, rec *httptest.ResponseRecorder) {
+			s.handleDraftFromTranscript(rec, captureReq(`{"transcript":"t","mode":"new"}`))
+		}},
+		{"judge", func(s *server, rec *httptest.ResponseRecorder) {
+			s.handleJudgeExternal(rec, ctxReq(http.MethodPost, "/v1/evals/judge",
+				`{"assertions":["on task"],"output":"a reply"}`, vCaller, vSlug, nil))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := silverServer(&fakeSilverStore{}, &fakeEvalJobs{})
+			s.llm = answeringModel(t)
+			s.evalLoader = ownerTestSkill()
+			tt.call(s, httptest.NewRecorder())
+			assertOwners(t, s.outbox, vCaller)
+			events := s.outbox.(*fakeOutboxStore).events
+			if len(events) != 1 {
+				t.Fatalf("one model call wrote %d records, want 1", len(events))
+			}
+			var p struct {
+				Payer string `json:"payer"`
+			}
+			if err := json.Unmarshal(events[0].payload, &p); err != nil {
+				t.Fatalf("decode llm.usage: %v", err)
+			}
+			if p.Payer != "" {
+				t.Errorf("payer = %q, want none", p.Payer)
+			}
+		})
+	}
 }
