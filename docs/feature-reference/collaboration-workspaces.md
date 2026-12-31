@@ -29,12 +29,18 @@ A project is **collective-scoped** — a peer of workspaces — because its memb
 ## Setup
 
 ```bash
+REGISTRY_URL=http://localhost:7101
+GATEWAY_URL=http://localhost:7100
 for u in sam kai noor; do
   eval "${u^^}_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
     -H 'Content-Type: application/x-www-form-urlencoded' \
     -d "grant_type=password&client_id=collective-platform&username=$u&password=dev" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 done
+# Kai's own copy of tell-me-a-joke. The collective owns the seeded template, which cannot join a project.
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "$REGISTRY_URL/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 ## T31.1–T31.3: Sam assembles the project (FR48, FR49)
@@ -45,11 +51,11 @@ Sam creates the project (becoming `project.owner`), adds Noor as a member, and a
 PROJECT=$(curl -s -X POST "$REGISTRY_URL/v1/projects" -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"slug":"riverside","display_name":"Riverside Renovation"}')
-RIVERSIDE_ID=$(echo "$PROJECT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+RIVERSIDE_ID=$(echo "$PROJECT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["project_id"])')
 curl -s -X POST "$REGISTRY_URL/v1/projects/riverside/members" -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" -d '{"username":"noor","role_slug":"project.member"}'
 curl -s -X POST "$REGISTRY_URL/v1/projects/riverside/agents" -H "Authorization: Bearer $SAM_TOKEN" \
-  -H "Content-Type: application/json" -d '{"agent_id":"10000000-0000-0000-0000-000000000001"}'
+  -H "Content-Type: application/json" -d '{"agent_id":"'"$JOKE_ID"'"}'
 ```
 
 ## T31.4–T31.6: Group the work (FR50)
@@ -61,7 +67,7 @@ Tasks live on the **gateway** now (the `/v1/tickets` Tasks spine), not on a regi
 ```bash
 TASK=$(curl -s -X POST "$GATEWAY_URL/v1/tickets" -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"project_id":"'"$RIVERSIDE_ID"'","title":"Draft the renovation timeline","body":"timeline for phases 1-3","assignee_agent":"10000000-0000-0000-0000-000000000001"}')
+  -d '{"project_id":"'"$RIVERSIDE_ID"'","title":"Draft the renovation timeline","body":"timeline for phases 1-3","assignee_agent":"'"$JOKE_ID"'"}')
 TASK_ID=$(echo "$TASK" | python3 -c 'import json,sys; print(json.load(sys.stdin)["ticket_id"])')
 
 curl -s -X PATCH "$GATEWAY_URL/v1/tickets/$TASK_ID" -H "Authorization: Bearer $SAM_TOKEN" \
@@ -88,6 +94,9 @@ The Concierge doesn't need a new signal store for this. The evidence that work h
 curl -s "$GATEWAY_URL/v1/projects/suggestions" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
 ```
 
+Sam has not yet worked with two other Partners' agents on a fresh stack, so the response there is
+`"suggested": false`. After that work, it has this shape:
+
 ```jsonc
 {
   "suggested": true,
@@ -108,17 +117,20 @@ curl -s "$GATEWAY_URL/v1/projects/suggestions" -H "Authorization: Bearer $SAM_TO
 
 ## From the CLI
 
+If you ran the steps above, the project `riverside` exists, so skip `project create`.
+
 ```bash
+collective login -user sam -password dev
 collective project create -slug riverside -name "Riverside Renovation"
 collective project member add riverside noor -role project.member
-collective project agent add riverside 10000000-0000-0000-0000-000000000001
+collective project agent add riverside "$JOKE_ID"
 collective project show riverside
 collective project suggest          # the Concierge's FR23 hint
 
-# Tasks are a top-level verb now (project-optional) — file one under a project
-# with -project, or leave it standalone. Full Task lifecycle: the Tasks chapter.
-collective task add -project riverside -title "Draft the timeline" -assignee-agent 10000000-0000-0000-0000-000000000001
-collective task status <task_id> in_progress
+# File a Task under the project. Full Task lifecycle: the Tasks chapter.
+collective project task add -title "Draft the timeline" -description "phases 1-3" \
+  -assignee-agent "$JOKE_ID" riverside   # flags before the project slug
+collective project task status riverside <task_id> in_progress
 ```
 
 ## In the web UI

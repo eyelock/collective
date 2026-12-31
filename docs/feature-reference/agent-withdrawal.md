@@ -38,7 +38,10 @@ SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
 
 KAI_ID="00000000-0000-0000-0000-000000000001"
 SAM_ID="00000000-0000-0000-0000-000000000003"
-JOKE_ID="10000000-0000-0000-0000-000000000001"
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 ## T35.1–T35.2: Sam interacts, then Kai withdraws
@@ -57,7 +60,7 @@ curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" \
 
 Expected response:
 ```json
-{"agent_id": "10000000-...", "status": "ok", "withdrawn_at": "2026-05-26T12:00:00Z"}
+{"agent_id": "<the ID of Kai's joke agent>", "status": "ok", "withdrawn_at": "2026-05-26T12:00:00Z"}
 ```
 
 ## T35.3–T35.5: Database state
@@ -72,11 +75,11 @@ docker compose exec -T postgres psql -U collective -d collective -c \
   "SELECT COUNT(*) AS historical FROM interactions WHERE agent_id = '$JOKE_ID' AND is_historical = true;"
 
 # Active agent list excludes the withdrawn agent.
-curl -s "http://localhost:7101/v1/agents?collective_id=c0" | python3 -c \
-  "import json,sys; d=json.load(sys.stdin); print([a['agent_id'] for a in d.get('results',[])])"
+curl -s -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents?collective_id=c0" | python3 -c \
+  "import json,sys; d=json.load(sys.stdin); print([a['agent_id'] for a in d])"
 ```
 
-The joke agent UUID should be absent from the results list.
+The ID of Kai's joke agent is not in the list.
 
 ## T35.6–T35.7: Gateway lockout
 
@@ -98,13 +101,13 @@ curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: applicat
 ```bash
 docker compose exec -T postgres psql -U collective -d collective -c \
   "SELECT notification_type, preview FROM notifications
-   WHERE recipient_partner = '$SAM_ID'
+   WHERE recipient_id = '$SAM_ID'
      AND notification_type = 'agent_withdrawn'
      AND subject_id = '$JOKE_ID'::uuid;"
 ```
 
 Sam receives one `agent_withdrawn` notification. If multiple partners had interacted they would
-each receive one. The unique index `(recipient_partner, notification_type, subject_id)` prevents
+each receive one. The unique index `(recipient_kind, recipient_id, notification_type, subject_id)` prevents
 duplicates on retries.
 
 ## T35.9: Owner's workspace view
@@ -140,5 +143,14 @@ ACL editor and engagement buttons are disabled for a withdrawn agent.
 
 ## Cleanup
 
-The E2E script restores the seed state (clears the `withdrawn_at` and resets `is_historical`) so
-the joke agent remains available for tutorials that follow. In production, withdrawals are permanent.
+Withdrawal is permanent in production. On a dev stack, run this to restore Kai's joke agent for the
+chapters that follow. The E2E script does the same.
+
+```bash
+docker compose exec -T postgres psql -U collective -d collective -c \
+  "DELETE FROM notifications WHERE notification_type='agent_withdrawn' AND subject_id='$JOKE_ID'::uuid;
+   UPDATE interactions SET is_historical = false WHERE agent_id='$JOKE_ID';
+   UPDATE agents SET withdrawn_at = NULL WHERE id='$JOKE_ID';"
+curl -s -X POST -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$JOKE_ID/publish?collective_id=c0" > /dev/null
+```

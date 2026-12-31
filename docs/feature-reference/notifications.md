@@ -12,6 +12,10 @@ acq() { curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/
     -d "grant_type=password&client_id=collective-platform&username=$1&password=dev" \
     | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])"; }
 SAM_TOKEN=$(acq sam); KAI_TOKEN=$(acq kai); NOOR_TOKEN=$(acq noor)
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 ## Architecture
@@ -28,14 +32,14 @@ outbox_events
    ▼
 logger ──▶ interactions ────────────────▶ meter      ──▶ usage_aggregates
                           ────────────▶ notifier   ──▶ notifications
-                                                       (recipient_partner,
+                                                       (recipient_kind, recipient_id,
                                                         type, subject_id,
                                                         preview, …)
 ```
 
 `subject_id` is the question_id or review_thread_id depending on the notification type — one column, two engagement levels, same idempotency invariant. (Renamed from `question_id` in Wave 1 C3 so reviews can share the same table.)
 
-Idempotency: the table has `UNIQUE (recipient_partner, notification_type, subject_id)` and inserts use `ON CONFLICT DO NOTHING`. Re-running the notifier from scratch is safe.
+Idempotency: the table has `UNIQUE (recipient_kind, recipient_id, notification_type, subject_id)` and inserts use `ON CONFLICT DO NOTHING`. Re-running the notifier from scratch is safe.
 
 Read + mark-seen endpoints live on the **gateway** (since the gateway already has the authenticated DB connection and the rest of the read surface). Concierge proxies. The notifier itself is a write-only daemon plus `/health`.
 
@@ -56,7 +60,7 @@ Expected:
 ASK=$(curl -s -X POST http://localhost:7200/v1/concierge/broker \
   -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"agent_id":"10000000-0000-0000-0000-000000000001","engagement_level":"question","payload":{"question":"Quick favour?"}}')
+  -d '{"agent_id":"'"$JOKE_ID"'","engagement_level":"question","payload":{"question":"Quick favour?"}}')
 QID=$(echo "$ASK" | python3 -c "import json,sys; print(json.load(sys.stdin)['question_id'])")
 sleep 2  # let the notifier poll
 curl -s -H "Authorization: Bearer $KAI_TOKEN" http://localhost:7200/v1/notifications | python3 -m json.tool
@@ -97,7 +101,7 @@ Three cases: the recipient marks her own (200), marking the same one again (404,
 ```bash
 # Sam marks the most recent one seen → 200
 NID=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" http://localhost:7200/v1/notifications \
-  | python3 -c "import json,sys; print(json.load(sys.stdin)['notifications'][0]['id'])")
+  | python3 -c "import json,sys; print(json.load(sys.stdin)[0]['id'])")
 curl -s -X POST "http://localhost:7200/v1/notifications/$NID/seen" \
   -H "Authorization: Bearer $SAM_TOKEN"
 # → {"status":"ok","id":"..."}
@@ -132,7 +136,7 @@ curl -s -H "Authorization: Bearer $SAM_TOKEN" "http://localhost:7200/v1/notifica
 
 ## T8.18: Idempotency
 
-The `(recipient_partner, notification_type, subject_id)` unique index means re-running the notifier — or replaying interactions — cannot duplicate. T8.18 verifies by submitting a new question and asserting exactly 1 `question_received` row for the recipient.
+The `(recipient_kind, recipient_id, notification_type, subject_id)` unique index means re-running the notifier — or replaying interactions — cannot duplicate. T8.18 verifies by submitting a new question and asserting exactly 1 `question_received` row for the recipient.
 
 ## The same flow via CLI and MCP
 
