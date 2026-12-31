@@ -31,14 +31,14 @@ func (s pgxSkillEvalStore) InsertSkillEval(ctx context.Context, row skillEvalRow
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO skill_evals
-		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id, payer)
+		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id, payer, id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
 		        (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $14 ORDER BY v.seq DESC LIMIT 1),
-		        NULLIF($15, ''))
+		        NULLIF($15, ''), COALESCE(NULLIF($16, '')::uuid, gen_random_uuid()))
 		RETURNING id::text`,
 		row.SkillID, row.CollectiveID, kind, row.Status, row.SkillLoaded,
 		row.Prompt, row.Output, row.Detail, row.TotalTokens, row.KeySource, runBy,
-		row.Vendor, row.Model, row.ContentHash, row.Payer,
+		row.Vendor, row.Model, row.ContentHash, row.Payer, row.ID,
 	).Scan(&id)
 	return id, err
 }

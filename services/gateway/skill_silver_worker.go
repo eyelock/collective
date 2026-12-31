@@ -84,6 +84,9 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	// them and finishes 'failed' if there was any ('error' for Gold).
 	var failedCalls int
 	var judgeFailed bool
+	// Counted by runEvalLeg, so the run's cost can say when it is complete.
+	var calls int
+	args.calls = &calls
 	runner := evals.CaseRunner{
 		Dispatch: func(ctx context.Context, c evals.EvalCase) evals.DispatchResult {
 			withOut, wResp, wSecs, withOK := s.runEvalLeg(ctx, args, harness, resolved, c.Prompt, withCtx)
@@ -169,6 +172,8 @@ func (s *server) runSilver(ctx context.Context, args SilverEvalArgs) error {
 	// The hash of the version this run loaded, not Gold's enqueue-time value
 	// (args.GoldContentHash): a version cannot change, so this is exactly the
 	// content the cases ran against (ADR-0148 §1, ADR-0186 §2).
+	// Before the run reads as finished, so its cost is never read without them.
+	s.addRunCalls(ctx, args.RunID, calls, failedCalls)
 	if err := s.silver.CompleteRun(ctx, args.RunID, grade, resolved.Vendor, resolved.Model, sk.ContentHash, modelPinned, benchJSON); err != nil {
 		return err // transient — retry the finalise
 	}
@@ -242,7 +247,10 @@ func (s *server) runEvalLeg(ctx context.Context, args SilverEvalArgs, harness re
 		if kind == "" {
 			kind = "silver"
 		}
-		s.emitEvalLLMUsage(ctx, args.CollectiveID, args.CallerID, args.usagePayer(), args.SkillID, kind, resp)
+		s.emitEvalRunUsage(ctx, args.CollectiveID, args.CallerID, args.usagePayer(), args.SkillID, kind, args.RunID, resp)
+		if args.calls != nil {
+			*args.calls++
+		}
 	}
 	if status != "ok" {
 		return "", resp, secs, false
@@ -331,6 +339,13 @@ func (s *server) runTriggerLeg(ctx context.Context, args SilverEvalArgs, sk eval
 		if !answered {
 			failed++
 			evidence = "the model call failed"
+		} else if !selected && strings.TrimSpace(evidence) == "" {
+			// Every case that fails says why.
+			if ok {
+				evidence = "the judge did not pick this skill, and gave no reason"
+			} else {
+				evidence = "the judge's reply could not be read"
+			}
 		}
 		results = append(results, triggerCaseResult{Prompt: c.Prompt, Selected: selected, Evidence: evidence})
 	}

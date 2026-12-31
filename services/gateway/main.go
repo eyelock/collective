@@ -227,6 +227,7 @@ func main() {
 		evalLoader:          pgxEvalSkillLoader{pool: pool, keyStore: keyStore, logger: logger},
 		silver:              pgxSilverStore{pool: pool, keyStore: keyStore},
 		evalSettings:        pgxSilverStore{pool: pool, keyStore: keyStore},
+		evalCosts:           pgxEvalCostStore{pool: pool},
 		gold:                pgxGoldStore{pool: pool},
 		securityScans:       pgxSecurityScanStore{pool: pool},
 		shadowCandidates:    pgxShadowCandidateLoader{pool: pool, keyStore: keyStore, logger: logger},
@@ -518,6 +519,7 @@ func main() {
 	// moved here from POST /v1/skills/{id}/bronze (ADR-0156, non-breaking rename).
 	mux.Handle("GET /v1/evals/settings", authn.Middleware(http.HandlerFunc(srv.handleGetEvalSettings)))
 	mux.Handle("PUT /v1/evals/settings", authn.Middleware(http.HandlerFunc(srv.handlePutEvalSettings)))
+	mux.Handle("GET /v1/skills/{id}/evals/estimate", authn.Middleware(http.HandlerFunc(srv.handleEvalEstimate)))
 	mux.Handle("GET /v1/skills/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetEvals)))
 	mux.Handle("PUT /v1/skills/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutEvals)))
 	mux.Handle("POST /v1/skills/{id}/evals/suggest", authn.Middleware(http.HandlerFunc(srv.handleSuggestEvals)))
@@ -730,6 +732,7 @@ type server struct {
 	evalLoader          evalSkillLoader       // loads + decrypts one skill for Bronze eval (ADR-0156)
 	silver              silverStore           // Silver eval run lifecycle + history (ADR-0140 / S3)
 	evalSettings        evalSettingsStore     // who pays for eval runs (ADR-0156 §4); nil = the member
+	evalCosts           evalCostStore         // prices and per-run cost (ADR-0156 §4)
 	evalJobs            evalJobEnqueuer       // River enqueue seam for Silver runs (ADR-0140)
 	gold                goldStore             // Gold enrollment/targets + regression baseline (ADR-0149 / S7)
 	securityScans       securityScanStore     // security shield scan fan-out/join lifecycle (ADR-0145 / S6)

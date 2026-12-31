@@ -85,6 +85,8 @@ type runListItem struct {
 	// Payer is "member" or "collective" (ADR-0156 §4); empty when the setting
 	// did not apply to the run.
 	Payer string `json:"payer,omitempty"`
+	// Cost is what a finished run actually cost.
+	Cost *evalRunCost `json:"cost,omitempty"`
 }
 
 // runDetail is one polled run; cases are present only at a terminal status.
@@ -99,6 +101,8 @@ type runDetail struct {
 	Vendor           string          `json:"vendor,omitempty"`
 	Model            string          `json:"model,omitempty"`
 	Payer            string          `json:"payer,omitempty"`
+	// Cost is what a finished run actually cost.
+	Cost *evalRunCost `json:"cost,omitempty"`
 }
 
 // caseDetail is one case in a polled terminal run.
@@ -183,6 +187,8 @@ type SilverEvalArgs struct {
 	// Payer is who pays for a run a member started (ADR-0156 §4), as set at
 	// submit, so a later change of the setting does not reach it.
 	Payer string `json:"payer,omitempty"`
+	// calls counts the model calls of the attempt being run; never queued.
+	calls *int
 }
 
 // Kind is River's job-type discriminator.
@@ -434,6 +440,7 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 	var pin struct {
 		TargetVendor string `json:"target_vendor"`
 		TargetModel  string `json:"target_model"`
+		EstimateCode string `json:"estimate_code"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&pin)
@@ -494,6 +501,19 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 	if why := s.evalKeyRefusal(resolved, payer); why != "" {
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
 		return
+	}
+	if pin.EstimateCode != "" {
+		sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
+		if !ok {
+			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load the skill"})
+			return
+		}
+		if s.refuseStaleEstimate(w, r, pin.EstimateCode, skillEstimateInput{
+			tier: tierSilver, skill: sk, collectiveID: collectiveID, collectiveSlug: collectiveSlug,
+			doc: doc, payer: payer, resolved: resolved,
+		}) {
+			return
+		}
 	}
 
 	// Freeze what this run will examine, so an edit while it is queued or
@@ -566,6 +586,16 @@ func (s *server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	if runs == nil {
 		runs = []runListItem{}
 	}
+	ids := make([]string, len(runs))
+	for i := range runs {
+		ids[i] = runs[i].RunID
+	}
+	costs := s.runCosts(r.Context(), collectiveID, ids)
+	for i := range runs {
+		if c, ok := costs[runs[i].RunID]; ok && evals.IsTerminal(runs[i].Status) {
+			runs[i].Cost = &c
+		}
+	}
 	httpx.RespondJSON(w, http.StatusOK, runs)
 }
 
@@ -600,6 +630,9 @@ func (s *server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			sort.Slice(cases, func(i, j int) bool { return cases[i].CaseID < cases[j].CaseID })
 			run.Cases = cases
+		}
+		if c, ok := s.runCosts(r.Context(), collectiveID, []string{runID})[runID]; ok {
+			run.Cost = &c
 		}
 	}
 	httpx.RespondJSON(w, http.StatusOK, run)
