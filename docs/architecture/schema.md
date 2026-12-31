@@ -123,6 +123,7 @@ The immutable audit log. The logger writes here from the outbox. Both the meter 
 | `status` | TEXT NOT NULL | `ok`, `answered`, `error`, `cancelled` or `denied:<reason>`; review, consultancy and approval-gated rows have [their own values](../protocol/events.md#interaction-event-sub-flavours) |
 | `request_payload` | JSONB NOT NULL | |
 | `response_payload` | JSONB | NULL for denials |
+| `is_test` | BOOLEAN NOT NULL DEFAULT false | a test of the agent by one of its editors; never counts as live use ([ADR-0177](./adr/0177-agent-behavioural-evals.md) §4) |
 | `occurred_at` | TIMESTAMPTZ NOT NULL | from outbox payload — when the gateway decided |
 | `recorded_at` | TIMESTAMPTZ NOT NULL DEFAULT now() | when the logger drained |
 

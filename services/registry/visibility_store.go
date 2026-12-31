@@ -28,6 +28,9 @@ type visibilityDB interface {
 	// Standing reports 'partner', 'associate' (live edge) or 'former' (removed
 	// edge, never graduated) for a member.
 	Standing(ctx context.Context, collectiveID, partnerID string) (string, error)
+	// Deactivated reports whether a member has been deactivated (ADR-0142). A
+	// member with no row in the collective counts as deactivated.
+	Deactivated(ctx context.Context, collectiveID, partnerID string) (bool, error)
 	// VisibleTo reports whether target is openable to viewer — the pairwise
 	// form of the /v1/members filter, used by the gateway initiation guard.
 	// Associate↔associate is openable only within one Partner Bubble (same
@@ -62,6 +65,15 @@ func (s pgxVisibilityDB) Standing(ctx context.Context, collectiveID, partnerID s
 		  ELSE 'partner' END
 	`, collectiveID, partnerID).Scan(&standing)
 	return standing, err
+}
+
+func (s pgxVisibilityDB) Deactivated(ctx context.Context, collectiveID, partnerID string) (bool, error) {
+	var deactivated bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT NOT EXISTS (SELECT 1 FROM partners
+		                   WHERE collective_id = $1 AND id = $2::uuid AND deactivated_at IS NULL)
+	`, collectiveID, partnerID).Scan(&deactivated)
+	return deactivated, err
 }
 
 func (s pgxVisibilityDB) VisibleTo(ctx context.Context, collectiveID, viewerID, targetID string) (bool, error) {

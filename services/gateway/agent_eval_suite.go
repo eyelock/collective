@@ -30,6 +30,9 @@ type agentEvalSuiteView struct {
 	Revision int             `json:"revision"`
 	Example  *evals.EvalsDoc `json:"example,omitempty"`
 	MaxCases int             `json:"max_cases"`
+	// Access says whether other members can ask the agent today: "everyone",
+	// "named_members" or "nobody" (ADR-0177 §4). It is no part of any grade.
+	Access string `json:"access,omitempty"`
 }
 
 // handleGetAgentEvals reads the agent's eval suite.
@@ -45,7 +48,7 @@ func (s *server) handleGetAgentEvals(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load evals"})
 		return
 	}
-	view := agentEvalSuiteView{Evals: suite.Evals, Revision: suite.Revision, MaxCases: maxAgentEvalCases}
+	view := agentEvalSuiteView{Evals: suite.Evals, Revision: suite.Revision, MaxCases: maxAgentEvalCases, Access: sc.MemberAccess}
 	if !found {
 		if doc, ok := s.agentEvalFixtures.Load(sc.Agent.Name); ok {
 			view.Example = &doc

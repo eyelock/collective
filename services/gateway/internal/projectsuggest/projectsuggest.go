@@ -73,6 +73,7 @@ func (s PgxStore) RecentCollaborators(ctx context.Context, collectiveID, callerI
 		  AND i.caller_partner = $2
 		  AND i.owner_partner <> $2
 		  AND i.occurred_at >= $3
+		  AND NOT i.is_test
 		GROUP BY i.owner_partner, p.username, i.agent_id, i.agent_name
 		ORDER BY interactions DESC, last_seen DESC
 		LIMIT $4

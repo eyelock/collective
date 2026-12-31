@@ -75,7 +75,7 @@ func (s pgxWithdrawalStore) Withdraw(ctx context.Context, cid, agentID, agentNam
 	}
 	callerRows, err := tx.Query(ctx,
 		`SELECT DISTINCT caller_partner::text FROM interactions
-		 WHERE collective_id = $1 AND agent_id = $2
+		 WHERE collective_id = $1 AND agent_id = $2 AND NOT is_test
 		   AND ($3::uuid IS NULL OR caller_partner != $3::uuid)`,
 		cid, agentID, ownerArg,
 	)

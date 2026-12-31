@@ -49,5 +49,14 @@ func (s *server) handleInternalAgentAccess(w http.ResponseWriter, r *http.Reques
 	// act (its evals). Other reads skip the extra lookups.
 	manages := r.URL.Query().Get("editor") == "1" &&
 		s.managesAgent(r.Context(), claims.CollectiveID, claims.CallerPartnerID, a)
-	respondJSON(w, http.StatusOK, accessView{Agent: viewAgent(a, decision.Allowed || manages), Access: decision, Manages: manages})
+	view := accessView{Agent: viewAgent(a, decision.Allowed || manages), Access: decision, Manages: manages}
+	if manages {
+		// Told beside the right to edit; a failed read only leaves it unsaid.
+		if acls, err := s.agentACLRows(r.Context(), claims.CollectiveID, agentID); err != nil {
+			s.logger.Error("acl query failed", "err", err)
+		} else {
+			view.MemberAccess = memberAccess(acls, a.OwnerPartner)
+		}
+	}
+	respondJSON(w, http.StatusOK, view)
 }

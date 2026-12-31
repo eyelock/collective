@@ -61,6 +61,9 @@ type registryAccessResponse struct {
 	Access registryAccessDecision `json:"access"`
 	// Manages says the caller can edit the agent. Set only by ResolveEditor.
 	Manages bool `json:"manages"`
+	// MemberAccess says whether a member with no grant of their own can ask the
+	// agent: "everyone", "named_members" or "nobody". Set only for an editor.
+	MemberAccess string `json:"member_access,omitempty"`
 }
 
 var errAgentNotFound = errors.New("agent not found")

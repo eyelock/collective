@@ -121,13 +121,13 @@ Only a member who can edit the agent may use these routes: its owner, a member w
 
 | Route | Behaviour |
 |---|---|
-| `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases }`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
+| `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases, access }`. `access` says whether other members can ask the agent today: `everyone`, `named_members` or `nobody`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
 | `PUT /v1/agents/{id}/evals` | Body `{ evals, revision }`, `revision` being the one the edit started from → **200** `{ status, revision, case_count }`. **409** if the suite was saved since; **400** for an invalid suite or more than 20 cases |
 | `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`; **400** if none is saved |
-| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, created_at, benchmark, vendor, model, skill_versions }` |
-| `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished |
+| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, reason?, created_at, benchmark, vendor, model, skill_versions }` |
+| `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished, each failed case with its `reason` |
 
-A run ends in `error`, with nothing sent to the agent, if the member who submitted it can no longer edit the agent when it starts. `evals` is an `evals.json` document (ADR-0140 §1).
+A run asks the agent as the member who submitted it: the right to edit admits them, the owner's approval step is skipped, and the interaction is marked as a test that never counts as live use. No request field or header can set that mark. A run ends in `error`, with `reason` saying why and nothing sent to the agent, if that member can no longer edit the agent or has been deactivated when it starts. A run is started at most 3 times, and no answer is asked for twice. `evals` is an `evals.json` document (ADR-0140 §1).
 
 `vendor` and `model` name the judge's model, not the agent's. `skill_versions` lists the skill versions the run tested, `[{ skill_id, name, version_id, seq }]`, fixed when the run starts. It is `null` when no versions were recorded (an earlier run, one that has not started, or an agent on its Partner's own runtime) and `[]` when the run had no skills.
 

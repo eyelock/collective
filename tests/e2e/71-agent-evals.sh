@@ -2,11 +2,10 @@
 # 71 — Agent behavioural evals (ADR-0177, #501).
 #
 # Where Silver (ch62) proves a SKILL's assertions with a synthetic in-process
-# harness that deliberately bypasses ACL resolution, an agent eval dispatches
-# through the REAL /v1/interact path as a real collective member (the
-# designated 'agent-eval-runner' Partner seeded by migration), so a run is
-# simultaneously a behavioural judgment AND an end-to-end ACL/reachability
-# proof (closes #382 gap 3 by construction).
+# harness that deliberately bypasses ACL resolution, an agent eval asks the agent
+# on its REAL /v1/interact path, as the member who runs the test, marked inside
+# the gateway as a test: the right to edit admits them, no approval is waited
+# for, and nothing counts as live use.
 #
 # Only a member who can edit an agent may write, run or read its evals. Here Noor
 # is given that right over onboarding-guide (a baseline-seeded, always-present
@@ -30,11 +29,10 @@ step "T71.0" "Registry + gateway reachable"
 [ "$(http_status "$REGISTRY_URL/health")" = "200" ] && pass || { fail "registry down"; print_summary; exit 1; }
 [ "$(http_status "$GATEWAY_URL/health")" = "200" ] && pass || { fail "gateway down"; print_summary; exit 1; }
 
-step "T71.0b" "onboarding-guide agent + eval-runner member are present"
+step "T71.0b" "onboarding-guide agent is present"
 AGENT_ID=$(psql_exec -c "SELECT id FROM agents WHERE collective_id='0c000000-0000-0000-0000-000000000000' AND name='onboarding-guide';" | tr -d '[:space:]')
 CID=0c000000-0000-0000-0000-000000000000
-EVAL_MEMBER_ID=$(psql_exec -c "SELECT id FROM partners WHERE collective_id='0c000000-0000-0000-0000-000000000000' AND username='agent-eval-runner';" | tr -d '[:space:]')
-if [ -n "$AGENT_ID" ] && [ -n "$EVAL_MEMBER_ID" ]; then pass; else fail "missing onboarding-guide ($AGENT_ID) or agent-eval-runner ($EVAL_MEMBER_ID) — run migrations"; print_summary; exit 1; fi
+if [ -n "$AGENT_ID" ]; then pass; else fail "missing onboarding-guide — run migrations"; print_summary; exit 1; fi
 
 NOOR_TOKEN=$(acquire_token noor dev)
 gw() { # method path [body]
@@ -194,5 +192,142 @@ assert_eq "1" "$(tested_seq "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/run
 step "T71.9" "A run with no recorded versions says so rather than guessing"
 psql_exec -c "UPDATE agent_evals SET skill_versions = NULL WHERE id = '$FIRST_RUN';" >/dev/null
 assert_eq "True" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$FIRST_RUN")" "d['skill_versions'] is None")"
+
+# ---- A test is asked as the runner, and is not live use ----------------------
+# A closed agent of Sam's that needs approval, made for this chapter: nobody is
+# granted it, and Noor is given the right to edit it and nothing else. It is named
+# for a canned reply, so it answers with no LLM key.
+CLOSED_NAME=pick-me-some-music
+SAM_ID=$(psql_exec -c "SELECT id FROM partners WHERE collective_id='$CID' AND username='sam';" | tr -d '[:space:]')
+NOOR_ID=$(psql_exec -c "SELECT id FROM partners WHERE collective_id='$CID' AND username='noor';" | tr -d '[:space:]')
+SAM_WS=$(psql_exec -c "SELECT id FROM workspaces WHERE collective_id='$CID' AND slug='sam';" | tr -d '[:space:]')
+CLOSED_ID=""
+NOOR_GRANT=""
+drop_closed() {
+  [ -n "$NOOR_GRANT" ] && psql_exec -c "DELETE FROM role_assignments WHERE id='$NOOR_GRANT';" >/dev/null 2>&1
+  psql_exec -c "UPDATE partners SET deactivated_at=NULL WHERE id='$NOOR_ID';" >/dev/null 2>&1
+  [ -n "$CLOSED_ID" ] && psql_exec -c "DELETE FROM agents WHERE id='$CLOSED_ID';" >/dev/null 2>&1
+}
+trap 'drop_closed; drop_skill; revoke_edit; drop_suite' EXIT
+CLOSED_ID=$(psql_exec -c "INSERT INTO agents (collective_id, workspace_id, owner_partner, name, classification, response_field, requires_approval)
+  VALUES ('$CID', '$SAM_WS', '$SAM_ID', '$CLOSED_NAME', 'assistant', 'answer', true) RETURNING id;" | head -1 | tr -d '[:space:]')
+NOOR_GRANT=$(psql_exec -c "INSERT INTO role_assignments (partner_id, role_id, scope_type, scope_id, collective_id)
+  SELECT '$NOOR_ID', r.id, 'workspace', '$SAM_WS', '$CID' FROM roles r WHERE r.slug='workspace.owner' AND r.collective_id IS NULL
+  RETURNING id;" | head -1 | tr -d '[:space:]')
+
+# One case that passes and one that cannot.
+CLOSED_SUITE='{"revision":0,"evals":{"evals":[{"id":1,"prompt":"e2e-c71 test question one","checks":[{"type":"no_error"}]},{"id":2,"prompt":"e2e-c71 test question two","checks":[{"type":"contains","claim":"e2e-c71-never-said"}]}]}}'
+
+live_counts() { # → live interactions, usage counts, the owner's notifications and approval queue
+  psql_exec -c "SELECT concat_ws('/',
+    (SELECT count(*) FROM interactions WHERE agent_id='$CLOSED_ID' AND NOT is_test),
+    (SELECT COALESCE(sum(interaction_count),0) FROM usage_aggregates WHERE agent_id='$CLOSED_ID'),
+    (SELECT count(*) FROM notifications WHERE recipient_id='$SAM_ID'),
+    (SELECT count(*) FROM pending_interactions WHERE owner_partner='$SAM_ID'));" | tr -d '[:space:]'
+}
+test_asks() { psql_exec -c "SELECT count(*) FROM interactions WHERE agent_id='$CLOSED_ID' AND is_test;" | tr -d '[:space:]'; }
+access_line() { jpath "$(gw GET "/v1/agents/$CLOSED_ID/evals")" "['access']"; }
+wait_run() { # run id → sets POLL
+  local status
+  for _ in $(seq 1 40); do
+    POLL=$(gw GET "/v1/agents/$CLOSED_ID/evals/runs/$1")
+    status=$(jpath "$POLL" "['status']")
+    case "$status" in passed|failed|error) return 0;; esac
+    sleep 1
+  done
+}
+force_retry() { # run id: put a finished run and its job back, as a lost attempt would leave them
+  # The run is finished a moment before the queue finishes its job.
+  for _ in $(seq 1 20); do
+    [ "$(psql_exec -c "SELECT state FROM river_job WHERE kind='agent_eval' AND args->>'run_id'='$1';" | tr -d '[:space:]')" = "completed" ] && break
+    sleep 1
+  done
+  psql_exec -c "UPDATE agent_evals SET status='running' WHERE id='$1';
+    UPDATE river_job SET state='available', finalized_at=NULL, scheduled_at=now()
+    WHERE kind='agent_eval' AND args->>'run_id'='$1';" >/dev/null
+}
+job_attempt() { psql_exec -c "SELECT attempt || '/' || max_attempts FROM river_job WHERE kind='agent_eval' AND args->>'run_id'='$1';" | tr -d '[:space:]'; }
+
+step "T71.10" "A live ask of the closed agent is refused, and a request cannot mark itself a test"
+ASK="{\"agent_id\":\"$CLOSED_ID\",\"engagement_level\":\"assistant\",\"test\":true,\"payload\":{\"query\":\"e2e-c71 live\",\"test\":true}}"
+assert_eq "403" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$GATEWAY_URL/v1/interactions?test=true" \
+  -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json" -H "X-Test: true" -H "X-Test-Run: true" -d "$ASK")"
+sleep 3
+assert_eq "0" "$(test_asks)"
+
+step "T71.11" "An editor who may not ask it tests it, with no approval step"
+assert_eq "1" "$(jpath "$(gw PUT "/v1/agents/$CLOSED_ID/evals" "$CLOSED_SUITE")" "['revision']")"
+assert_eq "nobody" "$(access_line)"
+BEFORE=$(live_counts)
+CLOSED_RUN=$(jpath "$(gw POST "/v1/agents/$CLOSED_ID/evals/runs" '{}')" "['run_id']")
+wait_run "$CLOSED_RUN"
+assert_eq "failed" "$(jpath "$POLL" "['status']")"
+assert_eq "1/1" "$(jpython "$POLL" "'/'.join(str(c['passes']) for c in d['cases'] if c['case_id']==1) + '/' + str(next(c['total'] for c in d['cases'] if c['case_id']==1))")"
+
+step "T71.12" "The failed case gives its reason, and the passing one gives none"
+assert_eq "check failed: contains e2e-c71-never-said" "$(jpython "$POLL" "next(c['reason'] for c in d['cases'] if c['case_id']==2).split(' (')[0]")"
+assert_eq "True" "$(jpython "$POLL" "'reason' not in next(c for c in d['cases'] if c['case_id']==1)")"
+
+step "T71.13" "Both asks are tagged tests of Noor's; live counts and the owner's queue do not move"
+# The meter and the notifier read on a short poll.
+sleep 5
+assert_eq "2" "$(test_asks)"
+assert_eq "2" "$(psql_exec -c "SELECT count(*) FROM interactions WHERE agent_id='$CLOSED_ID' AND is_test AND caller_partner='$NOOR_ID';" | tr -d '[:space:]')"
+assert_eq "$BEFORE" "$(live_counts)"
+SAM_LIST=$(curl -s "$GATEWAY_URL/v1/interactions" -H "Authorization: Bearer $(acquire_token sam dev)")
+case "$SAM_LIST" in *"e2e-c71 test question"*) fail "the owner's list shows the test";; *) pass;; esac
+
+step "T71.14" "A forced retry asks no finished case again"
+force_retry "$CLOSED_RUN"
+wait_run "$CLOSED_RUN"
+sleep 3
+assert_eq "2/3" "$(job_attempt "$CLOSED_RUN")"
+assert_eq "failed" "$(jpath "$POLL" "['status']")"
+assert_eq "2" "$(test_asks)"
+
+step "T71.15" "A retry asks only the case that was not finished"
+psql_exec -c "DELETE FROM agent_eval_cases WHERE eval_id='$CLOSED_RUN' AND case_id=2;" >/dev/null
+force_retry "$CLOSED_RUN"
+wait_run "$CLOSED_RUN"
+sleep 3
+assert_eq "3/3" "$(job_attempt "$CLOSED_RUN")"
+assert_eq "3" "$(test_asks)"
+
+step "T71.16" "The access line says everyone or only named members, and never fails a test"
+psql_exec -c "INSERT INTO agent_acls (collective_id, agent_id, subject, level) VALUES ('$CID', '$CLOSED_ID', 'partner:$SAM_ID', 'full'), ('$CID', '$CLOSED_ID', 'partner:$(psql_exec -c "SELECT id FROM partners WHERE collective_id='$CID' AND username='kai';" | tr -d '[:space:]')', 'full');" >/dev/null
+assert_eq "named_members" "$(access_line)"
+psql_exec -c "INSERT INTO agent_acls (collective_id, agent_id, subject, level) VALUES ('$CID', '$CLOSED_ID', 'collective', 'full');" >/dev/null
+assert_eq "everyone" "$(access_line)"
+
+step "T71.16b" "The control: a live ask of the same agent does move those counts"
+BEFORE=$(live_counts)
+curl -s -o /dev/null -X POST "$GATEWAY_URL/v1/interactions" -H "Authorization: Bearer $(acquire_token kai dev)" \
+  -H "Content-Type: application/json" -d "{\"agent_id\":\"$CLOSED_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"query\":\"e2e-c71 live\"}}"
+sleep 5
+IFS=/ read -r b_asks b_usage b_notes b_queue <<<"$BEFORE"
+IFS=/ read -r a_asks a_usage a_notes a_queue <<<"$(live_counts)"
+[ "$a_asks" -gt "$b_asks" ] && [ "$a_usage" -gt "$b_usage" ] && [ "$a_notes" -gt "$b_notes" ] && [ "$a_queue" -gt "$b_queue" ] \
+  && pass || fail "a live ask moved $BEFORE only to $a_asks/$a_usage/$a_notes/$a_queue"
+
+step "T71.17" "A deactivated owner's run does not start, and says why"
+# Noor owns the agent and holds no role over it, so only ownership lets them edit.
+psql_exec -c "DELETE FROM role_assignments WHERE id='$NOOR_GRANT';
+  UPDATE agents SET owner_partner='$NOOR_ID' WHERE id='$CLOSED_ID';" >/dev/null
+OWNED_RUN=$(jpath "$(gw POST "/v1/agents/$CLOSED_ID/evals/runs" '{}')" "['run_id']")
+wait_run "$OWNED_RUN"
+assert_eq "failed" "$(jpath "$POLL" "['status']")"
+ASKED=$(test_asks)
+psql_exec -c "UPDATE partners SET deactivated_at=now() WHERE id='$NOOR_ID';
+  DELETE FROM agent_eval_cases WHERE eval_id='$OWNED_RUN';" >/dev/null
+force_retry "$OWNED_RUN"
+for _ in $(seq 1 40); do
+  [ "$(psql_exec -c "SELECT status FROM agent_evals WHERE id='$OWNED_RUN';" | tr -d '[:space:]')" = "error" ] && break
+  sleep 1
+done
+psql_exec -c "UPDATE partners SET deactivated_at=NULL WHERE id='$NOOR_ID';" >/dev/null
+RUN=$(gw GET "/v1/agents/$CLOSED_ID/evals/runs/$OWNED_RUN")
+assert_eq "error" "$(jpath "$RUN" "['status']")"
+assert_eq "the member who started this run can no longer edit the agent" "$(jpath "$RUN" "['reason']")"
+assert_eq "$ASKED" "$(test_asks)"
 
 print_summary

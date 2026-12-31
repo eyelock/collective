@@ -2,8 +2,9 @@
 // SKILL helps once loaded (via a synthetic in-process harness that deliberately
 // bypasses ACL resolution — ADR-0156 §3), an agent eval proves a shipped AGENT
 // stays on-task, respects grounding, and emits required safeguards — dispatched
-// through the REAL /v1/interact path as a real collective member, so every run
-// is also an end-to-end ACL/reachability proof (closes #382 gap 3).
+// through the REAL /v1/interact path, as the member who started the run and
+// marked as a test. A run does not go through the access rules; the suite read
+// says separately who can ask the agent.
 //
 // This file owns the suite format (reused directly from skill_silver.go —
 // same package, same evalCase/evals.ValidateEvals/evals.RunChecks/judge
@@ -27,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
@@ -72,8 +74,10 @@ type agentEvalSkillVersion struct {
 
 // agentRunListItem is one row of an agent's eval-history list.
 type agentRunListItem struct {
-	RunID     string          `json:"run_id"`
-	Status    string          `json:"status"`
+	RunID  string `json:"run_id"`
+	Status string `json:"status"`
+	// Reason says why a run ended in "error".
+	Reason    string          `json:"reason,omitempty"`
 	CreatedAt string          `json:"created_at"`
 	Benchmark json.RawMessage `json:"benchmark,omitempty"`
 	// Vendor/Model are the JUDGE's resolved model (agent-eval-judge), NOT the
@@ -89,8 +93,10 @@ type agentRunListItem struct {
 
 // agentRunDetail is one polled run; cases present only at a terminal status.
 type agentRunDetail struct {
-	RunID     string            `json:"run_id"`
-	Status    string            `json:"status"`
+	RunID  string `json:"run_id"`
+	Status string `json:"status"`
+	// Reason says why a run ended in "error".
+	Reason    string            `json:"reason,omitempty"`
 	CreatedAt string            `json:"created_at"`
 	Benchmark json.RawMessage   `json:"benchmark,omitempty"`
 	Cases     []agentCaseDetail `json:"cases,omitempty"`
@@ -111,6 +117,8 @@ type agentCaseDetail struct {
 	Total             int         `json:"total"`
 	Skipped           bool        `json:"skipped"`
 	ReachabilityError string      `json:"reachability_error,omitempty"`
+	// Reason says why the case failed; empty for a case that passed.
+	Reason string `json:"reason,omitempty"`
 }
 
 // agentEvalBenchmark is the aggregate run summary stored in agent_evals.benchmark.
@@ -129,6 +137,10 @@ type agentEvalStore interface {
 	InsertAgentEvalRun(ctx context.Context, row agentEvalRunRow) (string, error)
 	UpdateAgentEvalStatus(ctx context.Context, runID, status string) error
 	CompleteAgentEvalRun(ctx context.Context, runID, status, vendor, model, contentHash string, modelPinned bool, bench json.RawMessage) error
+	// FailAgentEvalRun ends a run in "error" with the reason it could not be
+	// finished. The cases it has recorded stay.
+	FailAgentEvalRun(ctx context.Context, runID, reason, contentHash string) error
+	// InsertAgentEvalCase writes one case, replacing what the run holds for it.
 	InsertAgentEvalCase(ctx context.Context, runID string, c agentEvalCaseRow) error
 	// SetAgentEvalSkillVersions records the skill versions a run loaded.
 	SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error
@@ -136,10 +148,6 @@ type agentEvalStore interface {
 	// GetAgentEvalRun finds a run only through the agent it belongs to.
 	GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error)
 	GetAgentEvalRunCases(ctx context.Context, runID string) ([]agentCaseDetail, error)
-	// EvalMemberID resolves the designated per-collective eval-member Partner
-	// (ADR-0177 §4) seeded by migration under the fixed username
-	// 'agent-eval-runner'.
-	EvalMemberID(ctx context.Context, collectiveID string) (string, bool, error)
 	// AgentSkillContentHashes returns the content hash of each Sovereign skill
 	// currently enabled on the agent, for the ADR-0177 §1 content_hash.
 	// Filtered on collectiveID too, matching every other reader of the
@@ -170,8 +178,8 @@ type AgentEvalArgs struct {
 	ResponseField  string          `json:"response_field"`
 	CollectiveID   string          `json:"collective_id"`
 	CollectiveSlug string          `json:"collective_slug"`
-	CallerID       string          `json:"caller_id"`      // submitting partner — billed for the judge calls, checked again at start
-	EvalMemberID   string          `json:"eval_member_id"` // the real caller dispatch impersonates (ADR-0177 §4)
+	CallerID       string          `json:"caller_id"`       // the runner: the agent is asked as them (ADR-0177 §4)
+	CallerUsername string          `json:"caller_username"` // for the runner's session token
 	EvalsJSON      json.RawMessage `json:"evals_json"`
 	ContentHash    string          `json:"content_hash"`
 	// TargetVendor/TargetModel optionally pin the JUDGE call only (ADR-0177
@@ -185,6 +193,14 @@ type AgentEvalArgs struct {
 
 // Kind is River's job-type discriminator.
 func (AgentEvalArgs) Kind() string { return "agent_eval" }
+
+// agentEvalMaxAttempts bounds how often one run is started (ADR-0177 §7).
+const agentEvalMaxAttempts = 3
+
+// InsertOpts replaces River's 25 attempts.
+func (AgentEvalArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: agentEvalMaxAttempts}
+}
 
 // agentEvalJobEnqueuer is the River seam: the submit handler enqueues; tests fake it.
 type agentEvalJobEnqueuer interface {
@@ -360,6 +376,39 @@ func runAgentChecks(checks []evals.EvalCheck, output string, safeguardsPresent b
 	return out
 }
 
+// caseReason says why a case failed: what stopped the agent answering, or each
+// check and assertion it did not meet. A case that passed or was skipped has none.
+func caseReason(c agentCaseDetail) string {
+	switch {
+	case c.Skipped:
+		return ""
+	case c.ReachabilityError != "":
+		return c.ReachabilityError
+	case c.Total == 0:
+		return "not graded"
+	case c.Passes >= c.Total:
+		return ""
+	}
+	var parts []string
+	add := func(what, evidence string) {
+		if evidence != "" {
+			what += " (" + evidence + ")"
+		}
+		parts = append(parts, what)
+	}
+	for _, r := range c.Results.CheckResults {
+		if !r.Passed {
+			add("check failed: "+strings.TrimSpace(r.Type+" "+r.Claim), r.Evidence)
+		}
+	}
+	for _, r := range c.Results.AssertionResults {
+		if !r.Passed {
+			add("assertion not met: "+r.Text, r.Evidence)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 // ---------------------------------------------------------------------------
 // HTTP handlers.
 // ---------------------------------------------------------------------------
@@ -399,7 +448,7 @@ func (s *server) requireAgentEditor(w http.ResponseWriter, r *http.Request) (age
 		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": reasonNotAgentEditor})
 		return sc, false
 	}
-	sc.Agent = ar.Agent
+	sc.Agent, sc.MemberAccess = ar.Agent, ar.MemberAccess
 	return sc, true
 }
 
@@ -410,6 +459,7 @@ type agentEvalScope struct {
 	CollectiveSlug string
 	AgentID        string
 	Agent          registryAgent
+	MemberAccess   string
 }
 
 // handleSubmitAgentEvalRun submits an agent behavioural eval run of the stored
@@ -450,12 +500,6 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	evalMemberID, found, err := s.agentEvals.EvalMemberID(r.Context(), sc.CollectiveID)
-	if err != nil || !found || evalMemberID == "" {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no eval-runner member provisioned for this collective (see ADR-0177 §4)"})
-		return
-	}
-
 	skillHashes, err := s.agentEvals.AgentSkillContentHashes(r.Context(), sc.AgentID, sc.CollectiveID)
 	if err != nil {
 		s.logger.Warn("agent-eval: skill hash lookup failed", "err", err, "agent", sc.Agent.Name)
@@ -473,11 +517,11 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	if err := s.agentEvalJobs.enqueueAgentEval(r.Context(), AgentEvalArgs{
 		RunID: runID, AgentID: sc.AgentID, AgentName: sc.Agent.Name, ResponseField: sc.Agent.ResponseField,
 		CollectiveID: sc.CollectiveID, CollectiveSlug: sc.CollectiveSlug, CallerID: sc.CallerID,
-		EvalMemberID: evalMemberID, EvalsJSON: canonical, ContentHash: contentHash,
+		CallerUsername: authctx.Username(r.Context()), EvalsJSON: canonical, ContentHash: contentHash,
 		TargetVendor: pin.TargetVendor, TargetModel: pin.TargetModel,
 		PartnerRuntime: sc.Agent.RuntimeURL != "",
 	}); err != nil {
-		_ = s.agentEvals.CompleteAgentEvalRun(r.Context(), runID, "error", "", "", contentHash, false, json.RawMessage(`{}`))
+		_ = s.agentEvals.FailAgentEvalRun(r.Context(), runID, reasonRunNotQueued, contentHash)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not queue run"})
 		return
 	}
@@ -529,6 +573,9 @@ func (s *server) handleGetAgentEvalRun(w http.ResponseWriter, r *http.Request) {
 		cases, err := s.agentEvals.GetAgentEvalRunCases(r.Context(), runID)
 		if err == nil {
 			sort.Slice(cases, func(i, j int) bool { return cases[i].CaseID < cases[j].CaseID })
+			for i := range cases {
+				cases[i].Reason = caseReason(cases[i])
+			}
 			run.Cases = cases
 		}
 	}

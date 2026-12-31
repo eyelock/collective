@@ -255,6 +255,21 @@ func TestEmitEvalLLMUsage_WritesOutbox(t *testing.T) {
 // ---- firstN tests -----------------------------------------------------------
 
 func TestFirstN(t *testing.T) {
+	// "é" is two bytes and "あ" three: a cut inside one drops the whole character.
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"abcé", 4, "abc…"},
+		{"abcé!", 5, "abcé…"},
+		{"ああ", 4, "あ…"},
+		{"ああ", 5, "あ…"},
+	} {
+		if got := firstN(tc.in, tc.n); got != tc.want {
+			t.Errorf("firstN(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
+		}
+	}
 	if got := firstN("hello", 10); got != "hello" {
 		t.Errorf("short string = %q, want unchanged", got)
 	}

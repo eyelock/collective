@@ -280,7 +280,7 @@ func projectOnce(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) (
 		SELECT collective_id::text, caller_partner::text, agent_id::text,
 		       owner_partner::text, engagement_level, status, recorded_at, occurred_at
 		FROM interactions
-		WHERE recorded_at > $1
+		WHERE recorded_at > $1 AND NOT is_test
 		ORDER BY recorded_at
 		LIMIT 500
 	`, since)
@@ -480,6 +480,7 @@ func queryRecentErrors(ctx context.Context, pool *pgxpool.Pool, collectiveID, ca
 		WHERE i.collective_id = $1::uuid
 		  AND i.caller_partner = $2::uuid
 		  AND i.status != 'ok'
+		  AND NOT i.is_test
 		ORDER BY i.occurred_at DESC
 		LIMIT 20
 	`, collectiveID, callerPartner)

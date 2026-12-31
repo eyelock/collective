@@ -61,8 +61,8 @@ type outboxStore interface {
 const insertInteractionSQL = `
 		INSERT INTO interactions (
 			outbox_id, collective_id, caller_partner, agent_id, agent_name, owner_partner,
-			engagement_level, status, request_payload, response_payload, occurred_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			engagement_level, status, request_payload, response_payload, occurred_at, is_test
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (outbox_id) DO NOTHING
 	`
 
@@ -132,7 +132,7 @@ func (s pgxOutboxStore) InsertInteraction(ctx context.Context, outboxID string, 
 	// migration 20260603182348.
 	_, err := s.pool.Exec(ctx, insertInteractionSQL,
 		outboxID, ev.CollectiveID, ev.CallerPartner, ev.AgentID, ev.AgentName, ev.OwnerPartner,
-		ev.EngagementLevel, ev.Status, jsonOrNull(ev.RequestPayload), jsonOrNull(ev.ResponsePayload), occurredAt)
+		ev.EngagementLevel, ev.Status, jsonOrNull(ev.RequestPayload), jsonOrNull(ev.ResponsePayload), occurredAt, ev.Test)
 	return err
 }
 
