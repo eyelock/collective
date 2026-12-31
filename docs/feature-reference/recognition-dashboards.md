@@ -9,7 +9,7 @@ The automated twin is [`tests/e2e/28-recognition-dashboards.sh`](https://github.
 | | FR73 — Analytics | FR52 — Recognition |
 |---|---|---|
 | Question | How are agents used? | What has a Partner earned? |
-| Scope | Per agent, collective-wide | Per Partner (the caller) |
+| Scope | Per agent: your own and collective-owned; admins see all | Per Partner (the caller) |
 | Source | `usage_aggregates` (meter) | published agents (registry) + questions/reviews/onboarding (gateway) + interactions served (meter) |
 | Surface | `/analytics` page · `collective analytics` | `/recognition` page · `collective recognition` |
 
@@ -25,6 +25,8 @@ interactions ──project──▶ usage_aggregates (now keyed incl. engagement
                        │                       │
               web GET /analytics        collective analytics
 ```
+
+The read returns only what the caller may see ([ADR-0040](../architecture/adr/0040-usage-aggregate-engagement-level-and-per-agent-analytics.md)): an admin gets every agent in the collective, and a member gets the agents they own and collective-owned agents.
 
 Each agent row reports:
 
@@ -73,12 +75,20 @@ KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
   | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
 ```
 
+This chapter uses Kai's own copy of the joke agent, which you find by name. The seeded `tell-me-a-joke` template belongs to the collective, so every member sees it. The second command lets Sam call Kai's copy:
+
+```bash
+JOKE_ID=$(curl -s "$REGISTRY_URL/v1/workspaces/kai/agents?collective_id=c0" -H "Authorization: Bearer $KAI_TOKEN" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
+curl -s -X PUT "$REGISTRY_URL/v1/agents/$JOKE_ID/acls" -H "Authorization: Bearer $KAI_TOKEN" \
+  -H "Content-Type: application/json" -d '{"acls":[{"subject":"open","level":"full"}]}'
+```
+
 ## T28.1–T28.2: Generate an interaction profile
 
 Sam makes one **assistant** call to Kai's joke agent, then opens a **review** thread on it. That's one non-escalating interaction and one escalation — exactly what makes the escalation rate non-zero.
 
 ```bash
-JOKE_ID="10000000-0000-0000-0000-000000000001"
 curl -s -X POST "$GATEWAY_URL/v1/interactions" -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$JOKE_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"text\":\"tell me a joke\"}}"
@@ -89,18 +99,18 @@ curl -s -X POST "$GATEWAY_URL/v1/interactions" -H "Authorization: Bearer $SAM_TO
 
 ## T28.3–T28.6: Read the analytics
 
-After the meter's projection tick, the joke agent appears with both engagement tiers and a non-zero escalation rate:
+After the meter's projection tick, Kai (the joke agent's owner, and an admin) reads the analytics. Sam, who only called the agent, does not get it here. The joke agent appears with both engagement tiers and a non-zero escalation rate:
 
 ```bash
-curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
+curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $KAI_TOKEN" | python3 -m json.tool
 ```
 
 ```jsonc
 {
   "agents": [
     {
-      "agent_id": "10000000-0000-0000-0000-000000000001",
-      "agent_name": "joke",
+      "agent_id": "<the id in JOKE_ID>",
+      "agent_name": "tell-me-a-joke",
       "total": 2,
       "by_status": { "ok": 2 },
       "by_engagement": { "assistant": 1, "review": 1 },
@@ -109,6 +119,15 @@ curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $SAM_TOKEN" |
     }
   ]
 }
+```
+
+## T28.6b–T28.6c: Read as a member who does not own the agent
+
+Sam called Kai's agent but does not own it, so Kai's agent is not in Sam's analytics. In usage, Sam gets only Sam's own calls to it:
+
+```bash
+curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
+curl -s "$METER_URL/v1/usage?agent=$JOKE_ID" -H "Authorization: Bearer $SAM_TOKEN" | python3 -m json.tool
 ```
 
 ## T28.7–T28.9: Read the recognition signals

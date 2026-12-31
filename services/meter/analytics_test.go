@@ -37,7 +37,7 @@ func TestBuildAgentAnalyticsQuery(t *testing.T) {
 	const cid = "c0"
 
 	t.Run("base query scopes by collective and groups by agent/level/status", func(t *testing.T) {
-		sql, args := buildAgentAnalyticsQuery(cid, map[string][]string{})
+		sql, args := buildAgentAnalyticsQuery(cid, viewer{admin: true}, map[string][]string{})
 		for _, frag := range []string{
 			"FROM usage_aggregates ua",
 			"ua.collective_id = $1::uuid",
@@ -53,7 +53,7 @@ func TestBuildAgentAnalyticsQuery(t *testing.T) {
 	})
 
 	t.Run("since/to add ordered placeholders", func(t *testing.T) {
-		sql, args := buildAgentAnalyticsQuery(cid, map[string][]string{
+		sql, args := buildAgentAnalyticsQuery(cid, viewer{admin: true}, map[string][]string{
 			"since": {"2026-01-01"},
 			"to":    {"2026-12-31"},
 		})
@@ -81,7 +81,7 @@ func TestBuildAgentAnalyticsQuery(t *testing.T) {
 			{"since": {"2026-01-01"}},
 			{"since": {"2026-01-01"}, "to": {"2026-12-31"}},
 		} {
-			sql, args := buildAgentAnalyticsQuery(cid, q)
+			sql, args := buildAgentAnalyticsQuery(cid, viewer{admin: true}, q)
 			for _, frag := range []string{
 				"NOT EXISTS (",
 				"FROM consent_preferences cp",
@@ -116,7 +116,7 @@ func TestBuildAgentAnalyticsQuery(t *testing.T) {
 			{"since": {"2026-01-01"}},
 			{"since": {"2026-01-01"}, "to": {"2026-12-31"}},
 		} {
-			sql, args := buildAgentAnalyticsQuery(cid, q)
+			sql, args := buildAgentAnalyticsQuery(cid, viewer{admin: true}, q)
 			if !strings.Contains(sql, "a.withdrawn_at IS NULL") {
 				t.Errorf("q=%v sql missing withdrawn filter:\n%s", q, sql)
 			}

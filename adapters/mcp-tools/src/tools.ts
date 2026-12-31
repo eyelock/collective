@@ -1542,7 +1542,7 @@ export function registerTools(
     {
       title: "Usage",
       description:
-        "Query the meter for usage aggregates, rolled up per (caller, agent, day, status). All filters are optional.",
+        "Query the meter for usage aggregates, rolled up per (caller, agent, day, status). Returns the agents you own, your own calls to other members' agents, and collective-owned agents; a collective admin gets every agent. All filters are optional.",
       inputSchema: {
         partner: z.string().optional().describe("partner UUID"),
         agent: z.string().optional().describe("agent UUID"),

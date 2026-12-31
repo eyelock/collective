@@ -1,7 +1,7 @@
 // Per-agent interaction analytics — Phase 3 #5 (FR73).
 //
 //	GET /v1/analytics/agents[?since=YYYY-MM-DD][&to=YYYY-MM-DD]
-//	  → one row per agent: total volume, status breakdown, engagement
+//	  → one row per agent the caller may see (visibility.go): total volume, status breakdown, engagement
 //	    breakdown, and an escalation rate (review+consultancy / total).
 //
 // Reads the usage_aggregates projection, which now carries engagement_level
@@ -50,7 +50,8 @@ func escalationStats(byEngagement map[string]int64) (escalations, total int64, r
 // buildAgentAnalyticsQuery returns SQL + positional args for per-(agent,
 // engagement, status) sums scoped to one collective, with optional since/to
 // date bounds. Pure — no DB, no context — so it's unit-testable. collectiveID
-// is required and is always the first WHERE condition for tenant scoping.
+// is required and is always the first WHERE condition for tenant scoping. v
+// limits the agents to those the caller may see (visibility.go).
 //
 // Consent enforcement (FR75, ADR-0056): an agent whose owner has recorded an
 // analytics opt-out (consent_preferences.processing_basis = 'analytics',
@@ -61,18 +62,18 @@ func escalationStats(byEngagement map[string]int64) (escalations, total int64, r
 // — billing reads (/v1/usage, /v1/usage/distribution) operate under the mandatory
 // service_delivery basis and must keep counting opted-out partners, so
 // enforcement lives in this read-path only.
-func buildAgentAnalyticsQuery(collectiveID string, q map[string][]string) (string, []any) {
+func buildAgentAnalyticsQuery(collectiveID string, v viewer, q map[string][]string) (string, []any) {
 	conds := []string{"ua.collective_id = $1::uuid"}
 	args := []any{collectiveID}
 	add := func(cond string, value any) {
 		args = append(args, value)
 		conds = append(conds, strings.Replace(cond, "$?", "$"+itoa(len(args)), 1))
 	}
-	if v := first(q, "since"); v != "" {
-		add("ua.period_day >= $?::date", v)
+	if s := first(q, "since"); s != "" {
+		add("ua.period_day >= $?::date", s)
 	}
-	if v := first(q, "to"); v != "" {
-		add("ua.period_day <= $?::date", v)
+	if s := first(q, "to"); s != "" {
+		add("ua.period_day <= $?::date", s)
 	}
 	conds = append(conds, analyticsConsentFilter)
 	// Withdrawal enforcement (FR74, ADR-0055): a withdrawn agent's interactions
@@ -80,6 +81,7 @@ func buildAgentAnalyticsQuery(collectiveID string, q map[string][]string) (strin
 	// passes for agents with no row (LEFT JOIN), preserving prior behaviour;
 	// billing reads (/v1/usage, /v1/usage/distribution) are unaffected.
 	conds = append(conds, "a.withdrawn_at IS NULL")
+	conds, args = v.restrict(analyticsVisibility, conds, args)
 	sql := `
 		SELECT ua.agent_id::text, COALESCE(a.name,''), ua.engagement_level, ua.status,
 		       SUM(ua.interaction_count)::bigint
