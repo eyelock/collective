@@ -72,7 +72,7 @@ func TestLoadEvalsIntoPage(t *testing.T) {
 	r := ctxReq(http.MethodGet, "/x", "", map[string]string{"slug": "kai", "id": "sk-1"})
 	var page SkillEditorPage
 	s.loadEvalsIntoPage(r, sessionFrom(r.Context()), "sk-1", &page)
-	if !page.HasEvals || page.CaseCount != 1 || page.SilverThresholdPct != 65 || page.MinCases != 2 || page.EstCalls != 3 {
+	if !page.HasEvals || page.CaseCount != 1 || page.SilverThresholdPct != 65 || page.MinCases != 2 {
 		t.Fatalf("page not filled: %+v", page)
 	}
 }

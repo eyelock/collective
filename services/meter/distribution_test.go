@@ -291,3 +291,42 @@ func TestDistributionSQLNeverReturnsNullPartner(t *testing.T) {
 		t.Errorf("agent_owner usage does not fall back for a collective-owned agent:\n%s", q)
 	}
 }
+
+// A record the collective pays for (ADR-0156 §4) is shared evenly, whatever the
+// method and the concierge allocation, and at its key source's markup.
+func TestComputeDistributionCollectivePaid(t *testing.T) {
+	rows := []partnerCostRow{
+		// The runner: the collective-paid pool sits on their row, as caller.
+		{PartnerID: "runner", SharedPlatform: 6, SharedCollective: 4},
+		// Another member with spend of their own.
+		{PartnerID: "other", AgentPlatform: 1},
+	}
+	for _, method := range []string{"usage_proportional", "agent_owner", "even"} {
+		for _, allocation := range []string{"even", "per_caller"} {
+			p := passThrough(method)
+			p.ConciergeAllocation = allocation
+			got := computeDistribution(p, rows, nil)
+			own := map[bool]float64{true: 0.5, false: 0}[method == "even"]
+			// Shares: half of 6 platform (billed) and half of 4 collective-key
+			// (billed at its 0 markup, shown as true cost).
+			want := map[string][2]float64{"runner": {3 + own, 5 + own}, "other": {3 + 1 - own, 5 + 1 - own}}
+			for _, c := range got.Partners {
+				if !approx(c.Cost, want[c.PartnerID][0]) || !approx(c.TrueCost, want[c.PartnerID][1]) {
+					t.Errorf("%s/%s: %s billed %v, true %v; want %v", method, allocation, c.PartnerID, c.Cost, c.TrueCost, want[c.PartnerID])
+				}
+			}
+			if !approx(got.TotalCost, 7) || !approx(got.TotalTrueCost, 11) || !approx(got.UnattributedTrueCost, 0) {
+				t.Errorf("%s/%s: total %v, true %v, unattributed %v", method, allocation, got.TotalCost, got.TotalTrueCost, got.UnattributedTrueCost)
+			}
+		}
+	}
+}
+
+// With nobody to share it between, a collective-paid record is reported as
+// unattributed, never dropped.
+func TestComputeDistributionCollectivePaidUnattributed(t *testing.T) {
+	got := computeDistribution(passThrough("even"), []partnerCostRow{{SharedPlatform: 2}}, nil)
+	if !approx(got.TotalCost, 2) || !approx(got.UnattributedCost, 2) || len(got.Partners) != 0 {
+		t.Errorf("total %v, unattributed %v, partners %v", got.TotalCost, got.UnattributedCost, got.Partners)
+	}
+}

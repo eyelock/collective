@@ -95,6 +95,40 @@ func TestJiraWebForm_EditReachesTheClient(t *testing.T) {
 	}
 }
 
+// The account email is saved, shown to the edit form, changed by an edit, and
+// signs the request; it names no server, so changing it needs no secret.
+func TestJiraAccountEmail(t *testing.T) {
+	sent := webJiraCredential(t)
+	if got := nonSecretConfig(sent)["account_email"]; got != sent["account_email"] {
+		t.Errorf("edit form shows %q, want %q", got, sent["account_email"])
+	}
+	signsAs := func(creds map[string]string) (user string) {
+		client := jiraadapter.NewClient(creds, &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			user, _, _ = r.BasicAuth()
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		})})
+		if _, _, err := client.ListProjects(context.Background(), 0, 1); err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+	store, rec := patchCreds(t, "jira", sent, map[string]string{"account_email": "new@acme.example"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := signsAs(store.lastUpdateCreds); got != "new@acme.example" {
+		t.Errorf("after the edit the client signs as %q", got)
+	}
+
+	// A new address still needs the token, whether or not an email comes with it.
+	store, rec = patchCreds(t, "jira", sent, map[string]string{
+		"site_url": "https://other.atlassian.invalid", "account_email": "new@acme.example",
+	})
+	if rec.Code != http.StatusBadRequest || store.lastUpdateID != "" {
+		t.Errorf("new address, no token: status = %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 // A credential saved under the old name keeps working, and its address sent
 // back as site_url by the edit form is not a new one.
 func TestJiraOldFieldName(t *testing.T) {

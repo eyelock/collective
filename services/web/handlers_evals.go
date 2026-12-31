@@ -33,7 +33,6 @@ func (s *server) loadEvalsIntoPage(r *http.Request, sess *session, skillID strin
 			}
 		}
 	}
-	page.EstCalls = 3 * page.CaseCount
 	page.SilverThresholdPct = pctOf(m["threshold"])
 	page.CollectiveFloorPct = pctOf(m["floor"])
 	page.MinCases = intOf(m["min_cases"])
@@ -105,6 +104,8 @@ func (s *server) handleSkillEvalsSave(w http.ResponseWriter, r *http.Request) {
 		CaseCount int `json:"case_count"`
 	}
 	_ = json.Unmarshal(body, &ok)
+	// A changed suite changes the estimate and its code.
+	w.Header().Set("HX-Trigger", `{"refreshEstimate":true}`)
 	s.renderFragment(w, "fragment_evals_saved", map[string]any{"Saved": true, "CaseCount": ok.CaseCount})
 }
 
@@ -177,7 +178,7 @@ func (s *server) handleSilverRunWeb(w http.ResponseWriter, r *http.Request) {
 		gwPath += "?bypass=1"
 	}
 
-	body, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, gwPath, []byte(`{"tier":"silver"}`))
+	body, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost, gwPath, estimateCodeBody(r, "silver"))
 	if err != nil || status >= 500 {
 		s.renderFragment(w, "fragment_silver_polling", map[string]any{"Error": "Couldn't reach the eval engine."})
 		return
@@ -199,8 +200,16 @@ func (s *server) handleSilverRunWeb(w http.ResponseWriter, r *http.Request) {
 		s.renderFragment(w, "fragment_silver_polling", map[string]any{"Error": evalErrorText(body)})
 		return
 	}
+	if status == http.StatusPreconditionRequired {
+		w.Header().Set("HX-Trigger", `{"refreshEstimate":true}`)
+		s.renderFragment(w, "fragment_silver_polling", map[string]any{"Error": estimateNotShown})
+		return
+	}
 	if status >= 400 {
 		s.renderFragment(w, "fragment_silver_polling", map[string]any{"Error": evalErrorText(body)})
+		if e, ok := changedEstimate(status, body); ok {
+			s.swapEstimate(w, r, sess, e)
+		}
 		return
 	}
 	var resp struct {
@@ -275,6 +284,7 @@ func (s *server) handleSilverPoll(w http.ResponseWriter, r *http.Request) {
 	sc := run.scorecard()
 	sc["Slug"] = slug
 	sc["SkillID"] = skillID
+	sc["Cost"] = runCostView(slug, skillID, runID, run.Payer, run.Cost, 0)
 	s.renderFragment(w, "fragment_silver_scorecard", sc)
 }
 
@@ -327,6 +337,9 @@ type gwRun struct {
 		Trigger *gwTrigger `json:"trigger,omitempty"`
 	} `json:"benchmark"`
 	Cases []gwCase `json:"cases"`
+	// Payer is who pays for the run; Cost what it cost, once it has finished.
+	Payer string  `json:"payer,omitempty"`
+	Cost  *gwCost `json:"cost,omitempty"`
 }
 
 type gwTrigger struct {
@@ -456,6 +469,7 @@ func (run gwRun) historyRow(slug, skillID string) map[string]any {
 		"Bronze":    run.Kind == "bronze",
 		"Gold":      run.Kind == "gold",
 		"Skipped":   run.Status == "skipped",
+		"Cost":      run.Cost.text(),
 	}
 	if t := run.Benchmark.Trigger; t != nil && !t.Passed {
 		row["TriggerFailed"] = true

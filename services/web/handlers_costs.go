@@ -45,6 +45,9 @@ type CostsPage struct {
 	Dist     Distribution // collective-wide totals + per-Partner split (split admin-gated in the template)
 	DistNote string       // soft note when the distribution endpoint is unavailable
 
+	// EvalPayer is who pays for eval runs (ADR-0156 §4); everyone sees it.
+	EvalPayer string
+
 	// ── Your costs (everyone) ──────────────────────────────────────────────
 	YourInteractions int64
 	YourCost         float64 // billed (your share after per-key-source markups)
@@ -118,6 +121,7 @@ func (s *server) handleCosts(w http.ResponseWriter, r *http.Request) {
 
 	// ── Your costs (everyone): your own interaction count + cost. ────────────
 	s.fillYourCost(r, sess, &page)
+	page.EvalPayer = s.evalPayerSetting(r, sess)
 
 	// ── Admin sections: per-Partner breakdown (from .Dist, gated in template) +
 	//    policy editor + detailed usage explorer. Only loaded for an admin. ───

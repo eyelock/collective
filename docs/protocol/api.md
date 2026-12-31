@@ -247,12 +247,12 @@ On top of the anchor, the author and assignee always see their own tickets. The 
 
 ### Integrations (ADR-0086/0097)
 
-ONE resource for both owner scopes; **authorization derives from the loaded row's `owner_scope`, never the URL** — partner rows answer only to their owning partner (anyone else's request is a silent 404, indistinguishable from a missing row), collective rows to `integration:manage` (registry check, ADR-0091). Secrets are **write-only** (never returned; encrypted at rest under the row's own key). `config` carries ONLY the whitelisted non-secret fields (`org`, `api_base`, `site_url`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill.
+ONE resource for both owner scopes; **authorization derives from the loaded row's `owner_scope`, never the URL** — partner rows answer only to their owning partner (anyone else's request is a silent 404, indistinguishable from a missing row), collective rows to `integration:manage` (registry check, ADR-0091). Secrets are **write-only** (never returned; encrypted at rest under the row's own key). `config` carries ONLY the whitelisted non-secret fields (`org`, `api_base`, `site_url`, `account_email`, `endpoint_url`, `bucket`, `region`, `prefix`) so edit forms can prefill.
 
 | Route | Auth | Behaviour |
 |---|---|---|
 | `GET /v1/integrations` | any member | `{ integrations: [{ id, owner_scope, adapter_type, display_name, meta?, config?, creds_present?, created_at, inbound_ready }] }` — the caller's own partner-owned rows always; collective-owned rows included only for holders of `integration:manage` (omitted, not an error). `creds_present` names the credential keys holding a value (presence only, never values) so edit forms can mark saved secrets |
-| `POST /v1/integrations` | per body scope | Body `{ owner_scope? ("partner" default \| "collective"), adapter_type, display_name, workspace_id (partner scope), credentials: {…}, meta? }` → **201** `{ status, id, adapter_type }`. Partner scope stamps the caller as owner; collective scope needs `integration:manage`. Adapter types: `slack`, `github-issues`, `github-discussions`, `jira`, `email`, `github-repo`, `s3`. Slack saves run `auth.test` to capture workspace identity (non-fatal) |
+| `POST /v1/integrations` | per body scope | Body `{ owner_scope? ("partner" default \| "collective"), adapter_type, display_name, workspace_id (partner scope), credentials: {…}, meta? }` → **201** `{ status, id, adapter_type }`. Partner scope stamps the caller as owner; collective scope needs `integration:manage`. Adapter types: `slack`, `github-issues`, `github-discussions`, `jira`, `email`, `github-repo`, `s3`. Jira with an API token takes `site_url`, `token` and `account_email` (the Atlassian account that made the token). Slack saves run `auth.test` to capture workspace identity (non-fatal) |
 | `PATCH /v1/integrations/{id}` | per row | Body `{ display_name?, credentials? }`. Credential merge: non-empty fields overwrite, blank/absent fields keep the stored value (decrypt → overlay → re-encrypt, never a partial set). Changing an address (`api_base`, `site_url`, `endpoint_url`, `smtp_host`, `imap_host`, `caldav_url`) needs the stored secrets used with it in the same request, else 400 with the reason; sending the same address back is not a change. `adapter_type` is immutable; the id never changes, so bindings survive. Slack connection-field changes re-run `auth.test` |
 | `DELETE /v1/integrations/{id}` | per row | `{ status }` |
 | `POST /v1/integrations/{id}/test` | per row | Live connectivity probe. Non-email adapters: `ListContainers` → `{ status: "ok", container_count }`. Email adapter: SMTP connect + auth check → `{ status: "ok" }`. All adapters: `{ status: "error", detail }` on failure — credential rejection is a readable outcome, not a 5xx |
@@ -519,6 +519,30 @@ A proof counts only on the integration it was made through (email: in the collec
 | `GET /v1/workspaces/{slug}/skills` | `skill:read` | Workspace skill library (rows may carry `plugin_id`/`plugin_name`) |
 
 The gateway's skill routes (evals, description improvement, Gold, routing candidates, security scans, and `POST /v1/skills/draft-from-transcript` in `append` mode) share one permission check. Reading needs `skill:read` on the skill's workspace. Changing anything, spending money or returning model output based on the skill needs `skill:write` on that workspace, or `collective:admin`; for a skill in the collective-owned workspace it needs `agent:manage_collective` instead. A refusal answers **404**. A run or scan is readable only through the skill it belongs to. Where a collective's routing sweeps are platform-approved, accepting a sweep needs platform model admin instead.
+
+### Who pays for skill evals (ADR-0156 §4)
+
+| Route | Auth | Behaviour |
+|---|---|---|
+| `GET /v1/evals/settings` | any member | `{ eval_payer }`: `member` (default) or `collective` |
+| `PUT /v1/evals/settings` | `billing:configure` | Body `{ eval_payer }`. 400 for any other value; 403 `{ status: "denied", reason }` without the permission |
+
+`GET /v1/skills/{id}/evals/estimate?tier=bronze|silver|gold` shows a skill run's cost before it starts (skill write access). `silver` takes `target_vendor` and `target_model`; `gold` takes `target_id` (**400** if it is missing or is not an id). It answers `{ tier, amount_usd, price_status, answer_model, grading_model, payer, key_source, basis, cases, estimate_code }`. `amount_usd` is null and `price_status` is `no_price_set` for a model with no price. `grading_model` is null for Bronze. `basis` is `length` or `last_run`. It answers 409 when there is no usable key.
+
+A skill run a member starts must carry `estimate_code` in the body, on `POST /v1/skills/{id}/evals/runs` (Bronze and Silver) and `POST /v1/skills/{id}/gold/targets/{target_id}/run`:
+
+| Answer | When | Body |
+|---|---|---|
+| **428** | No `estimate_code` was sent. Nothing runs: get an estimate first. Bronze with no usable key is the exception, below | `{ error }` |
+| **409** | The suite, the model, the payer or the key that pays has changed since the estimate. Nothing runs | `{ error, estimate }`, with the new estimate and its code |
+
+With no usable key, Bronze does not check the code, as there is no estimate to take one from. It calls no model: it answers **409** with the key reason or, for a skill that fails the spec, **200** with `status: failed`, and records that result.
+
+Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs (`POST /v1/agents/{id}/evals/runs`) take none.
+
+A finished run in the eval history carries `cost: { status, actual_usd }`. `status` is `final`, `pending` (the usage ledger is not complete yet), `no_price_set` or `not_recorded` (a run from before costs were recorded, or one that stopped before it recorded its calls); `actual_usd` is set only when `final`.
+
+`POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep or a scheduled Gold run).
 
 ### Publishing + marketplace
 

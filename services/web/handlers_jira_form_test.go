@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -29,7 +30,8 @@ func TestJiraForm_SendsTheSharedCredential(t *testing.T) {
 	reg.on(http.MethodGet, "/v1/workspaces/alice/stores", http.StatusOK, `{"stores":[]}`)
 	gw := newFake()
 	gw.on(http.MethodGet, "/v1/integrations", http.StatusOK, `{"integrations":[
-		{"id":"j-1","owner_scope":"partner","kind":"jira","enabled_spines":["tasks"],"display_name":"Acme Jira","config":{"site_url":"https://old.atlassian.invalid"}}
+		{"id":"j-1","owner_scope":"partner","kind":"jira","enabled_spines":["tasks"],"display_name":"Acme Jira","config":{"site_url":"https://old.atlassian.invalid","account_email":"old@acme.example"},"creds_present":["account_email","site_url","token"]},
+		{"id":"j-3","owner_scope":"partner","kind":"jira","enabled_spines":["tasks"],"display_name":"No email","creds_present":["site_url","token"]}
 	]}`)
 	gw.on(http.MethodGet, "/v1/integration-kinds", http.StatusOK, `{"kinds":[{"kind":"jira","label":"Jira","spines":["tasks"]}]}`)
 	gw.on(http.MethodPost, "/v1/integrations", http.StatusCreated, `{"status":"ok","id":"j-2"}`)
@@ -44,8 +46,16 @@ func TestJiraForm_SendsTheSharedCredential(t *testing.T) {
 	for _, in := range inputs {
 		saved[in[2]] = true
 	}
-	if len(inputs) != 2 || !saved[""] || !saved["https://old.atlassian.invalid"] {
+	// One empty create input, and an edit input for each of the two credentials.
+	if len(inputs) != 3 || !saved[""] || !saved["https://old.atlassian.invalid"] {
 		t.Fatalf("want an empty create input and an edit input showing the saved site URL, got %q", inputs)
+	}
+
+	if !strings.Contains(page.Body.String(), `name="account_email" autocomplete="off" placeholder="you@example.com" value="old@acme.example"`) {
+		t.Error("the edit form does not show the saved account email")
+	}
+	if got := strings.Count(page.Body.String(), "No account email: open Manage"); got != 1 {
+		t.Errorf("%d credentials are told to add an email, want the one without", got)
 	}
 
 	for name, send := range map[string]struct {
@@ -58,6 +68,7 @@ func TestJiraForm_SendsTheSharedCredential(t *testing.T) {
 	} {
 		form := url.Values{"kind": {"jira"}, "display_name": {"Acme Jira"}, "token": {want["token"]}}
 		form.Set(inputs[0][1], want["site_url"])
+		form.Set("account_email", want["account_email"])
 		send.handler(httptest.NewRecorder(), ctxReq(http.MethodPost, "/workspace/spines/credentials", form.Encode(), send.paths))
 
 		c := gw.lastTo(send.method, send.path)

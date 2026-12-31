@@ -10,12 +10,23 @@ Cloud site** (`https://yourteam.atlassian.net`).
 The simplest way to connect a site you have access to:
 
 1. Go to **id.atlassian.com → Security → API tokens → Create API token**.
+   Choose that button, not **Create API token with scopes**: Atlassian
+   [takes a token with scopes at a different address](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/),
+   which the Collective does not call. A token expires after at most a year, so
+   note when yours does and enter the new one then.
 2. Register it under **Spines → Credentials → Add a credential**, with the type **Jira**:
    - **Display name** — e.g. *"Acme JIRA"*.
    - **Atlassian site URL** — `https://yourteam.atlassian.net`.
+   - **Account email** — the email of the Atlassian account you made the token
+     with. Jira signs the token in together with it.
    - **API token** — the token you just created.
 
-![The Add a credential form with type Jira: Atlassian site URL, API token and webhook secret](images/jira-setup-add-credential.png)
+![The Add a credential form with type Jira: Atlassian site URL, account email, API token and webhook secret](images/jira-setup-add-credential.png)
+
+> **Upgrading:** a Jira credential saved without an account email does not have
+> one yet. Under **Spines → Credentials** it says so: open **Manage**, enter the
+> email and save. The other fields can stay blank. An API token made with scopes
+> needs replacing with one made without.
 
 The token acts as you: it can do whatever your JIRA user can. The platform
 needs to read projects and issues, create and update issues, manage their
@@ -68,5 +79,6 @@ credentials work. Bind to a project, and the task mirrors as an issue
 close the task and the issue transitions to done.
 
 If the picker is empty: check the site URL (it must be the
-`*.atlassian.net` base, no trailing path) and that your JIRA user can see the
-projects you expect.
+`*.atlassian.net` base, no trailing path), the account email (the one the token
+was made with), that the token has not expired, and that your JIRA user can see
+the projects you expect.

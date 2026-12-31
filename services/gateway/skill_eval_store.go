@@ -31,13 +31,14 @@ func (s pgxSkillEvalStore) InsertSkillEval(ctx context.Context, row skillEvalRow
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO skill_evals
-		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id)
+		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id, payer, id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-		        (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $14 ORDER BY v.seq DESC LIMIT 1))
+		        (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $14 ORDER BY v.seq DESC LIMIT 1),
+		        NULLIF($15, ''), COALESCE(NULLIF($16, '')::uuid, gen_random_uuid()))
 		RETURNING id::text`,
 		row.SkillID, row.CollectiveID, kind, row.Status, row.SkillLoaded,
 		row.Prompt, row.Output, row.Detail, row.TotalTokens, row.KeySource, runBy,
-		row.Vendor, row.Model, row.ContentHash,
+		row.Vendor, row.Model, row.ContentHash, row.Payer, row.ID,
 	).Scan(&id)
 	return id, err
 }
@@ -179,10 +180,10 @@ func (s pgxSilverStore) InsertSilverRun(ctx context.Context, row silverRunRow) (
 	}
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO skill_evals (skill_id, collective_id, kind, status, applied_threshold, run_by)
-		VALUES ($1, $2, $3, 'queued', $4, $5)
+		INSERT INTO skill_evals (skill_id, collective_id, kind, status, applied_threshold, run_by, payer)
+		VALUES ($1, $2, $3, 'queued', $4, $5, NULLIF($6, ''))
 		RETURNING id::text`,
-		row.SkillID, row.CollectiveID, kind, row.AppliedThreshold, runBy,
+		row.SkillID, row.CollectiveID, kind, row.AppliedThreshold, runBy, row.Payer,
 	).Scan(&id)
 	return id, err
 }
@@ -216,7 +217,7 @@ func (s pgxSilverStore) InsertEvalCase(ctx context.Context, runID string, c eval
 
 func (s pgxSilverStore) ListRuns(ctx context.Context, skillID, collectiveID string) ([]runListItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model
+		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, '')
 		FROM skill_evals
 		WHERE skill_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -231,7 +232,7 @@ func (s pgxSilverStore) ListRuns(ctx context.Context, skillID, collectiveID stri
 		var it runListItem
 		var created time.Time
 		var bench []byte
-		if err := rows.Scan(&it.RunID, &it.Kind, &it.Status, &created, &it.AppliedThreshold, &bench, &it.Vendor, &it.Model); err != nil {
+		if err := rows.Scan(&it.RunID, &it.Kind, &it.Status, &created, &it.AppliedThreshold, &bench, &it.Vendor, &it.Model, &it.Payer); err != nil {
 			return nil, err
 		}
 		it.CreatedAt = created.UTC().Format(time.RFC3339)
@@ -246,11 +247,11 @@ func (s pgxSilverStore) GetRun(ctx context.Context, skillID, runID, collectiveID
 	var created time.Time
 	var bench []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model
+		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, '')
 		FROM skill_evals
 		WHERE id = $1 AND collective_id = $2 AND skill_id = $3`,
 		runID, collectiveID, skillID,
-	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model)
+	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model, &d.Payer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runDetail{}, false, nil
 	}
@@ -302,6 +303,31 @@ func (s pgxSilverStore) CollectiveEvalSettings(ctx context.Context, collectiveID
 		return 0, 0, false, err
 	}
 	return threshold, minCases, true, nil
+}
+
+func (s pgxSilverStore) EvalPayer(ctx context.Context, collectiveID string) (string, error) {
+	var payer string
+	err := s.pool.QueryRow(ctx,
+		`SELECT eval_payer FROM collective_eval_settings WHERE collective_id = $1`,
+		collectiveID,
+	).Scan(&payer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return payerMember, nil
+	}
+	return payer, err
+}
+
+// SetEvalPayer writes only the payer: a new row takes the table's defaults for
+// the rubric and sweep columns, which are the platform defaults.
+func (s pgxSilverStore) SetEvalPayer(ctx context.Context, collectiveID, payer, updatedBy string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO collective_eval_settings (collective_id, eval_payer, updated_by)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (collective_id) DO UPDATE
+		SET eval_payer = EXCLUDED.eval_payer, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+		collectiveID, payer, updatedBy,
+	)
+	return err
 }
 
 func (s pgxSilverStore) PartnerEvalSettings(ctx context.Context, partnerID string) (float64, bool, error) {

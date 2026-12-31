@@ -29,7 +29,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "=== Tutorial 63 — Trigger-evals + description optimization (ADR-0142) =="
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-63-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'rm -rf "$WORK_DIR"; eval_dummy_key_drop' EXIT
 BIN_DIR="$WORK_DIR/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/collective"
@@ -61,6 +61,7 @@ cli_as() {
   COLLECTIVE_CONFIG_DIR="$dir" REGISTRY_URL="$REGISTRY_URL" "$BIN" "$@"
 }
 KAI_TOKEN=$(acquire_token kai dev)
+eval_dummy_key "$KAI_TOKEN"
 
 gw() { # method path [body]
   local method="$1" path="$2" body="${3:-}"
@@ -110,7 +111,7 @@ assert_eq "0" "$RUN_COUNT"
 
 # ---- Bypass skips the preflight and queues the run --------------------------
 step "T63.4" "POST …/runs?bypass=1 (tier=silver) skips preflight and queues a run (202)"
-SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" '{"tier":"silver"}')
+SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" "$(run_body "$KAI_TOKEN" "$SKILL_ID" silver)")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 assert_eq "queued" "$(jpath "$SUB" "['status']")"
@@ -142,7 +143,7 @@ step "T63.6b" "Skill with a good description passes preflight and queues directl
 # Patch the description to something specific with a when-clause.
 GOOD_FM='{"description":"Use this skill when a user sends a greeting — replies warmly and concisely."}'
 psql_exec -c "UPDATE skills SET frontmatter='$GOOD_FM'::jsonb WHERE id='$SKILL_ID';" >/dev/null
-SUB2=$(gw POST "/v1/skills/$SKILL_ID/evals/runs" '{"tier":"silver"}')
+SUB2=$(gw POST "/v1/skills/$SKILL_ID/evals/runs" "$(run_body "$KAI_TOKEN" "$SKILL_ID" silver)")
 RUN2_STATUS=$(jpath "$SUB2" "['status']")
 HINTS2=$(jpython "$SUB2" "str(d.get('preflight_hints', []))")
 if [ "$HINTS2" != "[]" ] && [ -n "$HINTS2" ]; then

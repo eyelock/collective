@@ -70,8 +70,10 @@ type fakeGoldStore struct {
 	prevFound  bool
 	prevErr    error
 
-	notified  []string
-	notifyErr error
+	notified []string
+	// notifiedTo is who each of them went to.
+	notifiedTo []string
+	notifyErr  error
 
 	getTarget    dueTarget
 	getTargetOK  bool
@@ -151,7 +153,8 @@ func (f *fakeGoldStore) MarkRunRegressed(_ context.Context, runID, marker string
 	f.regressed[runID] = marker
 	return f.markRegErr
 }
-func (f *fakeGoldStore) NotifyPartner(_ context.Context, _, _, notificationType, _ string) error {
+func (f *fakeGoldStore) NotifyPartner(_ context.Context, _, partnerID, notificationType, _ string) error {
+	f.notifiedTo = append(f.notifiedTo, partnerID)
 	f.notified = append(f.notified, notificationType)
 	return f.notifyErr
 }
@@ -527,11 +530,13 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 	}
 	silver := &fakeSilverStore{insertID: "run-1"}
 	jobs := &fakeEvalJobs{}
-	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs})
+	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs,
+		llm: nopLLM, llmDispatch: scopedKeys{collective: "a-key"},
+		evalLoader: fakeEvalLoader{ok: true, data: evalSkillData{ID: vUUID, Evals: json.RawMessage(failSuite)}}})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()
-	s.handleGoldRunTargetNow(w, req)
+	s.handleGoldRunTargetNow(w, withCode(s, req, "tier=gold&target_id="+goldTargetID))
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202, body=%s", w.Code, w.Body.String())
 	}

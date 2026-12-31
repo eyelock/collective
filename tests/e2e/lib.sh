@@ -261,6 +261,32 @@ psql_count() {
   psql_exec -c "SELECT count(*) FROM $1;" | tr -d ' '
 }
 
+# An eval run does not start without a model key (ADR-0156 §4). On a stack with
+# no ANTHROPIC_API_KEY this stores a throwaway collective key, so a chapter's
+# runs start and their model calls fail honestly. With a real key it does
+# nothing. Call eval_dummy_key_drop on exit.
+eval_dummy_key() { # <collective admin token>
+  eval_dummy_key_drop
+  [ -n "${ANTHROPIC_API_KEY:-}" ] && return 0
+  curl -s -o /dev/null -X POST "$GATEWAY_URL/v1/integrations" \
+    -H "Authorization: Bearer $1" -H "Content-Type: application/json" \
+    -d '{"owner_scope":"collective","kind":"anthropic","display_name":"e2e-eval-dummy-key","credentials":{"api_key":"sk-ant-e2e-fake"}}'
+}
+
+# The body of a skill run a member starts: the tier and the code of the estimate
+# they saw (ADR-0156 §4). The gateway refuses a run without one. The code is
+# empty when there is no estimate, and the run then answers with why.
+run_body() { # <token> <skill_id> <bronze|silver>
+  local code
+  code=$(curl -s "$GATEWAY_URL/v1/skills/$2/evals/estimate?tier=$3" -H "Authorization: Bearer $1" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("estimate_code",""))' 2>/dev/null)
+  printf '{"tier":"%s","estimate_code":"%s"}' "$3" "$code"
+}
+
+eval_dummy_key_drop() {
+  psql_exec -c "DELETE FROM integrations WHERE display_name='e2e-eval-dummy-key';" >/dev/null 2>&1 || true
+}
+
 # Gives a c0 member a proven handle, as proving it through the product would, by
 # inserting the row. Messages and mail are credited by these rows, not by a link
 # alone. An email proof with no integration id gets a stand-in for the sender

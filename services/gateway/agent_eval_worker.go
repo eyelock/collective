@@ -325,7 +325,8 @@ func (s *server) runJudgeCall(ctx context.Context, args AgentEvalArgs, harness r
 }
 
 // emitAgentEvalLLMUsage writes one source=eval, eval_kind=agent llm.usage
-// event, attributed to the agent under evaluation (ADR-0177 §8).
+// event, attributed to the agent under evaluation (ADR-0177 §8) and billed to
+// the member who started the run (ADR-0156 §4).
 func (s *server) emitAgentEvalLLMUsage(ctx context.Context, collectiveID, callerID, agentID string, resp *LLMResponse) {
 	id := uuid.New().String()
 	payload := map[string]any{
@@ -340,6 +341,7 @@ func (s *server) emitAgentEvalLLMUsage(ctx context.Context, collectiveID, caller
 		"cache_read_tokens":  resp.Tokens.CacheRead,
 		"output_tokens":      resp.Tokens.Output,
 		"caller_partner":     callerID,
+		"owner_partner":      callerID,
 		"agent_id":           agentID,
 		"occurred_at":        time.Now().UTC().Format(time.RFC3339Nano),
 		"eval_kind":          "agent",

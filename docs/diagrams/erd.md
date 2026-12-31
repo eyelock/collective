@@ -396,6 +396,7 @@ erDiagram
         uuid updated_by FK "nullable"
         text routing_sweep_bearer
         integer routing_sweep_cap_cents
+        text eval_payer
     }
     COLLECTIVE_LLM_DEFAULTS {
         uuid collective_id PK
@@ -846,6 +847,8 @@ erDiagram
         text counterfactual_model "nullable"
         bigint counterfactual_output_tokens_est "nullable"
         text counterfactual_output_estimator "nullable"
+        text payer "nullable"
+        uuid eval_run_id "nullable"
     }
     MEMBER_STATUS_CHANGES {
         uuid id PK
@@ -1250,6 +1253,9 @@ erDiagram
         text content_hash
         boolean model_pinned
         uuid skill_version_id FK "nullable"
+        text payer "nullable"
+        integer usage_calls "nullable"
+        integer failed_calls "nullable"
     }
     SKILL_EXTERNAL_IMPORTS {
         uuid skill_id PK
