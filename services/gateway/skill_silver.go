@@ -502,18 +502,16 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
 		return
 	}
-	if pin.EstimateCode != "" {
-		sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
-		if !ok {
-			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load the skill"})
-			return
-		}
-		if s.refuseStaleEstimate(w, r, pin.EstimateCode, skillEstimateInput{
-			tier: tierSilver, skill: sk, collectiveID: collectiveID, collectiveSlug: collectiveSlug,
-			doc: doc, payer: payer, resolved: resolved,
-		}) {
-			return
-		}
+	sk, ok := s.evalLoader.loadSkillForEval(r.Context(), skillID, collectiveID)
+	if !ok {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load the skill"})
+		return
+	}
+	if s.refuseStaleEstimate(w, r, pin.EstimateCode, skillEstimateInput{
+		tier: tierSilver, skill: sk, collectiveID: collectiveID, collectiveSlug: collectiveSlug,
+		doc: doc, payer: payer, resolved: resolved,
+	}) {
+		return
 	}
 
 	// Freeze what this run will examine, so an edit while it is queued or

@@ -32,7 +32,7 @@ import (
 // pin rides the same body).
 //
 //	@Summary      Submit an eval run
-//	@Description  Body {"tier": "bronze"|"silver", "estimate_code": "...", ...}. Bronze runs synchronously (200 with the result); silver enqueues a background run (202). With an estimate_code that no longer matches, nothing runs: 409 with the new estimate.
+//	@Description  Body {"tier": "bronze"|"silver", "estimate_code": "...", ...}. Bronze runs synchronously (200 with the result); silver enqueues a background run (202). estimate_code comes from the estimate route and is required: without one nothing runs (428), and with one that no longer matches nothing runs (409 with the new estimate). With no usable key Bronze does not check the code and calls no model: it answers 409 with the key reason, or records a failed result for a skill that fails the spec.
 //	@Tags         skills
 //	@Accept       json
 //	@Produce      json

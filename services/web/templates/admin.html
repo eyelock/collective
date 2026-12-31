@@ -757,6 +757,40 @@
     </form>
   </section>
   </div>
+
+  {{/* Who pays for eval runs (ADR-0156 §4). Separate from the Method above.
+       Members see it, read-only, on /costs. */}}
+  <div class="col-page-header">
+    <h2 style="margin:0">Who pays for eval runs</h2>
+  </div>
+  <div class="card">
+  <section>
+    {{if .EvalPayer}}
+    <form class="form" method="post" action="/admin/eval-payer">
+      <div class="field">
+        <label class="label" for="eval-payer">Eval runs are paid by</label>
+        <select class="select" id="eval-payer" name="eval_payer">
+          <option value="member" {{if eq .EvalPayer "member"}}selected{{end}}>The member who starts the run</option>
+          <option value="collective" {{if eq .EvalPayer "collective"}}selected{{end}}>The collective, shared evenly</option>
+        </select>
+      </div>
+      <p class="col-panel-help">
+        With <strong>the collective</strong>, every member who can edit an agent, or its skills, can spend the
+        collective's money by running evals. <strong>No spending cap exists yet.</strong>
+        The collective's key (or the platform's) is used, never the member's own, and the cost is shared evenly
+        whatever the Method above says.
+      </p>
+      <p class="col-panel-help">
+        This covers the skill eval runs a member starts: Bronze, Silver, and a Gold check run by hand.
+        Scheduled Gold checks and agent eval runs keep their own rules. A run already started keeps the payer it started with.
+      </p>
+      <button type="submit" class="btn">{{icon "check"}} Save who pays</button>
+    </form>
+    {{else}}
+    <p>The setting can't be read just now.</p>
+    {{end}}
+  </section>
+  </div>
 </div>
 </div>
 </div>

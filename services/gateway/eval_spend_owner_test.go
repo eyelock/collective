@@ -62,7 +62,7 @@ func ownerTestSkill() fakeEvalLoader {
 func TestEvalSpendOwner_BronzeRun(t *testing.T) {
 	s := bronzeServer(ownerTestSkill(), nil, answeringModel(t), fakeCap{allowed: true})
 	rec := httptest.NewRecorder()
-	s.handleSkillBronze(rec, bronzeReq(vUUID))
+	s.handleSkillBronze(rec, withCode(s, bronzeReq(vUUID), "tier=bronze"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
 	}

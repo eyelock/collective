@@ -121,6 +121,12 @@ func silverServer(silver silverStore, jobs evalJobEnqueuer) *server {
 	})
 }
 
+// loadableSkill is a skill an estimate can be made from, which also freezes.
+var loadableSkill = fakeEvalLoader{
+	ok: true, data: evalSkillData{ID: vUUID, Name: "greeter", Body: "Reply warmly."},
+	frozen: &evalSkillData{VersionID: "v-frozen", ContentHash: "h-frozen"},
+}
+
 // keyedLLM has a platform key, so a submit is not refused for want of one.
 var keyedLLM = &LLMClient{APIKey: "plat"}
 
@@ -262,8 +268,9 @@ func TestHandleSilverRun(t *testing.T) {
 		jobs := &fakeEvalJobs{}
 		s := silverServer(st, jobs)
 		s.llm = keyedLLM
+		s.evalLoader = loadableSkill
 		rec := httptest.NewRecorder()
-		s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
+		s.handleSilverRun(rec, withCode(s, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver?bypass=1", "", vUUID), "tier=silver"))
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("HTTP %d, want 202: %s", rec.Code, rec.Body.String())
 		}
@@ -284,8 +291,9 @@ func TestHandleSilverRun(t *testing.T) {
 		jobs := &fakeEvalJobs{err: errors.New("queue down")}
 		s := silverServer(st, jobs)
 		s.llm = keyedLLM
+		s.evalLoader = loadableSkill
 		rec := httptest.NewRecorder()
-		s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
+		s.handleSilverRun(rec, withCode(s, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver?bypass=1", "", vUUID), "tier=silver"))
 		if rec.Code != http.StatusInternalServerError {
 			t.Fatalf("HTTP %d, want 500", rec.Code)
 		}
@@ -426,7 +434,7 @@ func TestHandleSilverRun_PreflightFires(t *testing.T) {
 	// bypass=1 skips preflight and enqueues normally
 	rec2 := httptest.NewRecorder()
 	r2 := ctxReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver?bypass=1", "", vCaller, vSlug, map[string]string{"id": vUUID})
-	s.handleSilverRun(rec2, r2)
+	s.handleSilverRun(rec2, withCode(s, r2, "tier=silver"))
 	if rec2.Code != http.StatusAccepted {
 		t.Fatalf("bypass should enqueue, got %d: %s", rec2.Code, rec2.Body.String())
 	}

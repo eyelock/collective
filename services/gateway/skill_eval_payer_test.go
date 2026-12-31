@@ -177,7 +177,7 @@ func TestEvalPayer_Bronze(t *testing.T) {
 			s.llmDispatch = payerKeys(c.own, c.collective)
 			s.evalSettings = &fakeEvalSettings{payer: c.setting}
 			rec := httptest.NewRecorder()
-			s.handleSkillBronze(rec, bronzeReq(vUUID))
+			s.handleSkillBronze(rec, withCode(s, bronzeReq(vUUID), "tier=bronze"))
 
 			if c.wantKey == "" {
 				assertRefused(t, rec, c.setting)
@@ -209,7 +209,7 @@ func silverPayerServer(llm *LLMClient, keys scopedKeys, settings *fakeEvalSettin
 
 func submitSilver(s *server) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs?bypass=1", "", vUUID))
+	s.handleSilverRun(rec, withCode(s, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs?bypass=1", "", vUUID), "tier=silver"))
 	return rec
 }
 
@@ -332,7 +332,7 @@ func TestEvalPayer_UnreadableSettingStartsNothing(t *testing.T) {
 	s := bronzeServer(ownerTestSkill(), &fakeSkillEvalStore{}, llm, fakeCap{allowed: true})
 	s.evalSettings = broken
 	rec := httptest.NewRecorder()
-	s.handleSkillBronze(rec, bronzeReq(vUUID))
+	s.handleSkillBronze(rec, withCode(s, bronzeReq(vUUID), "tier=bronze"))
 	assertBronzeStatus(t, rec, http.StatusInternalServerError, "error")
 
 	silver, _, jobs := silverPayerServer(llm, scopedKeys{}, broken)
@@ -460,7 +460,7 @@ func TestEvalPayer_GoldRunNow(t *testing.T) {
 		req := goldReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", "", vUUID)
 		req.SetPathValue("target_id", "t1")
 		rec := httptest.NewRecorder()
-		s.handleGoldRunTargetNow(rec, req)
+		s.handleGoldRunTargetNow(rec, withCode(s, req, "tier=gold&target_id="+goldTargetID))
 		return s, st, jobs, gold, used, rec
 	}
 	both := scopedKeys{own: map[string]string{vCaller: runnersKey, enroller: enrollersKey}, collective: collectivesKey}

@@ -72,6 +72,53 @@ func getEstimate(t *testing.T, s *server, query string) (skillEvalEstimate, *htt
 	return est, rec
 }
 
+// estimateCode is the code a member gets from the estimate before a run; "" when
+// the server gives no estimate (no key, no access).
+func estimateCode(s *server, skillID, query string) string {
+	rec := httptest.NewRecorder()
+	s.handleEvalEstimate(rec, silverReq(http.MethodGet, "/v1/skills/"+skillID+"/evals/estimate?"+query, "", skillID))
+	var est skillEvalEstimate
+	_ = json.Unmarshal(rec.Body.Bytes(), &est)
+	return est.Code
+}
+
+// withCode gives a run request the code of the estimate its member saw.
+func withCode(s *server, r *http.Request, query string) *http.Request {
+	code := estimateCode(s, r.PathValue("id"), query)
+	r.Body = io.NopCloser(strings.NewReader(`{"estimate_code":"` + code + `"}`))
+	return r
+}
+
+// A run a member starts with no code is refused on all three routes, apart
+// from a changed estimate, and nothing starts.
+func TestEvalEstimate_RunNeedsACode(t *testing.T) {
+	llm, used := keyedModel(t, platformsKey)
+	s, st, jobs := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+	bronzeRows := &fakeSkillEvalStore{id: "e1"}
+	s.skillEvals = bronzeRows
+	s.gold = &fakeGoldStore{
+		getTarget:   dueTarget{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", Vendor: anthropicVendor, Model: failTestModel, SpendCapCents: 500},
+		getTargetOK: true,
+		hashes:      map[string]string{vUUID: "h"},
+		hashFound:   map[string]bool{vUUID: true},
+	}
+	gold := httptest.NewRecorder()
+	r := silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", "", vUUID)
+	r.SetPathValue("target_id", "t1")
+	s.handleGoldRunTargetNow(gold, r)
+
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"bronze": startRun(s, tierBronze, ""), "silver": startRun(s, tierSilver, ""), "gold": gold,
+	} {
+		if rec.Code != http.StatusPreconditionRequired || !strings.Contains(rec.Body.String(), estimateRequired) {
+			t.Errorf("%s: HTTP %d, want 428: %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if len(*used) != 0 || len(jobs.enqueued) != 0 || st.insertRow.SkillID != "" || bronzeRows.row.SkillID != "" {
+		t.Errorf("a refused run started: calls %v, jobs %v", *used, jobs.enqueued)
+	}
+}
+
 func startRun(s *server, tier, code string) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(map[string]string{"tier": tier, "estimate_code": code})
 	rec := httptest.NewRecorder()
@@ -218,7 +265,7 @@ func TestEvalEstimate_GoldRunNow(t *testing.T) {
 		hashes:      map[string]string{vUUID: "h"},
 		hashFound:   map[string]bool{vUUID: true},
 	}
-	est, rec := getEstimate(t, s, "tier=gold&target_id=t1")
+	est, rec := getEstimate(t, s, "tier=gold&target_id="+goldTargetID)
 	if rec.Code != http.StatusOK || est.Code == "" {
 		t.Fatalf("estimate: HTTP %d: %s", rec.Code, rec.Body.String())
 	}
@@ -248,7 +295,7 @@ func TestEvalRunCalls(t *testing.T) {
 			s, _, jobs := estimateServer(llm, costs, &fakeEvalSettings{})
 			evalStore := &fakeSkillEvalStore{id: "e1"}
 			s.skillEvals = evalStore
-			startRun(s, tier, "")
+			startRun(s, tier, estimateCode(s, vUUID, "tier="+tier))
 			wantID := "run-1"
 			if tier == "silver" {
 				runQueued(t, s, jobs)
@@ -317,6 +364,22 @@ func TestEvalCaseAlwaysGivesAReason(t *testing.T) {
 	}
 }
 
+// A Gold estimate without a target's id is the caller's mistake.
+func TestEvalEstimate_GoldNeedsATargetID(t *testing.T) {
+	llm, _ := keyedModel(t, platformsKey)
+	s, _, _ := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+	goldEstimateServer(s)
+	for name, query := range map[string]string{"missing": "tier=gold", "malformed": "tier=gold&target_id=abc"} {
+		_, rec := getEstimate(t, s, query)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_id") {
+			t.Errorf("%s: HTTP %d: %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// goldTargetID is the id of the target goldEstimateServer adds.
+const goldTargetID = "7f0c5a52-9d3e-4c1b-8a2f-6b1d9e4c3a10"
+
 // goldEstimateServer adds a Gold target to estimateServer.
 func goldEstimateServer(s *server) {
 	s.gold = &fakeGoldStore{
@@ -349,7 +412,7 @@ func TestEvalEstimate_KeyRemovedAfterwards(t *testing.T) {
 			llm, used := keyedModel(t, platformsKey)
 			s, _, jobs := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
 			goldEstimateServer(s)
-			est, rec := getEstimate(t, s, "tier="+tier+"&target_id=t1")
+			est, rec := getEstimate(t, s, "tier="+tier+"&target_id="+goldTargetID)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("estimate: HTTP %d: %s", rec.Code, rec.Body.String())
 			}
@@ -432,7 +495,7 @@ func TestEvalRunCalls_RecordsFailedCalls(t *testing.T) {
 			llm := evalModel(t, func(evalModelCall) bool { return true })
 			s, _, jobs := estimateServer(llm, costs, &fakeEvalSettings{})
 			s.llmDispatch = payerKeys("", "")
-			startRun(s, tier, "")
+			startRun(s, tier, estimateCode(s, vUUID, "tier="+tier))
 			if tier == tierSilver {
 				runQueued(t, s, jobs)
 			}
@@ -482,7 +545,7 @@ func TestEvalEstimate_LastRunOfTheSameTier(t *testing.T) {
 	s, _, _ := estimateServer(llm, costs, &fakeEvalSettings{})
 	goldEstimateServer(s)
 	for _, tier := range []string{tierBronze, tierSilver, tierGold} {
-		if _, rec := getEstimate(t, s, "tier="+tier+"&target_id=t1"); rec.Code != http.StatusOK || costs.askedKind != tier {
+		if _, rec := getEstimate(t, s, "tier="+tier+"&target_id="+goldTargetID); rec.Code != http.StatusOK || costs.askedKind != tier {
 			t.Errorf("%s: HTTP %d, asked for %q", tier, rec.Code, costs.askedKind)
 		}
 	}
