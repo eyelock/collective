@@ -34,7 +34,8 @@ Costs page, Usage tab with filters, group-by and Download CSV.
 Boot the stack (`make dev`) and drive a few interactions so there's data to look at:
 
 ```bash
-KAI_TOKEN=$(./tests/e2e/lib.sh; acquire_token kai dev)
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
+KAI_TOKEN=$(acquire_token kai dev)
 for i in 1 2 3; do
   curl -s -o /dev/null -X POST http://localhost:7200/v1/concierge/broker \
     -H "Authorization: Bearer $KAI_TOKEN" \
@@ -128,7 +129,7 @@ A row's bill = `computed_cost ×` its bucket's markup. Recovering or taxing coll
 Authorization is by permission slug (ADR-0015): `billing:read` to view, `billing:configure` to change. Both are carried by the **`collective.admin`** role; on a fresh stack **kai** is the seeded founding admin. The policy lives at the registry — `collective_id` comes from your token, never the URL (ADR-0021):
 
 ```bash
-KAI_TOKEN=$(./tests/e2e/lib.sh; acquire_token kai dev)
+KAI_TOKEN=$(acquire_token kai dev)
 
 # Read it — an unconfigured collective reports the cost-sharing defaults
 # (markup 1.0, key markups 0, concierge even)

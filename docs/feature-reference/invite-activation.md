@@ -44,6 +44,7 @@ Old `/join?token=` links still work — they redirect to `/public?invite=`.
 ## Setup
 
 ```bash
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
 KAI_TOKEN=$(acquire_token kai)
 # A lighter invite is struck FROM a contractor card (ADR-0077). Tutorial 32 owns
 # the card; here we just need one to strike the invite from.

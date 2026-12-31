@@ -91,8 +91,9 @@ Collective admin, Members tab with tier, admin and status controls.
 Boot the stack (`make dev`) and grab tokens for an admin and a non-admin:
 
 ```bash
-KAI_TOKEN=$(./tests/e2e/lib.sh; acquire_token kai dev)   # founding admin
-SAM_TOKEN=$(./tests/e2e/lib.sh; acquire_token sam dev)   # plain Partner
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
+KAI_TOKEN=$(acquire_token kai dev)   # founding admin
+SAM_TOKEN=$(acquire_token sam dev)   # plain Partner
 ```
 
 ### 1. Open the console (admin)

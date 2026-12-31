@@ -60,6 +60,7 @@ the old project tasks; it supersedes the old `open|in_progress|closed`). Inbound
 ## Setup
 
 ```bash
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
 KAI_TOKEN=$(acquire_token kai)
 ```
 
