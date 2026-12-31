@@ -23,6 +23,10 @@ acq() {
     | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])"
 }
 SAM_TOKEN=$(acq sam);  KAI_TOKEN=$(acq kai);  NOOR_TOKEN=$(acq noor)
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 ## Data model
@@ -49,7 +53,7 @@ ASK=$(curl -s -X POST http://localhost:7200/v1/concierge/broker \
   -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-        "agent_id": "10000000-0000-0000-0000-000000000001",
+        "agent_id": "'"$JOKE_ID"'",
         "engagement_level": "question",
         "payload": {"question": "Got time to debug a CSS issue with me?"}
       }')
@@ -85,7 +89,7 @@ Missing the `question` field (or sending whitespace) returns 400. Try it:
 curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:7200/v1/concierge/broker \
   -H "Authorization: Bearer $SAM_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"agent_id":"10000000-0000-0000-0000-000000000001","engagement_level":"question","payload":{}}'
+  -d '{"agent_id":"'"$JOKE_ID"'","engagement_level":"question","payload":{}}'
 ```
 
 Expected: `400`. The pure-function `extractQuestion` in [`services/gateway/main.go`](https://github.com/eyelock/collective/blob/main/services/gateway/main.go) is the validator and has its own unit tests in [`main_test.go`](https://github.com/eyelock/collective/blob/main/services/gateway/main_test.go).
@@ -249,7 +253,7 @@ The `collective` CLI ([`clients/cli/`](https://github.com/eyelock/collective/tre
 ```bash
 # Sam asks
 collective login -user sam -password dev
-collective ask 10000000-0000-0000-0000-000000000001 -text "Got time to debug a CSS issue with me?"
+collective ask "$JOKE_ID" -text "Got time to debug a CSS issue with me?"
 # → response includes the question_id
 
 # Kai checks inbox + answers

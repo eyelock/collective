@@ -26,7 +26,10 @@ SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
 
 KAI_ID="00000000-0000-0000-0000-000000000001"   # provider
 SAM_ID="00000000-0000-0000-0000-000000000003"   # client
-JOKE_ID="10000000-0000-0000-0000-000000000001"
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 > The notifier sweeps on an interval (default 60s; CI/dev set `EXPIRY_TICK_INTERVAL=2s`). With a real 48-hour window you'd never watch a breach live — the short window + tick below are for the demo/E2E.
@@ -100,7 +103,7 @@ curl -s -X POST -H "Authorization: Bearer $SAM_TOKEN" "http://localhost:7100/v1/
 ## Via the CLI
 
 ```bash
-collective consultancy propose -agent 10000000-0000-0000-0000-000000000001 \
+collective consultancy propose -agent "$JOKE_ID" \
   -client 00000000-0000-0000-0000-000000000003 \
   -topic "Fast-turnaround advisory" -scope "replies within one business day" \
   -sla-window 48h

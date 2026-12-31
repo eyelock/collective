@@ -24,7 +24,10 @@ NOOR_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-con
   -d "grant_type=password&client_id=collective-platform&username=noor&password=dev" \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
 
-JOKE_ID="10000000-0000-0000-0000-000000000001"
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 ## T13.1–T13.3: Opening a review
@@ -105,6 +108,7 @@ Expected: resolve returns `200`; the post-after-resolve returns `409 Conflict` w
 ## T13.12–T13.13: The trail in interactions + usage
 
 ```bash
+sleep 2  # let the logger project the last events
 docker compose exec -T postgres psql -U collective -d collective -c "
 SELECT engagement_level, status, COUNT(*)
 FROM interactions
@@ -126,7 +130,7 @@ The CLI mirrors the HTTP API.
 
 ```bash
 collective login -user sam -password dev
-collective review start -agent 10000000-0000-0000-0000-000000000001 \
+collective review start -agent "$JOKE_ID" \
   -topic "deep dive on CSS centering" \
   -text "I've been stuck for an hour..."
 
@@ -146,7 +150,7 @@ The fourth engagement level, `consultancy`, began as **intent capture** in Phase
 
 ```bash
 collective consultancy-intent submit \
-  -agent 10000000-0000-0000-0000-000000000001 \
+  -agent "$JOKE_ID" \
   -use-case "deep architectural review of an LLM agent" \
   -value "actionable refactor plan"
 ```
