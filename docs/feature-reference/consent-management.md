@@ -15,7 +15,7 @@ Partners can view what data the platform holds about them and manage their proce
 - The web `/consent` page
 
 **ADR:** [ADR-0056](../architecture/adr/0056-consent-management.md)
-**E2E twin:** `tests/e2e/35-consent-management.sh`
+**E2E twin:** `tests/e2e/37-consent-management.sh`
 
 ---
 
@@ -30,9 +30,8 @@ Stack running (`make dev`). Keycloak seeded with `kai`, `noor`, `sam` (password 
 Sam has no stored preferences yet. Her initial status should show defaults (all opted in) and her interaction data inventory.
 
 ```bash
-SAM_TOKEN=$(collective login sam dev 2>/dev/null || \
-  curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
-    -d "grant_type=password&client_id=collective-platform&username=sam&password=dev" \
+SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -d "grant_type=password&client_id=collective-platform&username=sam&password=dev" \
   | jq -r .access_token)
 
 curl -s -H "Authorization: Bearer $SAM_TOKEN" \
@@ -139,15 +138,39 @@ Recording a preference is only half of FR75; the platform must also *act* on it.
 
 The honest scope here: `analytics` is the only opt-out-able basis with a live consumer today (there is no training pipeline yet). And the opt-out touches **only** the analytics read — it must never affect billing, because cost attribution runs under the mandatory `service_delivery` basis. So the meter keeps projecting every interaction into `usage_aggregates`; only the analytics query filters out agents whose owner has opted out.
 
-Kai owns the `tell-me-a-joke` agent (`10000000-0000-0000-0000-000000000001`). With at least one interaction projected, the agent appears in the analytics rollup:
+This walkthrough uses Kai's own copy of the joke agent, which you find by name. The seeded `tell-me-a-joke` template belongs to the collective, so Kai's opt-out does not remove it. These commands find Kai's copy, let Sam call it, and make one call. The `sleep` gives the meter time to project the interaction:
+
+```bash
+JOKE_ID=$(curl -s "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  -H "Authorization: Bearer $KAI_TOKEN" \
+  | jq -r '.agents[] | select(.name == "tell-me-a-joke") | .agent_id')
+curl -s -X PUT "http://localhost:7101/v1/agents/$JOKE_ID/acls" -H "Authorization: Bearer $KAI_TOKEN" \
+  -H "Content-Type: application/json" -d '{"acls":[{"subject":"open","level":"full"}]}'
+curl -s -X POST http://localhost:7100/v1/interactions -H "Authorization: Bearer $SAM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"agent_id\":\"$JOKE_ID\",\"engagement_level\":\"assistant\",\"payload\":{\"text\":\"tell me a joke\"}}"
+sleep 5
+```
+
+The agent now appears in the analytics rollup:
 
 ```bash
 curl -s -H "Authorization: Bearer $KAI_TOKEN" \
   http://localhost:7300/v1/analytics/agents \
-  | jq '.agents[] | select(.agent_id == "10000000-0000-0000-0000-000000000001") | .agent_name'
+  | jq --arg id "$JOKE_ID" '.agents[] | select(.agent_id == $id) | .agent_name'
 ```
 
 **Expected:** `"tell-me-a-joke"`
+
+Note the number of interactions that the billing surface counts for the agent:
+
+```bash
+curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7300/v1/usage?group_by=agent" \
+  | jq --arg id "$JOKE_ID" '[.results[] | select(.agent_id == $id) | .interaction_count] | add'
+```
+
+**Expected:** a non-zero integer.
 
 Kai withdraws analytics consent:
 
@@ -158,12 +181,14 @@ curl -s -X PUT -H "Authorization: Bearer $KAI_TOKEN" \
   http://localhost:7101/v1/me/consent
 ```
 
+**Expected:** `{"status":"ok"}`
+
 Now the same analytics read no longer lists the agent:
 
 ```bash
 curl -s -H "Authorization: Bearer $KAI_TOKEN" \
   http://localhost:7300/v1/analytics/agents \
-  | jq '[.agents[] | select(.agent_id == "10000000-0000-0000-0000-000000000001")] | length'
+  | jq --arg id "$JOKE_ID" '[.agents[] | select(.agent_id == $id)] | length'
 ```
 
 **Expected:** `0`
@@ -173,12 +198,21 @@ But the billing/cost surface — which runs under `service_delivery`, not `analy
 ```bash
 curl -s -H "Authorization: Bearer $KAI_TOKEN" \
   "http://localhost:7300/v1/usage?group_by=agent" \
-  | jq '.results[] | select(.agent_id == "10000000-0000-0000-0000-000000000001") | .interaction_count'
+  | jq --arg id "$JOKE_ID" '[.results[] | select(.agent_id == $id) | .interaction_count] | add'
 ```
 
-**Expected:** the same count as before the opt-out (a non-zero integer).
+**Expected:** the same count as before the opt-out.
 
-Restoring `analytics` (`granted: true`) re-includes the agent on the next read — absence of a row, or `granted=true`, is the opt-in default.
+Restore `analytics` consent. The next analytics read includes the agent again, because opted in is the default:
+
+```bash
+curl -s -X PUT -H "Authorization: Bearer $KAI_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"preferences": [{"basis": "analytics", "granted": true}]}' \
+  http://localhost:7101/v1/me/consent
+```
+
+**Expected:** `{"status":"ok"}`
 
 > **Why owner, not caller?** A per-agent analytics row answers "how are *my* agents performing", so the data subject for that row is the agent's owner. The opt-out keys on the agent's owner (`agents.owner_partner`). The raw aggregate rows are never deleted or skipped — suppression happens at read time, so a later restore is lossless and billing is untouched.
 
@@ -240,6 +274,8 @@ The three rung-1 keys:
 Try it as `sam`:
 
 ```bash
+REGISTRY_URL=http://localhost:7101
+
 # Empty by default
 curl -s -H "Authorization: Bearer $SAM_TOKEN" \
   "$REGISTRY_URL/v1/me/preferences"

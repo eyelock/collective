@@ -136,8 +136,9 @@ assert_eq "ok" "$COUNT"
 # ---------------------------------------------------------------------------
 # Enforcement: an analytics opt-out suppresses the partner's agents from the
 # FR73 analytics surface, but billing/cost reads still account their usage
-# (service_delivery basis — never opt-out-able). Kai owns the joke agent, so
-# Kai's opt-out is what suppresses it.
+# (service_delivery basis — never opt-out-able). JOKE_ID is Kai's own copy of
+# the joke agent (the seeded template belongs to the collective), so Kai's
+# opt-out is what suppresses it.
 # ---------------------------------------------------------------------------
 
 # Drive one interaction on Kai's joke agent so the projection has a row, then
