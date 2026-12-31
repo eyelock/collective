@@ -267,6 +267,7 @@ erDiagram
         integer usage_calls "nullable"
         integer failed_calls "nullable"
         boolean partner_runtime
+        jsonb tested "nullable"
     }
     AGENT_NOMINATIONS {
         uuid id PK

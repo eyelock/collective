@@ -54,6 +54,8 @@ type agentEvalRunRow struct {
 	// PartnerRuntime: the agent runs on its Partner's own runtime, so what
 	// its answers cost is not known.
 	PartnerRuntime bool
+	// Tested is the copy of what the run tests.
+	Tested agentEvalTested
 }
 
 // agentEvalCaseRow is one persisted agent_eval_cases row.
@@ -74,6 +76,9 @@ type agentEvalSkillVersion struct {
 	Name      string `json:"name"`
 	VersionID string `json:"version_id"`
 	Seq       int    `json:"seq"`
+	// ContentHash is what the version holds; empty on a run from before it
+	// was stored.
+	ContentHash string `json:"content_hash,omitempty"`
 }
 
 // agentRunListItem is one row of an agent's eval-history list.
@@ -98,6 +103,14 @@ type agentRunListItem struct {
 	Payer string `json:"payer,omitempty"`
 	// Cost is what the run actually cost.
 	Cost *agentRunCost `json:"cost,omitempty"`
+	// AnswerModel is the model that answered; absent on a Partner's own
+	// runtime and on a run from before it was stored.
+	AnswerModel *pricedModel `json:"answer_model,omitempty"`
+	// Mark says whether a finished run still describes the agent.
+	Mark *agentRunMark `json:"mark,omitempty"`
+	// GraderWarning says the run before this one was graded by another model.
+	GraderWarning string `json:"grader_warning,omitempty"`
+	runSource
 }
 
 // agentRunDetail is one polled run; cases present only at a terminal status.
@@ -119,6 +132,12 @@ type agentRunDetail struct {
 	Payer string `json:"payer,omitempty"`
 	// Cost is what the run actually cost.
 	Cost *agentRunCost `json:"cost,omitempty"`
+	// AnswerModel is the model that answered; absent on a Partner's own
+	// runtime and on a run from before it was stored.
+	AnswerModel *pricedModel `json:"answer_model,omitempty"`
+	// Mark says whether a finished run still describes the agent.
+	Mark *agentRunMark `json:"mark,omitempty"`
+	runSource
 }
 
 // agentCaseDetail is one case in a polled terminal run.
@@ -156,6 +175,8 @@ type agentEvalStore interface {
 	FailAgentEvalRun(ctx context.Context, runID, reason, contentHash string) error
 	// InsertAgentEvalCase writes one case, replacing what the run holds for it.
 	InsertAgentEvalCase(ctx context.Context, runID string, c agentEvalCaseRow) error
+	// SetAgentEvalTested replaces the copy of what a run tests.
+	SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested) error
 	// SetAgentEvalSkillVersions records the skill versions a run loaded.
 	SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error
 	ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error)
@@ -536,6 +557,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	runID, err := s.agentEvals.InsertAgentEvalRun(r.Context(), agentEvalRunRow{
 		AgentID: sc.AgentID, CollectiveID: sc.CollectiveID, RunBy: sc.CallerID, Payer: payer,
 		PartnerRuntime: sc.Agent.RuntimeURL != "",
+		Tested:         testedAtStart(sc, models, doc),
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})
@@ -588,9 +610,13 @@ func (s *server) handleListAgentEvalRuns(w http.ResponseWriter, r *http.Request)
 		statuses[run.RunID] = run.Status
 	}
 	costs := s.agentRunCosts(r.Context(), sc.CollectiveID, statuses)
+	now := s.agentAsItIs(r.Context(), sc)
 	for i := range runs {
 		runs[i].Cost = costs[runs[i].RunID]
+		runs[i].AnswerModel = runs[i].answerModel()
+		runs[i].Mark = now.mark(runs[i].Status, runs[i].runSource, runs[i].SkillVersions)
 	}
+	warnOtherGraders(runs)
 	httpx.RespondJSON(w, http.StatusOK, runs)
 }
 
@@ -627,5 +653,7 @@ func (s *server) handleGetAgentEvalRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	run.Cost = s.agentRunCosts(r.Context(), sc.CollectiveID, map[string]string{run.RunID: run.Status})[run.RunID]
+	run.AnswerModel = run.answerModel()
+	run.Mark = s.agentAsItIs(r.Context(), sc).mark(run.Status, run.runSource, run.SkillVersions)
 	httpx.RespondJSON(w, http.StatusOK, run)
 }

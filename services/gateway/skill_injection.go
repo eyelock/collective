@@ -42,6 +42,7 @@ type skillRuntimeRow struct {
 	RuntimeMode   string
 	VersionID     string // the live version loaded
 	VersionSeq    int
+	ContentHash   string // the live version's plaintext identity
 }
 
 // skillRuntimeStore loads an agent's enabled skills for runtime injection.

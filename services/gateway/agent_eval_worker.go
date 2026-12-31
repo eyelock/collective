@@ -59,6 +59,7 @@ const (
 	reasonRunSuiteInvalid = "the suite this run was queued with is not valid"
 	reasonRunSkillsMoved  = "the agent's skills changed between two attempts of this run; start a new run"
 	reasonRunAttempts     = "the run did not finish in 3 attempts; the cases it finished are kept"
+	reasonRunAgentMoved   = "the agent's prompt or model changed during the run; start a new run"
 )
 
 // errAgentEvalSkillsMoved stops a retry from grading two sets of skills as one.
@@ -123,9 +124,13 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 
 	var rows []agentEvalCaseRow
 	var reachabilityFailures int
+	record := testedRecord{tested: run.tested, answered: len(kept) > 0}
 
 	for _, c := range runnable {
-		row, have, err := s.answerAgentEvalCase(ctx, args, c, kept)
+		row, have, err := s.answerAgentEvalCase(ctx, args, c, kept, &record)
+		if errors.Is(err, errAgentEvalAgentMoved) {
+			return s.failAgentEval(ctx, args, reasonRunAgentMoved)
+		}
 		if err != nil {
 			return err
 		}
@@ -164,7 +169,7 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 // answerAgentEvalCase returns a case's answer: the one an earlier attempt kept,
 // or a new one, which it records before anything else can stop the run. graded
 // says the case needs no grading.
-func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c evalCase, kept map[int]agentCaseDetail) (row agentEvalCaseRow, graded bool, err error) {
+func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c evalCase, kept map[int]agentCaseDetail, record *testedRecord) (row agentEvalCaseRow, graded bool, err error) {
 	if k, ok := kept[c.ID]; ok {
 		row = agentEvalCaseRow{CaseID: k.CaseID, Prompt: k.Prompt, Output: k.Output, Results: k.Results,
 			Passes: k.Passes, Total: k.Total, ReachabilityError: k.ReachabilityError}
@@ -180,6 +185,10 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 	s.addAgentRunCalls(ctx, args.RunID, mark.recorded, !ok || mark.recorded == 0)
 	if !ok && ctx.Err() != nil {
 		return row, false, ctx.Err() // cut short, so there is no answer to keep
+	}
+	// Before the case is kept, so a kept answer is one the copy describes.
+	if err := s.noteAnsweredWith(context.WithoutCancel(ctx), args.RunID, mark.saw, record); err != nil {
+		return row, false, err
 	}
 	row = agentEvalCaseRow{CaseID: c.ID, Prompt: c.Prompt}
 	if !ok {
@@ -254,7 +263,7 @@ func (s *server) pinAgentEvalSkills(ctx context.Context, args AgentEvalArgs, rec
 	}
 	versions := make([]agentEvalSkillVersion, 0, len(skills))
 	for _, sk := range skills {
-		versions = append(versions, agentEvalSkillVersion{SkillID: sk.ID, Name: sk.Name, VersionID: sk.VersionID, Seq: sk.VersionSeq})
+		versions = append(versions, agentEvalSkillVersion{SkillID: sk.ID, Name: sk.Name, VersionID: sk.VersionID, Seq: sk.VersionSeq, ContentHash: sk.ContentHash})
 	}
 	if recorded != nil && !sameSkillVersions(recorded, versions) {
 		return ctx, errAgentEvalSkillsMoved

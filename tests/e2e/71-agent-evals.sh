@@ -226,6 +226,28 @@ run_eval
 assert_eq "2" "$(tested_seq "$POLL")"
 assert_eq "1" "$(tested_seq "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs")" "json.dumps(next(r for r in d if r['run_id']=='$FIRST_RUN'))")")"
 
+step "T71.8b" "The run is marked out of date while the agent differs, and not once it is back"
+mark_of() { # run id → state:changed parts:skills
+  jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$1")" \
+    "':'.join([d['mark']['state'], ','.join(d['mark'].get('changed') or []), ','.join(d['mark'].get('skills') or [])])"
+}
+assert_eq "out_of_date:skills:$SKILL_NAME" "$(mark_of "$FIRST_RUN")"
+V1=$(jpython "$(reg GET "/v1/skills/$SKILL_ID/versions?collective_id=$CID")" "next(v['id'] for v in d if v['seq']==1)")
+reg POST "/v1/skills/$SKILL_ID/live?collective_id=$CID" "{\"version_id\":\"$V1\"}" >/dev/null
+assert_eq "current::" "$(mark_of "$FIRST_RUN")"
+psql_exec -c "UPDATE agents SET system_prompt = system_prompt || ' e2e-c71' WHERE id = '$AGENT_ID';" >/dev/null
+assert_eq "out_of_date:prompt:" "$(mark_of "$FIRST_RUN")"
+psql_exec -c "UPDATE agents SET system_prompt = left(system_prompt, -length(' e2e-c71')) WHERE id = '$AGENT_ID';" >/dev/null
+assert_eq "current::" "$(mark_of "$FIRST_RUN")"
+psql_exec -c "UPDATE agent_eval_suites SET evals_json = jsonb_set(evals_json, '{evals,0,prompt}',
+  to_jsonb((evals_json #>> '{evals,0,prompt}') || ' e2e-c71')) WHERE agent_id = '$AGENT_ID';" >/dev/null
+assert_eq "out_of_date:cases:" "$(mark_of "$FIRST_RUN")"
+psql_exec -c "UPDATE agent_eval_suites SET evals_json = jsonb_set(evals_json, '{evals,0,prompt}',
+  to_jsonb(left(evals_json #>> '{evals,0,prompt}', -length(' e2e-c71')))) WHERE agent_id = '$AGENT_ID';" >/dev/null
+assert_eq "current::" "$(mark_of "$FIRST_RUN")"
+psql_exec -c "UPDATE agent_evals SET tested = NULL WHERE id = '$FIRST_RUN';" >/dev/null
+assert_eq "not_known::" "$(mark_of "$FIRST_RUN")"
+
 step "T71.9" "A run with no recorded versions says so rather than guessing"
 psql_exec -c "UPDATE agent_evals SET skill_versions = NULL WHERE id = '$FIRST_RUN';" >/dev/null
 assert_eq "True" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$FIRST_RUN")" "d['skill_versions'] is None")"

@@ -135,6 +135,7 @@ func (s *server) runLocally(ctx context.Context, run agentRun, out *agentRunResu
 			augmented := agent
 			augmented.SystemPrompt = agent.SystemPrompt + onboarding.ProgressHint(level)
 			resolved := s.resolveLLM(ctx, augmented, run.CollectiveID, run.CallerID, primarySkillID)
+			testRunSaw(ctx, agent.SystemPrompt, resolved)
 			out.Result, out.Status, out.Usage = invokeAgent(ctx, s.llm, s.logger, augmented, run.Req.Payload, resolved, skillsContext)
 		} else {
 			out.Result, out.Status = onboarding.InvokeCanned(level, agent.ResponseField)
@@ -142,6 +143,7 @@ func (s *server) runLocally(ctx context.Context, run agentRun, out *agentRunResu
 		return
 	}
 	resolved := s.resolveLLM(ctx, agent, run.CollectiveID, run.CallerID, primarySkillID)
+	testRunSaw(ctx, agent.SystemPrompt, resolved)
 	out.Result, out.Status, out.Usage = invokeAgent(ctx, s.llm, s.logger, agent, run.Req.Payload, resolved, skillsContext)
 	// The result goes to the caller, so it is worded for them.
 	out.Result, out.Reason = s.explainSetupGap(ctx, agent, run.CollectiveID, run.CollectiveSlug, run.CallerID, resolved, out.Result, out.Status)

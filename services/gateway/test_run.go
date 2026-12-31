@@ -17,6 +17,16 @@ type testRun struct {
 	runID string
 	// recorded counts the calls the dispatch puts in the usage ledger.
 	recorded int
+	// saw is what the answer was made from; nil when the dispatch did not
+	// reach a model of the gateway's.
+	saw *agentAnsweredWith
+}
+
+// testRunSaw notes what a test's answer is made from; nothing outside one.
+func testRunSaw(ctx context.Context, prompt string, resolved *resolvedLLM) {
+	if mark, ok := ctx.Value(testRunKey{}).(*testRun); ok {
+		mark.saw = &agentAnsweredWith{Prompt: prompt, Model: pricedModel{Vendor: resolved.Vendor, Model: resolved.Model}}
+	}
 }
 
 // withTestRun marks ctx as a test of the agent, paid for by payer. A run
