@@ -358,7 +358,7 @@ func (s *server) handleSuggestEvals(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal(map[string]string{"query": prompt})
 	respBody, status, llmResp := invokeAgent(r.Context(), s.llm, s.logger, harness, payload, resolved, "")
 	if llmResp != nil {
-		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, "", skillID, "silver", llmResp)
+		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, skillID, "silver", llmResp)
 	}
 	if status != "ok" {
 		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"error": "could not draft cases — " + extractEvalError(respBody)})

@@ -47,3 +47,12 @@ We accept the cost: one extra intra-cluster HTTP hop per `/v1/distribution` call
 
 - ADR-0015 (permission-slug RBAC), ADR-0029 (`libs/svcclient`), ADR-0031 (token verification / trust boundary), ADR-0033 (cost-distribution model + `billing:*`)
 - PRD FR46
+
+## Amendment: who sees usage and agent analytics
+
+`GET /v1/usage` and `GET /v1/analytics/agents` on the meter are scoped to the caller. Where the text above calls `/v1/usage` ungated or open to the whole collective, this amendment applies instead.
+
+- **Decided 2026-12-28:** an agent owner sees usage and analytics for the agents they own, and an admin sees them for every agent in the collective, on `/v1/usage` and `/v1/analytics/agents`.
+- **Decided 2026-12-31:** in `/v1/usage` a member also sees their own calls to other members' agents, and collective-owned agents (no individual owner) are visible to every member.
+
+"Admin" is the permission slug `collective:admin` (ADR-0088), never a role name. The meter asks the registry for it as this ADR decides, and returns `502` with no rows when the check fails.

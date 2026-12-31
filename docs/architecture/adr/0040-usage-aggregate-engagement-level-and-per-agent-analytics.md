@@ -56,3 +56,15 @@ So FR73 splits into "cheap, read-side" (volume, status mix, escalation) and "nee
 - [ADR-0033 — cost-distribution model & billing RBAC](./0033-cost-distribution-model-and-billing-rbac.md) — the `agent_owner` method that will reuse `owner_partner`
 - [ADR-0041 — recognition badge framework](./0041-recognition-badge-framework.md) — the FR52 sibling shipped alongside this
 - Tutorial: [`docs/feature-reference/recognition-dashboards.md`](../../feature-reference/recognition-dashboards.md)
+
+## Amendment: who sees analytics and usage
+
+`GET /v1/analytics/agents`, and `GET /v1/usage` in every grouping and format, return only what the caller may see.
+
+| Caller | `/v1/analytics/agents` | `/v1/usage` |
+|---|---|---|
+| Admin (`collective:admin`) | every agent in the collective | every agent in the collective |
+| Agent owner | the agents they own | the agents they own |
+| Any member | collective-owned agents | collective-owned agents, and their own calls to other members' agents |
+
+Ownership is the agent's current owner (`agents.owner_partner`), not the `owner_partner` copied onto a usage row. The analytics consent opt-out (ADR-0056) and the withdrawn-agent exclusion (ADR-0055) apply to admins and owners alike. The permission check is the one ADR-0037 describes.

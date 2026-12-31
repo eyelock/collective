@@ -55,7 +55,7 @@ sleep 4
 
 # --- FR73: per-agent analytics ---------------------------------------------
 step "T28.3" "GET /v1/analytics/agents returns the joke agent with its profile"
-ANALYTICS=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$METER_URL/v1/analytics/agents")
+ANALYTICS=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" "$METER_URL/v1/analytics/agents")
 FOUND=$(jpython "$ANALYTICS" "next((a for a in d['agents'] if a['agent_id']==\"$JOKE_ID\"), None) is not None")
 assert_eq "True" "$FOUND"
 
@@ -70,6 +70,15 @@ assert_eq "True" "$ESC"
 step "T28.6" "  …escalation rate is a fraction in [0,1]"
 INRANGE=$(jpython "$ANALYTICS" "(lambda r: 0 <= r <= 1)(next(a['escalation_rate'] for a in d['agents'] if a['agent_id']==\"$JOKE_ID\"))")
 assert_eq "True" "$INRANGE"
+
+# --- Who sees it (ADR-0040): Sam called the agent but does not own it -------
+step "T28.6b" "  …Sam, not the owner, does not get Kai's agent in analytics"
+ANALYTICS=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$METER_URL/v1/analytics/agents")
+assert_eq "True" "$(jpython "$ANALYTICS" "all(a['agent_id']!=\"$JOKE_ID\" for a in d['agents'])")"
+
+step "T28.6c" "  …in usage Sam gets only Sam's own calls to that agent"
+USAGE=$(curl -s -H "Authorization: Bearer $SAM_TOKEN" "$METER_URL/v1/usage?agent=$JOKE_ID")
+assert_eq "True" "$(jpython "$USAGE" "len(d['results']) > 0 and all(r['caller_username']=='sam' for r in d['results'])")"
 
 # --- FR52: recognition signals (via the Concierge proxy) -------------------
 step "T28.7" "GET /v1/me/recognition (Kai) returns the four recognition signals"

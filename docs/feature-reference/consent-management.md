@@ -135,7 +135,7 @@ curl -s -o /dev/null -w "%{http_code}" \
 
 ## Enforcement — an analytics opt-out is respected downstream
 
-Recording a preference is only half of FR75; the platform must also *act* on it. The first downstream consumer is the meter's per-agent analytics surface (FR73, `GET /v1/analytics/agents`). When a partner withdraws the `analytics` basis, the agents they own drop out of that surface.
+Recording a preference is only half of FR75; the platform must also *act* on it. The first downstream consumer is the meter's per-agent analytics surface (FR73, `GET /v1/analytics/agents`). When a partner withdraws the `analytics` basis, the agents they own drop out of that surface, for every reader. (The surface itself shows an owner their own agents and collective-owned agents, and an admin every agent.)
 
 The honest scope here: `analytics` is the only opt-out-able basis with a live consumer today (there is no training pipeline yet). And the opt-out touches **only** the analytics read — it must never affect billing, because cost attribution runs under the mandatory `service_delivery` basis. So the meter keeps projecting every interaction into `usage_aggregates`; only the analytics query filters out agents whose owner has opted out.
 
@@ -180,7 +180,7 @@ curl -s -H "Authorization: Bearer $KAI_TOKEN" \
 
 Restoring `analytics` (`granted: true`) re-includes the agent on the next read — absence of a row, or `granted=true`, is the opt-in default.
 
-> **Why owner, not caller?** A per-agent analytics row answers "how are *my* agents performing", so the data subject for that row is the agent's owner. The opt-out keys on `usage_aggregates.owner_partner`. The raw aggregate rows are never deleted or skipped — suppression happens at read time, so a later restore is lossless and billing is untouched.
+> **Why owner, not caller?** A per-agent analytics row answers "how are *my* agents performing", so the data subject for that row is the agent's owner. The opt-out keys on the agent's owner (`agents.owner_partner`). The raw aggregate rows are never deleted or skipped — suppression happens at read time, so a later restore is lossless and billing is untouched.
 
 ---
 

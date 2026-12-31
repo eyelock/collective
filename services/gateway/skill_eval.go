@@ -293,27 +293,35 @@ func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID,
 	return id
 }
 
-// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117). agent is
-// left NULL. payer is who pays for the run the call belongs to (ADR-0156 §4):
-// payerMember names the caller as owner_partner; payerCollective names no owner,
-// and the cost split shares the record evenly. It is empty for a call outside a
-// run a member started, which the split shares as collective overhead
-// (ADR-0118 §3).
+// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117) for a
+// call that is not part of an eval run: it helps a member write a skill or
+// grade an answer. The member who asks is its owner_partner, so the cost split
+// bills them (ADR-0140, ADR-0158). It carries no payer, which belongs to runs
+// (ADR-0156 §4), so the setting that has the collective pay for runs does not
+// cover it.
 // skillID/evalKind (ADR-0146 amends 0117/0118) let the Gold spend cap query
 // per-skill, per-tier eval spend — omit (empty string) where the skill/kind
 // isn't known or doesn't apply.
-func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, payer, skillID, evalKind string, resp *LLMResponse) {
-	s.emitEvalRunUsage(ctx, collectiveID, callerID, payer, skillID, evalKind, "", resp)
+func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, skillID, evalKind string, resp *LLMResponse) {
+	s.writeEvalUsage(ctx, collectiveID, callerID, callerID, "", skillID, evalKind, "", resp)
 }
 
-// emitEvalRunUsage also names the run the call belongs to, which is how the
-// run's actual cost is read back. runID is empty for a call outside a run.
+// emitEvalRunUsage writes the record of one call of an eval run, and names the
+// run, which is how the run's actual cost is read back. agent is left NULL.
+// payer is who pays for the run (ADR-0156 §4): payerMember names the caller as
+// owner_partner; payerCollective names no owner, and the cost split shares the
+// record evenly. It is empty for a scheduled Gold run and a routing sweep,
+// which the split shares as collective overhead (ADR-0118 §3).
 func (s *server) emitEvalRunUsage(ctx context.Context, collectiveID, callerID, payer, skillID, evalKind, runID string, resp *LLMResponse) {
-	id := uuid.New().String()
 	var ownerID string
 	if payer == payerMember {
 		ownerID = callerID
 	}
+	s.writeEvalUsage(ctx, collectiveID, callerID, ownerID, payer, skillID, evalKind, runID, resp)
+}
+
+func (s *server) writeEvalUsage(ctx context.Context, collectiveID, callerID, ownerID, payer, skillID, evalKind, runID string, resp *LLMResponse) {
+	id := uuid.New().String()
 	payload := map[string]any{
 		"outbox_id":          id,
 		"collective_id":      collectiveID,

@@ -418,8 +418,9 @@
     <section>
       <h3>Usage rollup <span class="badge-secondary col-count">{{len .Usage}}</span></h3>
       <p class="col-panel-help">
-        Per (caller, day, status) aggregate from the meter (FR73) — the same data your
-        <a href="/me#activity">Activity</a> tab shows, scoped to this agent.
+        Per (caller, day, status) aggregate from the meter (FR73) for this agent. Its owner
+        and collective admins see every caller; other members see their own calls. Every
+        member sees all usage of a collective-owned agent.
       </p>
       {{if .Usage}}
         <div class="overflow-x-auto">
@@ -440,7 +441,7 @@
         </table>
         </div>
       {{else}}
-        <p class="col-panel-help">No activity yet — this agent hasn't been interacted with, or usage hasn't rolled up to the meter.</p>
+        <p class="col-panel-help">No activity yet — there are no calls here that you can see, or usage hasn't rolled up to the meter.</p>
       {{end}}
     </section>
     </div>
