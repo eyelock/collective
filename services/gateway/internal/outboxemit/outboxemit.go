@@ -83,6 +83,11 @@ type Emitter struct {
 	// events. Nil omits only the estimate, never the event.
 	Counterfactual CounterfactualEstimator
 	// TestPayer, when set, marks what is written as a test of the agent
+	// EvalRunID names the eval run of a test, which is how the run's cost is
+	// read from the ledger. Recorded, when set, is called for each usage record
+	// written.
+	EvalRunID string
+	Recorded  func()
 	// (ADR-0177 §4): the interaction is tagged, so it never counts as live use,
 	// and its spend is recorded as eval spend with no routing trace. It is who
 	// pays for the run (ADR-0156 §4): "member" names the caller as the spend's
@@ -179,6 +184,9 @@ func (e *Emitter) EmitLLMUsage(ctx context.Context, collectiveID, interactionID 
 	if e.TestPayer != "" {
 		payload["source"], payload["eval_kind"] = "eval", "agent"
 		payload["payer"] = e.TestPayer
+		if e.EvalRunID != "" {
+			payload["eval_run_id"] = e.EvalRunID
+		}
 		// The cost split bills an agent's owner by owner_partner, so a test
 		// names whoever pays for it, not the owner of the agent.
 		payload["owner_partner"] = ""
@@ -213,5 +221,9 @@ func (e *Emitter) EmitLLMUsage(ctx context.Context, collectiveID, interactionID 
 	}
 	if err := e.Outbox.InsertOutbox(ctx, id, collectiveID, "llm.usage", payloadJSON); err != nil {
 		e.Logger.Error("llm.usage emit failed", "err", err, "interaction", interactionID)
+		return
+	}
+	if e.Recorded != nil {
+		e.Recorded()
 	}
 }

@@ -21,10 +21,10 @@ func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEval
 	}
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer)
-		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''))
+		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer, partner_runtime)
+		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''), $5)
 		RETURNING id::text`,
-		row.AgentID, row.CollectiveID, runBy, row.Payer,
+		row.AgentID, row.CollectiveID, runBy, row.Payer, row.PartnerRuntime,
 	).Scan(&id)
 	return id, err
 }
@@ -235,4 +235,71 @@ func (s pgxAgentEvalStore) SaveAgentEvalSuite(ctx context.Context, agentID, coll
 		return 0, false, err
 	}
 	return revision, true, nil
+}
+
+func (s pgxAgentEvalStore) AddAgentEvalRunCalls(ctx context.Context, runID string, calls, failed int) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE agent_evals
+		SET usage_calls = COALESCE(usage_calls, 0) + $2, failed_calls = COALESCE(failed_calls, 0) + $3
+		WHERE id = $1`, runID, calls, failed)
+	return err
+}
+
+func (s pgxAgentEvalStore) LastAgentEvalRun(ctx context.Context, agentID, collectiveID string) (lastAgentRun, error) {
+	// A run the ledger has not caught up with is left out whole.
+	rows, err := s.pool.Query(ctx, `
+		WITH last AS (
+			SELECT id, usage_calls FROM agent_evals
+			WHERE agent_id = $1 AND collective_id = $2
+			  AND status IN ('passed', 'failed') AND usage_calls > 0 AND failed_calls = 0
+			ORDER BY created_at DESC
+			LIMIT 1
+		)
+		SELECT COALESCE(u.interaction_id::text, ''), u.vendor, u.model,
+		       u.input_tokens::float8, u.cache_write_tokens::float8,
+		       u.cache_read_tokens::float8, u.output_tokens::float8
+		FROM last l JOIN llm_usage u ON u.eval_run_id = l.id AND u.collective_id = $2
+		WHERE (SELECT count(*) FROM llm_usage n WHERE n.eval_run_id = l.id AND n.collective_id = $2) >= l.usage_calls`,
+		agentID, collectiveID,
+	)
+	if err != nil {
+		return lastAgentRun{}, err
+	}
+	defer rows.Close()
+	var out lastAgentRun
+	for rows.Next() {
+		var c lastAgentCall
+		t := &c.Tokens
+		if err := rows.Scan(&c.InteractionID, &c.Model.Vendor, &c.Model.Model, &t.Input, &t.CacheWrite, &t.CacheRead, &t.Output); err != nil {
+			return lastAgentRun{}, err
+		}
+		out.Calls = append(out.Calls, c)
+	}
+	return out, rows.Err()
+}
+
+func (s pgxAgentEvalStore) AgentEvalRunUsage(ctx context.Context, collectiveID string, runIDs []string) (map[string]agentRunUsage, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT e.id::text, e.usage_calls, e.partner_runtime, count(u.id),
+		       count(u.id) FILTER (WHERE u.vendor = $3),
+		       count(u.id) FILTER (WHERE u.vendor <> $3 AND (u.priced_at IS NULL OR u.currency <> 'USD')),
+		       COALESCE(sum(u.computed_cost) FILTER (WHERE u.vendor <> $3), 0)::float8
+		FROM agent_evals e
+		LEFT JOIN llm_usage u ON u.eval_run_id = e.id AND u.collective_id = e.collective_id
+		WHERE e.collective_id = $1 AND e.id = ANY($2::uuid[])
+		GROUP BY e.id`, collectiveID, runIDs, vendorPartnerRuntime)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]agentRunUsage{}
+	for rows.Next() {
+		var id string
+		var u agentRunUsage
+		if err := rows.Scan(&id, &u.Calls, &u.PartnerRuntime, &u.Rows, &u.Runtime, &u.Unpriced, &u.Sum); err != nil {
+			return nil, err
+		}
+		out[id] = u
+	}
+	return out, rows.Err()
 }

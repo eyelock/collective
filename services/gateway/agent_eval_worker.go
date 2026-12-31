@@ -170,11 +170,14 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 			Passes: k.Passes, Total: k.Total, ReachabilityError: k.ReachabilityError}
 		return row, k.Total > 0, nil
 	}
-	ir, status, err := s.dispatchAgentEvalCase(ctx, args, c.Prompt)
+	mark := &testRun{runID: args.RunID}
+	ir, status, err := s.dispatchAgentEvalCase(ctx, args, c.Prompt, mark)
 	if err != nil {
 		return row, false, err // transient (token mint) — let River retry
 	}
 	ok := status == http.StatusOK && ir.Status == "ok"
+	// Counted before anything else can stop the run: what was recorded was paid.
+	s.addAgentRunCalls(ctx, args.RunID, mark.recorded, !ok || mark.recorded == 0)
 	if !ok && ctx.Err() != nil {
 		return row, false, ctx.Err() // cut short, so there is no answer to keep
 	}
@@ -282,7 +285,7 @@ func sameSkillVersions(a, b []agentEvalSkillVersion) bool {
 // the test mark. Returns a transient error only for infra failures (token mint);
 // a denied or errored interaction is a normal result, graded as a reachability
 // failure.
-func (s *server) dispatchAgentEvalCase(ctx context.Context, args AgentEvalArgs, prompt string) (apitypes.InteractResponse, int, error) {
+func (s *server) dispatchAgentEvalCase(ctx context.Context, args AgentEvalArgs, prompt string, mark *testRun) (apitypes.InteractResponse, int, error) {
 	token, err := s.signer.MintMemberToken(auth.MemberTokenClaims{
 		PartnerID:      args.CallerID,
 		CollectiveID:   args.CollectiveID,
@@ -303,7 +306,7 @@ func (s *server) dispatchAgentEvalCase(ctx context.Context, args AgentEvalArgs, 
 		// Not wired (should only happen in a misconfigured test double).
 		return apitypes.InteractResponse{Status: "error", Reason: "interact dispatch not wired"}, http.StatusInternalServerError, nil
 	}
-	s.interactHandler.ServeHTTP(rec, req.WithContext(withTestRun(ctx, args.Payer)))
+	s.interactHandler.ServeHTTP(rec, req.WithContext(withEvalRun(ctx, args.Payer, mark)))
 	var ir apitypes.InteractResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &ir)
 	return ir, rec.Code, nil
@@ -318,9 +321,11 @@ func (s *server) runJudgeCall(ctx context.Context, args AgentEvalArgs, harness r
 	payload, _ := json.Marshal(map[string]string{"query": prompt})
 	body, status, resp := invokeAgent(ctx, s.llm, s.logger, harness, payload, resolved, "")
 	secs := time.Since(started).Seconds()
-	if resp != nil {
-		s.emitAgentEvalLLMUsage(ctx, args, resp)
+	recorded := 0
+	if resp != nil && s.emitAgentEvalLLMUsage(ctx, args, resp) {
+		recorded = 1
 	}
+	s.addAgentRunCalls(ctx, args.RunID, recorded, status != "ok" || resp == nil)
 	if status != "ok" {
 		return "", resp, secs
 	}
@@ -330,7 +335,7 @@ func (s *server) runJudgeCall(ctx context.Context, args AgentEvalArgs, harness r
 // emitAgentEvalLLMUsage writes one source=eval, eval_kind=agent llm.usage
 // event, attributed to the agent under evaluation (ADR-0177 §8). It names who
 // pays as the run's other usage records do (ADR-0156 §4).
-func (s *server) emitAgentEvalLLMUsage(ctx context.Context, args AgentEvalArgs, resp *LLMResponse) {
+func (s *server) emitAgentEvalLLMUsage(ctx context.Context, args AgentEvalArgs, resp *LLMResponse) bool {
 	id := uuid.New().String()
 	payer, ownerID := args.Payer, args.CallerID
 	if payer == "" {
@@ -356,13 +361,31 @@ func (s *server) emitAgentEvalLLMUsage(ctx context.Context, args AgentEvalArgs, 
 		"agent_id":           args.AgentID,
 		"occurred_at":        time.Now().UTC().Format(time.RFC3339Nano),
 		"eval_kind":          "agent",
+		"eval_run_id":        args.RunID,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
-		return
+		return false
 	}
 	if err := s.outbox.InsertOutbox(ctx, id, args.CollectiveID, "llm.usage", b); err != nil {
 		s.logger.Error("agent-eval llm.usage emit failed", "err", err)
+		return false
+	}
+	return true
+}
+
+// addAgentRunCalls records the calls of a run, so its cost is complete only once
+// the ledger has them all. Best-effort: a miss leaves the cost unstated.
+func (s *server) addAgentRunCalls(ctx context.Context, runID string, calls int, failed bool) {
+	if s.agentEvals == nil {
+		return
+	}
+	n := 0
+	if failed {
+		n = 1
+	}
+	if err := s.agentEvals.AddAgentEvalRunCalls(context.WithoutCancel(ctx), runID, calls, n); err != nil {
+		s.logger.Error("agent-eval: record run calls failed", "err", err, "run", runID)
 	}
 }
 

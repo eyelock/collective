@@ -70,6 +70,13 @@ revoke_edit
 drop_suite
 trap 'revoke_edit; drop_suite' EXIT
 
+estimate_code() { # agent id → the code a run of it must send back
+  jpath "$(gw GET "/v1/agents/$1/evals/estimate")" "['estimate_code']"
+}
+submit() { # agent id → the answer to starting a run with its current estimate
+  gw POST "/v1/agents/$1/evals/runs" "{\"estimate_code\":\"$(estimate_code "$1")\"}"
+}
+
 code() { # method path [body] → HTTP status only
   curl -s -o /dev/null -w '%{http_code}' -X "$1" "$GATEWAY_URL$2" \
     -H "Authorization: Bearer $NOOR_TOKEN" -H "Content-Type: application/json" ${3:+-d "$3"}
@@ -80,6 +87,7 @@ assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals")"
 assert_eq "403" "$(code PUT "/v1/agents/$AGENT_ID/evals" '{"revision":0,"evals":{"evals":[{"id":1,"prompt":"p","checks":[{"type":"no_error"}]}]}}')"
 assert_eq "403" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{}')"
 assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals/runs")"
+assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals/estimate")"
 assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals/runs/00000000-0000-0000-0000-000000000001")"
 grant_edit
 
@@ -103,7 +111,7 @@ reset_payer
 eval_dummy_key_drop
 trap 'eval_dummy_key_drop; reset_payer; revoke_edit; drop_suite' EXIT
 
-step "T71.0c" "With no usable key a run does not start, and says why"
+step "T71.0f" "With no usable key a run does not start, and says why"
 if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
   NOKEY=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" '{}')
   case "$NOKEY" in *"The run didn't start"*) pass;; *) fail "expected a refusal that says why, got: $NOKEY";; esac
@@ -114,8 +122,20 @@ fi
 eval_dummy_key "$(acquire_token kai dev)"
 
 # ---- Submit a run ------------------------------------------------------------
+step "T71.0g" "The estimate names both models and who pays; a run without its code does not start"
+EST=$(gw GET "/v1/agents/$AGENT_ID/evals/estimate")
+assert_eq "member:length" "$(jpython "$EST" "d['payer']+':'+d['basis']")"
+assert_nonempty "$(jpath "$EST" "['answers']['model']['model']")"
+assert_nonempty "$(jpath "$EST" "['grading']['model']['model']")"
+assert_eq "True" "$(jpython "$EST" "d['price_status']=='estimated' and d['amount_usd']>0")"
+runs_of() { psql_exec -c "SELECT count(*) FROM agent_evals WHERE agent_id='$AGENT_ID';" | tr -d '[:space:]'; }
+RUNS_BEFORE=$(runs_of)
+assert_eq "428" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{}')"
+assert_eq "409" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{"estimate_code":"not-the-code"}')"
+assert_eq "$RUNS_BEFORE" "$(runs_of)"
+
 step "T71.1" "POST /v1/agents/{id}/evals/runs enqueues a run (202)"
-SUB=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" '{}')
+SUB=$(submit "$AGENT_ID")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 assert_eq "queued" "$(jpath "$SUB" "['status']")"
@@ -163,7 +183,7 @@ drop_skill() {
 }
 run_eval() { # sets RUN_ID and POLL
   local sub status
-  sub=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" '{}')
+  sub=$(submit "$AGENT_ID")
   RUN_ID=$(jpath "$sub" "['run_id']")
   for _ in $(seq 1 40); do
     POLL=$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$RUN_ID")
@@ -277,7 +297,7 @@ step "T71.11" "An editor who may not ask it tests it, with no approval step"
 assert_eq "1" "$(jpath "$(gw PUT "/v1/agents/$CLOSED_ID/evals" "$CLOSED_SUITE")" "['revision']")"
 assert_eq "nobody" "$(access_line)"
 BEFORE=$(live_counts)
-CLOSED_RUN=$(jpath "$(gw POST "/v1/agents/$CLOSED_ID/evals/runs" '{}')" "['run_id']")
+CLOSED_RUN=$(jpath "$(submit "$CLOSED_ID")" "['run_id']")
 wait_run "$CLOSED_RUN"
 assert_eq "failed" "$(jpath "$POLL" "['status']")"
 assert_eq "1/1" "$(jpython "$POLL" "'/'.join(str(c['passes']) for c in d['cases'] if c['case_id']==1) + '/' + str(next(c['total'] for c in d['cases'] if c['case_id']==1))")"
@@ -303,6 +323,11 @@ usage_of() { # run payer → this agent's usage records as owner:payer, one per 
 step "T71.13b" "The runner is billed, not the agent's owner, and the run keeps its payer"
 assert_eq "$NOOR_ID:member" "$(usage_of)"
 assert_eq "member" "$(jpath "$POLL" "['payer']")"
+
+step "T71.13c" "After the run, its calls are in the ledger under it, and a Partner runtime's cost is not known"
+assert_eq "2" "$(psql_exec -c "SELECT count(*) FROM llm_usage WHERE eval_run_id='$CLOSED_RUN';" | tr -d '[:space:]')"
+assert_eq "not_known:None" "$(jpython "$(gw GET "/v1/agents/$CLOSED_ID/evals/runs/$CLOSED_RUN")" "d['cost']['status']+':'+str(d['cost']['actual_usd'])")"
+assert_eq "not_known:None" "$(jpython "$(gw GET "/v1/agents/$CLOSED_ID/evals/estimate")" "d['answers']['price_status']+':'+str(d['amount_usd'])")"
 
 step "T71.14" "A forced retry asks no finished case again"
 force_retry "$CLOSED_RUN"
@@ -340,7 +365,7 @@ step "T71.16c" "With the collective paying, a run's usage names no member"
 psql_exec -c "INSERT INTO collective_eval_settings (collective_id, eval_payer) VALUES ('$CID', 'collective')
   ON CONFLICT (collective_id) DO UPDATE SET eval_payer='collective';
   DELETE FROM llm_usage WHERE agent_id='$CLOSED_ID';" >/dev/null
-PAID_RUN=$(jpath "$(gw POST "/v1/agents/$CLOSED_ID/evals/runs" '{}')" "['run_id']")
+PAID_RUN=$(jpath "$(submit "$CLOSED_ID")" "['run_id']")
 wait_run "$PAID_RUN"
 sleep 5
 assert_eq "collective" "$(jpath "$POLL" "['payer']")"
@@ -351,9 +376,10 @@ step "T71.17" "A deactivated owner's run does not start, and says why"
 # Noor owns the agent and holds no role over it, so only ownership lets them edit.
 psql_exec -c "DELETE FROM role_assignments WHERE id='$NOOR_GRANT';
   UPDATE agents SET owner_partner='$NOOR_ID' WHERE id='$CLOSED_ID';" >/dev/null
-OWNED_RUN=$(jpath "$(gw POST "/v1/agents/$CLOSED_ID/evals/runs" '{}')" "['run_id']")
+OWNED_RUN=$(jpath "$(submit "$CLOSED_ID")" "['run_id']")
 wait_run "$OWNED_RUN"
 assert_eq "failed" "$(jpath "$POLL" "['status']")"
+sleep 3 # let the logger record both asks before they are counted
 ASKED=$(test_asks)
 psql_exec -c "UPDATE partners SET deactivated_at=now() WHERE id='$NOOR_ID';
   DELETE FROM agent_eval_cases WHERE eval_id='$OWNED_RUN';" >/dev/null
@@ -367,5 +393,30 @@ RUN=$(gw GET "/v1/agents/$CLOSED_ID/evals/runs/$OWNED_RUN")
 assert_eq "error" "$(jpath "$RUN" "['status']")"
 assert_eq "the member who started this run can no longer edit the agent" "$(jpath "$RUN" "['reason']")"
 assert_eq "$ASKED" "$(test_asks)"
+
+step "T71.17b" "A Partner runtime that answers nothing leaves the cost not known, not zero"
+psql_exec -c "UPDATE agents SET runtime_url='http://localhost:1' WHERE id='$CLOSED_ID';" >/dev/null
+DEAD_RUN=$(jpath "$(submit "$CLOSED_ID")" "['run_id']")
+wait_run "$DEAD_RUN"
+assert_eq "failed" "$(jpath "$POLL" "['status']")"
+assert_eq "0" "$(psql_exec -c "SELECT count(*) FROM llm_usage WHERE eval_run_id='$DEAD_RUN';" | tr -d '[:space:]')"
+assert_eq "not_known:None" "$(jpython "$(gw GET "/v1/agents/$CLOSED_ID/evals/runs/$DEAD_RUN")" "d['cost']['status']+':'+str(d['cost']['actual_usd'])")"
+
+# ---- The ledger of a run -----------------------------------------------------
+# No model key in CI, so no run bills a call: one is put in the ledger by hand, on
+# the models the estimate names.
+step "T71.18" "A run's actual cost is read from the ledger, and the next estimate uses its tokens"
+EST=$(gw GET "/v1/agents/$AGENT_ID/evals/estimate")
+A_VENDOR=$(jpath "$EST" "['answers']['model']['vendor']"); A_MODEL=$(jpath "$EST" "['answers']['model']['model']")
+G_VENDOR=$(jpath "$EST" "['grading']['model']['vendor']"); G_MODEL=$(jpath "$EST" "['grading']['model']['model']")
+LEDGER_RUN=$(psql_exec -c "INSERT INTO agent_evals (agent_id, collective_id, status, usage_calls, failed_calls)
+  VALUES ('$AGENT_ID', '$CID', 'passed', 2, 0) RETURNING id;" | head -1 | tr -d '[:space:]')
+psql_exec -c "INSERT INTO llm_usage (outbox_id, collective_id, source, vendor, model, input_tokens, output_tokens,
+    computed_cost, priced_at, interaction_id, agent_id, eval_run_id, occurred_at)
+  VALUES (gen_random_uuid(), '$CID', 'eval', '$A_VENDOR', '$A_MODEL', 10, 10, 0.25, now(), gen_random_uuid(), '$AGENT_ID', '$LEDGER_RUN', now()),
+         (gen_random_uuid(), '$CID', 'eval', '$G_VENDOR', '$G_MODEL', 10, 10, 0.5, now(), NULL, '$AGENT_ID', '$LEDGER_RUN', now());" >/dev/null
+assert_eq "final:0.75" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$LEDGER_RUN")" "d['cost']['status']+':'+str(d['cost']['actual_usd'])")"
+assert_eq "last_run" "$(jpath "$(gw GET "/v1/agents/$AGENT_ID/evals/estimate")" "['basis']")"
+psql_exec -c "DELETE FROM llm_usage WHERE eval_run_id='$LEDGER_RUN'; DELETE FROM agent_evals WHERE id='$LEDGER_RUN';" >/dev/null
 
 print_summary
