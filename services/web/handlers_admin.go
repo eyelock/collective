@@ -82,6 +82,7 @@ type AdminPage struct {
 	CanEditPolicy   bool             // registry billing:configure → editable form vs read-only note
 	PolicyUpdatedBy string           // resolved NAME of who last changed it (never a UUID)
 	PolicyNote      string           // soft error if the policy read failed
+	EvalPayer       string           // who pays for eval runs (ADR-0156 §4); "" when unread
 	Error           string           // hard failure — hides the console body
 	Flash           string           // success banner after a grant/revoke (PRG)
 	FlashErr        string           // soft failure (e.g. self-revoke) — shown above the console
@@ -143,6 +144,8 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "Integration removed: " + q.Get("adapter") + ".", ""
 	case q.Get("ok") == "policy_saved":
 		return "Cost-distribution policy updated.", ""
+	case q.Get("ok") == "eval_payer_saved":
+		return "Who pays for eval runs was updated.", ""
 	case q.Get("ok") == "skills_mode_saved":
 		return "Skill runtime-mode policy updated.", ""
 	case q.Get("ok") == "templates_seeded":
@@ -209,6 +212,12 @@ func adminFlash(q url.Values) (flash, errMsg string) {
 		return "", "Registry unreachable — the cost policy wasn't saved."
 	case "policy_failed":
 		return "", "The cost policy update was rejected — check the values and try again."
+	case "eval_payer_forbidden":
+		return "", "Changing who pays for eval runs needs the billing:configure permission — ask another admin."
+	case "eval_payer_unreachable":
+		return "", "Gateway unreachable — who pays for eval runs wasn't saved."
+	case "eval_payer_failed":
+		return "", "The change to who pays for eval runs was refused."
 	case "credential_forbidden":
 		return "", "Credential management requires Collective Admin."
 	case "credential_failed":
@@ -521,6 +530,8 @@ func (s *server) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sessi
 	if policy.UpdatedBy != "" {
 		page.PolicyUpdatedBy = s.newResolver(r.Context(), sess).person(policy.UpdatedBy, "")
 	}
+
+	page.EvalPayer = s.evalPayerSetting(r, sess)
 
 	// LLM catalogue + the collective default (ADR-0119). Best-effort: a gateway
 	// hiccup leaves the Models tab offering only "platform default".

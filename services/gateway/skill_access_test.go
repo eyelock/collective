@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/eyelock/collective/services/gateway/internal/evals"
@@ -64,7 +65,7 @@ func accessServer(t *testing.T, grants ...string) *server {
 			hashes:    map[string]string{accessSkill: "h"}, hashFound: map[string]bool{accessSkill: true},
 		},
 		evalLoader: fakeEvalLoader{ok: true, data: evalSkillData{
-			ID: accessSkill, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign",
+			ID: accessSkill, Name: "greeter", Body: "Be warm.", RuntimeMode: "sovereign", Evals: doc,
 			Frontmatter: json.RawMessage(`{"name":"greeter","description":"Use when greeting someone."}`),
 		}},
 		securityScans:   &fakeSecurityScanStore{insertID: "scan-1", getOK: true},
@@ -98,6 +99,8 @@ type skillRoute struct {
 	body   string
 	write  bool
 	status string // routing candidate status the route needs
+	// estimate is the query of the estimate a run route takes its code from.
+	estimate string
 }
 
 var skillRoutes = []skillRoute{
@@ -105,8 +108,8 @@ var skillRoutes = []skillRoute{
 	{name: "PUT evals", call: func(s *server) http.HandlerFunc { return s.handlePutEvals }, write: true,
 		body: `{"evals":{"evals":[{"id":1,"prompt":"hi","checks":[{"type":"no_error"}]}]}}`},
 	{name: "POST evals/suggest", call: func(s *server) http.HandlerFunc { return s.handleSuggestEvals }, write: true},
-	{name: "POST evals/runs bronze", call: func(s *server) http.HandlerFunc { return s.handleEvalRunSubmit }, write: true, body: `{"tier":"bronze"}`},
-	{name: "POST evals/runs silver", call: func(s *server) http.HandlerFunc { return s.handleEvalRunSubmit }, write: true, body: `{"tier":"silver"}`},
+	{name: "POST evals/runs bronze", call: func(s *server) http.HandlerFunc { return s.handleEvalRunSubmit }, write: true, body: `{"tier":"bronze"}`, estimate: "tier=bronze"},
+	{name: "POST evals/runs silver", call: func(s *server) http.HandlerFunc { return s.handleEvalRunSubmit }, write: true, body: `{"tier":"silver"}`, estimate: "tier=silver"},
 	{name: "GET evals/runs", call: func(s *server) http.HandlerFunc { return s.handleListRuns }},
 	{name: "GET evals/runs/{run_id}", call: func(s *server) http.HandlerFunc { return s.handleGetRun }},
 	{name: "POST description/improve", call: func(s *server) http.HandlerFunc { return s.handleImproveDescription }, write: true},
@@ -116,7 +119,8 @@ var skillRoutes = []skillRoute{
 	{name: "DELETE gold/enroll", call: func(s *server) http.HandlerFunc { return s.handleGoldUnenroll }, write: true},
 	{name: "POST gold/targets", call: func(s *server) http.HandlerFunc { return s.handleGoldAddTarget }, write: true, body: `{"vendor":"v","model":"m"}`},
 	{name: "DELETE gold/targets/{target_id}", call: func(s *server) http.HandlerFunc { return s.handleGoldRemoveTarget }, write: true},
-	{name: "POST gold/targets/{target_id}/run", call: func(s *server) http.HandlerFunc { return s.handleGoldRunTargetNow }, write: true},
+	{name: "POST gold/targets/{target_id}/run", call: func(s *server) http.HandlerFunc { return s.handleGoldRunTargetNow }, write: true, body: `{}`,
+		estimate: "tier=gold&target_id=" + accessChild},
 	{name: "GET gold", call: func(s *server) http.HandlerFunc { return s.handleGoldStatus }},
 	{name: "GET routing-candidate", call: func(s *server) http.HandlerFunc { return s.handleGetRoutingCandidate }},
 	{name: "POST routing-candidate/accept-sweep", call: func(s *server) http.HandlerFunc { return s.handleAcceptSweep }, write: true, status: "suggested"},
@@ -135,8 +139,17 @@ func (rt skillRoute) serve(s *server) *httptest.ResponseRecorder {
 		ID: "cand-1", Status: rt.status, SweepCostEst: 0.1,
 		CandidateModels: []routingCandidateModel{{Vendor: "v", Model: "m"}},
 	}
+	body := rt.body
+	if rt.estimate != "" {
+		code := `"estimate_code":"` + estimateCode(s, accessSkill, rt.estimate) + `"}`
+		if body == "{}" {
+			body = "{" + code
+		} else {
+			body = strings.TrimSuffix(body, "}") + "," + code
+		}
+	}
 	rec := httptest.NewRecorder()
-	rt.call(s)(rec, ctxReq(http.MethodPost, "/", rt.body, vCaller, vSlug, map[string]string{
+	rt.call(s)(rec, ctxReq(http.MethodPost, "/", body, vCaller, vSlug, map[string]string{
 		"id": accessSkill, "run_id": accessChild, "scan_id": accessChild, "target_id": accessChild,
 	}))
 	return rec

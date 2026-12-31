@@ -138,7 +138,7 @@ func TestHandleSkillBronze(t *testing.T) {
 		}
 		s := bronzeServer(fakeEvalLoader{data: sk, ok: true}, store, llm, fakeCap{allowed: true})
 		rec := httptest.NewRecorder()
-		s.handleSkillBronze(rec, bronzeReq(validSkillID))
+		s.handleSkillBronze(rec, withCode(s, bronzeReq(validSkillID), "tier=bronze"))
 		assertBronzeStatus(t, rec, http.StatusOK, "passed")
 		if store.row.Status != "passed" {
 			t.Errorf("eval row status = %q, want passed", store.row.Status)
@@ -163,7 +163,7 @@ func TestHandleSkillBronze(t *testing.T) {
 		}
 		s := bronzeServer(fakeEvalLoader{data: sk, ok: true}, &fakeSkillEvalStore{}, llm, fakeCap{allowed: true})
 		rec := httptest.NewRecorder()
-		s.handleSkillBronze(rec, bronzeReq(validSkillID))
+		s.handleSkillBronze(rec, withCode(s, bronzeReq(validSkillID), "tier=bronze"))
 		assertBronzeStatus(t, rec, http.StatusOK, "error")
 	})
 
@@ -179,7 +179,7 @@ func TestHandleSkillBronze(t *testing.T) {
 		// cap allowed=true → resolveSkillMode returns native → composeOneSovereignSkill returns ""
 		s := bronzeServer(fakeEvalLoader{data: sk, ok: true}, &fakeSkillEvalStore{}, llm, fakeCap{allowed: true})
 		rec := httptest.NewRecorder()
-		s.handleSkillBronze(rec, bronzeReq(validSkillID))
+		s.handleSkillBronze(rec, withCode(s, bronzeReq(validSkillID), "tier=bronze"))
 		var out BronzeResult
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("decode: %v", err)
@@ -235,7 +235,7 @@ func TestEmitEvalLLMUsage_WritesOutbox(t *testing.T) {
 	ob := &fakeOutboxStore{}
 	s := &server{logger: quietLogger(), outbox: ob}
 	resp := &LLMResponse{Vendor: anthropicVendor, Model: defaultModel, KeySource: keySourcePlatform, Tokens: LLMTokenUsage{Input: 5, Output: 3, Total: 8}}
-	s.emitEvalLLMUsage(context.Background(), "c-uuid", vCaller, "skill-uuid", "bronze", resp)
+	s.emitEvalLLMUsage(context.Background(), "c-uuid", vCaller, payerMember, "skill-uuid", "bronze", resp)
 	if len(ob.events) == 0 {
 		t.Fatal("emitEvalLLMUsage must write an outbox event")
 	}

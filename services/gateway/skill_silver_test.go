@@ -38,6 +38,8 @@ type fakeSilverStore struct {
 	partFound bool
 
 	siblings []string
+
+	partAsked string // whose threshold was last read
 }
 
 type completion struct {
@@ -86,7 +88,8 @@ func (f *fakeSilverStore) GetRunCases(_ context.Context, _ string) ([]caseDetail
 func (f *fakeSilverStore) CollectiveEvalSettings(_ context.Context, _ string) (float64, int, bool, error) {
 	return f.collT, f.collMin, f.collFound, nil
 }
-func (f *fakeSilverStore) PartnerEvalSettings(_ context.Context, _ string) (float64, bool, error) {
+func (f *fakeSilverStore) PartnerEvalSettings(_ context.Context, partnerID string) (float64, bool, error) {
+	f.partAsked = partnerID
 	return f.partT, f.partFound, nil
 }
 func (f *fakeSilverStore) LoadSiblingDescriptions(_ context.Context, _, _ string) ([]string, error) {
@@ -117,6 +120,15 @@ func silverServer(silver silverStore, jobs evalJobEnqueuer) *server {
 		outbox:     &fakeOutboxStore{},
 	})
 }
+
+// loadableSkill is a skill an estimate can be made from, which also freezes.
+var loadableSkill = fakeEvalLoader{
+	ok: true, data: evalSkillData{ID: vUUID, Name: "greeter", Body: "Reply warmly."},
+	frozen: &evalSkillData{VersionID: "v-frozen", ContentHash: "h-frozen"},
+}
+
+// keyedLLM has a platform key, so a submit is not refused for want of one.
+var keyedLLM = &LLMClient{APIKey: "plat"}
 
 func silverReq(method, path, body, skillID string) *http.Request {
 	return ctxReq(method, path, body, vCaller, vSlug, map[string]string{"id": skillID})
@@ -255,8 +267,10 @@ func TestHandleSilverRun(t *testing.T) {
 		st := &fakeSilverStore{evals: validDoc, evalsOK: true, insertID: "run-1"}
 		jobs := &fakeEvalJobs{}
 		s := silverServer(st, jobs)
+		s.llm = keyedLLM
+		s.evalLoader = loadableSkill
 		rec := httptest.NewRecorder()
-		s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
+		s.handleSilverRun(rec, withCode(s, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver?bypass=1", "", vUUID), "tier=silver"))
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("HTTP %d, want 202: %s", rec.Code, rec.Body.String())
 		}
@@ -276,8 +290,10 @@ func TestHandleSilverRun(t *testing.T) {
 		st := &fakeSilverStore{evals: validDoc, evalsOK: true, insertID: "run-2"}
 		jobs := &fakeEvalJobs{err: errors.New("queue down")}
 		s := silverServer(st, jobs)
+		s.llm = keyedLLM
+		s.evalLoader = loadableSkill
 		rec := httptest.NewRecorder()
-		s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
+		s.handleSilverRun(rec, withCode(s, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver?bypass=1", "", vUUID), "tier=silver"))
 		if rec.Code != http.StatusInternalServerError {
 			t.Fatalf("HTTP %d, want 500", rec.Code)
 		}
@@ -406,6 +422,7 @@ func TestHandleSilverRun_PreflightFires(t *testing.T) {
 		ID: vUUID, Name: "greeter", Body: "Reply warmly.",
 		Frontmatter: json.RawMessage(`{"description":"A helpful skill."}`),
 	}}
+	s.llm = keyedLLM
 	rec := httptest.NewRecorder()
 	s.handleSilverRun(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver", "", vUUID))
 	if rec.Code != http.StatusBadRequest {
@@ -417,7 +434,7 @@ func TestHandleSilverRun_PreflightFires(t *testing.T) {
 	// bypass=1 skips preflight and enqueues normally
 	rec2 := httptest.NewRecorder()
 	r2 := ctxReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/runs/silver?bypass=1", "", vCaller, vSlug, map[string]string{"id": vUUID})
-	s.handleSilverRun(rec2, r2)
+	s.handleSilverRun(rec2, withCode(s, r2, "tier=silver"))
 	if rec2.Code != http.StatusAccepted {
 		t.Fatalf("bypass should enqueue, got %d: %s", rec2.Code, rec2.Body.String())
 	}

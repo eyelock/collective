@@ -79,7 +79,7 @@ func (s *server) handleImproveDescription(w http.ResponseWriter, r *http.Request
 	args := SilverEvalArgs{SkillID: skillID, CollectiveID: collectiveID, CallerID: callerID}
 	reply, llmResp, _, _ := s.runEvalLeg(r.Context(), args, harness, resolved, draftPrompt, "")
 	if llmResp != nil {
-		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, skillID, "silver", llmResp)
+		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, "", skillID, "silver", llmResp)
 	}
 	candidates := parseImproveCandidates(reply)
 	if len(candidates) == 0 {

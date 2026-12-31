@@ -24,7 +24,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "=== Tutorial 62 — Silver grade (ADR-0140) ========================="
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-62-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'rm -rf "$WORK_DIR"; eval_dummy_key_drop' EXIT
 BIN_DIR="$WORK_DIR/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/collective"
@@ -64,6 +64,7 @@ cli_as() {
   COLLECTIVE_CONFIG_DIR="$dir" REGISTRY_URL="$REGISTRY_URL" "$BIN" "$@"
 }
 KAI_TOKEN=$(acquire_token kai dev)
+eval_dummy_key "$KAI_TOKEN"
 
 gw() { # method path [body]
   local method="$1" path="$2" body="${3:-}"
@@ -107,7 +108,7 @@ assert_nonempty "$(jpython "$BAD" "d.get('case_errors',[{}])[0].get('message',''
 
 # ---- Run Silver -------------------------------------------------------------
 step "T62.3" "POST /v1/skills/{id}/evals/runs (tier=silver) enqueues a run (202)"
-SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" '{"tier":"silver"}')
+SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" "$(run_body "$KAI_TOKEN" "$SKILL_ID" silver)")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 assert_eq "queued" "$(jpath "$SUB" "['status']")"

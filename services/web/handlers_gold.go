@@ -240,13 +240,16 @@ func (s *server) handleGoldRunTargetWeb(w http.ResponseWriter, r *http.Request) 
 	skillID := r.PathValue("id")
 	targetID := r.PathValue("target_id")
 	body, status, err := s.gatewayCall(r.Context(), sess, http.MethodPost,
-		"/v1/skills/"+url.PathEscape(skillID)+"/gold/targets/"+url.PathEscape(targetID)+"/run", nil)
+		"/v1/skills/"+url.PathEscape(skillID)+"/gold/targets/"+url.PathEscape(targetID)+"/run", estimateCodeBody(r, ""))
 	grade := s.currentGrade(r, sess, skillID)
 	data := s.goldPanelData(r, sess, slug, skillID, grade)
 	switch {
 	case err != nil:
 		data["Error"] = "Couldn't reach the eval engine."
+	case status == http.StatusPreconditionRequired:
+		data["Error"] = estimateNotShown
 	case status >= 400:
+		// The panel is drawn again, so a changed estimate is asked for again.
 		data["Error"] = evalErrorText(body)
 	default:
 		data["RunQueued"] = true

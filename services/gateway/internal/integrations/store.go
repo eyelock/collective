@@ -201,7 +201,7 @@ func presentKeys(creds map[string]string) []string {
 // in the SAME change — grep the template for `cfg \$r "` to check every
 // existing key is still covered here after editing either file.
 var nonSecretCredFields = []string{
-	"org", "api_base", "site_url", "endpoint_url", "bucket", "region", "prefix",
+	"org", "api_base", "site_url", "account_email", "endpoint_url", "bucket", "region", "prefix",
 	"smtp_host", "smtp_port", "smtp_security", "smtp_username", "from_address", "from_name",
 	"reply_to", "tls_skip_verify", "inbound_mode", "imap_host", "imap_port", "imap_username",
 	"caldav_url", "caldav_username", // caldav (ADR-0162 §6) — server/account identity, not secret

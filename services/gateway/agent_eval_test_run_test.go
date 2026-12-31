@@ -216,8 +216,8 @@ func TestCaseReason(t *testing.T) {
 	}
 }
 
-// keyedLLM serves every model call from handler and counts them.
-func keyedLLM(t *testing.T, calls *int, handler http.HandlerFunc) *LLMClient {
+// countingLLM serves every model call from handler and counts them.
+func countingLLM(t *testing.T, calls *int, handler http.HandlerFunc) *LLMClient {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		*calls++
@@ -231,7 +231,7 @@ func keyedLLM(t *testing.T, calls *int, handler http.HandlerFunc) *LLMClient {
 func TestRunAgentEval_RetryDoesNotJudgeAGradedCaseAgain(t *testing.T) {
 	srv, store := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("tell-me-a-joke")})
 	var calls int
-	srv.llm = keyedLLM(t, &calls, func(w http.ResponseWriter, _ *http.Request) {
+	srv.llm = countingLLM(t, &calls, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	raw, _ := json.Marshal(evals.EvalsDoc{Evals: []evalCase{{ID: 1, Prompt: "p", Assertions: []string{"is funny"}}}})
@@ -258,7 +258,7 @@ func TestRunAgentEval_StoppedDuringAnAnswerKeepsNoCase(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	var calls int
-	srv.llm = keyedLLM(t, &calls, func(w http.ResponseWriter, _ *http.Request) {
+	srv.llm = countingLLM(t, &calls, func(w http.ResponseWriter, _ *http.Request) {
 		stop()
 		w.WriteHeader(http.StatusInternalServerError)
 	})

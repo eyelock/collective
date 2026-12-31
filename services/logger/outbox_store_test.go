@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // D3 — the interactions INSERT carries the idempotency guard so an at-least-once
@@ -656,4 +659,53 @@ func TestDrainOnce(t *testing.T) {
 			t.Errorf("processed = %d, want 0 (mark failed)", n)
 		}
 	})
+}
+
+// ADR-0156 §4: the record says who pays, and the ledger keeps it. Live-Postgres;
+// opt-in: needs a migrated database in DEMO_SEED_DSN.
+func TestInsertLLMUsageKeepsThePayer(t *testing.T) {
+	dsn := os.Getenv("DEMO_SEED_DSN")
+	if dsn == "" {
+		t.Skip("DEMO_SEED_DSN not set — skipping live-DB test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	var cid string
+	if err := pool.QueryRow(ctx, `INSERT INTO collectives (slug, name)
+		VALUES ('db-payer-' || gen_random_uuid()::text, 'db-payer') RETURNING id::text`).Scan(&cid); err != nil {
+		t.Fatalf("insert collective: %v", err)
+	}
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM llm_usage WHERE collective_id = $1`, `DELETE FROM collectives WHERE id = $1`} {
+			if _, err := pool.Exec(ctx, q, cid); err != nil {
+				t.Errorf("%s: %v", q, err)
+			}
+		}
+	})
+
+	for _, payer := range []string{"collective", "member", ""} {
+		var outboxID string
+		if err := pool.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&outboxID); err != nil {
+			t.Fatalf("id: %v", err)
+		}
+		// The event as the gateway writes it.
+		var ev llmUsagePayload
+		if err := json.Unmarshal([]byte(`{"collective_id":"`+cid+`","source":"eval","vendor":"anthropic","model":"m","payer":"`+payer+`"}`), &ev); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if err := (pgxOutboxStore{pool: pool}).InsertLLMUsage(ctx, outboxID, &ev, time.Now()); err != nil {
+			t.Fatalf("insert %q: %v", payer, err)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(payer, '') FROM llm_usage WHERE outbox_id = $1`, outboxID).Scan(&got); err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		if got != payer {
+			t.Errorf("payer = %q, want %q", got, payer)
+		}
+	}
 }

@@ -289,6 +289,10 @@ The judge call is emitted by `emitAgentEvalLLMUsage` with the same source and
 kind. ADR-0146's `skill_id`/`eval_kind` columns are reused as they are,
 `skill_id` null for an agent row.
 
+The judge record also names the member who started the run as its
+`owner_partner`, so that member is billed for grading (ADR-0156 §4). The agent
+under evaluation stays on the record as `agent_id`.
+
 ## Consequences
 
 **Positive**
