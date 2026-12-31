@@ -38,8 +38,9 @@ a Bronze run is those composed, not a new execution path.
 
 ## Who pays
 
-One collective setting decides who pays for a Bronze or Silver run, or a Gold
-check, that a member starts (ADR-0156 §4). Any member can read it; changing it needs
+One collective setting decides who pays for a Bronze or Silver run, a Gold check,
+or an [agent's eval run](../architecture/adr/0177-agent-behavioural-evals.md#8-metering),
+that a member starts (ADR-0156 §4). Any member can read it; changing it needs
 `billing:configure`.
 
 In the web UI, a collective admin changes it in **Collective admin → Governance → Cost policy**,

@@ -43,10 +43,10 @@ pure `computeDistribution`:
 
 - **`method`** splits the *agent-attributable* cost (rows with an `owner_partner`):
   `usage_proportional` / `agent_owner` give each Partner their own rows; `even`
-  spreads the pool across participants. The record of a skill eval run a member
-  starts, and of an agent eval run's grading calls, names that member as
+  spreads the pool across participants. The record of an eval run a member
+  starts, for a skill or an agent, names that member as
   `owner_partner` (ADR-0156 §4), so under the first two methods it is theirs.
-- **A record the collective pays for** (`payer = 'collective'`, a skill eval run
+- **A record the collective pays for** (`payer = 'collective'`, an eval run
   under the [eval payer setting](./bronze-smoke-run.md#who-pays)) is shared
   evenly across participants under every `method` and every
   `concierge_cost_allocation`.

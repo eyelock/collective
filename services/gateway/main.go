@@ -1260,7 +1260,7 @@ func (s *server) emitLLMUsage(ctx context.Context, collectiveID, interactionID s
 
 // emitter writes the events of the request ctx belongs to.
 func (s *server) emitter(ctx context.Context) *outboxemit.Emitter {
-	return &outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate, Test: isTestRun(ctx)}
+	return &outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate, TestPayer: testRunPayer(ctx)}
 }
 
 // attributedOwner is the owner_partner stamped on the interaction / usage row.
