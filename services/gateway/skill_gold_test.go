@@ -536,7 +536,7 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()
-	s.handleGoldRunTargetNow(w, withCode(s, req, "tier=gold&target_id=t1"))
+	s.handleGoldRunTargetNow(w, withCode(s, req, "tier=gold&target_id="+goldTargetID))
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202, body=%s", w.Code, w.Body.String())
 	}

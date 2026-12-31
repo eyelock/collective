@@ -265,7 +265,7 @@ func TestEvalEstimate_GoldRunNow(t *testing.T) {
 		hashes:      map[string]string{vUUID: "h"},
 		hashFound:   map[string]bool{vUUID: true},
 	}
-	est, rec := getEstimate(t, s, "tier=gold&target_id=t1")
+	est, rec := getEstimate(t, s, "tier=gold&target_id="+goldTargetID)
 	if rec.Code != http.StatusOK || est.Code == "" {
 		t.Fatalf("estimate: HTTP %d: %s", rec.Code, rec.Body.String())
 	}
@@ -364,6 +364,22 @@ func TestEvalCaseAlwaysGivesAReason(t *testing.T) {
 	}
 }
 
+// A Gold estimate without a target's id is the caller's mistake.
+func TestEvalEstimate_GoldNeedsATargetID(t *testing.T) {
+	llm, _ := keyedModel(t, platformsKey)
+	s, _, _ := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+	goldEstimateServer(s)
+	for name, query := range map[string]string{"missing": "tier=gold", "malformed": "tier=gold&target_id=abc"} {
+		_, rec := getEstimate(t, s, query)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_id") {
+			t.Errorf("%s: HTTP %d: %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// goldTargetID is the id of the target goldEstimateServer adds.
+const goldTargetID = "7f0c5a52-9d3e-4c1b-8a2f-6b1d9e4c3a10"
+
 // goldEstimateServer adds a Gold target to estimateServer.
 func goldEstimateServer(s *server) {
 	s.gold = &fakeGoldStore{
@@ -396,7 +412,7 @@ func TestEvalEstimate_KeyRemovedAfterwards(t *testing.T) {
 			llm, used := keyedModel(t, platformsKey)
 			s, _, jobs := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
 			goldEstimateServer(s)
-			est, rec := getEstimate(t, s, "tier="+tier+"&target_id=t1")
+			est, rec := getEstimate(t, s, "tier="+tier+"&target_id="+goldTargetID)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("estimate: HTTP %d: %s", rec.Code, rec.Body.String())
 			}
@@ -529,7 +545,7 @@ func TestEvalEstimate_LastRunOfTheSameTier(t *testing.T) {
 	s, _, _ := estimateServer(llm, costs, &fakeEvalSettings{})
 	goldEstimateServer(s)
 	for _, tier := range []string{tierBronze, tierSilver, tierGold} {
-		if _, rec := getEstimate(t, s, "tier="+tier+"&target_id=t1"); rec.Code != http.StatusOK || costs.askedKind != tier {
+		if _, rec := getEstimate(t, s, "tier="+tier+"&target_id="+goldTargetID); rec.Code != http.StatusOK || costs.askedKind != tier {
 			t.Errorf("%s: HTTP %d, asked for %q", tier, rec.Code, costs.askedKind)
 		}
 	}

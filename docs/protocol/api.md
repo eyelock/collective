@@ -521,14 +521,16 @@ The gateway's skill routes (evals, description improvement, Gold, routing candid
 | `GET /v1/evals/settings` | any member | `{ eval_payer }`: `member` (default) or `collective` |
 | `PUT /v1/evals/settings` | `billing:configure` | Body `{ eval_payer }`. 400 for any other value; 403 `{ status: "denied", reason }` without the permission |
 
-`GET /v1/skills/{id}/evals/estimate?tier=bronze|silver|gold` shows a skill run's cost before it starts (skill write access). `silver` takes `target_vendor` and `target_model`; `gold` takes `target_id`. It answers `{ tier, amount_usd, price_status, answer_model, grading_model, payer, key_source, basis, cases, estimate_code }`. `amount_usd` is null and `price_status` is `no_price_set` for a model with no price. `grading_model` is null for Bronze. `basis` is `length` or `last_run`. It answers 409 when there is no usable key.
+`GET /v1/skills/{id}/evals/estimate?tier=bronze|silver|gold` shows a skill run's cost before it starts (skill write access). `silver` takes `target_vendor` and `target_model`; `gold` takes `target_id` (**400** if it is missing or is not an id). It answers `{ tier, amount_usd, price_status, answer_model, grading_model, payer, key_source, basis, cases, estimate_code }`. `amount_usd` is null and `price_status` is `no_price_set` for a model with no price. `grading_model` is null for Bronze. `basis` is `length` or `last_run`. It answers 409 when there is no usable key.
 
 A skill run a member starts must carry `estimate_code` in the body, on `POST /v1/skills/{id}/evals/runs` (Bronze and Silver) and `POST /v1/skills/{id}/gold/targets/{target_id}/run`:
 
 | Answer | When | Body |
 |---|---|---|
-| **428** | No `estimate_code` was sent. Nothing runs: get an estimate first | `{ error }` |
+| **428** | No `estimate_code` was sent. Nothing runs: get an estimate first. Bronze with no usable key is the exception, below | `{ error }` |
 | **409** | The suite, the model, the payer or the key that pays has changed since the estimate. Nothing runs | `{ error, estimate }`, with the new estimate and its code |
+
+With no usable key, Bronze does not check the code, as there is no estimate to take one from. It calls no model: it answers **409** with the key reason or, for a skill that fails the spec, **200** with `status: failed`, and records that result.
 
 Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs (`POST /v1/agents/{id}/evals/runs`) take none.
 

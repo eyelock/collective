@@ -184,7 +184,12 @@ func (s *server) handleEvalEstimate(w http.ResponseWriter, r *http.Request) {
 	var ok bool
 	switch tier {
 	case tierGold:
-		t, found, err := s.gold.GetTarget(r.Context(), skillID, collectiveID, q.Get("target_id"))
+		targetID := q.Get("target_id")
+		if _, err := uuid.Parse(targetID); err != nil {
+			fail(http.StatusBadRequest, "target_id is required for gold, as the id of a target")
+			return
+		}
+		t, found, err := s.gold.GetTarget(r.Context(), skillID, collectiveID, targetID)
 		if err != nil {
 			fail(http.StatusInternalServerError, "could not load target")
 			return

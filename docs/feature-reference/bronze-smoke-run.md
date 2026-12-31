@@ -81,9 +81,13 @@ curl "$GATEWAY/v1/skills/<skill_id>/evals/estimate?tier=bronze" -H "Authorizatio
 The amount covers the answers and the grading. It is an estimate, not a spending
 limit. A model with no price shows `no_price_set` and no amount.
 
-A run you start must send the `estimate_code` back. Without one it does not start
+A run you start must send the `estimate_code` back (one exception follows). Without one it does not start
 (`428`). If the suite, the model or who pays has changed, it does not start either,
 and the `409` answer carries the new estimate.
+
+With no usable key, Bronze does not check the code, because there is no estimate to
+take one from. It calls no model: you get the reason the key can't be used (`409`)
+or, for a skill that fails the spec, `status: failed`, and that result is recorded.
 
 On the skill's **Tests** tab, the Bronze, Silver and Gold panels show the estimate and
 who pays before you run, and send the code for you. A collective whose Cost policy is

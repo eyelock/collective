@@ -205,10 +205,14 @@ func runCostView(slug, skillID, runID, payer string, c *gwCost, try int) map[str
 	case payerMember:
 		view["PaidBy"] = "billed to the member who ran it"
 	}
-	if (c == nil || c.Status == "pending") && try < costPollLimit {
+	switch {
+	case (c == nil || c.Status == "pending") && try < costPollLimit:
 		view["Cost"] = "pending"
 		view["Next"] = "/workspaces/" + url.PathEscape(slug) + "/skills/" + url.PathEscape(skillID) +
 			"/eval-runs/" + url.PathEscape(runID) + "/cost?try=" + strconv.Itoa(try+1)
+	case c == nil:
+		// The gateway leaves the cost out when it can't read the ledger.
+		view["Cost"] = "not available"
 	}
 	return view
 }

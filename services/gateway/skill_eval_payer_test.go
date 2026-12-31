@@ -460,7 +460,7 @@ func TestEvalPayer_GoldRunNow(t *testing.T) {
 		req := goldReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", "", vUUID)
 		req.SetPathValue("target_id", "t1")
 		rec := httptest.NewRecorder()
-		s.handleGoldRunTargetNow(rec, withCode(s, req, "tier=gold&target_id=t1"))
+		s.handleGoldRunTargetNow(rec, withCode(s, req, "tier=gold&target_id="+goldTargetID))
 		return s, st, jobs, gold, used, rec
 	}
 	both := scopedKeys{own: map[string]string{vCaller: runnersKey, enroller: enrollersKey}, collective: collectivesKey}
