@@ -93,9 +93,10 @@ func TestRunAgentEval_NoSkillsIsNotTheSameAsNotRecorded(t *testing.T) {
 }
 
 func TestRunAgentEval_PartnerRuntimeRecordsNoVersions(t *testing.T) {
-	srv, store := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("tell-me-a-joke")})
+	srv, store := workerTestServer(t, fakeAccessResolver{resp: runtimeAccess("tell-me-a-joke", "http://runtime.local")})
 	skills := &republishingSkillStore{}
 	srv.skillRuntime = skills
+	srv.runtime = okRuntime()
 	srv.keyStore = staticKeyStore{key: make([]byte, 32)}
 	args := jokeRunArgs(t)
 	args.PartnerRuntime = true

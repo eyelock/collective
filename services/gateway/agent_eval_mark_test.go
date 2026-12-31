@@ -208,6 +208,17 @@ func TestRunAgentEval_TheAgentMoves(t *testing.T) {
 		}
 	})
 
+	t.Run("after only a case that reached no model: the copy is corrected", func(t *testing.T) {
+		srv, store, args := start(t)
+		store.cases = map[int]agentEvalCaseRow{9: {CaseID: 9, ReachabilityError: "denied: no", Total: 1}}
+		if err := srv.runAgentEval(context.Background(), args); err != nil {
+			t.Fatal(err)
+		}
+		if store.failReason != "" || store.rewritten != 1 {
+			t.Fatalf("reason %q, copy rewritten %d times", store.failReason, store.rewritten)
+		}
+	})
+
 	t.Run("a copy that can't be written is retried", func(t *testing.T) {
 		srv, store, args := start(t)
 		store.testedErr = errors.New("db down")
@@ -218,6 +229,82 @@ func TestRunAgentEval_TheAgentMoves(t *testing.T) {
 			t.Fatalf("an answer was kept without its copy: %+v", store.cases)
 		}
 	})
+}
+
+// movingAccess answers with the agent on the runtime at url(n) for the nth
+// time the worker or a dispatch reads it.
+type movingAccess struct {
+	access *registryAccessResponse
+	url    func(int) string
+	calls  *int
+}
+
+func (m movingAccess) ResolveEditor(context.Context, string, string, string) (*registryAccessResponse, error) {
+	*m.calls++
+	resp := *m.access
+	resp.Manages = true
+	resp.Agent.RuntimeURL = m.url(*m.calls)
+	return &resp, nil
+}
+
+func TestRunAgentEval_TheAgentMovesToOrFromItsRuntime(t *testing.T) {
+	const url = "http://runtime.local"
+	// start queues a two-case run recorded as queuedOn, of an agent that is on
+	// now when the worker starts and on later for the second case.
+	start := func(t *testing.T, queuedOn, now, later string) (*server, *fakeAgentEvalStore, AgentEvalArgs) {
+		access := allowedAccess("gardening-guidance")
+		access.Agent.SystemPrompt, access.Agent.RuntimeURL = "You advise on gardening.", now
+		srv, store := workerTestServer(t, fakeAccessResolver{resp: access})
+		// The worker's own check, then one read for each of the two cases.
+		srv.agentEditors = movingAccess{access: access, calls: new(int), url: func(n int) string {
+			if n <= 2 {
+				return now
+			}
+			return later
+		}}
+		srv.llm, _ = keyedModel(t, "plat")
+		srv.runtime = okRuntime()
+		srv.skillRuntime = &fakeSkillStore{rows: []skillRuntimeRow{{ID: "s1", Name: "soil", VersionID: "v1", ContentHash: "h1"}}}
+		srv.keyStore = staticKeyStore{key: make([]byte, 32)}
+		store.tested = &agentEvalTested{Prompt: access.Agent.SystemPrompt}
+		store.partnerRuntime = queuedOn != ""
+		if queuedOn == "" {
+			store.tested.Model = &pricedModel{Vendor: anthropicVendor, Model: failTestModel}
+		}
+		doc := oneCaseDoc()
+		doc.Evals = append(doc.Evals, evalCase{ID: 2, Prompt: "again", Checks: doc.Evals[0].Checks})
+		args := jokeRunArgs(t)
+		args.AgentName, args.PartnerRuntime = "gardening-guidance", queuedOn != ""
+		args.EvalsJSON, _ = json.Marshal(doc)
+		return srv, store, args
+	}
+
+	for name, tc := range map[string]struct {
+		from, to string
+	}{"to the runtime": {"", url}, "from the runtime": {url, ""}} {
+		t.Run(name+" while queued", func(t *testing.T) {
+			srv, store, args := start(t, tc.from, tc.to, tc.to)
+			if err := srv.runAgentEval(context.Background(), args); err != nil {
+				t.Fatal(err)
+			}
+			onRuntime := tc.to != ""
+			if store.failReason != "" || store.rewritten != 1 || store.partnerRuntime != onRuntime || (store.tested.Model == nil) != onRuntime {
+				t.Fatalf("copy rewritten %d times to %+v, runtime %v, %q", store.rewritten, store.tested, store.partnerRuntime, store.failReason)
+			}
+			if (len(store.skillVersions) == 0) != onRuntime {
+				t.Fatalf("skill versions = %+v", store.skillVersions)
+			}
+		})
+		t.Run(name+" mid-run", func(t *testing.T) {
+			srv, store, args := start(t, tc.from, tc.from, tc.to)
+			if err := srv.runAgentEval(context.Background(), args); err != nil {
+				t.Fatal(err)
+			}
+			if store.failReason != reasonRunAgentMoved || len(store.cases) != 1 {
+				t.Fatalf("reason %q, cases %+v", store.failReason, store.cases)
+			}
+		})
+	}
 }
 
 func TestHandleSubmitAgentEvalRun_KeepsACopy(t *testing.T) {

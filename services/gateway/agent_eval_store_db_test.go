@@ -68,11 +68,11 @@ func TestPgxAgentEvalSuite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetAgentEvalTested(ctx, run, agentEvalTested{Prompt: "p2"}); err != nil {
+	if err := store.SetAgentEvalTested(ctx, run, agentEvalTested{Prompt: "p2"}, true); err != nil {
 		t.Fatal(err)
 	}
 	got, found, err := store.GetAgentEvalRun(ctx, run, agent, cid)
-	if err != nil || !found || got.tested == nil || got.tested.Prompt != "p2" || got.runBy != owner {
+	if err != nil || !found || got.tested == nil || got.tested.Prompt != "p2" || !got.partnerRuntime || got.runBy != owner {
 		t.Fatalf("copy read back = %+v, %v, %v", got.tested, found, err)
 	}
 	listed, err := store.ListAgentEvalRuns(ctx, agent, cid)

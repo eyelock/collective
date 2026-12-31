@@ -175,8 +175,9 @@ type agentEvalStore interface {
 	FailAgentEvalRun(ctx context.Context, runID, reason, contentHash string) error
 	// InsertAgentEvalCase writes one case, replacing what the run holds for it.
 	InsertAgentEvalCase(ctx context.Context, runID string, c agentEvalCaseRow) error
-	// SetAgentEvalTested replaces the copy of what a run tests.
-	SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested) error
+	// SetAgentEvalTested replaces the copy of what a run tests, and whether a
+	// Partner's own runtime answers it, which drops any skill versions.
+	SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested, partnerRuntime bool) error
 	// SetAgentEvalSkillVersions records the skill versions a run loaded.
 	SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error
 	ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error)

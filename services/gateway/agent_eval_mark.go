@@ -16,7 +16,9 @@ import (
 // agentAnsweredWith is what an answer was made from.
 type agentAnsweredWith struct {
 	Prompt string
-	Model  pricedModel
+	// Runtime: the Partner's own runtime answered, and Model says nothing.
+	Runtime bool
+	Model   pricedModel
 }
 
 // agentEvalTested is a run's copy of what it tests. The skills are
@@ -68,7 +70,8 @@ func testedAtStart(sc agentEvalScope, models agentEvalModels, doc evals.EvalsDoc
 
 // testedRecord follows a run's copy while its cases are answered.
 type testedRecord struct {
-	tested *agentEvalTested
+	tested         *agentEvalTested
+	partnerRuntime bool
 	// answered: an answer the copy describes is already kept.
 	answered bool
 }
@@ -83,14 +86,19 @@ func (s *server) noteAnsweredWith(ctx context.Context, runID string, saw *agentA
 	if saw == nil || record.tested == nil {
 		return nil
 	}
-	same := saw.Prompt == record.tested.Prompt && record.tested.Model != nil && *record.tested.Model == saw.Model
+	same := saw.Prompt == record.tested.Prompt && saw.Runtime == record.partnerRuntime &&
+		(saw.Runtime || record.tested.Model != nil && *record.tested.Model == saw.Model)
 	switch {
 	case same:
 	case record.answered:
 		return errAgentEvalAgentMoved
 	default:
 		record.tested.Prompt, record.tested.Model = saw.Prompt, &saw.Model
-		if err := s.agentEvals.SetAgentEvalTested(ctx, runID, *record.tested); err != nil {
+		if saw.Runtime {
+			record.tested.Model = nil
+		}
+		record.partnerRuntime = saw.Runtime
+		if err := s.agentEvals.SetAgentEvalTested(ctx, runID, *record.tested, record.partnerRuntime); err != nil {
 			return fmt.Errorf("record what was tested: %w", err)
 		}
 	}

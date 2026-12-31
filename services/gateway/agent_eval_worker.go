@@ -110,8 +110,17 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 	harness := agentJudgeHarness(args.CallerID, args.TargetVendor, args.TargetModel)
 	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, evalKeyHolder(args.Payer, args.CallerID), "")
 
+	// Skills are pinned for where the agent answers now, which may not be where
+	// it did when the run was queued.
+	args.PartnerRuntime = ar.Agent.RuntimeURL != ""
+	// A kept case that never reached a model is not an answer: a change since
+	// then moves no answer. A run with no copy has only its rows to go by.
+	answered := slices.ContainsFunc(stored, func(c agentCaseDetail) bool {
+		return run.tested == nil || !c.Skipped && c.ReachabilityError == ""
+	})
+
 	var recorded []agentEvalSkillVersion
-	if len(kept) > 0 {
+	if answered {
 		recorded = run.SkillVersions
 	}
 	ctx, err = s.pinAgentEvalSkills(ctx, args, recorded)
@@ -124,7 +133,7 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 
 	var rows []agentEvalCaseRow
 	var reachabilityFailures int
-	record := testedRecord{tested: run.tested, answered: len(kept) > 0}
+	record := testedRecord{tested: run.tested, partnerRuntime: run.partnerRuntime, answered: answered}
 
 	for _, c := range runnable {
 		row, have, err := s.answerAgentEvalCase(ctx, args, c, kept, &record)
@@ -186,9 +195,12 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 	if !ok && ctx.Err() != nil {
 		return row, false, ctx.Err() // cut short, so there is no answer to keep
 	}
-	// Before the case is kept, so a kept answer is one the copy describes.
-	if err := s.noteAnsweredWith(context.WithoutCancel(ctx), args.RunID, mark.saw, record); err != nil {
-		return row, false, err
+	// Before the case is kept, so a kept answer is one the copy describes. A
+	// call that failed answered nothing.
+	if ok {
+		if err := s.noteAnsweredWith(context.WithoutCancel(ctx), args.RunID, mark.saw, record); err != nil {
+			return row, false, err
+		}
 	}
 	row = agentEvalCaseRow{CaseID: c.ID, Prompt: c.Prompt}
 	if !ok {

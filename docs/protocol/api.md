@@ -138,7 +138,7 @@ A run asks the agent as the member who submitted it: the right to edit admits th
 
 A finished run carries `mark`, `{ state, changed?, skills?, note? }`, worked out when it is read. `state` is `current`, `out_of_date` or `not_known` (an earlier run, `note`: `not known what was tested`). `changed` names each part that differs from what the run tested, `prompt`, `skills`, `model` or `cases`, and `skills` names the skills. Changing a part back removes it. For an agent on its Partner's own runtime, `note` says that changes on that runtime are not known. A different grading model does not change the mark; in the list, `grader_warning` is set on a run graded by another model than the graded run before it. `mark` is absent while a run is going, or if the agent can't be read.
 
-A run also ends in `error` if the agent's prompt or model changes between two of its answers.
+A run also ends in `error` if the agent's prompt or model changes between two of its answers, a move to or from its Partner's own runtime included.
 
 ### Approval gate (FR31, ADR-0054)
 

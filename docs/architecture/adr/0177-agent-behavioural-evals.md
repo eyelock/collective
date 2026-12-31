@@ -124,7 +124,8 @@ versions in `skill_versions` also carry their `content_hash`. The grading model 
 the run, and so with the agent. It is written when the run is queued; if the
 agent changed before the first answer, that answer corrects it, and a prompt or
 model that differs on a later case ends the run in `error`, so that one run never
-grades two agents.
+grades two agents. A move to or from the Partner's own runtime counts as a change
+of model, and corrects `partner_runtime` too. A call that failed is not an answer.
 
 Whether a finished run is **out of date** is worked out when it is read, and is
 never stored. The list and poll routes return `mark`: `current`, `out_of_date`

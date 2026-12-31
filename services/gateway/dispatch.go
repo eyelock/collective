@@ -95,6 +95,7 @@ func (s *server) runOnRuntime(ctx context.Context, run agentRun, out *agentRunRe
 		out.Result, _ = json.Marshal(map[string]any{"error": "partner runtime unavailable", "runtime_status": status})
 		return
 	}
+	testRunSawRuntime(ctx, run.Agent.SystemPrompt)
 	out.Result = runtimeResponsePayload(ir, run.Agent.ResponseField)
 	// Meter the invocation. Tokens and model come from the runtime's reported
 	// usage; key_source=partner because a partner-hosted runtime is

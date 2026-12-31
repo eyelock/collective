@@ -33,12 +33,14 @@ func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEval
 	return id, err
 }
 
-func (s pgxAgentEvalStore) SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested) error {
+func (s pgxAgentEvalStore) SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested, partnerRuntime bool) error {
 	raw, err := json.Marshal(tested)
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE agent_evals SET tested = $2 WHERE id = $1`, runID, raw)
+	// A runtime runs none of the skills an earlier attempt may have recorded.
+	_, err = s.pool.Exec(ctx, `UPDATE agent_evals SET tested = $2, partner_runtime = $3,
+		skill_versions = CASE WHEN $3 THEN NULL ELSE skill_versions END WHERE id = $1`, runID, raw, partnerRuntime)
 	return err
 }
 
