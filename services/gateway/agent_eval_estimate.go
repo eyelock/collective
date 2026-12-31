@@ -334,6 +334,8 @@ type agentRunCost struct {
 type agentRunUsage struct {
 	// Calls is what the run recorded it made; nil for a run from before that.
 	Calls *int
+	// PartnerRuntime: the run's answers came from a Partner's own runtime.
+	PartnerRuntime bool
 	// Rows is every ledger row of the run; Runtime those from a Partner's own
 	// runtime, which carry no price.
 	Rows, Runtime, Unpriced int
@@ -348,7 +350,10 @@ func agentRunCostOf(status string, u agentRunUsage) agentRunCost {
 	}
 	c := runCostOf(u.Calls, u.Rows, u.Unpriced, u.Sum)
 	out := agentRunCost{Status: c.Status, ActualUSD: c.ActualUSD}
-	if u.Runtime == 0 || (c.Status != costFinal && c.Status != costNoPriceSet) {
+	// A runtime call that got no answer leaves no row, and may still have spent,
+	// so the run says it rather than the rows. A runtime row covers an agent
+	// moved to a runtime while its run was going.
+	if (!u.PartnerRuntime && u.Runtime == 0) || (c.Status != costFinal && c.Status != costNoPriceSet) {
 		return out
 	}
 	out = agentRunCost{Status: costNotKnown}

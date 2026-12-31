@@ -216,15 +216,17 @@ func TestAgentRunCost(t *testing.T) {
 		actual  bool
 		grading bool
 	}{
-		"running":              {"running", agentRunUsage{Calls: n(1), Rows: 1, Sum: 1}, costPending, false, false},
-		"before this":          {"passed", agentRunUsage{}, costUnknown, false, false},
-		"ledger behind":        {"passed", agentRunUsage{Calls: n(2), Rows: 1}, costPending, false, false},
-		"final":                {"failed", agentRunUsage{Calls: n(2), Rows: 2, Sum: 1}, costFinal, true, false},
-		"unpriced":             {"passed", agentRunUsage{Calls: n(1), Rows: 1, Unpriced: 1}, costNoPriceSet, false, false},
-		"runtime, graded":      {"passed", agentRunUsage{Calls: n(2), Rows: 2, Runtime: 1, Sum: 1}, costNotKnown, false, true},
-		"runtime, no grading":  {"passed", agentRunUsage{Calls: n(1), Rows: 1, Runtime: 1}, costNotKnown, false, false},
-		"runtime, no price":    {"passed", agentRunUsage{Calls: n(2), Rows: 2, Runtime: 1, Unpriced: 1}, costNotKnown, false, false},
-		"runtime, still to go": {"passed", agentRunUsage{Calls: n(3), Rows: 1, Runtime: 1}, costPending, false, false},
+		"running":                        {"running", agentRunUsage{Calls: n(1), Rows: 1, Sum: 1}, costPending, false, false},
+		"before this":                    {"passed", agentRunUsage{}, costUnknown, false, false},
+		"ledger behind":                  {"passed", agentRunUsage{Calls: n(2), Rows: 1}, costPending, false, false},
+		"final":                          {"failed", agentRunUsage{Calls: n(2), Rows: 2, Sum: 1}, costFinal, true, false},
+		"unpriced":                       {"passed", agentRunUsage{Calls: n(1), Rows: 1, Unpriced: 1}, costNoPriceSet, false, false},
+		"runtime, graded":                {"passed", agentRunUsage{Calls: n(2), Rows: 2, Runtime: 1, Sum: 1}, costNotKnown, false, true},
+		"runtime, no grading":            {"passed", agentRunUsage{Calls: n(1), Rows: 1, Runtime: 1}, costNotKnown, false, false},
+		"runtime, no price":              {"passed", agentRunUsage{Calls: n(2), Rows: 2, Runtime: 1, Unpriced: 1}, costNotKnown, false, false},
+		"runtime, no answers":            {"failed", agentRunUsage{Calls: n(0), PartnerRuntime: true}, costNotKnown, false, false},
+		"runtime, none answered, graded": {"failed", agentRunUsage{Calls: n(1), PartnerRuntime: true, Rows: 1, Sum: 1}, costNotKnown, false, true},
+		"runtime, still to go":           {"passed", agentRunUsage{Calls: n(3), Rows: 1, Runtime: 1}, costPending, false, false},
 	} {
 		got := agentRunCostOf(tc.status, tc.u)
 		if got.Status != tc.want || (got.ActualUSD != nil) != tc.actual || (got.GradingUSD != nil) != tc.grading {

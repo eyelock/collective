@@ -51,6 +51,9 @@ type agentEvalRunRow struct {
 	CollectiveID string
 	RunBy        string
 	Payer        string // member | collective (ADR-0156 §4)
+	// PartnerRuntime: the agent runs on its Partner's own runtime, so what
+	// its answers cost is not known.
+	PartnerRuntime bool
 }
 
 // agentEvalCaseRow is one persisted agent_eval_cases row.
@@ -211,8 +214,6 @@ type AgentEvalArgs struct {
 	// Payer is who pays, read when the run started (ADR-0156 §4). Empty on a
 	// job queued before it was stored, which is the member's.
 	Payer string `json:"payer,omitempty"`
-	// Cost is what the run actually cost.
-	Cost *agentRunCost `json:"cost,omitempty"`
 }
 
 // Kind is River's job-type discriminator.
@@ -534,6 +535,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	canonical, _ := json.Marshal(doc)
 	runID, err := s.agentEvals.InsertAgentEvalRun(r.Context(), agentEvalRunRow{
 		AgentID: sc.AgentID, CollectiveID: sc.CollectiveID, RunBy: sc.CallerID, Payer: payer,
+		PartnerRuntime: sc.Agent.RuntimeURL != "",
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})

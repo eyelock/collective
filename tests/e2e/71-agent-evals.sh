@@ -394,6 +394,14 @@ assert_eq "error" "$(jpath "$RUN" "['status']")"
 assert_eq "the member who started this run can no longer edit the agent" "$(jpath "$RUN" "['reason']")"
 assert_eq "$ASKED" "$(test_asks)"
 
+step "T71.17b" "A Partner runtime that answers nothing leaves the cost not known, not zero"
+psql_exec -c "UPDATE agents SET runtime_url='http://localhost:1' WHERE id='$CLOSED_ID';" >/dev/null
+DEAD_RUN=$(jpath "$(submit "$CLOSED_ID")" "['run_id']")
+wait_run "$DEAD_RUN"
+assert_eq "failed" "$(jpath "$POLL" "['status']")"
+assert_eq "0" "$(psql_exec -c "SELECT count(*) FROM llm_usage WHERE eval_run_id='$DEAD_RUN';" | tr -d '[:space:]')"
+assert_eq "not_known:None" "$(jpython "$(gw GET "/v1/agents/$CLOSED_ID/evals/runs/$DEAD_RUN")" "d['cost']['status']+':'+str(d['cost']['actual_usd'])")"
+
 # ---- The ledger of a run -----------------------------------------------------
 # No model key in CI, so no run bills a call: one is put in the ledger by hand, on
 # the models the estimate names.

@@ -21,10 +21,10 @@ func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEval
 	}
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer)
-		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''))
+		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer, partner_runtime)
+		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''), $5)
 		RETURNING id::text`,
-		row.AgentID, row.CollectiveID, runBy, row.Payer,
+		row.AgentID, row.CollectiveID, runBy, row.Payer, row.PartnerRuntime,
 	).Scan(&id)
 	return id, err
 }
@@ -280,14 +280,14 @@ func (s pgxAgentEvalStore) LastAgentEvalRun(ctx context.Context, agentID, collec
 
 func (s pgxAgentEvalStore) AgentEvalRunUsage(ctx context.Context, collectiveID string, runIDs []string) (map[string]agentRunUsage, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT e.id::text, e.usage_calls, count(u.id),
+		SELECT e.id::text, e.usage_calls, e.partner_runtime, count(u.id),
 		       count(u.id) FILTER (WHERE u.vendor = $3),
 		       count(u.id) FILTER (WHERE u.vendor <> $3 AND (u.priced_at IS NULL OR u.currency <> 'USD')),
 		       COALESCE(sum(u.computed_cost) FILTER (WHERE u.vendor <> $3), 0)::float8
 		FROM agent_evals e
 		LEFT JOIN llm_usage u ON u.eval_run_id = e.id AND u.collective_id = e.collective_id
 		WHERE e.collective_id = $1 AND e.id = ANY($2::uuid[])
-		GROUP BY e.id, e.usage_calls`, collectiveID, runIDs, vendorPartnerRuntime)
+		GROUP BY e.id`, collectiveID, runIDs, vendorPartnerRuntime)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +296,7 @@ func (s pgxAgentEvalStore) AgentEvalRunUsage(ctx context.Context, collectiveID s
 	for rows.Next() {
 		var id string
 		var u agentRunUsage
-		if err := rows.Scan(&id, &u.Calls, &u.Rows, &u.Runtime, &u.Unpriced, &u.Sum); err != nil {
+		if err := rows.Scan(&id, &u.Calls, &u.PartnerRuntime, &u.Rows, &u.Runtime, &u.Unpriced, &u.Sum); err != nil {
 			return nil, err
 		}
 		out[id] = u

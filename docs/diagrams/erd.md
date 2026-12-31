@@ -266,6 +266,7 @@ erDiagram
         text reason
         integer usage_calls "nullable"
         integer failed_calls "nullable"
+        boolean partner_runtime
     }
     AGENT_NOMINATIONS {
         uuid id PK
