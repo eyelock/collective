@@ -40,6 +40,8 @@ type eventPayload struct {
 	RequestPayload  json.RawMessage `json:"request_payload"`
 	ResponsePayload json.RawMessage `json:"response_payload"`
 	OccurredAt      string          `json:"occurred_at"`
+	// Test marks a test of the agent (ADR-0177 §4), which never counts as live use.
+	Test bool `json:"test"`
 }
 
 // demandPayload is the demand.unmatched event the gateway emits for the

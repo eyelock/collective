@@ -42,7 +42,7 @@ func jokeRunArgs(t *testing.T) AgentEvalArgs {
 	}
 	return AgentEvalArgs{
 		RunID: "run-1", AgentID: allowedAccess("").Agent.ID, AgentName: "tell-me-a-joke", ResponseField: "answer",
-		CollectiveID: "c-uuid", CollectiveSlug: vSlug, EvalMemberID: vCaller, EvalsJSON: raw,
+		CollectiveID: "c-uuid", CollectiveSlug: vSlug, CallerID: vCaller, EvalsJSON: raw,
 	}
 }
 

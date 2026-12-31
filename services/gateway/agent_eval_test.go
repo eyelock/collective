@@ -99,9 +99,12 @@ func oneCaseDoc() evals.EvalsDoc {
 // --- submit handler ------------------------------------------------------------
 
 type fakeAgentEvalStore struct {
-	evalMemberID  string
-	memberFound   bool
 	completed     []string
+	failReason    string
+	status        string
+	versions      []agentEvalSkillVersion
+	cases         map[int]agentEvalCaseRow
+	insertErr     error
 	skillVersions []agentEvalSkillVersion
 	runAgentID    string // the agent the one stored run belongs to
 	suite         json.RawMessage
@@ -119,10 +122,10 @@ func (f *fakeAgentEvalStore) SaveAgentEvalSuite(_ context.Context, _, _ string, 
 	return f.revision, true, nil
 }
 
-// storedStore is a fakeAgentEvalStore that holds a saved suite and an eval member.
+// storedStore is a fakeAgentEvalStore that holds a saved suite.
 func storedStore() *fakeAgentEvalStore {
 	raw, _ := json.Marshal(oneCaseDoc())
-	return &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true, suite: raw, revision: 1}
+	return &fakeAgentEvalStore{suite: raw, revision: 1}
 }
 
 // fakeAgentEditor answers the editor question with resp, saying the caller can
@@ -152,23 +155,42 @@ func (f *fakeAgentEvalStore) CompleteAgentEvalRun(_ context.Context, runID, stat
 	f.completed = append(f.completed, runID+":"+status)
 	return nil
 }
-func (f *fakeAgentEvalStore) InsertAgentEvalCase(context.Context, string, agentEvalCaseRow) error {
+func (f *fakeAgentEvalStore) InsertAgentEvalCase(_ context.Context, _ string, c agentEvalCaseRow) error {
+	if f.insertErr != nil {
+		return f.insertErr
+	}
+	if f.cases == nil {
+		f.cases = map[int]agentEvalCaseRow{}
+	}
+	f.cases[c.CaseID] = c
+	return nil
+}
+func (f *fakeAgentEvalStore) FailAgentEvalRun(_ context.Context, runID, reason, _ string) error {
+	f.completed = append(f.completed, runID+":error")
+	f.failReason = reason
 	return nil
 }
 func (f *fakeAgentEvalStore) ListAgentEvalRuns(context.Context, string, string) ([]agentRunListItem, error) {
 	return nil, nil
 }
 func (f *fakeAgentEvalStore) GetAgentEvalRun(_ context.Context, runID, agentID, _ string) (agentRunDetail, bool, error) {
-	if agentID != f.runAgentID {
+	// The worker reads with no run owner set, so an unset one matches any agent.
+	if f.runAgentID != "" && agentID != f.runAgentID {
 		return agentRunDetail{}, false, nil
 	}
-	return agentRunDetail{RunID: runID, Status: "queued"}, true, nil
+	status := "queued"
+	if f.status != "" {
+		status = f.status
+	}
+	return agentRunDetail{RunID: runID, Status: status, SkillVersions: f.versions}, true, nil
 }
 func (f *fakeAgentEvalStore) GetAgentEvalRunCases(context.Context, string) ([]agentCaseDetail, error) {
-	return nil, nil
-}
-func (f *fakeAgentEvalStore) EvalMemberID(context.Context, string) (string, bool, error) {
-	return f.evalMemberID, f.memberFound, nil
+	var out []agentCaseDetail
+	for _, c := range f.cases {
+		out = append(out, agentCaseDetail{CaseID: c.CaseID, Prompt: c.Prompt, Output: c.Output, Results: c.Results,
+			Passes: c.Passes, Total: c.Total, Skipped: c.Skipped, ReachabilityError: c.ReachabilityError})
+	}
+	return out, nil
 }
 func (f *fakeAgentEvalStore) AgentSkillContentHashes(context.Context, string, string) ([]string, error) {
 	return nil, nil
@@ -216,8 +238,8 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 		if len(jobs.enqueued) != 1 {
 			t.Fatalf("expected 1 enqueued job, got %d", len(jobs.enqueued))
 		}
-		if jobs.enqueued[0].EvalMemberID != "member-1" {
-			t.Fatalf("eval member id not threaded through: %+v", jobs.enqueued[0])
+		if jobs.enqueued[0].CallerID != vCaller || jobs.enqueued[0].CallerUsername != "test-user" {
+			t.Fatalf("runner not threaded through: %+v", jobs.enqueued[0])
 		}
 	})
 
@@ -252,7 +274,7 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 	})
 
 	t.Run("no suite saved -> 400, even with a shipped one", func(t *testing.T) {
-		store := &fakeAgentEvalStore{evalMemberID: "member-1", memberFound: true}
+		store := &fakeAgentEvalStore{}
 		jobs := &fakeAgentEvalJobs{}
 		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, jobs, fixtures)
 		rec := httptest.NewRecorder()
@@ -262,23 +284,6 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 			t.Fatalf("status = %d, enqueued %d, want 400 and none", rec.Code, len(jobs.enqueued))
 		}
 	})
-
-	t.Run("no eval-runner member provisioned -> 400", func(t *testing.T) {
-		store := storedStore()
-		store.memberFound = false
-		jobs := &fakeAgentEvalJobs{}
-		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, jobs, fixtures)
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
-		s.handleSubmitAgentEvalRun(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400", rec.Code)
-		}
-		if len(jobs.enqueued) != 0 {
-			t.Fatalf("should not have enqueued a job")
-		}
-	})
-
 }
 
 // --- the editor gate (ADR-0177 §7) -------------------------------------------

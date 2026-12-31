@@ -113,6 +113,7 @@ func (s PgxStore) ListAssistantForPartner(ctx context.Context, collectiveID, par
 		WHERE i.collective_id = $1
 		  AND i.engagement_level = 'assistant'
 		  AND i.is_historical = false
+		  AND NOT i.is_test
 		  AND (i.owner_partner = $2 OR i.caller_partner = $2)
 		  AND NOT EXISTS (
 		    SELECT 1 FROM collaboration_transitions ct
@@ -135,7 +136,8 @@ func (s PgxStore) GetAssistantInteraction(ctx context.Context, collectiveID, id 
 		WHERE i.collective_id = $1
 		  AND i.outbox_id = $2
 		  AND i.engagement_level = 'assistant'
-		  AND i.is_historical = false`, collectiveID, id)
+		  AND i.is_historical = false
+		  AND NOT i.is_test`, collectiveID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +155,7 @@ func (s PgxStore) ListAssistantForConversation(ctx context.Context, collectiveID
 		WHERE i.collective_id = $1
 		  AND i.engagement_level = 'assistant'
 		  AND i.is_historical = false
+		  AND NOT i.is_test
 		  AND i.request_payload ->> 'conversation_id' = $2
 		ORDER BY i.occurred_at ASC`, collectiveID, conversationID)
 	if err != nil {

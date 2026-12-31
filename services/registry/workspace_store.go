@@ -237,6 +237,7 @@ func (s pgxWorkspaceStore) CountRecentActivity(ctx context.Context, workspaceID 
 		JOIN agents a ON a.id = i.agent_id
 		WHERE a.workspace_id = $1
 		  AND i.recorded_at > now() - interval '30 days'
+		  AND NOT i.is_test
 	`, workspaceID).Scan(&recent)
 	return recent, err
 }
