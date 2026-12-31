@@ -466,6 +466,30 @@ func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) 
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
 		return
 	}
+	var sent struct {
+		EstimateCode string `json:"estimate_code"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+	}
+	if sent.EstimateCode != "" {
+		sk, ok := s.evalLoader.loadSkillVersion(r.Context(), skillID, collectiveID, "")
+		if !ok {
+			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load the skill"})
+			return
+		}
+		doc, why := runnableSuite(sk.Evals)
+		if why != "" {
+			httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": why})
+			return
+		}
+		if s.refuseStaleEstimate(w, r, sent.EstimateCode, skillEstimateInput{
+			tier: tierGold, skill: sk, collectiveID: collectiveID,
+			collectiveSlug: authctx.CollectiveSlug(r.Context()), doc: doc, payer: payer, resolved: resolved,
+		}) {
+			return
+		}
+	}
 
 	runID, err := s.enqueueGoldRun(r.Context(), t, hash, callerID, payer)
 	if err != nil {
