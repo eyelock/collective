@@ -116,6 +116,8 @@ T3.6 asserts `(kai, joke, ok)` grew by 2. T3.7 asserts `(sam, secret, denied:ope
 
 ## T3.8–T3.9: Meter HTTP query surface
 
+Read these as Kai, an admin, who sees every agent. A member who is not an admin sees the agents they own, their own calls to other members' agents, and collective-owned agents.
+
 ```bash
 # Filter by partner
 curl -s 'http://localhost:7300/v1/usage?partner=00000000-0000-0000-0000-000000000001&collective_id=c0' | python3 -m json.tool

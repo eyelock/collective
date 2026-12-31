@@ -102,69 +102,9 @@ func main() {
 		}
 		respondJSON(w, http.StatusOK, map[string]string{"service": "meter", "status": "ok"})
 	})
-	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
-		slug := collectiveSlugFromContext(r.Context()) // verified from the forwarded JWT
-		cid, err := collectives.resolve(r.Context(), slug)
-		if err != nil {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "collective_id: " + err.Error()})
-			return
-		}
-		q := r.URL.Query()
-		format := first(q, "format")
-		groupBy := first(q, "group_by")
-
-		// Grouped path
-		if groupBy != "" {
-			grouped, gb, err := queryGroupedUsage(r.Context(), pool, cid, q)
-			if err != nil {
-				logger.Error("grouped usage query failed", "err", err)
-				respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": err.Error()})
-				return
-			}
-			if gb == "" {
-				respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "unknown group_by: must be one of agent|caller|owner|day|week|month|status|collective"})
-				return
-			}
-			if format == "csv" {
-				writeCSV(w, nil, grouped, gb)
-				return
-			}
-			respondJSON(w, http.StatusOK, map[string]any{"group_by": gb, "results": grouped})
-			return
-		}
-
-		// Granular path (existing). buildUsageQuery fetches limit+1 for has_more.
-		limit := 50
-		if v := first(q, "limit"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				limit = n
-			}
-		}
-		if limit > 100 {
-			limit = 100
-		}
-		offset := 0
-		if v := first(q, "offset"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-				offset = n
-			}
-		}
-		rows, err := queryUsage(r.Context(), pool, cid, q)
-		if err != nil {
-			logger.Error("usage query failed", "err", err)
-			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": err.Error()})
-			return
-		}
-		hasMore := len(rows) > limit
-		if hasMore {
-			rows = rows[:limit]
-		}
-		if format == "csv" {
-			writeCSV(w, rows, nil, "")
-			return
-		}
-		respondJSON(w, http.StatusOK, map[string]any{"results": rows, "limit": limit, "offset": offset, "has_more": hasMore})
-	})
+	// Usage and per-agent analytics, scoped to what the caller may see.
+	usage := usageAPI{store: pgxUsageStore{pool: pool}, registry: registryClient, collectives: collectives, logger: logger}
+	mux.HandleFunc("GET /v1/usage", usage.usage)
 	// Recent non-ok interactions for the Activity page drill-through.
 	// Caller-scoped; returns the 20 most recent interactions with status != 'ok'.
 	mux.HandleFunc("GET /v1/errors/recent", recentErrorsHandler(collectives,
@@ -191,21 +131,7 @@ func main() {
 
 	// Phase 3 #5 — per-agent interaction analytics (FR73). Reads the
 	// engagement_level-aware usage_aggregates projection (ADR-0040).
-	mux.HandleFunc("GET /v1/analytics/agents", func(w http.ResponseWriter, r *http.Request) {
-		slug := collectiveSlugFromContext(r.Context()) // verified from the forwarded JWT
-		cid, err := collectives.resolve(r.Context(), slug)
-		if err != nil {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "collective_id: " + err.Error()})
-			return
-		}
-		agents, err := queryAgentAnalytics(r.Context(), pool, cid, r.URL.Query())
-		if err != nil {
-			logger.Error("agent analytics query failed", "err", err)
-			respondJSON(w, http.StatusInternalServerError, map[string]string{"status": "error", "reason": err.Error()})
-			return
-		}
-		respondJSON(w, http.StatusOK, map[string]any{"agents": agents})
-	})
+	mux.HandleFunc("GET /v1/analytics/agents", usage.agents)
 
 	httpSrv := &http.Server{
 		Addr:         ":" + port,
@@ -359,29 +285,31 @@ type usageRow struct {
 // HTTP query parameters. Pure function — no DB, no context — so it's testable
 // without infra. See main_test.go for the filter-combination matrix.
 // collectiveID is required (caller's resolved UUID) and is always the first
-// WHERE condition for tenant scoping.
-func buildUsageQuery(collectiveID string, q map[string][]string) (string, []any) {
+// WHERE condition for tenant scoping. v limits the rows to what the caller may
+// see (visibility.go).
+func buildUsageQuery(collectiveID string, v viewer, q map[string][]string) (string, []any) {
 	conds := []string{"ua.collective_id = $1::uuid"}
 	args := []any{collectiveID}
 	add := func(cond string, value any) {
 		args = append(args, value)
 		conds = append(conds, strings.Replace(cond, "$?", "$"+itoa(len(args)), 1))
 	}
-	if v := first(q, "partner"); v != "" {
-		add("ua.caller_partner = $?::uuid", v)
+	if s := first(q, "partner"); s != "" {
+		add("ua.caller_partner = $?::uuid", s)
 	}
-	if v := first(q, "agent"); v != "" {
-		add("ua.agent_id = $?::uuid", v)
+	if s := first(q, "agent"); s != "" {
+		add("ua.agent_id = $?::uuid", s)
 	}
-	if v := first(q, "since"); v != "" {
-		add("ua.period_day >= $?::date", v)
+	if s := first(q, "since"); s != "" {
+		add("ua.period_day >= $?::date", s)
 	}
-	if v := first(q, "to"); v != "" {
-		add("ua.period_day <= $?::date", v)
+	if s := first(q, "to"); s != "" {
+		add("ua.period_day <= $?::date", s)
 	}
-	if v := first(q, "status"); v != "" {
-		add("ua.status = $?", v)
+	if s := first(q, "status"); s != "" {
+		add("ua.status = $?", s)
 	}
+	conds, args = v.restrict(usageVisibility, conds, args)
 
 	where := "WHERE " + strings.Join(conds, " AND ")
 
@@ -420,8 +348,8 @@ func buildUsageQuery(collectiveID string, q map[string][]string) (string, []any)
 	return sql, args
 }
 
-func queryUsage(ctx context.Context, pool *pgxpool.Pool, collectiveID string, q map[string][]string) ([]usageRow, error) {
-	sql, args := buildUsageQuery(collectiveID, q)
+func queryUsage(ctx context.Context, pool *pgxpool.Pool, collectiveID string, v viewer, q map[string][]string) ([]usageRow, error) {
+	sql, args := buildUsageQuery(collectiveID, v, q)
 	rows, err := pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err

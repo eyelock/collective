@@ -174,7 +174,7 @@ Query the meter's usage aggregates. Routes to the meter directly (not the concie
 }
 ```
 
-All filters optional and combinable. Returns the meter `/v1/usage` body.
+All filters optional and combinable. Returns the meter `/v1/usage` body. An admin (`collective:admin`) sees every agent in the collective. A member sees the agents they own, their own calls to other members' agents, and collective-owned agents.
 
 ### `inbox`
 

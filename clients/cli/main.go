@@ -44,7 +44,7 @@ usage:
   collective interaction stop <id>        terminate a parked interaction (FR31)
   collective usage [-partner <uuid>] [-agent <uuid>] [-since YYYY-MM-DD] [-status <s>]
   collective analytics [-since YYYY-MM-DD] [-to YYYY-MM-DD]
-                                          per-agent interaction analytics (FR73)
+                                          per-agent analytics: your agents and collective-owned ones; admins see all (FR73)
   collective recognition                  your recognition signals + badges (FR52)
   collective member handles               handles deactivated members hold, and past releases (admin)
   collective member release-handle <id>   let another member prove one of them (admin)

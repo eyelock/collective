@@ -10,14 +10,14 @@ func TestBuildGroupedQuery(t *testing.T) {
 	const cid = "c0"
 
 	t.Run("no group_by returns empty", func(t *testing.T) {
-		sql, args, gb := buildGroupedQuery(cid, map[string][]string{})
+		sql, args, gb := buildGroupedQuery(cid, viewer{admin: true}, map[string][]string{})
 		if sql != "" || args != nil || gb != "" {
 			t.Errorf("expected empty result, got sql=%q gb=%q", sql, gb)
 		}
 	})
 
 	t.Run("unknown group_by falls back to empty", func(t *testing.T) {
-		sql, _, gb := buildGroupedQuery(cid, map[string][]string{"group_by": {"galaxy"}})
+		sql, _, gb := buildGroupedQuery(cid, viewer{admin: true}, map[string][]string{"group_by": {"galaxy"}})
 		if sql != "" || gb != "" {
 			t.Errorf("unknown group_by should yield empty, got sql=%q gb=%q", sql, gb)
 		}
@@ -25,7 +25,7 @@ func TestBuildGroupedQuery(t *testing.T) {
 
 	for _, gb := range []string{"agent", "caller", "owner", "day", "week", "month", "status", "collective"} {
 		t.Run("group_by "+gb, func(t *testing.T) {
-			sql, args, got := buildGroupedQuery(cid, map[string][]string{"group_by": {gb}})
+			sql, args, got := buildGroupedQuery(cid, viewer{admin: true}, map[string][]string{"group_by": {gb}})
 			if got != gb {
 				t.Errorf("groupBy = %q, want %q", got, gb)
 			}
@@ -40,7 +40,7 @@ func TestBuildGroupedQuery(t *testing.T) {
 	}
 
 	t.Run("filters add ordered placeholders", func(t *testing.T) {
-		sql, args, _ := buildGroupedQuery(cid, map[string][]string{
+		sql, args, _ := buildGroupedQuery(cid, viewer{admin: true}, map[string][]string{
 			"group_by": {"agent"},
 			"partner":  {"p-1"},
 			"agent":    {"a-1"},

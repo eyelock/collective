@@ -32,7 +32,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -480,18 +479,5 @@ func (a distributionAPI) handle(w http.ResponseWriter, r *http.Request) {
 // checkBillingRead asks the registry whether the caller holds billing:read at
 // collective scope, forwarding the caller's own bearer token (ADR-0037).
 func checkBillingRead(ctx context.Context, registry svcclient.Caller, bearer, partnerID, collectiveID string) (bool, error) {
-	m, err := registry.GetJSON(ctx, "/v1/permissions/check", svcclient.Identity{
-		Bearer: bearer,
-		Query: url.Values{
-			"partner_id": {partnerID},
-			"permission": {"billing:read"},
-			"scope_type": {"collective"},
-			"scope_id":   {collectiveID},
-		},
-	})
-	if err != nil {
-		return false, err
-	}
-	allowed, _ := m["allowed"].(bool)
-	return allowed, nil
+	return checkPermission(ctx, registry, bearer, partnerID, collectiveID, "billing:read")
 }

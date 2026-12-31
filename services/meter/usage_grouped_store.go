@@ -11,8 +11,8 @@ import (
 
 // queryGroupedUsage runs the aggregated query and returns one groupedRow
 // per dimension value.
-func queryGroupedUsage(ctx context.Context, pool *pgxpool.Pool, collectiveID string, q map[string][]string) ([]groupedRow, string, error) {
-	sql, args, groupBy := buildGroupedQuery(collectiveID, q)
+func queryGroupedUsage(ctx context.Context, pool *pgxpool.Pool, collectiveID string, v viewer, q map[string][]string) ([]groupedRow, string, error) {
+	sql, args, groupBy := buildGroupedQuery(collectiveID, v, q)
 	if sql == "" {
 		return nil, "", nil
 	}

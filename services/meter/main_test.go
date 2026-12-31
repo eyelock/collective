@@ -147,7 +147,7 @@ func TestBuildUsageQuery(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			gotSQL, gotArgs := buildUsageQuery("cid", c.q)
+			gotSQL, gotArgs := buildUsageQuery("cid", viewer{admin: true}, c.q)
 
 			if c.wantNoWhere && strings.Contains(gotSQL, "WHERE") {
 				t.Errorf("expected no WHERE clause, got SQL:\n%s", gotSQL)
@@ -176,7 +176,7 @@ func TestBuildUsageQuery_PlaceholderShape(t *testing.T) {
 		"since":   {"c"},
 		"status":  {"d"},
 	}
-	sql, _ := buildUsageQuery("cid", q)
+	sql, _ := buildUsageQuery("cid", viewer{admin: true}, q)
 	// $1...$5 are filter conditions; $6 is limit+1, $7 is offset.
 	for i, p := range []string{"$1::uuid", "$2::uuid", "$3::uuid", "$4::date", "$5", "$6", "$7"} {
 		if !strings.Contains(sql, p) {
@@ -192,7 +192,7 @@ func TestBuildUsageQuery_PlaceholderShape(t *testing.T) {
 // branch not exercised by the cases above.
 func TestBuildUsageQuery_ToFilter(t *testing.T) {
 	q := map[string][]string{"to": {"2026-05-31"}}
-	sql, args := buildUsageQuery("cid", q)
+	sql, args := buildUsageQuery("cid", viewer{admin: true}, q)
 	if !strings.Contains(sql, "ua.period_day <= $2::date") {
 		t.Errorf("expected 'to' filter in SQL, got:\n%s", sql)
 	}
