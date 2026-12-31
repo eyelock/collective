@@ -78,7 +78,7 @@ assert_nonempty "$SKILL_ID"
 # ---- Run Bronze -------------------------------------------------------------
 bronze() {
   # Path renamed by ADR-0140 (S3): all eval surfaces grouped under /evals.
-  curl -s -X POST "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/runs" -d '{"tier":"bronze"}' \
+  curl -s -X POST "$GATEWAY_URL/v1/skills/$SKILL_ID/evals/runs" -d "$(run_body "$KAI_TOKEN" "$SKILL_ID" bronze)" \
     -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json"
 }
 
@@ -198,6 +198,12 @@ assert_nonempty "$CODE"
 assert_nonempty "$(jpath "$EST" "['answer_model']['model']")"
 assert_eq "member" "$(jpath "$EST" "['payer']")"
 assert_eq "True" "$(jpython "$EST" "(d.get('amount_usd') or 0) > 0 if d.get('price_status') == 'estimated' else d.get('amount_usd') is None and d.get('price_status') == 'no_price_set'")"
+
+step "T61.11b" "A run sent with no code is refused (428), and nothing runs"
+BEFORE=$(run_count)
+RES=$(bronze_with_code "")
+assert_eq "428" "$(echo "$RES" | tail -1)"
+assert_eq "$BEFORE" "$(run_count)"
 
 step "T61.12" "A changed payer refuses the run and shows a new estimate"
 assert_eq "200" "$(set_payer "$KAI_TOKEN" collective)"

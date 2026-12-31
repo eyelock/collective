@@ -272,7 +272,6 @@ type SkillEditorPage struct {
 	CollectiveFloorPct int
 	MinCases           int
 	CaseCount          int
-	EstCalls           int    // cost estimate: 2 legs + 1 judge per case = 3 × CaseCount
 	ActiveRunID        string // non-empty when a run is in flight; drives auto-poll on page load
 	// Security shield (ADR-0145, S6) — a separate axis from grade, never derived
 	// from the same row. ShieldStatus is the most recent TERMINAL scan's status

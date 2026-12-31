@@ -42,6 +42,13 @@ One collective setting decides who pays for a Bronze or Silver run, or a Gold
 check, that a member starts (ADR-0156 §4). Any member can read it; changing it needs
 `billing:configure`.
 
+In the web UI, a collective admin changes it in **Collective admin → Governance → Cost policy**,
+under **Who pays for eval runs**. It is separate from the Method. Other members see the
+current setting, read-only, on the **Costs** page's **Collective** tab.
+
+With the collective paying, every member who can edit an agent, or its skills, can spend the
+collective's money by running evals. No spending cap exists yet.
+
 ```bash
 curl "$GATEWAY/v1/evals/settings" -H "Authorization: Bearer $TOKEN"
 # → {"eval_payer":"member"}
@@ -72,12 +79,19 @@ curl "$GATEWAY/v1/skills/<skill_id>/evals/estimate?tier=bronze" -H "Authorizatio
 ```
 
 The amount covers the answers and the grading. It is an estimate, not a spending
-limit. A model with no price shows `no_price_set` and no amount. Send
-`estimate_code` with the run: if the suite, the model or who pays has changed, the
-run does not start and the `409` answer carries the new estimate.
+limit. A model with no price shows `no_price_set` and no amount.
+
+A run you start must send the `estimate_code` back. Without one it does not start
+(`428`). If the suite, the model or who pays has changed, it does not start either,
+and the `409` answer carries the new estimate.
+
+On the skill's **Tests** tab, the Bronze, Silver and Gold panels show the estimate and
+who pays before you run, and send the code for you. A collective whose Cost policy is
+Even is told that the spend is still shared between members.
 
 After the run, `GET /v1/skills/<skill_id>/evals/runs/<run_id>` shows the actual
-cost as `cost`. It reads `pending` until the usage ledger has every call.
+cost as `cost`. It reads `pending` until the usage ledger has every call. The Bronze
+result, the Silver scorecard and the **Eval history** table show it too.
 
 ---
 
@@ -94,7 +108,8 @@ collective plugin skill create -plugin <id> -name bronze-canary \
   -body-file body.md -frontmatter '{"description":"…"}'
 
 # Run Bronze (the editor button POSTs this; ADR-0140 moved it under /evals/runs)
-curl -X POST "$GATEWAY/v1/skills/<skill_id>/evals/runs" -d '{"tier":"bronze"}' -H "Authorization: Bearer $TOKEN"
+CODE=$(curl -s "$GATEWAY/v1/skills/<skill_id>/evals/estimate?tier=bronze" -H "Authorization: Bearer $TOKEN" | jq -r .estimate_code)
+curl -X POST "$GATEWAY/v1/skills/<skill_id>/evals/runs" -d "{\"tier\":\"bronze\",\"estimate_code\":\"$CODE\"}" -H "Authorization: Bearer $TOKEN"
 # → {"status":"passed","skill_loaded":true,"output":"…","model":"…","total_tokens":N,"key_source":"…"}
 ```
 

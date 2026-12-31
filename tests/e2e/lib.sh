@@ -273,6 +273,16 @@ eval_dummy_key() { # <collective admin token>
     -d '{"owner_scope":"collective","kind":"anthropic","display_name":"e2e-eval-dummy-key","credentials":{"api_key":"sk-ant-e2e-fake"}}'
 }
 
+# The body of a skill run a member starts: the tier and the code of the estimate
+# they saw (ADR-0156 §4). The gateway refuses a run without one. The code is
+# empty when there is no estimate, and the run then answers with why.
+run_body() { # <token> <skill_id> <bronze|silver>
+  local code
+  code=$(curl -s "$GATEWAY_URL/v1/skills/$2/evals/estimate?tier=$3" -H "Authorization: Bearer $1" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("estimate_code",""))' 2>/dev/null)
+  printf '{"tier":"%s","estimate_code":"%s"}' "$3" "$code"
+}
+
 eval_dummy_key_drop() {
   psql_exec -c "DELETE FROM integrations WHERE display_name='e2e-eval-dummy-key';" >/dev/null 2>&1 || true
 }

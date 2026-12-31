@@ -108,7 +108,7 @@ assert_nonempty "$(jpython "$BAD" "d.get('case_errors',[{}])[0].get('message',''
 
 # ---- Run Silver -------------------------------------------------------------
 step "T62.3" "POST /v1/skills/{id}/evals/runs (tier=silver) enqueues a run (202)"
-SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" '{"tier":"silver"}')
+SUB=$(gw POST "/v1/skills/$SKILL_ID/evals/runs?bypass=1" "$(run_body "$KAI_TOKEN" "$SKILL_ID" silver)")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 assert_eq "queued" "$(jpath "$SUB" "['status']")"

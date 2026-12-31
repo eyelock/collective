@@ -159,7 +159,7 @@ fi
 echo "--- LLM path (ANTHROPIC_API_KEY set): proving verified-hint routing live ---"
 
 step "T73.5" "One unpinned Silver run on skillA gives us a real content_hash"
-SUB=$(gw POST "/v1/skills/$SKILL_A_ID/evals/runs?bypass=1" '{"tier":"silver"}')
+SUB=$(gw POST "/v1/skills/$SKILL_A_ID/evals/runs?bypass=1" "$(run_body "$KAI_TOKEN" "$SKILL_A_ID" silver)")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 for _ in $(seq 1 40); do

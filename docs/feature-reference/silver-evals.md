@@ -71,7 +71,7 @@ a **background job**, not a synchronous request. The platform runs it on
 gateway on the same connection pool.
 
 ```
-POST /v1/skills/{id}/evals/runs {"tier":"silver"}   → 202 {"run_id","status":"queued"}
+POST /v1/skills/{id}/evals/runs {"tier":"silver","estimate_code":"…"}   → 202 {"run_id","status":"queued"}
 GET  /v1/skills/{id}/evals/runs/{run_id} → poll; benchmark + cases at terminal status
 ```
 
@@ -79,7 +79,7 @@ GET  /v1/skills/{id}/evals/runs/{run_id} → poll; benchmark + cases at terminal
 |---|---|
 | **Trigger** | On-demand **Run Silver** button, disabled until evals exist. |
 | **Threshold** | Collective floor (default 60%), which a Partner may raise — never lower. The applied value is snapshotted onto the run so the grade is auditable. |
-| **Cost** | Billed to whoever starts the run, or shared when the collective pays for eval runs ([who pays](./bronze-smoke-run.md#who-pays)); each model call is a `source=eval` `llm.usage` event. The button shows the estimate (`~3 × case_count` calls). A run with no usable key answers `409` and does not start. The API gives the dollar estimate and the actual cost ([what a run costs](./bronze-smoke-run.md#what-a-run-costs)). |
+| **Cost** | Billed to whoever starts the run, or shared when the collective pays for eval runs ([who pays](./bronze-smoke-run.md#who-pays)); each model call is a `source=eval` `llm.usage` event. The panel shows the dollar estimate and who pays before the run, and the actual cost after it. A run sends the estimate's code back ([what a run costs](./bronze-smoke-run.md#what-a-run-costs)). A run with no usable key answers `409` and does not start. |
 | **Storage** | Cases unencrypted in `skills.evals_json`; the run summary in `skill_evals.benchmark`; per-case scorecards in `skill_eval_cases`. |
 | **Grade** | Live-derived from `skill_evals` (the highest passing rung) — Silver outranks Bronze. A grade belongs to the content it examined (ADR-0186): the run grades a frozen version of your edits, and the skill's own grade is its **live** version's. |
 
@@ -117,7 +117,8 @@ curl -X PUT "$GATEWAY/v1/skills/<id>/evals" -H "Authorization: Bearer $TOKEN" \
   -d '{"evals":{"evals":[{"id":1,"prompt":"Say hello.","checks":[{"type":"no_error"}]}]}}'
 
 # Run Silver (the editor button POSTs this)
-RUN=$(curl -sX POST "$GATEWAY/v1/skills/<id>/evals/runs" -d '{"tier":"silver"}' -H "Authorization: Bearer $TOKEN")
+CODE=$(curl -s "$GATEWAY/v1/skills/<id>/evals/estimate?tier=silver" -H "Authorization: Bearer $TOKEN" | jq -r .estimate_code)
+RUN=$(curl -sX POST "$GATEWAY/v1/skills/<id>/evals/runs" -d "{\"tier\":\"silver\",\"estimate_code\":\"$CODE\"}" -H "Authorization: Bearer $TOKEN")
 # → {"run_id":"…","status":"queued"}
 
 # Poll to completion

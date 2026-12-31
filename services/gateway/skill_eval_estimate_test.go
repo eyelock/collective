@@ -72,6 +72,53 @@ func getEstimate(t *testing.T, s *server, query string) (skillEvalEstimate, *htt
 	return est, rec
 }
 
+// estimateCode is the code a member gets from the estimate before a run; "" when
+// the server gives no estimate (no key, no access).
+func estimateCode(s *server, skillID, query string) string {
+	rec := httptest.NewRecorder()
+	s.handleEvalEstimate(rec, silverReq(http.MethodGet, "/v1/skills/"+skillID+"/evals/estimate?"+query, "", skillID))
+	var est skillEvalEstimate
+	_ = json.Unmarshal(rec.Body.Bytes(), &est)
+	return est.Code
+}
+
+// withCode gives a run request the code of the estimate its member saw.
+func withCode(s *server, r *http.Request, query string) *http.Request {
+	code := estimateCode(s, r.PathValue("id"), query)
+	r.Body = io.NopCloser(strings.NewReader(`{"estimate_code":"` + code + `"}`))
+	return r
+}
+
+// A run a member starts with no code is refused on all three routes, apart
+// from a changed estimate, and nothing starts.
+func TestEvalEstimate_RunNeedsACode(t *testing.T) {
+	llm, used := keyedModel(t, platformsKey)
+	s, st, jobs := estimateServer(llm, &fakeEvalCosts{price: dollarPrice()}, &fakeEvalSettings{})
+	bronzeRows := &fakeSkillEvalStore{id: "e1"}
+	s.skillEvals = bronzeRows
+	s.gold = &fakeGoldStore{
+		getTarget:   dueTarget{TargetID: "t1", SkillID: vUUID, CollectiveID: "c-uuid", Vendor: anthropicVendor, Model: failTestModel, SpendCapCents: 500},
+		getTargetOK: true,
+		hashes:      map[string]string{vUUID: "h"},
+		hashFound:   map[string]bool{vUUID: true},
+	}
+	gold := httptest.NewRecorder()
+	r := silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/gold/targets/t1/run", "", vUUID)
+	r.SetPathValue("target_id", "t1")
+	s.handleGoldRunTargetNow(gold, r)
+
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"bronze": startRun(s, tierBronze, ""), "silver": startRun(s, tierSilver, ""), "gold": gold,
+	} {
+		if rec.Code != http.StatusPreconditionRequired || !strings.Contains(rec.Body.String(), estimateRequired) {
+			t.Errorf("%s: HTTP %d, want 428: %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if len(*used) != 0 || len(jobs.enqueued) != 0 || st.insertRow.SkillID != "" || bronzeRows.row.SkillID != "" {
+		t.Errorf("a refused run started: calls %v, jobs %v", *used, jobs.enqueued)
+	}
+}
+
 func startRun(s *server, tier, code string) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(map[string]string{"tier": tier, "estimate_code": code})
 	rec := httptest.NewRecorder()
@@ -248,7 +295,7 @@ func TestEvalRunCalls(t *testing.T) {
 			s, _, jobs := estimateServer(llm, costs, &fakeEvalSettings{})
 			evalStore := &fakeSkillEvalStore{id: "e1"}
 			s.skillEvals = evalStore
-			startRun(s, tier, "")
+			startRun(s, tier, estimateCode(s, vUUID, "tier="+tier))
 			wantID := "run-1"
 			if tier == "silver" {
 				runQueued(t, s, jobs)
@@ -432,7 +479,7 @@ func TestEvalRunCalls_RecordsFailedCalls(t *testing.T) {
 			llm := evalModel(t, func(evalModelCall) bool { return true })
 			s, _, jobs := estimateServer(llm, costs, &fakeEvalSettings{})
 			s.llmDispatch = payerKeys("", "")
-			startRun(s, tier, "")
+			startRun(s, tier, estimateCode(s, vUUID, "tier="+tier))
 			if tier == tierSilver {
 				runQueued(t, s, jobs)
 			}

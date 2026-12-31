@@ -205,7 +205,7 @@ cli_as kai plugin skill make-live -skill "$SKILL2_ID" >/dev/null
 # A run needs a key to start (ADR-0156 §4); the stand-in goes as soon as the
 # run ends, so what follows sees no collective key.
 eval_dummy_key "$KAI_TOKEN"
-SUB=$(gw POST "/v1/skills/$SKILL2_ID/evals/runs?bypass=1" '{"tier":"silver"}')
+SUB=$(gw POST "/v1/skills/$SKILL2_ID/evals/runs?bypass=1" "$(run_body "$KAI_TOKEN" "$SKILL2_ID" silver)")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 for _ in $(seq 1 40); do

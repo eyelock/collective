@@ -267,12 +267,20 @@ func runnableSuite(raw json.RawMessage) (evals.EvalsDoc, string) {
 // estimateChanged is the answer to a start whose code no longer matches.
 const estimateChanged = "The run didn't start. The suite, a model or who pays has changed since the estimate. Check the new estimate and run again."
 
-// refuseStaleEstimate stops a start whose estimate_code no longer matches what
-// would run, and answers with the new estimate. A start with no code is not
-// checked. true means the response has been written.
+// estimateRequired is the answer to a start that sends no code.
+const estimateRequired = "The run didn't start: it has no estimate_code. Get one from GET /v1/skills/{id}/evals/estimate and send it with the run."
+
+// refuseStaleEstimate stops a start a member makes without the code of the
+// estimate they saw (428), or with one that no longer matches what would run
+// (409, with the new estimate). true means the response has been written.
+// Scheduled Gold runs and routing sweeps have no member and never come here.
 func (s *server) refuseStaleEstimate(w http.ResponseWriter, r *http.Request, sent string, in skillEstimateInput) bool {
 	if sent == "" {
-		return false
+		// "status" and "detail" are what a Bronze answer says it with.
+		httpx.RespondJSON(w, http.StatusPreconditionRequired, map[string]string{
+			"error": estimateRequired, "status": "error", "detail": estimateRequired,
+		})
+		return true
 	}
 	est, err := s.estimateSkillRun(r.Context(), in)
 	if err != nil {

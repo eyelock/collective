@@ -531,11 +531,12 @@ func TestHandleGoldRunTargetNow_Success(t *testing.T) {
 	silver := &fakeSilverStore{insertID: "run-1"}
 	jobs := &fakeEvalJobs{}
 	s := allowSkill(&server{logger: quietLogger(), collectives: happyResolver(), gold: gold, silver: silver, evalJobs: jobs,
-		llm: nopLLM, llmDispatch: scopedKeys{collective: "a-key"}})
+		llm: nopLLM, llmDispatch: scopedKeys{collective: "a-key"},
+		evalLoader: fakeEvalLoader{ok: true, data: evalSkillData{ID: vUUID, Evals: json.RawMessage(failSuite)}}})
 	req := goldReq(http.MethodPost, "/v1/skills/s1/gold/targets/t1/run", "", vUUID)
 	req.SetPathValue("target_id", "t1")
 	w := httptest.NewRecorder()
-	s.handleGoldRunTargetNow(w, req)
+	s.handleGoldRunTargetNow(w, withCode(s, req, "tier=gold&target_id=t1"))
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202, body=%s", w.Code, w.Body.String())
 	}
