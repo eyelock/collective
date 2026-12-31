@@ -76,10 +76,14 @@ func (s *server) handleImproveDescription(w http.ResponseWriter, r *http.Request
 
 	// One metered call: draft candidates.
 	draftPrompt := improveCandidatesPrompt(sk.Name, fm.Description, hints, sk.Body)
-	args := SilverEvalArgs{SkillID: skillID, CollectiveID: collectiveID, CallerID: callerID}
-	reply, llmResp, _, _ := s.runEvalLeg(r.Context(), args, harness, resolved, draftPrompt, "")
+	payload, _ := json.Marshal(map[string]string{"query": draftPrompt})
+	respBody, status, llmResp := invokeAgent(r.Context(), s.llm, s.logger, harness, payload, resolved, "")
 	if llmResp != nil {
-		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, "", skillID, "silver", llmResp)
+		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, skillID, "silver", llmResp)
+	}
+	var reply string
+	if status == "ok" {
+		reply = extractEvalText(respBody, "answer")
 	}
 	candidates := parseImproveCandidates(reply)
 	if len(candidates) == 0 {

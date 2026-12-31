@@ -425,13 +425,14 @@ func TestEvalSettings(t *testing.T) {
 	})
 }
 
-// The drafting calls and the external judge are not runs: no payer, no owner.
+// The drafting calls and the external judge are not runs: they carry no payer,
+// so the setting does not cover them, and the member who asks is billed.
 func TestEvalPayer_DraftingCallsDoNotChange(t *testing.T) {
 	llm, used := keyedModel(t, platformsKey)
 	s, _, _ := silverPayerServer(llm, payerKeys(runnersKey, collectivesKey), &fakeEvalSettings{payer: payerCollective})
 	rec := httptest.NewRecorder()
 	s.handleSuggestEvals(rec, silverReq(http.MethodPost, "/v1/skills/"+vUUID+"/evals/suggest", "", vUUID))
-	assertRun(t, *used, runnersKey, billedRecords(t, s.outbox), billed{vCaller, "", "", keySourcePartner})
+	assertRun(t, *used, runnersKey, billedRecords(t, s.outbox), billed{vCaller, vCaller, "", keySourcePartner})
 	if slices.Contains(*used, collectivesKey) {
 		t.Error("a drafting call used the collective's key")
 	}

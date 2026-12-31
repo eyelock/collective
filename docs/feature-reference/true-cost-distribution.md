@@ -46,6 +46,14 @@ pure `computeDistribution`:
   spreads the pool across participants. The record of a skill eval run a member
   starts, and of an agent eval run's grading calls, names that member as
   `owner_partner` (ADR-0156 §4), so under the first two methods it is theirs.
+- **A call that helps write a skill or grade an answer** names the member who
+  asks as `owner_partner`, so under the first two methods it is theirs. This
+  covers suggested eval cases, an improved description, a draft from a
+  transcript and `POST /v1/evals/judge`. The
+  [eval payer setting](./bronze-smoke-run.md#who-pays) does not cover these
+  calls. Records written by earlier releases name no owner and are not
+  corrected. Earlier releases also wrote two records for each improved
+  description, and both stay in the ledger.
 - **A record the collective pays for** (`payer = 'collective'`, a skill eval run
   under the [eval payer setting](./bronze-smoke-run.md#who-pays)) is shared
   evenly across participants under every `method` and every
@@ -54,7 +62,7 @@ pure `computeDistribution`:
   *concierge-discovery* cost (NULL `owner_partner`, ADR-0117 §5): `even` (default)
   spreads the pool; `per_caller` attributes each row to the recorded caller.
   Every other record with no owner is split the same way, including scheduled
-  Gold runs, routing sweeps and skill-drafting calls.
+  Gold runs and routing sweeps.
 - An Associate's caller-attributed cost folds into their introducing Partner
   (ADR-0046/0049), exactly as the interaction proxy did.
 
