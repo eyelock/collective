@@ -253,7 +253,8 @@ chosen in §1.
 ```
 GET  /v1/agents/{id}/evals             the suite, its revision, and the example
 PUT  /v1/agents/{id}/evals             save from a revision → 200, or 409
-POST /v1/agents/{id}/evals/runs        submit → 202 {"run_id","status":"queued","suite_revision"}
+GET  /v1/agents/{id}/evals/estimate    cost, models, payer and estimate_code
+POST /v1/agents/{id}/evals/runs        submit with estimate_code → 202 {"run_id","status":"queued","suite_revision"}
 GET  /v1/agents/{id}/evals/runs        list, newest first
 GET  /v1/agents/{id}/evals/runs/{id}   poll one → benchmark + cases once terminal
 ```
@@ -279,7 +280,9 @@ with no grade. If the agent's skills changed between two attempts the run ends i
 `error` rather than grading two definitions as one.
 
 A run is read through the agent it belongs to: any other agent's URL →
-`404`. No stored suite (§3) → `400`. No usable model key (§8) → `409`. The River job (`AgentEvalArgs`, worker
+`404`. No stored suite (§3) → `400`. No usable model key (§8) → `409`. No
+`estimate_code` → `428`, and one that no longer matches → `409` with the new
+estimate (§8). The River job (`AgentEvalArgs`, worker
 `AgentEvalWorker`) rides the same `river.Client` Silver/Gold/security-scan jobs
 already share (ADR-0140 §5).
 
@@ -309,6 +312,17 @@ A run with no usable key does not start: **409** with the reason, and nothing is
 recorded. It needs a key for the model that answers, unless the agent runs on its
 Partner's own runtime (whose spend is the Partner's, `key_source='partner'`), and
 one for the judge when a case has assertions.
+
+*Amended 2026-12-31, [#38](https://github.com/eyelock/collective/issues/38): the
+cost before and after a run.* A run uses the estimate step of skill runs
+(ADR-0156 §4). The estimate prices the answers and the grading apart, each on its
+own model and key, and gives a total only when both have an amount. The
+`estimate_code` covers the suite, both models, the keys that pay and the payer. A
+start without it, or with one that no longer matches, runs nothing. Every usage
+record of a run names it (`llm_usage.eval_run_id`), and `agent_evals` counts the
+calls it recorded (`usage_calls`) and the calls that got no answer
+(`failed_calls`). The actual cost is read from the ledger, and is final once it
+holds every counted call. What a Partner's own runtime spends is not known.
 
 ## Consequences
 

@@ -117,8 +117,7 @@ func TestSubmitAgentEvalRun_Payer(t *testing.T) {
 			}
 			s.evalSettings = &fakeEvalSettings{payer: tc.payer}
 
-			rec := httptest.NewRecorder()
-			s.handleSubmitAgentEvalRun(rec, ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID}))
+			rec := submitEstimated(t, s)
 			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.says) {
 				t.Fatalf("status = %d, body=%s, want %d saying %q", rec.Code, rec.Body, tc.status, tc.says)
 			}

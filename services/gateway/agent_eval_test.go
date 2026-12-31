@@ -110,6 +110,23 @@ type fakeAgentEvalStore struct {
 	inserted      []agentEvalRunRow
 	suite         json.RawMessage
 	revision      int
+
+	calls, failed int
+	last          lastAgentRun
+	usage         map[string]agentRunUsage
+	listed        []agentRunListItem
+	costErr       error
+}
+
+func (f *fakeAgentEvalStore) AddAgentEvalRunCalls(_ context.Context, _ string, calls, failed int) error {
+	f.calls, f.failed = f.calls+calls, f.failed+failed
+	return f.costErr
+}
+func (f *fakeAgentEvalStore) LastAgentEvalRun(context.Context, string, string) (lastAgentRun, error) {
+	return f.last, f.costErr
+}
+func (f *fakeAgentEvalStore) AgentEvalRunUsage(context.Context, string, []string) (map[string]agentRunUsage, error) {
+	return f.usage, f.costErr
 }
 
 func (f *fakeAgentEvalStore) GetAgentEvalSuite(context.Context, string, string) (agentEvalSuite, bool, error) {
@@ -173,7 +190,7 @@ func (f *fakeAgentEvalStore) FailAgentEvalRun(_ context.Context, runID, reason, 
 	return nil
 }
 func (f *fakeAgentEvalStore) ListAgentEvalRuns(context.Context, string, string) ([]agentRunListItem, error) {
-	return nil, nil
+	return f.listed, nil
 }
 func (f *fakeAgentEvalStore) GetAgentEvalRun(_ context.Context, runID, agentID, _ string) (agentRunDetail, bool, error) {
 	// The worker reads with no run owner set, so an unset one matches any agent.
@@ -232,9 +249,7 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 		store := storedStore()
 		jobs := &fakeAgentEvalJobs{}
 		s := submitServer(fakeAccessResolver{resp: allowedAccess("pick-me-some-music")}, store, jobs, fixtures)
-		rec := httptest.NewRecorder()
-		req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
-		s.handleSubmitAgentEvalRun(rec, req)
+		rec := submitEstimated(t, s)
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
 		}
@@ -260,9 +275,7 @@ func TestHandleSubmitAgentEvalRun(t *testing.T) {
 				access := allowedAccess("pick-me-some-music")
 				access.Agent.RuntimeURL = tc.runtimeURL
 				s := submitServer(fakeAccessResolver{resp: access}, store, jobs, fixtures)
-				rec := httptest.NewRecorder()
-				req := ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID})
-				s.handleSubmitAgentEvalRun(rec, req)
+				rec := submitEstimated(t, s)
 				if rec.Code != http.StatusAccepted {
 					t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
 				}

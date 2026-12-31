@@ -123,9 +123,14 @@ Only a member who can edit the agent may use these routes: its owner, a member w
 |---|---|
 | `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases, access }`. `access` says whether other members can ask the agent today: `everyone`, `named_members` or `nobody`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
 | `PUT /v1/agents/{id}/evals` | Body `{ evals, revision }`, `revision` being the one the edit started from → **200** `{ status, revision, case_count }`. **409** if the suite was saved since; **400** for an invalid suite or more than 20 cases |
-| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`; **400** if none is saved |
-| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, reason?, created_at, benchmark, vendor, model, skill_versions }` |
+| `GET /v1/agents/{id}/evals/estimate` | The cost of a run of the saved suite, without starting it. Query `target_vendor`, `target_model` (the judge's model) → `{ amount_usd, price_status, answers, grading, payer, basis, cases, estimate_code }`; see below. **400** if no suite is saved; **409** with the reason if there is no usable key |
+| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ estimate_code, target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`. **400** if none is saved. **409** with the reason if there is no usable key. **428** with no `estimate_code`; **409** `{ error, estimate }` if the suite, a model, the payer or the key that pays has changed since the estimate. Nothing runs on any of these |
+| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, reason?, created_at, benchmark, vendor, model, skill_versions, payer?, cost }` |
 | `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished, each failed case with its `reason` |
+
+The estimate has two parts, `answers` and `grading`, each `{ model: { vendor, model }, key_source, amount_usd, price_status }`. `grading` is `null` when no case has assertions. `price_status` is `estimated`, `no_price_set` or `not_known` (answers from a Partner's own runtime, which have no `model`). The top-level `amount_usd` is the two parts together, and is `null` unless each part has an amount: a missing price is never `0`. `basis` is `last_run` when the agent's last run whose calls all answered used the same models, and its tokens per case are used; otherwise `length`, from the length of the prompt, skills and cases and the full answer allowance. The estimate is not a limit: an agent with tools can call its model more than once a case.
+
+`cost` is what a run actually cost, `{ status, actual_usd, grading_usd? }`. `status` is `final`, `pending` (not finished, or the ledger does not yet hold every call), `no_price_set`, `not_known` (a Partner's own runtime answered; `grading_usd` is what grading cost, when it was graded) or `not_recorded` (a run from before costs were recorded, or one that ended before it reached a case). `actual_usd` is `null` unless `status` is `final`.
 
 A run asks the agent as the member who submitted it: the right to edit admits them, the owner's approval step is skipped, and the interaction is marked as a test that never counts as live use. No request field or header can set that mark. A run ends in `error`, with `reason` saying why and nothing sent to the agent, if that member can no longer edit the agent or has been deactivated when it starts. A run is started at most 3 times, and no answer is asked for twice. `evals` is an `evals.json` document (ADR-0140 §1).
 
@@ -540,7 +545,7 @@ A skill run a member starts must carry `estimate_code` in the body, on `POST /v1
 
 With no usable key, Bronze does not check the code, as there is no estimate to take one from. It calls no model: it answers **409** with the key reason or, for a skill that fails the spec, **200** with `status: failed`, and records that result.
 
-Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs (`POST /v1/agents/{id}/evals/runs`) take none.
+Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs have their own estimate, under [Agent evals](#agent-evals-adr-0177).
 
 An agent eval run does not start either when there is no usable model key: **409** with the reason. It needs a key for the model that answers, unless the agent runs on its Partner's own runtime, and one for the judge when a case has assertions. A run in an agent's run list, and a polled run, carry `payer`, which is absent on a run from before it was stored.
 

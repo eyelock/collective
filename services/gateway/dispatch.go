@@ -101,7 +101,7 @@ func (s *server) runOnRuntime(ctx context.Context, run agentRun, out *agentRunRe
 	// partner-borne (ADR-0118 BYOK exclusion). The runtime's self-reported
 	// cost_usd is not authoritative spend: it rides in response_payload only.
 	out.Usage = &LLMResponse{
-		Vendor:    "partner-runtime",
+		Vendor:    vendorPartnerRuntime,
 		Model:     ir.Usage.Model,
 		KeySource: keySourcePartner,
 		Tokens: LLMTokenUsage{

@@ -56,7 +56,7 @@ func TestDispatchAgentEvalCase_DistinguishesARefusalFromOtherFailure(t *testing.
 	t.Run("the runner cannot edit the agent -> denied, with why", func(t *testing.T) {
 		srv, _ := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("gardening-guidance")})
 		srv.agentEditors = &fakeAgentEditor{resp: allowedAccess("gardening-guidance"), refuse: true}
-		ir, status, err := srv.dispatchAgentEvalCase(context.Background(), args, "recommend me a tune")
+		ir, status, err := srv.dispatchAgentEvalCase(context.Background(), args, "recommend me a tune", &testRun{})
 		if err != nil {
 			t.Fatalf("unexpected transient error: %v", err)
 		}
@@ -67,7 +67,7 @@ func TestDispatchAgentEvalCase_DistinguishesARefusalFromOtherFailure(t *testing.
 
 	t.Run("no LLM configured -> error, different from a denial", func(t *testing.T) {
 		srv, _ := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("gardening-guidance")})
-		ir, status, err := srv.dispatchAgentEvalCase(context.Background(), args, "recommend me a tune")
+		ir, status, err := srv.dispatchAgentEvalCase(context.Background(), args, "recommend me a tune", &testRun{})
 		if err != nil {
 			t.Fatalf("unexpected transient error: %v", err)
 		}
@@ -80,7 +80,7 @@ func TestDispatchAgentEvalCase_DistinguishesARefusalFromOtherFailure(t *testing.
 		srv, _ := workerTestServer(t, fakeAccessResolver{resp: allowedAccess("tell-me-a-joke")})
 		jokeArgs := args
 		jokeArgs.AgentName, jokeArgs.ResponseField = "tell-me-a-joke", "answer"
-		ir, status, err := srv.dispatchAgentEvalCase(context.Background(), jokeArgs, "tell me a joke")
+		ir, status, err := srv.dispatchAgentEvalCase(context.Background(), jokeArgs, "tell me a joke", &testRun{})
 		if err != nil {
 			t.Fatalf("unexpected transient error: %v", err)
 		}
