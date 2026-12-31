@@ -1845,7 +1845,7 @@
 {{if .GoldLocked}}
 <p class="col-panel-help">Earn 🥈 Silver first, then enroll this skill in Gold.</p>
 {{else if not .GoldEnrolled}}
-<p class="col-panel-help">Gold re-proves this skill on a schedule against models you choose, alerting you if it regresses. Watching a model costs nothing between changes — a cadence tick only spends when the skill or its evals actually changed.</p>
+<p class="col-panel-help">Gold re-proves this skill on a schedule against models you choose, alerting you if it regresses. Watching a model costs nothing between changes — a cadence tick only spends when the skill or its evals actually changed. If you enroll it, you are billed for every scheduled check, and it uses your own key if you have one.</p>
 <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/enroll" hx-target="#gold-panel" hx-swap="innerHTML">
   <div style="display:flex;gap:0.5rem;align-items:flex-end;flex-wrap:wrap">
     <div class="field" style="min-width:14rem">
@@ -1875,7 +1875,7 @@
 <div class="alert" role="status" style="margin-bottom:0.6rem">{{icon "info"}}<section><p>Run queued — check the Eval history table below in a moment.</p></section></div>
 {{end}}
 <p class="col-panel-help">A check you start with <strong>Run now</strong> is your run: the collective's eval setting says who pays, as the estimate under each model shows.
-  Scheduled checks run as the member who enrolled the skill, on their own key if they have one. That setting doesn't change them.</p>
+  Scheduled checks run as the member who enrolled the skill, who is billed for them, on their own key if they have one. That setting doesn't change them.</p>
 <table class="table">
   <thead><tr><th>Model</th><th>Next check</th><th>Last status</th><th>Pass rate</th><th colspan="2"></th></tr></thead>
   <tbody>

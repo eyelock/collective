@@ -64,7 +64,9 @@ for this case (ADR-0146 §2).
 ## Who pays
 
 Scheduled runs run as the Partner who enrolled the skill, on their own key if they
-have one; the cost split shares their record as collective overhead (ADR-0118 §3).
+have one, and that Partner is billed for them: the usage record of each model
+call names them as its owner, so under the Usage proportional and Agent owner
+[distribution methods](./true-cost-distribution.md) the cost is theirs.
 They need no estimate code. A check a
 member starts by hand (**Run now**) is that member's run: it follows the
 collective's eval payer setting ([who pays](./bronze-smoke-run.md#who-pays)),

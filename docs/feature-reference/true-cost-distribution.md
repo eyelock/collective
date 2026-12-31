@@ -46,6 +46,10 @@ pure `computeDistribution`:
   spreads the pool across participants. The record of a skill eval run a member
   starts, and of an agent eval run's grading calls, names that member as
   `owner_partner` (ADR-0156 §4), so under the first two methods it is theirs.
+  The record of a scheduled Gold run names the member who enrolled the skill
+  ([ADR-0146](../architecture/adr/0146-gold-continuous-regression-drift-alerting.md) §6).
+  Scheduled Gold records written by earlier releases name no owner and are not
+  corrected.
 - **A call that helps write a skill or grade an answer** names the member who
   asks as `owner_partner`, so under the first two methods it is theirs. This
   covers suggested eval cases, an improved description, a draft from a
@@ -61,8 +65,8 @@ pure `computeDistribution`:
 - **`concierge_cost_allocation`** is a separate dial for the collective-borne
   *concierge-discovery* cost (NULL `owner_partner`, ADR-0117 §5): `even` (default)
   spreads the pool; `per_caller` attributes each row to the recorded caller.
-  Every other record with no owner is split the same way, including scheduled
-  Gold runs and routing sweeps.
+  Every other record with no owner is split the same way, including routing
+  sweeps.
 - An Associate's caller-attributed cost folds into their introducing Partner
   (ADR-0046/0049), exactly as the interaction proxy did.
 
