@@ -8,7 +8,7 @@
 
 > **Amended on acceptance (2026-06-23):** §2 and §4 were generalised from "one `markup_multiplier` + BYOK-exclusion" to **per-key-source markup buckets** — collective- and partner-key usage are *billable-at-zero buckets*, not hard exclusions, so recovering or taxing them later is a configuration value change, not a model change. The decision (true cost replaces the proxy; settlement stays out of band) is unchanged.
 
-> **Amended (2026-12-29, [#326](https://github.com/eyelock/collective/issues/326)): a usage record can name the collective as payer.** `llm_usage.payer = 'collective'` marks spend the collective chose to pay for (today, skill eval runs, ADR-0156 §4). Its cost is shared evenly under every `method` (§1) and every `concierge_cost_allocation` (§3), at the markup of the key that paid (§2). "Evenly" is among the members the period's usage is attributed to, as for the `even` method; with none, it is reported as unattributed.
+> **Amended (2026-12-29, [#326](https://github.com/eyelock/collective/issues/326)): a usage record can name the collective as payer.** `llm_usage.payer = 'collective'` marks spend the collective chose to pay for (today, the skill and agent eval runs members start, ADR-0156 §4). Its cost is shared evenly under every `method` (§1) and every `concierge_cost_allocation` (§3), at the markup of the key that paid (§2). "Evenly" is among the members the period's usage is attributed to, as for the `even` method; with none, it is reported as unattributed.
 
 ---
 

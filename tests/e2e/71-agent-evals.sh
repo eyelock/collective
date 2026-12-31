@@ -12,7 +12,8 @@
 # agent, no demo-seed dependency), saves its shipped starting point
 # (tests/evals/agents/onboarding-guide.evals.json) and runs the stored suite, so the engine, River worker, storage, and real dispatch path all prove
 # out on every CI run with no ANTHROPIC_API_KEY. Without a key the real-agent
-# leg cannot reach status="ok" (no LLM configured), so the run's terminal
+# leg cannot reach status="ok" (no LLM configured; a throwaway collective key
+# lets the run start, since a run with no usable key does not), so the run's terminal
 # grade is tolerated as failed/error in CI — same posture as ch62 T62.6 — and
 # only stricter assertions require a live key (`make test-e2e-71` locally with
 # ANTHROPIC_API_KEY set).
@@ -96,6 +97,22 @@ STORED=$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals")" "json.dumps(d['evals']
 assert_eq "409" "$(code PUT "/v1/agents/$AGENT_ID/evals" '{"revision":0,"evals":{"evals":[{"id":1,"prompt":"overwrite","checks":[{"type":"no_error"}]}]}}')"
 assert_eq "$STORED" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals")" "json.dumps(d['evals'], sort_keys=True)")"
 
+# ---- Who pays needs a key ----------------------------------------------------
+reset_payer() { psql_exec -c "UPDATE collective_eval_settings SET eval_payer='member' WHERE collective_id='$CID';" >/dev/null 2>&1; }
+reset_payer
+eval_dummy_key_drop
+trap 'eval_dummy_key_drop; reset_payer; revoke_edit; drop_suite' EXIT
+
+step "T71.0c" "With no usable key a run does not start, and says why"
+if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+  NOKEY=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" '{}')
+  case "$NOKEY" in *"The run didn't start"*) pass;; *) fail "expected a refusal that says why, got: $NOKEY";; esac
+  assert_eq "0" "$(psql_exec -c "SELECT count(*) FROM agent_evals WHERE agent_id='$AGENT_ID' AND status='queued';" | tr -d '[:space:]')"
+else
+  skip "a live platform key is set"
+fi
+eval_dummy_key "$(acquire_token kai dev)"
+
 # ---- Submit a run ------------------------------------------------------------
 step "T71.1" "POST /v1/agents/{id}/evals/runs enqueues a run (202)"
 SUB=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" '{}')
@@ -159,7 +176,7 @@ tested_seq() { # run json → the version of this chapter's skill it names
   jpython "$1" "next((v['seq'] for v in d.get('skill_versions') or [] if v['name']=='$SKILL_NAME'), 'MISSING')"
 }
 drop_skill
-trap 'drop_skill; revoke_edit; drop_suite' EXIT
+trap 'drop_skill; eval_dummy_key_drop; reset_payer; revoke_edit; drop_suite' EXIT
 
 step "T71.7" "A run names the version of each skill the agent had enabled"
 # Noor holds no role on the collective workspace, so grant one to create the skill.
@@ -195,8 +212,9 @@ assert_eq "True" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$FIRST_RU
 
 # ---- A test is asked as the runner, and is not live use ----------------------
 # A closed agent of Sam's that needs approval, made for this chapter: nobody is
-# granted it, and Noor is given the right to edit it and nothing else. It is named
-# for a canned reply, so it answers with no LLM key.
+# granted it, and Noor is given the right to edit it and nothing else. It is
+# hosted on the mock Partner runtime, so it answers with no LLM key.
+: "${MOCK_RUNTIME_URL:=http://localhost:7600}"
 CLOSED_NAME=pick-me-some-music
 SAM_ID=$(psql_exec -c "SELECT id FROM partners WHERE collective_id='$CID' AND username='sam';" | tr -d '[:space:]')
 NOOR_ID=$(psql_exec -c "SELECT id FROM partners WHERE collective_id='$CID' AND username='noor';" | tr -d '[:space:]')
@@ -208,9 +226,9 @@ drop_closed() {
   psql_exec -c "UPDATE partners SET deactivated_at=NULL WHERE id='$NOOR_ID';" >/dev/null 2>&1
   [ -n "$CLOSED_ID" ] && psql_exec -c "DELETE FROM agents WHERE id='$CLOSED_ID';" >/dev/null 2>&1
 }
-trap 'drop_closed; drop_skill; revoke_edit; drop_suite' EXIT
-CLOSED_ID=$(psql_exec -c "INSERT INTO agents (collective_id, workspace_id, owner_partner, name, classification, response_field, requires_approval)
-  VALUES ('$CID', '$SAM_WS', '$SAM_ID', '$CLOSED_NAME', 'assistant', 'answer', true) RETURNING id;" | head -1 | tr -d '[:space:]')
+trap 'drop_closed; drop_skill; eval_dummy_key_drop; reset_payer; revoke_edit; drop_suite' EXIT
+CLOSED_ID=$(psql_exec -c "INSERT INTO agents (collective_id, workspace_id, owner_partner, name, classification, response_field, requires_approval, runtime_url)
+  VALUES ('$CID', '$SAM_WS', '$SAM_ID', '$CLOSED_NAME', 'assistant', 'answer', true, '$MOCK_RUNTIME_URL') RETURNING id;" | head -1 | tr -d '[:space:]')
 NOOR_GRANT=$(psql_exec -c "INSERT INTO role_assignments (partner_id, role_id, scope_type, scope_id, collective_id)
   SELECT '$NOOR_ID', r.id, 'workspace', '$SAM_WS', '$CID' FROM roles r WHERE r.slug='workspace.owner' AND r.collective_id IS NULL
   RETURNING id;" | head -1 | tr -d '[:space:]')
@@ -277,6 +295,15 @@ assert_eq "$BEFORE" "$(live_counts)"
 SAM_LIST=$(curl -s "$GATEWAY_URL/v1/interactions" -H "Authorization: Bearer $(acquire_token sam dev)")
 case "$SAM_LIST" in *"e2e-c71 test question"*) fail "the owner's list shows the test";; *) pass;; esac
 
+# Sam owns the agent and Noor runs the test.
+usage_of() { # run payer → this agent's usage records as owner:payer, one per distinct pair
+  psql_exec -c "SELECT string_agg(DISTINCT COALESCE(owner_partner::text,'none') || ':' || COALESCE(payer,'unset'), ',')
+    FROM llm_usage WHERE agent_id='$CLOSED_ID' AND source='eval' AND eval_kind='agent' AND caller_partner='$NOOR_ID';" | tr -d '[:space:]'
+}
+step "T71.13b" "The runner is billed, not the agent's owner, and the run keeps its payer"
+assert_eq "$NOOR_ID:member" "$(usage_of)"
+assert_eq "member" "$(jpath "$POLL" "['payer']")"
+
 step "T71.14" "A forced retry asks no finished case again"
 force_retry "$CLOSED_RUN"
 wait_run "$CLOSED_RUN"
@@ -308,6 +335,17 @@ IFS=/ read -r b_asks b_usage b_notes b_queue <<<"$BEFORE"
 IFS=/ read -r a_asks a_usage a_notes a_queue <<<"$(live_counts)"
 [ "$a_asks" -gt "$b_asks" ] && [ "$a_usage" -gt "$b_usage" ] && [ "$a_notes" -gt "$b_notes" ] && [ "$a_queue" -gt "$b_queue" ] \
   && pass || fail "a live ask moved $BEFORE only to $a_asks/$a_usage/$a_notes/$a_queue"
+
+step "T71.16c" "With the collective paying, a run's usage names no member"
+psql_exec -c "INSERT INTO collective_eval_settings (collective_id, eval_payer) VALUES ('$CID', 'collective')
+  ON CONFLICT (collective_id) DO UPDATE SET eval_payer='collective';
+  DELETE FROM llm_usage WHERE agent_id='$CLOSED_ID';" >/dev/null
+PAID_RUN=$(jpath "$(gw POST "/v1/agents/$CLOSED_ID/evals/runs" '{}')" "['run_id']")
+wait_run "$PAID_RUN"
+sleep 5
+assert_eq "collective" "$(jpath "$POLL" "['payer']")"
+assert_eq "none:collective" "$(usage_of)"
+reset_payer
 
 step "T71.17" "A deactivated owner's run does not start, and says why"
 # Noor owns the agent and holds no role over it, so only ownership lets them edit.

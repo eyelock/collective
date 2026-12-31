@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -105,15 +106,8 @@ func (s *server) runAgentEval(ctx context.Context, args AgentEvalArgs) error {
 	}
 	runnable, skipped := evals.RunnableCases(doc)
 
-	harness := registryAgent{
-		Name:            "agent-eval-judge",
-		OwnerPartner:    args.CallerID,
-		SystemPrompt:    agentEvalHarnessPrompt,
-		ResponseField:   "answer",
-		PreferredVendor: args.TargetVendor,
-		PreferredModel:  args.TargetModel,
-	}
-	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, args.CallerID, "")
+	harness := agentJudgeHarness(args.CallerID, args.TargetVendor, args.TargetModel)
+	resolved := s.resolveLLM(ctx, harness, args.CollectiveID, evalKeyHolder(args.Payer, args.CallerID), "")
 
 	var recorded []agentEvalSkillVersion
 	if len(kept) > 0 {
@@ -196,7 +190,7 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 		row.ReachabilityError = ir.Status + ": " + reason
 		row.Results = caseResults{Summary: evals.CaseSummary{Total: 1, Failed: 1}}
 	} else {
-		output := extractEvalText(ir.Result, orDefaultField(args.ResponseField))
+		output := withoutNUL(extractEvalText(ir.Result, orDefaultField(args.ResponseField)))
 		row.Output = firstN(output, 4000)
 		row.Results = caseResults{CheckResults: runAgentChecks(c.Checks, output, ir.Safeguards != nil)}
 	}
@@ -205,6 +199,12 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 		return row, false, fmt.Errorf("record case %d: %w", c.ID, err)
 	}
 	return row, false, nil
+}
+
+// withoutNUL drops the character Postgres refuses in text and jsonb (22021): a
+// case that can't be written is paid for again on every attempt.
+func withoutNUL(s string) string {
+	return strings.ReplaceAll(s, "\x00", "")
 }
 
 // gradeAgentEvalCase judges a recorded answer and writes the grade.
@@ -217,6 +217,9 @@ func (s *server) gradeAgentEvalCase(ctx context.Context, args AgentEvalArgs, har
 		}
 		verdicts, judged := parseSingleJudge(reply)
 		asserts = evals.AssertionResults(c.Assertions, verdicts, judged)
+		for i := range asserts {
+			asserts[i].Evidence = withoutNUL(asserts[i].Evidence)
+		}
 	}
 	checks := row.Results.CheckResults
 	passes, total := evals.GradeCaseLeg(asserts, checks)
@@ -300,7 +303,7 @@ func (s *server) dispatchAgentEvalCase(ctx context.Context, args AgentEvalArgs, 
 		// Not wired (should only happen in a misconfigured test double).
 		return apitypes.InteractResponse{Status: "error", Reason: "interact dispatch not wired"}, http.StatusInternalServerError, nil
 	}
-	s.interactHandler.ServeHTTP(rec, req.WithContext(withTestRun(ctx)))
+	s.interactHandler.ServeHTTP(rec, req.WithContext(withTestRun(ctx, args.Payer)))
 	var ir apitypes.InteractResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &ir)
 	return ir, rec.Code, nil
@@ -316,7 +319,7 @@ func (s *server) runJudgeCall(ctx context.Context, args AgentEvalArgs, harness r
 	body, status, resp := invokeAgent(ctx, s.llm, s.logger, harness, payload, resolved, "")
 	secs := time.Since(started).Seconds()
 	if resp != nil {
-		s.emitAgentEvalLLMUsage(ctx, args.CollectiveID, args.CallerID, args.AgentID, resp)
+		s.emitAgentEvalLLMUsage(ctx, args, resp)
 	}
 	if status != "ok" {
 		return "", resp, secs
@@ -325,13 +328,20 @@ func (s *server) runJudgeCall(ctx context.Context, args AgentEvalArgs, harness r
 }
 
 // emitAgentEvalLLMUsage writes one source=eval, eval_kind=agent llm.usage
-// event, attributed to the agent under evaluation (ADR-0177 §8) and billed to
-// the member who started the run (ADR-0156 §4).
-func (s *server) emitAgentEvalLLMUsage(ctx context.Context, collectiveID, callerID, agentID string, resp *LLMResponse) {
+// event, attributed to the agent under evaluation (ADR-0177 §8). It names who
+// pays as the run's other usage records do (ADR-0156 §4).
+func (s *server) emitAgentEvalLLMUsage(ctx context.Context, args AgentEvalArgs, resp *LLMResponse) {
 	id := uuid.New().String()
+	payer, ownerID := args.Payer, args.CallerID
+	if payer == "" {
+		payer = payerMember
+	}
+	if payer == payerCollective {
+		ownerID = ""
+	}
 	payload := map[string]any{
 		"outbox_id":          id,
-		"collective_id":      collectiveID,
+		"collective_id":      args.CollectiveID,
 		"source":             "eval",
 		"vendor":             resp.Vendor,
 		"model":              resp.Model,
@@ -340,9 +350,10 @@ func (s *server) emitAgentEvalLLMUsage(ctx context.Context, collectiveID, caller
 		"cache_write_tokens": resp.Tokens.CacheWrite,
 		"cache_read_tokens":  resp.Tokens.CacheRead,
 		"output_tokens":      resp.Tokens.Output,
-		"caller_partner":     callerID,
-		"owner_partner":      callerID,
-		"agent_id":           agentID,
+		"caller_partner":     args.CallerID,
+		"owner_partner":      ownerID,
+		"payer":              payer,
+		"agent_id":           args.AgentID,
 		"occurred_at":        time.Now().UTC().Format(time.RFC3339Nano),
 		"eval_kind":          "agent",
 	}
@@ -350,7 +361,7 @@ func (s *server) emitAgentEvalLLMUsage(ctx context.Context, collectiveID, caller
 	if err != nil {
 		return
 	}
-	if err := s.outbox.InsertOutbox(ctx, id, collectiveID, "llm.usage", b); err != nil {
+	if err := s.outbox.InsertOutbox(ctx, id, args.CollectiveID, "llm.usage", b); err != nil {
 		s.logger.Error("agent-eval llm.usage emit failed", "err", err)
 	}
 }

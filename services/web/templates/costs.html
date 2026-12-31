@@ -64,8 +64,8 @@
   <div class="card">
   <section>
     <header><strong>Eval runs</strong> · who pays</header>
-    {{if eq .EvalPayer "collective"}}<p><strong>The collective</strong> pays for the skill eval runs members start, shared evenly between members.</p>
-    {{else}}<p><strong>The member who starts</strong> a skill eval run pays for it.{{if eq .Dist.Method "even"}} The Method is Even, so that spend is still shared between members.{{end}}</p>{{end}}
+    {{if eq .EvalPayer "collective"}}<p><strong>The collective</strong> pays for the eval runs members start, for agents and skills, shared evenly between members.</p>
+    {{else}}<p><strong>The member who starts</strong> an eval run, for an agent or a skill, pays for it.{{if eq .Dist.Method "even"}} The Method is Even, so that spend is still shared between members.{{end}}</p>{{end}}
     <p><small>A collective admin changes this in Collective admin → Cost policy.</small></p>
   </section>
   </div>

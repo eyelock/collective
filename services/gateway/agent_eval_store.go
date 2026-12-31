@@ -21,10 +21,10 @@ func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEval
 	}
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO agent_evals (agent_id, collective_id, status, run_by)
-		VALUES ($1, $2, 'queued', $3)
+		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer)
+		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''))
 		RETURNING id::text`,
-		row.AgentID, row.CollectiveID, runBy,
+		row.AgentID, row.CollectiveID, runBy, row.Payer,
 	).Scan(&id)
 	return id, err
 }
@@ -92,7 +92,7 @@ func (s pgxAgentEvalStore) InsertAgentEvalCase(ctx context.Context, runID string
 
 func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions
+		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, '')
 		FROM agent_evals
 		WHERE agent_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -107,7 +107,7 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 		var it agentRunListItem
 		var created time.Time
 		var bench, versions []byte
-		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions); err != nil {
+		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions, &it.Payer); err != nil {
 			return nil, err
 		}
 		if it.SkillVersions, err = decodeSkillVersions(versions); err != nil {
@@ -125,11 +125,11 @@ func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, 
 	var created time.Time
 	var bench, versions []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions
+		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, '')
 		FROM agent_evals
 		WHERE id = $1 AND agent_id = $2 AND collective_id = $3`,
 		runID, agentID, collectiveID,
-	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions)
+	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions, &d.Payer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentRunDetail{}, false, nil
 	}

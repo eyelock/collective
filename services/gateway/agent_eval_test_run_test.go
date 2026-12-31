@@ -33,7 +33,7 @@ func interactRequest(marked bool) *http.Request {
 		r.Header.Set(h, "true")
 	}
 	if marked {
-		r = r.WithContext(withTestRun(r.Context()))
+		r = r.WithContext(withTestRun(r.Context(), payerMember))
 	}
 	return r
 }
@@ -97,7 +97,7 @@ func TestTestRunSpendIsEvalSpend(t *testing.T) {
 	ob := &fakeOutboxStore{}
 	s := &server{logger: discardLogger(), outbox: ob}
 	usage := &LLMResponse{Vendor: "anthropic", Model: "m", RoutedSkillID: "skill", CounterfactualVendor: "anthropic"}
-	s.emitLLMUsage(withTestRun(context.Background()), "c", "i", registryAgent{ID: vUUID}, vCaller, "2026-01-01T00:00:00Z", usage)
+	s.emitLLMUsage(withTestRun(context.Background(), payerMember), "c", "i", registryAgent{ID: vUUID}, vCaller, "2026-01-01T00:00:00Z", usage)
 	got := outboxPayloads(t, ob, "llm.usage")
 	if len(got) != 1 || got[0]["source"] != "eval" || got[0]["eval_kind"] != "agent" {
 		t.Fatalf("usage = %v, want eval spend of an agent", got)
