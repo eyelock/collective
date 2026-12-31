@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -144,5 +145,54 @@ func TestSubmitAgentEvalRun_PayerUnreadable(t *testing.T) {
 	s.handleSubmitAgentEvalRun(rec, ctxReq(http.MethodPost, "/v1/agents/"+vUUID+"/evals/runs", "{}", vCaller, vSlug, map[string]string{"id": vUUID}))
 	if rec.Code != http.StatusInternalServerError || len(jobs.enqueued) != 0 {
 		t.Fatalf("status = %d, enqueued %v", rec.Code, jobs.enqueued)
+	}
+}
+
+// Postgres refuses a NUL character, so a case that holds one is never recorded
+// and the next attempt pays for it again.
+func TestRunAgentEval_CaseHoldsNoNUL(t *testing.T) {
+	srv, store := workerTestServer(t, fakeAccessResolver{resp: othersAgent()})
+	calls := 0
+	srv.llm = countingLLM(t, &calls, func(w http.ResponseWriter, _ *http.Request) {
+		// The same text answers, then grades with a NUL in its evidence.
+		text := "soil\x00 {\"verdicts\":[{\"index\":0,\"passed\":true,\"evidence\":\"a\\u0000b\"}]}"
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"type": "message", "model": "m",
+			"content": []map[string]string{{"type": "text", "text": text}},
+			"usage":   map[string]int{"input_tokens": 1, "output_tokens": 1},
+		})
+	})
+	args := jokeRunArgs(t)
+	args.EvalsJSON = judgedSuite(t)
+	if err := srv.runAgentEval(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	got := store.cases[1]
+	if !strings.HasPrefix(got.Output, "soil {") || strings.ContainsRune(got.Output, 0) {
+		t.Fatalf("output = %q", got.Output)
+	}
+	if len(got.Results.AssertionResults) != 1 || got.Results.AssertionResults[0].Evidence != "ab" {
+		t.Fatalf("assertions = %+v, want the evidence without its NUL", got.Results.AssertionResults)
+	}
+}
+
+// A job stopped during grading stores no grade, so the next attempt judges the
+// answer it kept.
+func TestGradeAgentEvalCase_StoppedDuringGradingStoresNoGrade(t *testing.T) {
+	srv, store := workerTestServer(t, fakeAccessResolver{resp: othersAgent()})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	srv.llm = countingLLM(t, &calls, func(w http.ResponseWriter, _ *http.Request) {
+		cancel()
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	harness := agentJudgeHarness(vCaller, "", "")
+	row := agentEvalCaseRow{CaseID: 1, Output: "kept"}
+	err := srv.gradeAgentEvalCase(ctx, jokeRunArgs(t), harness, srv.resolveLLM(ctx, harness, "c-uuid", vCaller, ""),
+		evalCase{ID: 1, Assertions: []string{"greets"}}, &row)
+	if !errors.Is(err, context.Canceled) || calls != 1 || len(store.cases) != 0 {
+		t.Fatalf("err = %v, calls = %d, stored = %+v", err, calls, store.cases)
 	}
 }

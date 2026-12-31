@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -189,7 +190,7 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 		row.ReachabilityError = ir.Status + ": " + reason
 		row.Results = caseResults{Summary: evals.CaseSummary{Total: 1, Failed: 1}}
 	} else {
-		output := extractEvalText(ir.Result, orDefaultField(args.ResponseField))
+		output := withoutNUL(extractEvalText(ir.Result, orDefaultField(args.ResponseField)))
 		row.Output = firstN(output, 4000)
 		row.Results = caseResults{CheckResults: runAgentChecks(c.Checks, output, ir.Safeguards != nil)}
 	}
@@ -198,6 +199,12 @@ func (s *server) answerAgentEvalCase(ctx context.Context, args AgentEvalArgs, c 
 		return row, false, fmt.Errorf("record case %d: %w", c.ID, err)
 	}
 	return row, false, nil
+}
+
+// withoutNUL drops the character Postgres refuses in text and jsonb (22021): a
+// case that can't be written is paid for again on every attempt.
+func withoutNUL(s string) string {
+	return strings.ReplaceAll(s, "\x00", "")
 }
 
 // gradeAgentEvalCase judges a recorded answer and writes the grade.
@@ -210,6 +217,9 @@ func (s *server) gradeAgentEvalCase(ctx context.Context, args AgentEvalArgs, har
 		}
 		verdicts, judged := parseSingleJudge(reply)
 		asserts = evals.AssertionResults(c.Assertions, verdicts, judged)
+		for i := range asserts {
+			asserts[i].Evidence = withoutNUL(asserts[i].Evidence)
+		}
 	}
 	checks := row.Results.CheckResults
 	passes, total := evals.GradeCaseLeg(asserts, checks)
