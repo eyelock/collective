@@ -10,13 +10,28 @@ import "context"
 
 type testRunKey struct{}
 
+// testRun is the mark of one dispatch of a run.
+type testRun struct {
+	payer string
+	// runID is the eval run the dispatch belongs to.
+	runID string
+	// recorded counts the calls the dispatch puts in the usage ledger.
+	recorded int
+}
+
 // withTestRun marks ctx as a test of the agent, paid for by payer. A run
 // queued before runs stored a payer has none, and is the member's.
 func withTestRun(ctx context.Context, payer string) context.Context {
+	return withEvalRun(ctx, payer, &testRun{})
+}
+
+// withEvalRun is withTestRun for a dispatch of the run mark names.
+func withEvalRun(ctx context.Context, payer string, mark *testRun) context.Context {
 	if payer == "" {
 		payer = payerMember
 	}
-	return context.WithValue(ctx, testRunKey{}, payer)
+	mark.payer = payer
+	return context.WithValue(ctx, testRunKey{}, mark)
 }
 
 // isTestRun reports whether ctx carries the test mark.
@@ -26,6 +41,25 @@ func isTestRun(ctx context.Context) bool {
 
 // testRunPayer is who pays for the test ctx belongs to; empty outside a test.
 func testRunPayer(ctx context.Context) string {
-	payer, _ := ctx.Value(testRunKey{}).(string)
-	return payer
+	if mark, ok := ctx.Value(testRunKey{}).(*testRun); ok {
+		return mark.payer
+	}
+	return ""
+}
+
+// testRunID is the eval run of the test ctx belongs to; empty outside a test.
+func testRunID(ctx context.Context) string {
+	if mark, ok := ctx.Value(testRunKey{}).(*testRun); ok {
+		return mark.runID
+	}
+	return ""
+}
+
+// testRunRecorded is called for each ledger row a test writes; nil outside one.
+func testRunRecorded(ctx context.Context) func() {
+	mark, ok := ctx.Value(testRunKey{}).(*testRun)
+	if !ok {
+		return nil
+	}
+	return func() { mark.recorded++ }
 }

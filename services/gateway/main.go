@@ -549,6 +549,7 @@ func main() {
 	mux.Handle("GET /v1/agents/{id}/skills", authn.Middleware(http.HandlerFunc(srv.handleAgentEnabledSkills)))
 	// Agent behavioural evals (ADR-0177, #501) — mirrors the skill evals runner
 	// shape, but dispatches through the real /v1/interact path (§4).
+	mux.Handle("GET /v1/agents/{id}/evals/estimate", authn.Middleware(http.HandlerFunc(srv.handleAgentEvalEstimate)))
 	mux.Handle("GET /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvals)))
 	mux.Handle("PUT /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutAgentEvals)))
 	mux.Handle("POST /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleSubmitAgentEvalRun)))
@@ -1260,7 +1261,7 @@ func (s *server) emitLLMUsage(ctx context.Context, collectiveID, interactionID s
 
 // emitter writes the events of the request ctx belongs to.
 func (s *server) emitter(ctx context.Context) *outboxemit.Emitter {
-	return &outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate, TestPayer: testRunPayer(ctx)}
+	return &outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate, TestPayer: testRunPayer(ctx), EvalRunID: testRunID(ctx), Recorded: testRunRecorded(ctx)}
 }
 
 // attributedOwner is the owner_partner stamped on the interaction / usage row.

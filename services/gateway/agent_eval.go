@@ -24,7 +24,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -52,6 +51,9 @@ type agentEvalRunRow struct {
 	CollectiveID string
 	RunBy        string
 	Payer        string // member | collective (ADR-0156 §4)
+	// PartnerRuntime: the agent runs on its Partner's own runtime, so what
+	// its answers cost is not known.
+	PartnerRuntime bool
 }
 
 // agentEvalCaseRow is one persisted agent_eval_cases row.
@@ -94,6 +96,8 @@ type agentRunListItem struct {
 	// Payer is who pays for the run, "member" or "collective", as the setting
 	// was when it started; empty on a run from before it was stored.
 	Payer string `json:"payer,omitempty"`
+	// Cost is what the run actually cost.
+	Cost *agentRunCost `json:"cost,omitempty"`
 }
 
 // agentRunDetail is one polled run; cases present only at a terminal status.
@@ -113,6 +117,8 @@ type agentRunDetail struct {
 	// Payer is who pays for the run, "member" or "collective", as the setting
 	// was when it started; empty on a run from before it was stored.
 	Payer string `json:"payer,omitempty"`
+	// Cost is what the run actually cost.
+	Cost *agentRunCost `json:"cost,omitempty"`
 }
 
 // agentCaseDetail is one case in a polled terminal run.
@@ -161,6 +167,14 @@ type agentEvalStore interface {
 	// Filtered on collectiveID too, matching every other reader of the
 	// tenant-scoped skills table (ADR-0014).
 	AgentSkillContentHashes(ctx context.Context, agentID, collectiveID string) ([]string, error)
+	// AddAgentEvalRunCalls records model calls a run put in the usage ledger,
+	// and how many of its calls got no answer.
+	AddAgentEvalRunCalls(ctx context.Context, runID string, calls, failed int) error
+	// LastAgentEvalRun is the ledger of the agent's last run whose calls all
+	// answered; no calls without one.
+	LastAgentEvalRun(ctx context.Context, agentID, collectiveID string) (lastAgentRun, error)
+	// AgentEvalRunUsage is what the ledger holds for each run, by run id.
+	AgentEvalRunUsage(ctx context.Context, collectiveID string, runIDs []string) (map[string]agentRunUsage, error)
 	// GetAgentEvalSuite reads the agent's stored suite; false when none is stored.
 	GetAgentEvalSuite(ctx context.Context, agentID, collectiveID string) (agentEvalSuite, bool, error)
 	// SaveAgentEvalSuite replaces the suite that is at revision from (0: none is
@@ -486,28 +500,14 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	var pin struct {
 		TargetVendor string `json:"target_vendor"`
 		TargetModel  string `json:"target_model"`
+		EstimateCode string `json:"estimate_code"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&pin)
 	}
 
-	suite, found, err := s.agentEvals.GetAgentEvalSuite(r.Context(), sc.AgentID, sc.CollectiveID)
-	if err != nil {
-		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load evals"})
-		return
-	}
-	if !found {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no eval suite is saved for this agent (save one with PUT /v1/agents/{id}/evals)"})
-		return
-	}
-	doc, cerrs, err := evals.ValidateEvals(suite.Evals)
-	if err != nil || len(cerrs) > 0 {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "the saved eval suite is not valid; save it again"})
-		return
-	}
-	runnable, _ := evals.RunnableCases(doc)
-	if len(runnable) == 0 {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no runnable cases (cases with input files are not supported yet)"})
+	doc, runnable, revision, ok := s.runnableStoredSuite(w, r, sc)
+	if !ok {
 		return
 	}
 
@@ -517,8 +517,12 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who pays for this run"})
 		return
 	}
-	if why := s.agentEvalKeyRefusal(r.Context(), sc, payer, pin.TargetVendor, pin.TargetModel, runnable); why != "" {
+	models := s.agentEvalModels(r.Context(), sc, payer, pin.TargetVendor, pin.TargetModel, runnable)
+	if why := s.agentEvalKeyRefusal(models, payer); why != "" {
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
+		return
+	}
+	if s.refuseStaleAgentEstimate(w, r, pin.EstimateCode, agentEstimateInput{scope: sc, doc: doc, runnable: runnable, payer: payer, models: models}) {
 		return
 	}
 
@@ -531,6 +535,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	canonical, _ := json.Marshal(doc)
 	runID, err := s.agentEvals.InsertAgentEvalRun(r.Context(), agentEvalRunRow{
 		AgentID: sc.AgentID, CollectiveID: sc.CollectiveID, RunBy: sc.CallerID, Payer: payer,
+		PartnerRuntime: sc.Agent.RuntimeURL != "",
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})
@@ -547,25 +552,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not queue run"})
 		return
 	}
-	httpx.RespondJSON(w, http.StatusAccepted, map[string]any{"run_id": runID, "status": "queued", "suite_revision": suite.Revision})
-}
-
-// agentEvalKeyRefusal says why a run can't start for want of a key, or "". A run
-// needs a key for the model that answers, unless the agent runs on its Partner's
-// own runtime, and one for the judge when a case has assertions.
-func (s *server) agentEvalKeyRefusal(ctx context.Context, sc agentEvalScope, payer, judgeVendor, judgeModel string, runnable []evalCase) string {
-	keyHolder := evalKeyHolder(payer, sc.CallerID)
-	if sc.Agent.RuntimeURL == "" {
-		answer := s.resolveLLM(ctx, sc.Agent, sc.CollectiveID, keyHolder, "")
-		if why := s.evalKeyRefusal(answer, payer); why != "" {
-			return why
-		}
-	}
-	if !slices.ContainsFunc(runnable, func(c evalCase) bool { return len(c.Assertions) > 0 }) {
-		return ""
-	}
-	judge := s.resolveLLM(ctx, agentJudgeHarness(sc.CallerID, judgeVendor, judgeModel), sc.CollectiveID, keyHolder, "")
-	return s.evalKeyRefusal(judge, payer)
+	httpx.RespondJSON(w, http.StatusAccepted, map[string]any{"run_id": runID, "status": "queued", "suite_revision": revision})
 }
 
 // agentJudgeHarness is the neutral persona that grades a run's answers.
@@ -595,6 +582,14 @@ func (s *server) handleListAgentEvalRuns(w http.ResponseWriter, r *http.Request)
 	}
 	if runs == nil {
 		runs = []agentRunListItem{}
+	}
+	statuses := make(map[string]string, len(runs))
+	for _, run := range runs {
+		statuses[run.RunID] = run.Status
+	}
+	costs := s.agentRunCosts(r.Context(), sc.CollectiveID, statuses)
+	for i := range runs {
+		runs[i].Cost = costs[runs[i].RunID]
 	}
 	httpx.RespondJSON(w, http.StatusOK, runs)
 }
@@ -631,5 +626,6 @@ func (s *server) handleGetAgentEvalRun(w http.ResponseWriter, r *http.Request) {
 			run.Cases = cases
 		}
 	}
+	run.Cost = s.agentRunCosts(r.Context(), sc.CollectiveID, map[string]string{run.RunID: run.Status})[run.RunID]
 	httpx.RespondJSON(w, http.StatusOK, run)
 }
