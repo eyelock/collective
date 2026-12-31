@@ -299,13 +299,14 @@
       </summary>
       <div style="padding:0 1rem 1rem">
         <p class="col-panel-help">Loads this skill once on a neutral harness and reports what it did. Useful as a quick sanity check before writing eval cases.</p>
+        {{template "fragment_eval_estimate" dict "Lazy" true "Key" "bronze"
+            "URL" (printf "/workspaces/%s/skills/%s/eval-estimate?tier=bronze" .Slug .SkillID)}}
         <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
           <button type="button" class="btn-sm btn-secondary" id="bronze-run-btn"
                   hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/bronze"
-                  hx-target="#bronze-result" hx-swap="innerHTML"
+                  hx-target="#bronze-result" hx-swap="innerHTML" hx-include="#estimate-bronze"
                   hx-indicator="#bronze-spin">{{icon "check"}} Run Bronze</button>
           <span id="bronze-spin" class="htmx-indicator">Running a smoke test…</span>
-          <small class="text-muted">You're billed for the run.</small>
         </div>
         <div id="bronze-result" aria-live="polite" style="margin-top:0.6rem"></div>
       </div>
@@ -401,16 +402,16 @@
             Threshold: <strong>{{.SilverThresholdPct}}%</strong> (collective minimum: {{.CollectiveFloorPct}}%).
             {{if .MinCases}}Requires at least {{.MinCases}} cases.{{end}}
           </p>
+          {{if .HasEvals}}{{template "fragment_eval_estimate" dict "Lazy" true "Key" "silver"
+              "URL" (printf "/workspaces/%s/skills/%s/eval-estimate?tier=silver" .Slug .SkillID)}}{{end}}
           <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
             <button type="button" class="btn-sm" id="silver-run-btn"
                     hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/silver"
-                    hx-target="#silver-result" hx-swap="innerHTML"
+                    hx-target="#silver-result" hx-swap="innerHTML" hx-include="#estimate-silver"
                     hx-indicator="#silver-spin" {{if or (not .HasEvals) .ActiveRunID}}disabled{{end}}>
               {{icon "play"}} Run Silver</button>
             <span id="silver-spin" class="htmx-indicator">Queuing…</span>
-            {{if .HasEvals}}
-              <small class="text-muted">~{{.EstCalls}} model calls ({{.CaseCount}} cases × 2 runs + 1 judge each). You're billed for the run.</small>
-            {{else}}
+            {{if not .HasEvals}}
               <small class="text-muted">Save at least one eval case above to enable.</small>
             {{end}}
           </div>
@@ -1489,7 +1490,7 @@
     <p>The skill passed the spec and loaded into a live run{{if .SkillLoaded}} ✓{{end}}. Here's what it did:</p>
     <p><strong>Prompt:</strong> {{.Prompt}}</p>
     <pre class="col-bronze-output" style="white-space:pre-wrap">{{.Output}}</pre>
-    <p class="text-muted">{{if .Model}}{{.Model}} · {{end}}~{{.TotalTokens}} tokens{{if .KeySource}} · paid by {{.KeySource}}{{end}}. Reload to see the 🥉 chip.</p>
+    <p class="text-muted">{{if .Model}}{{.Model}} · {{end}}~{{.TotalTokens}} tokens{{if .KeySource}} · {{.KeySource}} key{{end}}. Reload to see the 🥉 chip.</p>
   </section>
 </div>
 {{else if eq .Status "failed"}}
@@ -1503,6 +1504,32 @@
   <section><h3>Couldn't run the smoke test</h3><p>{{.Detail}}</p></section>
 </div>
 {{end}}
+{{if .CostPath}}<div hx-get="{{.CostPath}}" hx-trigger="load" hx-swap="outerHTML"><p class="text-muted">Reading what the run cost…</p></div>{{end}}
+{{end}}
+
+{{/* What a run would cost and who would pay (ADR-0156 §4). The hidden code goes
+     with the run button (hx-include), so a changed suite, model or payer is
+     refused. Lazy is the first load, once the panel is seen; OOB replaces the
+     block when a refused start answers with a new estimate. */}}
+{{define "fragment_eval_estimate"}}
+<div id="estimate-{{.Key}}" class="col-eval-estimate" aria-live="polite" hx-get="{{.URL}}"
+     hx-trigger="{{if .Lazy}}intersect once, {{end}}refreshEstimate from:body, refreshHistory from:body"
+     hx-target="this" hx-swap="outerHTML" style="margin-bottom:0.6rem"{{if .OOB}} hx-swap-oob="outerHTML"{{end}}>
+  {{if .Lazy}}<small class="text-muted">Estimating the cost…</small>
+  {{else if .Error}}<small class="text-muted">{{.Error}}</small>
+  {{else}}
+    <input type="hidden" name="estimate_code" value="{{.Code}}">
+    <div><strong>Estimated cost: {{if .Amount}}{{.Amount}}{{else}}no price set{{end}}</strong>
+      <small class="text-muted">{{if .GradingModel}}answers and grading, {{.Cases}} case(s) · {{.AnswerModel}} answers, {{.GradingModel}} grades{{else}}one run on {{.AnswerModel}}{{end}} · {{if .FromLastRun}}from the last run{{else}}from the length of what is sent{{end}}; not a limit</small></div>
+    <small class="text-muted">{{.Payer}}{{if .SharedEvenly}} Your collective's Cost policy is Even, so this spend is still shared between members.{{end}}</small>
+  {{end}}
+</div>
+{{end}}
+
+{{define "fragment_run_cost"}}
+<div{{if .Next}} hx-get="{{.Next}}" hx-trigger="load delay:1s" hx-target="this" hx-swap="outerHTML"{{end}}>
+  <p><strong>Actual cost: {{.Cost}}</strong>{{if .PaidBy}} <small class="text-muted">· {{.PaidBy}}</small>{{end}}</p>
+</div>
 {{end}}
 
 {{/* ── Evals + Silver fragments (ADR-0140) ─────────────────────────────────── */}}
@@ -1548,7 +1575,7 @@
     <div style="display:flex;gap:0.6rem;margin-top:0.4rem">
       <button type="button" class="btn-sm btn-secondary"
               hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/silver?bypass=1"
-              hx-target="#silver-result" hx-swap="innerHTML">
+              hx-target="#silver-result" hx-swap="innerHTML" hx-include="#estimate-silver">
         Run anyway</button>
     </div>
   </section>
@@ -1591,6 +1618,7 @@
 {{/* Silver scorecard (ADR-0140 §10): delta headline + applied threshold + per-case
      assertion/check PASS·FAIL chips with evidence excerpts. */}}
 {{define "fragment_silver_scorecard"}}
+{{with .Cost}}{{template "fragment_run_cost" .}}{{end}}
 {{if .Errored}}
 <div class="alert alert-destructive" role="alert">
   {{icon "error"}}<section><h3>The run hit an error</h3><p>The eval engine couldn't finish this run. Try again.</p></section>
@@ -1648,7 +1676,7 @@
 {{if .Slug}}
 <button type="button" class="btn-sm" id="silver-run-btn"
         hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/silver"
-        hx-target="#silver-result" hx-swap="innerHTML"
+        hx-target="#silver-result" hx-swap="innerHTML" hx-include="#estimate-silver"
         hx-indicator="#silver-spin"
         hx-swap-oob="outerHTML">
   {{icon "play"}} Run Silver</button>
@@ -1660,7 +1688,7 @@
 <p class="text-muted">{{.Error}}</p>
 {{else if .Runs}}
 <table class="table">
-  <thead><tr><th>When</th><th>Kind</th><th>Model</th><th>Status</th><th>Pass rate</th><th>Δ vs baseline</th></tr></thead>
+  <thead><tr><th>When</th><th>Kind</th><th>Model</th><th>Status</th><th>Pass rate</th><th>Δ vs baseline</th><th>Cost</th></tr></thead>
   <tbody>
   {{range .Runs}}
     <tr {{if and .Terminal (not .Skipped) (not $.HasActiveRun)}}style="cursor:pointer" hx-get="{{.ScoreURL}}" hx-target="#silver-result" hx-swap="innerHTML"{{end}}>
@@ -1670,6 +1698,7 @@
       <td>{{.Status}}{{if .TriggerFailed}} <span class="{{if $.HasActiveRun}}badge-secondary{{else}}badge{{end}}" data-tooltip="description routing check failed" tabindex="0" style="font-size:0.7rem">description</span>{{end}}</td>
       <td>{{if and .Terminal (not .Skipped)}}{{.WithPct}}%{{else}}—{{end}}</td>
       <td>{{if and .Terminal (not .Skipped)}}{{.DeltaPct}}{{else}}—{{end}}</td>
+      <td>{{if .Cost}}{{.Cost}}{{else}}—{{end}}</td>
     </tr>
   {{end}}
   </tbody>
@@ -1845,6 +1874,8 @@
 {{if .RunQueued}}
 <div class="alert" role="status" style="margin-bottom:0.6rem">{{icon "info"}}<section><p>Run queued — check the Eval history table below in a moment.</p></section></div>
 {{end}}
+<p class="col-panel-help">A check you start with <strong>Run now</strong> is your run: the collective's eval setting says who pays, as the estimate under each model shows.
+  Scheduled checks run as the member who enrolled the skill, on their own key if they have one. That setting doesn't change them.</p>
 <table class="table">
   <thead><tr><th>Model</th><th>Next check</th><th>Last status</th><th>Pass rate</th><th colspan="2"></th></tr></thead>
   <tbody>
@@ -1856,11 +1887,15 @@
       <td>{{if .LastStatus}}{{.PassPct}}%{{else}}—{{end}}</td>
       <td><button type="button" class="btn-sm btn-secondary"
                   hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/gold/targets/{{.ID}}/run"
-                  hx-target="#gold-panel" hx-swap="innerHTML">{{icon "play"}} Run now</button></td>
+                  hx-target="#gold-panel" hx-swap="innerHTML" hx-include="#estimate-gold-{{.ID}}">{{icon "play"}} Run now</button></td>
       <td><button type="button" class="btn-sm btn-destructive"
                   hx-post="/workspaces/{{$.Slug}}/skills/{{$.SkillID}}/gold/targets/{{.ID}}/remove"
                   hx-target="#gold-panel" hx-swap="innerHTML"
                   hx-confirm="Remove this target model from Gold?">Remove</button></td>
+    </tr>
+    <tr>
+      <td colspan="6">{{template "fragment_eval_estimate" dict "Lazy" true "Key" (printf "gold-%v" .ID)
+          "URL" (printf "/workspaces/%s/skills/%s/eval-estimate?tier=gold&target_id=%v" $.Slug $.SkillID .ID)}}</td>
     </tr>
   {{end}}
   </tbody>

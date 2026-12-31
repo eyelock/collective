@@ -602,6 +602,41 @@ definitions:
       title:
         type: string
     type: object
+  main.pricedModel:
+    properties:
+      model:
+        type: string
+      vendor:
+        type: string
+    type: object
+  main.skillEvalEstimate:
+    properties:
+      amount_usd:
+        type: number
+      answer_model:
+        $ref: '#/definitions/main.pricedModel'
+      basis:
+        type: string
+      cases:
+        type: integer
+      estimate_code:
+        type: string
+      grading_model:
+        $ref: '#/definitions/main.pricedModel'
+      key_source:
+        type: string
+      payer:
+        type: string
+      price_status:
+        type: string
+      tier:
+        type: string
+    type: object
+  main.evalSettingsBody:
+    properties:
+      eval_payer:
+        type: string
+    type: object
   notifications.View:
     properties:
       actor_is_agent:
@@ -1823,6 +1858,45 @@ paths:
       summary: Unmute discussion
       tags:
       - forums
+  /v1/evals/settings:
+    get:
+      description: 'Who pays for an eval run a member starts: "member" (default) or
+        "collective".'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.evalSettingsBody'
+      security:
+      - BearerAuth: []
+      summary: Get eval settings
+      tags:
+      - evals
+    put:
+      consumes:
+      - application/json
+      description: 'Body {"eval_payer": "member"|"collective"}. Needs billing:configure.'
+      parameters:
+      - description: settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.evalSettingsBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.evalSettingsBody'
+      security:
+      - BearerAuth: []
+      summary: Set eval settings
+      tags:
+      - evals
   /v1/forums:
     get:
       produces:
@@ -3355,12 +3429,57 @@ paths:
       summary: Update schedule settings
       tags:
       - schedule
+  /v1/skills/{id}/evals/estimate:
+    get:
+      description: The cost, models and payer of a run, and the code to send back
+        when starting it. tier is bronze, silver or gold; target_vendor and target_model
+        pin a silver run's model; target_id names a gold target.
+      parameters:
+      - description: skill id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: bronze, silver or gold
+        in: query
+        name: tier
+        required: true
+        type: string
+      - description: silver only
+        in: query
+        name: target_vendor
+        type: string
+      - description: silver only
+        in: query
+        name: target_model
+        type: string
+      - description: gold only
+        in: query
+        name: target_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.skillEvalEstimate'
+      security:
+      - BearerAuth: []
+      summary: Estimate an eval run
+      tags:
+      - skills
   /v1/skills/{id}/evals/runs:
     post:
       consumes:
       - application/json
-      description: 'Body {"tier": "bronze"|"silver", ...}. Bronze runs synchronously
-        (200 with the result); silver enqueues a background run (202).'
+      description: 'Body {"tier": "bronze"|"silver", "estimate_code": "...", ...}.
+        Bronze runs synchronously (200 with the result); silver enqueues a background
+        run (202). estimate_code comes from the estimate route and is required: without
+        one nothing runs (428), and with one that no longer matches nothing runs (409
+        with the new estimate). With no usable key Bronze does not check the code
+        and calls no model: it answers 409 with the key reason, or records a failed
+        result for a skill that fails the spec.'
       parameters:
       - description: skill id
         in: path

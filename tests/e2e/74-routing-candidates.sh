@@ -35,7 +35,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "=== Tutorial 72 — Routing candidates (ADR-0159 §3-§5) =============="
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/e2e-72-XXXXXX")
-trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'rm -rf "$WORK_DIR"; eval_dummy_key_drop' EXIT
 BIN_DIR="$WORK_DIR/bin"
 mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/collective"
@@ -202,7 +202,10 @@ assert_eq "ok" "$(jpath "$ATTACH2" "['status']")"
 gw PUT "/v1/skills/$SKILL2_ID/evals" "{\"evals\":$EVALS}" >/dev/null
 cli_as kai plugin skill make-live -skill "$SKILL2_ID" >/dev/null
 
-SUB=$(gw POST "/v1/skills/$SKILL2_ID/evals/runs?bypass=1" '{"tier":"silver"}')
+# A run needs a key to start (ADR-0156 §4); the stand-in goes as soon as the
+# run ends, so what follows sees no collective key.
+eval_dummy_key "$KAI_TOKEN"
+SUB=$(gw POST "/v1/skills/$SKILL2_ID/evals/runs?bypass=1" "$(run_body "$KAI_TOKEN" "$SKILL2_ID" silver)")
 RUN_ID=$(jpath "$SUB" "['run_id']")
 assert_nonempty "$RUN_ID"
 for _ in $(seq 1 40); do
@@ -210,6 +213,7 @@ for _ in $(seq 1 40); do
   case "$(jpath "$POLL" "['status']")" in passed|failed|error) break;; esac
   sleep 1
 done
+eval_dummy_key_drop
 CONTENT_HASH=$(psql_exec -c "SELECT content_hash FROM skill_evals WHERE id='$RUN_ID';" | tr -d '[:space:]')
 assert_nonempty "$CONTENT_HASH"
 

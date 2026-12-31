@@ -6,7 +6,7 @@
 // Bronze = the skill passes libs/skillspec (ADR-0081) AND one live smoke run on a
 // neutral eval-harness persona, with ONLY the graded skill injected, loads the
 // skill and returns a sensible (non-empty, non-error) result. On-demand (the
-// Partner clicks Run), Partner-billed via the normal ADR-0119 resolution.
+// Partner clicks Run), billed to them or to the collective (ADR-0156 §4).
 package main
 
 import (
@@ -32,7 +32,7 @@ import (
 // pin rides the same body).
 //
 //	@Summary      Submit an eval run
-//	@Description  Body {"tier": "bronze"|"silver", ...}. Bronze runs synchronously (200 with the result); silver enqueues a background run (202).
+//	@Description  Body {"tier": "bronze"|"silver", "estimate_code": "...", ...}. Bronze runs synchronously (200 with the result); silver enqueues a background run (202). estimate_code comes from the estimate route and is required: without one nothing runs (428), and with one that no longer matches nothing runs (409 with the new estimate). With no usable key Bronze does not check the code and calls no model: it answers 409 with the key reason, or records a failed result for a skill that fails the spec.
 //	@Tags         skills
 //	@Accept       json
 //	@Produce      json
@@ -88,6 +88,11 @@ type skillEvalRow struct {
 	// hash to flag a passing badge that no longer reflects the skill as it
 	// stands (ADR-0148 §1).
 	ContentHash string
+	// Payer is who pays for the run, as set when it started (ADR-0156 §4).
+	Payer string
+	// ID is the run's id, chosen before its model call so the usage record can
+	// name it. Empty lets the database choose.
+	ID string
 }
 
 // skillEvalStore persists eval attempts. A seam so the Bronze handler can be
@@ -151,6 +156,8 @@ type BronzeResult struct {
 	TotalTokens int    `json:"total_tokens"`
 	KeySource   string `json:"key_source"`
 	EvalID      string `json:"eval_id"`
+	// Payer is "member" or "collective"; empty when no run started.
+	Payer string `json:"payer,omitempty"`
 }
 
 // handleSkillBronze runs an on-demand Bronze smoke run for a skill (ADR-0156).
@@ -181,13 +188,39 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	payer, err := s.evalPayer(r.Context(), collectiveID)
+	if err != nil {
+		s.logger.Error("eval settings read failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, BronzeResult{Status: "error", Detail: "could not check who pays for this run"})
+		return
+	}
+	harness := silverHarness(callerID, "", "") // model-resolve as the triggering Partner
+	resolved := s.resolveLLM(r.Context(), harness, collectiveID, evalKeyHolder(payer, callerID), "")
+	var sent struct {
+		EstimateCode string `json:"estimate_code"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+	}
+	// With no usable key the code is not checked: the start is refused for the
+	// key below, not as a changed estimate. A skill that fails the spec makes
+	// no call, so it needs no key.
+	noKey := s.evalKeyRefusal(resolved, payer)
+	if noKey == "" && s.refuseStaleEstimate(w, r, sent.EstimateCode, skillEstimateInput{
+		tier: tierBronze, skill: sk, collectiveID: collectiveID,
+		collectiveSlug: authctx.CollectiveSlug(r.Context()), payer: payer, resolved: resolved,
+	}) {
+		return
+	}
+
 	// Gate 1 — skillspec conformance (the "valid" half of Bronze, ADR-0081).
 	var fm map[string]any
 	_ = json.Unmarshal(sk.Frontmatter, &fm)
 	res := skillspec.ValidateParts(sk.Name, fm, []byte(sk.Body), sk.Name)
 	if !res.OK() {
-		out := BronzeResult{Status: "failed", Detail: "Doesn't pass the skill spec yet: " + res.Summary()}
+		out := BronzeResult{Status: "failed", Detail: "Doesn't pass the skill spec yet: " + res.Summary(), Payer: payer}
 		out.EvalID = s.recordEval(r.Context(), sk, collectiveID, callerID, out, smokePrompt(sk.Frontmatter))
+		s.addRunCalls(r.Context(), out.EvalID, 0, 0)
 		httpx.RespondJSON(w, http.StatusOK, out)
 		return
 	}
@@ -196,18 +229,14 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	// injected (ADR-0137), exactly as a real run would compose it.
 	prompt := smokePrompt(sk.Frontmatter)
 	skillsContext := composeOneSovereignSkill(r.Context(), sk, authctx.CollectiveSlug(r.Context()), s.nativeCap)
-
-	harness := registryAgent{
-		Name:          "skill-eval-harness",
-		OwnerPartner:  callerID, // bill + model-resolve to the triggering Partner
-		SystemPrompt:  evalHarnessPrompt,
-		ResponseField: "answer",
+	if noKey != "" {
+		httpx.RespondJSON(w, http.StatusConflict, BronzeResult{Status: "error", Detail: noKey})
+		return
 	}
-	resolved := s.resolveLLM(r.Context(), harness, collectiveID, callerID, "")
 	payload, _ := json.Marshal(map[string]string{"query": prompt})
 	body, status, llmResp := invokeAgent(r.Context(), s.llm, s.logger, harness, payload, resolved, skillsContext)
 
-	out := BronzeResult{Prompt: prompt, SkillLoaded: skillsContext != ""}
+	out := BronzeResult{Prompt: prompt, SkillLoaded: skillsContext != "", Payer: payer}
 	switch {
 	case status != "ok" || llmResp == nil:
 		out.Status = "error"
@@ -226,10 +255,19 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Meter the spend (ADR-0117) when the model actually ran.
+	// The id is chosen here so the usage record can name the run.
+	evalID := uuid.NewString()
+	calls, failed := 0, 0
 	if llmResp != nil {
-		s.emitEvalLLMUsage(r.Context(), collectiveID, callerID, sk.ID, "bronze", llmResp)
+		s.emitEvalRunUsage(r.Context(), collectiveID, callerID, payer, sk.ID, "bronze", evalID, llmResp)
+		calls = 1
 	}
+	if status != "ok" {
+		failed = 1
+	}
+	out.EvalID = evalID
 	out.EvalID = s.recordEval(r.Context(), sk, collectiveID, callerID, out, prompt)
+	s.addRunCalls(r.Context(), out.EvalID, calls, failed)
 	httpx.RespondJSON(w, http.StatusOK, out)
 }
 
@@ -242,11 +280,11 @@ func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID,
 	// The frozen version's hash: exactly the content this run examined.
 	hash := sk.ContentHash
 	id, err := s.skillEvals.InsertSkillEval(ctx, skillEvalRow{
-		SkillID: sk.ID, CollectiveID: collectiveID, Kind: "bronze",
+		ID: out.EvalID, SkillID: sk.ID, CollectiveID: collectiveID, Kind: "bronze",
 		Status: out.Status, SkillLoaded: out.SkillLoaded, Prompt: prompt,
 		Output: out.Output, Detail: out.Detail, TotalTokens: out.TotalTokens,
 		KeySource: out.KeySource, RunBy: callerID,
-		Vendor: out.Vendor, Model: out.Model, ContentHash: hash,
+		Vendor: out.Vendor, Model: out.Model, ContentHash: hash, Payer: out.Payer,
 	})
 	if err != nil {
 		s.logger.Error("eval: record skill_eval failed", "err", err, "skill", sk.Name)
@@ -255,13 +293,27 @@ func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID,
 	return id
 }
 
-// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117). Mirrors the
-// concierge emit; agent/owner left NULL (the cost is the Partner's eval click).
+// emitEvalLLMUsage writes one source=eval llm.usage event (ADR-0117). agent is
+// left NULL. payer is who pays for the run the call belongs to (ADR-0156 §4):
+// payerMember names the caller as owner_partner; payerCollective names no owner,
+// and the cost split shares the record evenly. It is empty for a call outside a
+// run a member started, which the split shares as collective overhead
+// (ADR-0118 §3).
 // skillID/evalKind (ADR-0146 amends 0117/0118) let the Gold spend cap query
 // per-skill, per-tier eval spend — omit (empty string) where the skill/kind
 // isn't known or doesn't apply.
-func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, skillID, evalKind string, resp *LLMResponse) {
+func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, payer, skillID, evalKind string, resp *LLMResponse) {
+	s.emitEvalRunUsage(ctx, collectiveID, callerID, payer, skillID, evalKind, "", resp)
+}
+
+// emitEvalRunUsage also names the run the call belongs to, which is how the
+// run's actual cost is read back. runID is empty for a call outside a run.
+func (s *server) emitEvalRunUsage(ctx context.Context, collectiveID, callerID, payer, skillID, evalKind, runID string, resp *LLMResponse) {
 	id := uuid.New().String()
+	var ownerID string
+	if payer == payerMember {
+		ownerID = callerID
+	}
 	payload := map[string]any{
 		"outbox_id":          id,
 		"collective_id":      collectiveID,
@@ -274,9 +326,12 @@ func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, s
 		"cache_read_tokens":  resp.Tokens.CacheRead,
 		"output_tokens":      resp.Tokens.Output,
 		"caller_partner":     callerID,
+		"owner_partner":      ownerID,
+		"payer":              payer,
 		"occurred_at":        time.Now().UTC().Format(time.RFC3339Nano),
 		"skill_id":           skillID,
 		"eval_kind":          evalKind,
+		"eval_run_id":        runID,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
