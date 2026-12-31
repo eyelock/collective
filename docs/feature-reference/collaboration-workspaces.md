@@ -32,7 +32,8 @@ A project is **collective-scoped** — a peer of workspaces — because its memb
 REGISTRY_URL=http://localhost:7101
 GATEWAY_URL=http://localhost:7100
 for u in sam kai noor; do
-  eval "${u^^}_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  name="$(echo "$u" | tr '[:lower:]' '[:upper:]')_TOKEN"
+  eval "$name=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
     -H 'Content-Type: application/x-www-form-urlencoded' \
     -d "grant_type=password&client_id=collective-platform&username=$u&password=dev" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"

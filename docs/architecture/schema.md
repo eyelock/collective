@@ -205,16 +205,18 @@ The notifier's projection from `interactions`. Idempotent via the unique index �
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
-| `recipient_partner` | UUID FK → partners(id) | |
-| `notification_type` | TEXT | `question_received` or `question_answered` (Phase 1) |
-| `question_id` | UUID | nullable so future types don't need a question |
+| `collective_id` | UUID NOT NULL FK → collectives(id) | |
+| `recipient_kind` | TEXT NOT NULL DEFAULT 'partner' | `partner` or `collective` |
+| `recipient_id` | UUID NOT NULL | the recipient's id; no foreign key, because it depends on `recipient_kind` |
+| `notification_type` | TEXT NOT NULL | for example `question_received` or `question_answered` |
+| `subject_id` | UUID | the question, review thread or other item the notification is about; nullable |
 | `preview` | TEXT | short snippet for UI |
 | `created_at` | TIMESTAMPTZ NOT NULL DEFAULT now() | |
 | `seen_at` | TIMESTAMPTZ | set when caller marks seen |
 
 Indexes:
-- `uniq_notifications` UNIQUE on `(recipient_partner, notification_type, question_id)` — idempotency
-- `idx_notifications_unseen` partial on `(recipient_partner, created_at DESC) WHERE seen_at IS NULL` — default inbox view
+- `uniq_notifications` UNIQUE on `(recipient_kind, recipient_id, notification_type, subject_id)` — idempotency
+- `idx_notifications_unseen` partial on `(recipient_kind, recipient_id, created_at DESC) WHERE seen_at IS NULL` — default inbox view
 
 ### `notifier_checkpoint`
 
