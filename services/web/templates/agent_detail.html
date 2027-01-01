@@ -41,6 +41,7 @@
     <button type="button" role="tab" id="agent-tab-setup" aria-controls="setup" aria-selected="true" tabindex="0">Setup</button>
     <button type="button" role="tab" id="agent-tab-engage" aria-controls="engage" aria-selected="false" tabindex="0">Engage</button>
     <button type="button" role="tab" id="agent-tab-skills" aria-controls="skills" aria-selected="false" tabindex="0">Skills</button>
+    {{if .CanEval}}<button type="button" role="tab" id="agent-tab-evals" aria-controls="evals" aria-selected="false" tabindex="0">Evals</button>{{end}}
     <button type="button" role="tab" id="agent-tab-permissions" aria-controls="permissions" aria-selected="false" tabindex="0">Permissions</button>
     <button type="button" role="tab" id="agent-tab-compliance" aria-controls="compliance" aria-selected="false" tabindex="0">Compliance</button>
     <button type="button" role="tab" id="agent-tab-activity" aria-controls="activity" aria-selected="false" tabindex="0">Activity</button>
@@ -318,6 +319,14 @@
       <p class="col-panel-help">This agent has been withdrawn — its skills and bundle are no longer editable.</p>
     {{end}}
   </div>
+
+  {{if .CanEval}}
+  <!-- ── TAB: Evals (editors only, ADR-0177) ──────────────────────────── -->
+  <div role="tabpanel" id="evals" aria-labelledby="agent-tab-evals" tabindex="-1" hidden>
+    <div hx-get="/workspace/agents/{{.AgentID}}/evals" hx-trigger="load" hx-swap="innerHTML"></div>
+    <script defer src="/static/js/agent-evals.js?v={{assetVer}}"></script>
+  </div>
+  {{end}}
 
   <!-- ── TAB: Compliance ──────────────────────────────────────────────── -->
   <div role="tabpanel" id="compliance" aria-labelledby="agent-tab-compliance" tabindex="-1" hidden>

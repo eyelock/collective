@@ -27,7 +27,9 @@ type AdminAgentPage struct {
 	Effective []map[string]any
 	History   []map[string]any
 	Members   []map[string]any // ACL subject picker — members by NAME, never a UUID
-	Error     string
+	// CanEval shows the Evals section: the caller can edit the agent (ADR-0177).
+	CanEval bool
+	Error   string
 }
 
 func (s *server) handleAdminAgentDetail(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +79,10 @@ func (s *server) handleAdminAgentDetail(w http.ResponseWriter, r *http.Request) 
 	handles := s.memberHandles(r.Context(), sess)
 	labelACLSubjects(page.ACLs, handles)
 	labelACLSubjects(page.History, handles)
+
+	if page.Agent["withdrawn_at"] == nil {
+		page.CanEval = s.canEditAgentEvals(r, sess, agentID)
+	}
 
 	s.render(w, "admin_agent_detail.html", page)
 }
