@@ -310,11 +310,13 @@ func (s *server) emitEvalLLMUsage(ctx context.Context, collectiveID, callerID, s
 // run, which is how the run's actual cost is read back. agent is left NULL.
 // payer is who pays for the run (ADR-0156 §4): payerMember names the caller as
 // owner_partner; payerCollective names no owner, and the cost split shares the
-// record evenly. It is empty for a scheduled Gold run and a routing sweep,
-// which the split shares as collective overhead (ADR-0118 §3).
+// record evenly. It is empty for a scheduled Gold run and a routing sweep. A
+// scheduled Gold run is made as the enrolling member, who is billed for it
+// (ADR-0146 §6), so it names them as owner too. A sweep names nobody, and the
+// split shares it as collective overhead (ADR-0118 §3).
 func (s *server) emitEvalRunUsage(ctx context.Context, collectiveID, callerID, payer, skillID, evalKind, runID string, resp *LLMResponse) {
 	var ownerID string
-	if payer == payerMember {
+	if payer == payerMember || (payer == "" && evalKind == "gold") {
 		ownerID = callerID
 	}
 	s.writeEvalUsage(ctx, collectiveID, callerID, ownerID, payer, skillID, evalKind, runID, resp)

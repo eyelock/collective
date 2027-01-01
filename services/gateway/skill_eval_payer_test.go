@@ -283,10 +283,11 @@ func TestEvalPayer_LaterChangeLeavesTheRun(t *testing.T) {
 	}
 }
 
-// Scheduled Gold runs and routing sweeps keep their own rules: with the
-// collective paying, their keys and records are what they were.
-func TestEvalPayer_GoldAndRoutingDoNotChange(t *testing.T) {
-	for _, kind := range []string{"gold", "routing"} {
+// Scheduled Gold runs and routing sweeps keep their own rules when the
+// collective pays: neither carries a payer. A scheduled Gold run names the
+// enrolling member it is made as; a sweep names nobody.
+func TestEvalPayer_GoldAndRoutingDoNotFollowTheSetting(t *testing.T) {
+	for kind, owner := range map[string]string{"gold": vCaller, "routing": ""} {
 		t.Run(kind, func(t *testing.T) {
 			llm, used := keyedModel(t, platformsKey)
 			s, _, _ := silverPayerServer(llm, payerKeys(runnersKey, collectivesKey), &fakeEvalSettings{payer: payerCollective})
@@ -296,7 +297,7 @@ func TestEvalPayer_GoldAndRoutingDoNotChange(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("runSilver: %v", err)
 			}
-			assertRun(t, *used, runnersKey, billedRecords(t, s.outbox), billed{vCaller, "", "", keySourcePartner})
+			assertRun(t, *used, runnersKey, billedRecords(t, s.outbox), billed{vCaller, owner, "", keySourcePartner})
 		})
 	}
 

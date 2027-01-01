@@ -66,6 +66,38 @@ func TestEvalSpendIsBilledToItsRunner(t *testing.T) {
 	check(5, 2)
 }
 
+// Live-Postgres test of a scheduled Gold run (ADR-0146 §6): its record names the
+// enrolling member as owner and carries no payer, and they are billed for it.
+// Opt-in: needs a migrated database in DEMO_SEED_DSN.
+func TestScheduledGoldSpendIsBilledToItsEnroller(t *testing.T) {
+	f := newEvalSpendFixture(t)
+	f.record(t, f.other, f.other, "member", 1)
+	f.record(t, f.runner, f.runner, nil, 4)
+
+	store := pgxDistributionStore{pool: f.pool}
+	for _, method := range []string{"usage_proportional", "agent_owner"} {
+		policy, err := store.GetPolicy(f.ctx, f.cid)
+		if err != nil {
+			t.Fatalf("policy: %v", err)
+		}
+		if policy.ConciergeAllocation != "even" {
+			t.Fatalf("concierge_cost_allocation = %q, want the default, even", policy.ConciergeAllocation)
+		}
+		policy.Method = method
+		rows, err := store.PartnerCost(f.ctx, f.cid, method, time.Time{})
+		if err != nil {
+			t.Fatalf("cost: %v", err)
+		}
+		got := map[string]float64{}
+		for _, p := range computeDistribution(policy, rows, nil).Partners {
+			got[p.PartnerID] = p.Cost
+		}
+		if math.Abs(got[f.runner]-4) > 1e-9 || math.Abs(got[f.other]-1) > 1e-9 {
+			t.Errorf("%s: enroller pays %v and the other member %v, want 4 and 1", method, got[f.runner], got[f.other])
+		}
+	}
+}
+
 // Live-Postgres test of an eval run the collective pays for: the record says so,
 // and the split shares it evenly under every method and allocation (ADR-0118).
 func TestCollectivePaidEvalSpendIsSharedEvenly(t *testing.T) {
