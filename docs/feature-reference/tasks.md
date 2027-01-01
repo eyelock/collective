@@ -60,6 +60,7 @@ the old project tasks; it supersedes the old `open|in_progress|closed`). Inbound
 ## Setup
 
 ```bash
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
 KAI_TOKEN=$(acquire_token kai)
 ```
 
@@ -161,14 +162,44 @@ chapter; here we only assert the auto-promote.)
 
 ## From the CLI
 
+The CLI creates a task inside a project and changes a task's status. It has no command for a
+standalone task, for promote or for a task list: use the requests in the walkthrough, or the web UI.
+
+Log in as Kai and make sure that the project exists. If `riverside` is already there, the second
+command reports an error and you can continue.
+
 ```bash
-collective task add -title "Sketch the landing page" -body "hero + 3 sections"   # standalone draft
-collective task add -project riverside -title "Draft the timeline" \
-  -assignee-agent 10000000-0000-0000-0000-000000000001                           # filed under a project
-collective task promote <task_id>
-collective task status  <task_id> in_progress
-collective task list                       # all tasks
-collective task list -project riverside    # filter by project ("none" for standalone)
+collective login -user kai
+collective project create -slug riverside -name "Riverside Renovation"
+collective workspace agent list            # note the agent_id of your tell-me-a-joke
+```
+
+Add a task. Put the flags before the project slug, and give both `-title` and `-description`. To
+assign the task, add `-assignee-agent <agent_id>` or `-assignee-partner <partner_id>` before the slug.
+
+```bash
+collective project task add -title "Draft the timeline" -description "Phases and dates" riverside
+```
+
+Expected (your `ticket_id` differs):
+```
+{
+  "status": "ok",
+  "ticket_id": "<UUID>"
+}
+```
+
+Change its status, with the `ticket_id` from that output:
+
+```bash
+collective project task status riverside <task_id> in_progress
+```
+
+Expected:
+```
+{
+  "status": "ok"
+}
 ```
 
 ## In the web UI

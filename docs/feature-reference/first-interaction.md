@@ -26,7 +26,7 @@ echo "Token length: ${#KAI_TOKEN}"
 
 Expected:
 ```
-Token length: 1333    # ± a few bytes depending on Keycloak build
+Token length: 1322    # the exact number varies with the Keycloak build
 ```
 
 ## T1.2: Inspect the token's claims
@@ -55,58 +55,71 @@ Tests T1.2 / T1.3 / T1.4 assert these three claims individually.
 
 ## T1.5: Discover what's published
 
+Discovery returns every agent that you can reach, which is a long list. This command prints only
+the entries that Kai owns:
+
 ```bash
 curl -s -H "Authorization: Bearer $KAI_TOKEN" \
-  http://localhost:7200/v1/concierge/discover | python3 -m json.tool
+  http://localhost:7200/v1/concierge/discover | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for r in d["results"]:
+    if r.get("owner_username") == "kai":
+        print(r["name"])
+print("caller:", d["caller"])'
 ```
 
-Expected:
-```json
-{
-  "query": "",
-  "results": [
-    {
-      "agent_id": "10000000-0000-0000-0000-000000000001",
-      "name": "tell-me-a-joke",
-      "description": "Returns a programming joke. Open to anyone authenticated.",
-      "classification": "assistant",
-      "owner_partner": "00000000-0000-0000-0000-000000000001",
-      "owner_username": "kai"
-    },
-    {
-      "agent_id": "10000000-0000-0000-0000-000000000002",
-      "name": "tell-me-a-secret",
-      "description": "Returns a secret. Restricted to Kai only.",
-      "classification": "assistant",
-      "owner_partner": "00000000-0000-0000-0000-000000000001",
-      "owner_username": "kai"
-    }
-  ],
-  "caller": "00000000-0000-0000-0000-000000000001"
-}
+Expected on a new stack (order may vary):
+```
+scheduling-agent
+tell-me-a-joke
+tell-me-a-secret
+caller: 00000000-0000-0000-0000-000000000001
 ```
 
-T1.5 asserts `len(results) == 2`. T1.6 asserts `caller == Kai's UUID`. The `caller` field is set by the concierge from the validated JWT and proves auth ran.
+Each Partner with a workspace has their own copy of the seeded `tell-me-a-joke` and
+`tell-me-a-secret` agents. The originals are templates that the collective owns, and discovery does
+not list them.
+
+T1.5 asserts that both names are present. T1.6 asserts `caller == Kai's UUID`. The `caller` field is set by the concierge from the validated JWT and proves auth ran.
 
 ## T1.7: Filtered discovery
 
 ```bash
 curl -s -H "Authorization: Bearer $KAI_TOKEN" \
-  'http://localhost:7200/v1/concierge/discover?q=joke' | python3 -m json.tool
+  'http://localhost:7200/v1/concierge/discover?q=joke' | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["results"]:
+    print(r["name"], r["owner_username"])'
 ```
 
-Expected — exactly one result, `tell-me-a-joke`. T1.7 / T1.7b assert this.
+Expected on a new stack — one `tell-me-a-joke` for each Partner with a workspace (order may vary):
+```
+tell-me-a-joke kai
+tell-me-a-joke noor
+tell-me-a-joke sam
+tell-me-a-joke priya
+tell-me-a-joke marcus
+tell-me-a-joke jo
+```
+
+T1.7 asserts that every result is a `tell-me-a-joke`. T1.7b asserts that none is the template.
 
 ## T1.8: Broker a call
 
+Take the `agent_id` of Kai's copy from discovery, then call it:
+
 ```bash
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  'http://localhost:7200/v1/concierge/discover?q=joke' \
+  | python3 -c 'import json,sys; print(next(r["agent_id"] for r in json.load(sys.stdin)["results"] if r["owner_username"]=="kai"))')
 curl -s -X POST http://localhost:7200/v1/concierge/broker \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $KAI_TOKEN" \
-  -d '{"agent_id":"10000000-0000-0000-0000-000000000001"}' | python3 -m json.tool
+  -d '{"agent_id":"'"$JOKE_ID"'"}' | python3 -m json.tool
 ```
 
-Expected:
+Expected (the `safeguards` block is shortened here; [Safety Wrapping](./safety-wrapping.md) covers it):
 ```json
 {
   "status": "ok",
@@ -114,13 +127,15 @@ Expected:
   "engagement_level": "assistant",
   "agent_name": "tell-me-a-joke",
   "owner_partner": "00000000-0000-0000-0000-000000000001",
+  "owner_username": "kai",
   "result": {
     "joke": "Why do programmers prefer dark mode? Because light attracts bugs."
-  }
+  },
+  "safeguards": { "…": "…" }
 }
 ```
 
-T1.8 asserts HTTP 200. T1.9 asserts `status == "ok"`. T1.10 asserts the `interaction_id` is UUID-shaped. T1.11 asserts the joke text is non-empty.
+T1.8 asserts HTTP 200. T1.9 asserts `status == "ok"`. T1.10 asserts the `interaction_id` is UUID-shaped. T1.11 asserts the joke text is non-empty. The automated twin brokers the template's fixed id, which also works.
 
 ## T1.12–T1.14: Watch the event reach storage
 
@@ -149,9 +164,9 @@ docker compose exec -T postgres psql -U collective -d collective -c "
 
 Expected:
 ```
- caller |   agent_name   |    level    | status 
---------+----------------+-------------+--------
- kai    | tell-me-a-joke | assistant   | ok
+ caller |   agent_name   | engagement_level | status 
+--------+----------------+------------------+--------
+ kai    | tell-me-a-joke | assistant        | ok
 ```
 
 T1.12 asserts the outbox grew by exactly 1. T1.13 asserts `interactions` grew by exactly 1. T1.14 asserts the new row reads `kai:ok`.

@@ -31,7 +31,10 @@ KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-conn
 
 KAI_ID="00000000-0000-0000-0000-000000000001"   # owner of the joke agent
 SAM_ID="00000000-0000-0000-0000-000000000003"   # caller
-JOKE_ID="10000000-0000-0000-0000-000000000001"
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 ## T39.1: The owner enables the gate

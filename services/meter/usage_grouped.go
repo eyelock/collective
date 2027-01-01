@@ -19,6 +19,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/eyelock/collective/libs/usagequery"
 )
 
 // groupedRow holds an aggregated row. Only the fields relevant to the
@@ -41,7 +43,7 @@ type groupedRow struct {
 // Returns an empty string if group_by is missing or unknown — caller
 // should fall back to buildUsageQuery in that case.
 func buildGroupedQuery(collectiveID string, v viewer, q map[string][]string) (string, []any, string) {
-	groupBy := first(q, "group_by")
+	groupBy := first(q, usagequery.GroupBy)
 	if groupBy == "" {
 		return "", nil, ""
 	}
@@ -91,16 +93,16 @@ func buildGroupedQuery(collectiveID string, v viewer, q map[string][]string) (st
 		args = append(args, value)
 		conds = append(conds, strings.Replace(cond, "$?", "$"+strconv.Itoa(len(args)), 1))
 	}
-	if s := first(q, "partner"); s != "" {
+	if s := first(q, usagequery.Partner); s != "" {
 		add("ua.caller_partner = $?::uuid", s)
 	}
-	if s := first(q, "agent"); s != "" {
+	if s := first(q, usagequery.Agent); s != "" {
 		add("ua.agent_id = $?::uuid", s)
 	}
-	if s := first(q, "since"); s != "" {
+	if s := first(q, usagequery.Since); s != "" {
 		add("ua.period_day >= $?::date", s)
 	}
-	if s := first(q, "to"); s != "" {
+	if s := first(q, usagequery.To); s != "" {
 		add("ua.period_day <= $?::date", s)
 	}
 	if s := first(q, "status"); s != "" {

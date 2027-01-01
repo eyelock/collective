@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	"github.com/eyelock/collective/libs/svcclient"
+	"github.com/eyelock/collective/libs/usagequery"
 )
 
 type CostsPage struct {
@@ -158,7 +159,7 @@ func (s *server) fillYourCost(r *http.Request, sess *session, page *CostsPage) {
 	// row yet (e.g. the endpoint isn't deployed). We can show your volume, but not
 	// a cost — true cost requires the ledger (there's no per-interaction price to
 	// multiply), so the cost figure stays zero rather than being fabricated.
-	q := url.Values{"partner": []string{sess.PartnerID}, "collective_id": []string{sess.CollectiveID}}
+	q := url.Values{usagequery.Partner: []string{sess.PartnerID}, "collective_id": []string{sess.CollectiveID}}
 	body, status, err := s.meterCall(r.Context(), http.MethodGet, "/v1/usage?"+q.Encode(), nil, svcclient.Identity{Bearer: sess.AccessToken})
 	if err != nil || status != http.StatusOK {
 		return
@@ -193,17 +194,38 @@ func (s *server) loadBillingPolicy(r *http.Request, sess *session) (policy Billi
 	}
 }
 
+// costsFilters reads the explorer's filters from the web's own query string.
+func costsFilters(r *http.Request) BillingFilters {
+	q := r.URL.Query()
+	return BillingFilters{
+		Since:  q.Get("since"),
+		To:     q.Get("to"),
+		Caller: q.Get("caller"),
+		Agent:  q.Get("agent"),
+	}
+}
+
+// setUsageFilters adds the set filters to a meter /v1/usage query, under the
+// meter's parameter names: the explorer's "caller" is the meter's "partner".
+func setUsageFilters(q url.Values, f BillingFilters) {
+	for k, v := range map[string]string{
+		usagequery.Since:   f.Since,
+		usagequery.To:      f.To,
+		usagequery.Partner: f.Caller,
+		usagequery.Agent:   f.Agent,
+	} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+}
+
 // fillCostsDetail loads the admin-only granular usage explorer (the old
 // /billing). Same query shape, same group-by + filters, same name-not-UUID
 // caller/agent option lists.
 func (s *server) fillCostsDetail(r *http.Request, sess *session, page *CostsPage) {
 	page.Detail.GroupBy = defaultStr(r.URL.Query().Get("group_by"), "agent")
-	page.Detail.Filters = BillingFilters{
-		Since:  r.URL.Query().Get("since"),
-		To:     r.URL.Query().Get("to"),
-		Caller: r.URL.Query().Get("caller"),
-		Agent:  r.URL.Query().Get("agent"),
-	}
+	page.Detail.Filters = costsFilters(r)
 	page.Detail.CallerOptions = s.peopleOptions(r.Context(), sess)
 	page.Detail.AgentOptions = s.agentOptions(r.Context(), sess)
 	s.fillCostsDetailData(r, sess, &page.Detail)
@@ -315,13 +337,9 @@ func (s *server) fillCostsDetailData(r *http.Request, sess *session, d *CostsDet
 	q := url.Values{}
 	q.Set("collective_id", sess.CollectiveID)
 	if d.GroupBy != "" {
-		q.Set("group_by", d.GroupBy)
+		q.Set(usagequery.GroupBy, d.GroupBy)
 	}
-	for k, v := range map[string]string{"since": d.Filters.Since, "to": d.Filters.To, "caller": d.Filters.Caller, "agent": d.Filters.Agent} {
-		if v != "" {
-			q.Set(k, v)
-		}
-	}
+	setUsageFilters(q, d.Filters)
 
 	body, status, err := s.meterCall(r.Context(), http.MethodGet, "/v1/usage?"+q.Encode(), nil, svcclient.Identity{Bearer: sess.AccessToken})
 	if err != nil {
@@ -350,12 +368,8 @@ func (s *server) fillCostsDetailData(r *http.Request, sess *session, d *CostsDet
 	if d.GroupBy != "status" {
 		q2 := url.Values{}
 		q2.Set("collective_id", sess.CollectiveID)
-		q2.Set("group_by", "status")
-		for k, v := range map[string]string{"since": d.Filters.Since, "to": d.Filters.To, "caller": d.Filters.Caller, "agent": d.Filters.Agent} {
-			if v != "" {
-				q2.Set(k, v)
-			}
-		}
+		q2.Set(usagequery.GroupBy, "status")
+		setUsageFilters(q2, d.Filters)
 		if body2, _, err := s.meterCall(r.Context(), http.MethodGet, "/v1/usage?"+q2.Encode(), nil, svcclient.Identity{Bearer: sess.AccessToken}); err == nil {
 			for _, row := range decodeResults(bytes.NewReader(body2)) {
 				n := int64FromAny(row["interaction_count"], 0)
@@ -393,15 +407,11 @@ func (s *server) handleCostsDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	q := url.Values{}
 	q.Set("collective_id", sess.CollectiveID)
-	q.Set("format", "csv")
+	q.Set(usagequery.Format, "csv")
 	if v := r.URL.Query().Get("group_by"); v != "" {
-		q.Set("group_by", v)
+		q.Set(usagequery.GroupBy, v)
 	}
-	for _, k := range []string{"since", "to", "caller", "agent"} {
-		if v := r.URL.Query().Get(k); v != "" {
-			q.Set(k, v)
-		}
-	}
+	setUsageFilters(q, costsFilters(r))
 	body, _, err := s.meterCall(r.Context(), http.MethodGet, "/v1/usage?"+q.Encode(), nil, svcclient.Identity{Bearer: sess.AccessToken})
 	if err != nil {
 		http.Error(w, "meter unreachable: "+err.Error(), http.StatusBadGateway)

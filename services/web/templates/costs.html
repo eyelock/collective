@@ -375,8 +375,7 @@
         <label class="label"><input type="radio" name="group_by" value="status" {{if eq .Detail.GroupBy "status"}}checked{{end}}>  status</label>
         <label class="label"><input type="radio" name="group_by" value=""       {{if eq .Detail.GroupBy ""}}checked{{end}}>        no grouping (granular)</label>
       </fieldset>
-      <p><button type="submit" class="btn">Apply</button>
-         <a id="download-link" href="/costs/download?group_by={{.Detail.GroupBy}}&since={{.Detail.Filters.Since}}&to={{.Detail.Filters.To}}&caller={{.Detail.Filters.Caller}}&agent={{.Detail.Filters.Agent}}" role="button" class="btn-outline">{{icon "download"}} Download CSV</a></p>
+      <p><button type="submit" class="btn">Apply</button></p>
     </form>
 
     <div id="costs-detail-data">
@@ -393,6 +392,8 @@
      raw-id column the old /billing showed; the meter rows carry the resolved
      agent_name / caller_username, which we render directly. */}}
 {{define "costs_detail_data"}}
+  {{/* In the fragment so the link follows the filters on each htmx swap. */}}
+  <p><a id="download-link" href="/costs/download?group_by={{.Detail.GroupBy}}&since={{.Detail.Filters.Since}}&to={{.Detail.Filters.To}}&caller={{.Detail.Filters.Caller}}&agent={{.Detail.Filters.Agent}}" role="button" class="btn-outline">{{icon "download"}} Download CSV</a></p>
 {{if .Detail.Error}}
   <div class="alert alert-destructive" role="alert">{{icon "error"}}<section><p>{{.Detail.Error}}</p></section></div>
 {{else}}

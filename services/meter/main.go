@@ -35,6 +35,7 @@ import (
 	"github.com/eyelock/collective/libs/env"
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/libs/svcclient"
+	"github.com/eyelock/collective/libs/usagequery"
 )
 
 const consumerName = "meter"
@@ -294,16 +295,16 @@ func buildUsageQuery(collectiveID string, v viewer, q map[string][]string) (stri
 		args = append(args, value)
 		conds = append(conds, strings.Replace(cond, "$?", "$"+itoa(len(args)), 1))
 	}
-	if s := first(q, "partner"); s != "" {
+	if s := first(q, usagequery.Partner); s != "" {
 		add("ua.caller_partner = $?::uuid", s)
 	}
-	if s := first(q, "agent"); s != "" {
+	if s := first(q, usagequery.Agent); s != "" {
 		add("ua.agent_id = $?::uuid", s)
 	}
-	if s := first(q, "since"); s != "" {
+	if s := first(q, usagequery.Since); s != "" {
 		add("ua.period_day >= $?::date", s)
 	}
-	if s := first(q, "to"); s != "" {
+	if s := first(q, usagequery.To); s != "" {
 		add("ua.period_day <= $?::date", s)
 	}
 	if s := first(q, "status"); s != "" {

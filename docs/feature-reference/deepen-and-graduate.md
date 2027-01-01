@@ -45,6 +45,7 @@ GET /v1/collab/{kind}/{id}/transitions   # edges touching this rung, oldest-firs
 ## Setup
 
 ```bash
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
 SAM_TOKEN=$(acquire_token sam)    # the asker / client
 KAI_TOKEN=$(acquire_token kai)    # owns the agent — the human who steps in / provides
 NOOR_TOKEN=$(acquire_token noor)  # a non-party
