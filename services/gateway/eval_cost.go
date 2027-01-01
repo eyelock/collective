@@ -10,6 +10,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -83,6 +87,57 @@ func (s *server) estimateAmount(ctx context.Context, m pricedModel, t evalTokens
 	}
 	v := p.cost(t)
 	return &v, costEstimated, nil
+}
+
+// runStart is what a member sends to accept an estimate when starting a run.
+type runStart struct {
+	EstimateCode string `json:"estimate_code"`
+	// MaxCost refuses a run whose estimate is higher or not known.
+	MaxCost maxCost `json:"max_cost_usd"`
+}
+
+// maxCost is the optional max_cost_usd of a run request. A value that is not a
+// number of zero or more is kept as invalid, so that it refuses the run rather
+// than starting one with no maximum.
+type maxCost struct {
+	usd     *float64
+	invalid bool
+}
+
+func (m *maxCost) UnmarshalJSON(b []byte) error {
+	var v *float64
+	if err := json.Unmarshal(b, &v); err != nil || (v != nil && *v < 0) {
+		*m = maxCost{invalid: true}
+		return nil
+	}
+	*m = maxCost{usd: v}
+	return nil
+}
+
+const maxCostInvalid = "The run didn't start: max_cost_usd must be a number of dollars, 0 or more."
+
+const (
+	unknownRuntimeCost = "the agent's answers come from a Partner's own runtime, whose cost is not known"
+	noPriceCost        = "no price is set for the model "
+)
+
+// over says why an estimate doesn't pass the maximum, or "". A nil amount is an
+// estimate that is not known; unknown says why.
+func (m maxCost) over(amount *float64, unknown ...string) string {
+	switch {
+	case m.usd == nil:
+		return ""
+	case amount == nil:
+		return "The run didn't start: it has a maximum cost, and the estimate is not known: " + strings.Join(unknown, "; ") + "."
+	case *amount > *m.usd:
+		return fmt.Sprintf("The run didn't start: the estimate, $%s, is over the maximum, $%s.", dollars(*amount), dollars(*m.usd))
+	}
+	return ""
+}
+
+// dollars shows an amount to a millionth of a dollar.
+func dollars(v float64) string {
+	return strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64)
 }
 
 // evalEstimateCode is the short code for what an estimate was made from. A

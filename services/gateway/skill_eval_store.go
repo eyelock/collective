@@ -247,11 +247,12 @@ func (s pgxSilverStore) GetRun(ctx context.Context, skillID, runID, collectiveID
 	var created time.Time
 	var bench []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, '')
+		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, ''),
+		       CASE WHEN kind = 'bronze' AND status <> 'passed' THEN COALESCE(detail, '') ELSE '' END
 		FROM skill_evals
 		WHERE id = $1 AND collective_id = $2 AND skill_id = $3`,
 		runID, collectiveID, skillID,
-	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model, &d.Payer)
+	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model, &d.Payer, &d.Reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runDetail{}, false, nil
 	}

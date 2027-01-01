@@ -124,7 +124,7 @@ Only a member who can edit the agent may use these routes: its owner, a member w
 | `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases, access }`. `access` says whether other members can ask the agent today: `everyone`, `named_members` or `nobody`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
 | `PUT /v1/agents/{id}/evals` | Body `{ evals, revision }`, `revision` being the one the edit started from → **200** `{ status, revision, case_count }`. **409** if the suite was saved since; **400** for an invalid suite or more than 20 cases |
 | `GET /v1/agents/{id}/evals/estimate` | The cost of a run of the saved suite, without starting it. Query `target_vendor`, `target_model` (the judge's model) → `{ amount_usd, price_status, answers, grading, payer, basis, cases, estimate_code }`; see below. **400** if no suite is saved; **409** with the reason if there is no usable key |
-| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ estimate_code, target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`. **400** if none is saved. **409** with the reason if there is no usable key. **428** with no `estimate_code`; **409** `{ error, estimate }` if the suite, a model, the payer or the key that pays has changed since the estimate. Nothing runs on any of these |
+| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ estimate_code, max_cost_usd?, target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`. **400** if none is saved. **409** with the reason if there is no usable key. **428** with no `estimate_code`; **409** `{ error, estimate }` if the suite, a model, the payer or the key that pays has changed since the estimate, or if the estimate does not pass `max_cost_usd` (see [Maximum cost](#maximum-cost-of-a-run)). Nothing runs on any of these |
 | `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, reason?, created_at, benchmark, vendor, model, skill_versions, payer?, cost, answer_model?, mark?, grader_warning? }` |
 | `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields without `grader_warning`, plus `cases` once it has finished: `{ case_id, prompt, output, results, passes, total, skipped, reachability_error?, reason? }`, `reason` on each failed case. `passes` and `total` count assertions and checks, not cases |
 
@@ -555,9 +555,23 @@ Scheduled Gold runs and routing sweeps have no member to show an estimate to, an
 
 An agent eval run does not start either when there is no usable model key: **409** with the reason. It needs a key for the model that answers, unless the agent runs on its Partner's own runtime, and one for the judge when a case has assertions. A run in an agent's run list, and a polled run, carry `payer`, which is absent on a run from before it was stored.
 
+In a polled skill run each case that failed with the skill carries `reason`: what stopped the model answering, or each check and assertion it did not meet. A Bronze run has no cases; one that did not pass carries `reason` on the run itself.
+
 A finished run in the eval history carries `cost: { status, actual_usd }`. `status` is `final`, `pending` (the usage ledger is not complete yet), `no_price_set` or `not_recorded` (a run from before costs were recorded, or one that stopped before it recorded its calls); `actual_usd` is set only when `final`.
 
 `POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep or a scheduled Gold run).
+
+#### Maximum cost of a run
+
+Every run a member starts takes an optional `max_cost_usd` beside `estimate_code`: on `POST /v1/skills/{id}/evals/runs`, `POST /v1/skills/{id}/gold/targets/{target_id}/run` and `POST /v1/agents/{id}/evals/runs`. The run is refused with **409** `{ error, estimate }`, and costs nothing, when the estimate is higher than the maximum or is not known; `error` says whether a model has no price or the answers come from a Partner's own runtime. **400** for a value that is not a number of 0 or more.
+
+The maximum is compared with the estimate only. It is not a spending limit: a run that costs more than its estimate is not stopped.
+
+### Suites you may run
+
+| Route | Auth | Behaviour |
+|---|---|---|
+| `GET /v1/evals/suites[?limit=&after=]` | member | The skills and agents that have evals and whose evals the caller may run (a skill they can write to, an agent they can edit), by name: a bare array of `{ kind, id, name, cases, last_run? }`. `kind` is `skill` or `agent`; `last_run` is `{ run_id, tier?, status, created_at }`, `tier` for a skill. Paginates per ADR-0139 (`Link: …; rel="next"`) |
 
 ### Publishing + marketplace
 

@@ -426,14 +426,20 @@ func runAgentChecks(checks []evals.EvalCheck, output string, safeguardsPresent b
 // caseReason says why a case failed: what stopped the agent answering, or each
 // check and assertion it did not meet. A case that passed or was skipped has none.
 func caseReason(c agentCaseDetail) string {
+	return failedCaseReason(c.Skipped, c.ReachabilityError, c.Passes, c.Total, c.Results.CheckResults, c.Results.AssertionResults)
+}
+
+// failedCaseReason is caseReason for the parts a skill's case has too.
+// noAnswer says what stopped the model answering.
+func failedCaseReason(skipped bool, noAnswer string, passes, total int, checks []evals.CheckResult, assertions []evals.AssertionResult) string {
 	switch {
-	case c.Skipped:
+	case skipped:
 		return ""
-	case c.ReachabilityError != "":
-		return c.ReachabilityError
-	case c.Total == 0:
+	case noAnswer != "":
+		return noAnswer
+	case total == 0:
 		return "not graded"
-	case c.Passes >= c.Total:
+	case passes >= total:
 		return ""
 	}
 	var parts []string
@@ -443,12 +449,12 @@ func caseReason(c agentCaseDetail) string {
 		}
 		parts = append(parts, what)
 	}
-	for _, r := range c.Results.CheckResults {
+	for _, r := range checks {
 		if !r.Passed {
 			add("check failed: "+strings.TrimSpace(r.Type+" "+r.Claim), r.Evidence)
 		}
 	}
-	for _, r := range c.Results.AssertionResults {
+	for _, r := range assertions {
 		if !r.Passed {
 			add("assertion not met: "+r.Text, r.Evidence)
 		}
@@ -522,7 +528,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	var pin struct {
 		TargetVendor string `json:"target_vendor"`
 		TargetModel  string `json:"target_model"`
-		EstimateCode string `json:"estimate_code"`
+		runStart
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&pin)
@@ -544,7 +550,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
 		return
 	}
-	if s.refuseStaleAgentEstimate(w, r, pin.EstimateCode, agentEstimateInput{scope: sc, doc: doc, runnable: runnable, payer: payer, models: models}) {
+	if s.refuseStaleAgentEstimate(w, r, pin.runStart, agentEstimateInput{scope: sc, doc: doc, runnable: runnable, payer: payer, models: models}) {
 		return
 	}
 

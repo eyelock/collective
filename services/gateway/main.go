@@ -279,6 +279,7 @@ func main() {
 		keycloakURL:         keycloakURL,
 		dbPing:              pool.Ping,
 		agentEvals:          pgxAgentEvalStore{pool: pool},
+		evalSuites:          pgxEvalSuiteStore{pool: pool},
 		agentEvalFixtures:   evalFixtures,
 	}
 	if err := evalFixtures.RootErr(); err != nil {
@@ -520,6 +521,7 @@ func main() {
 	// moved here from POST /v1/skills/{id}/bronze (ADR-0156, non-breaking rename).
 	mux.Handle("GET /v1/evals/settings", authn.Middleware(http.HandlerFunc(srv.handleGetEvalSettings)))
 	mux.Handle("PUT /v1/evals/settings", authn.Middleware(http.HandlerFunc(srv.handlePutEvalSettings)))
+	mux.Handle("GET /v1/evals/suites", authn.Middleware(http.HandlerFunc(srv.handleListEvalSuites)))
 	mux.Handle("GET /v1/skills/{id}/evals/estimate", authn.Middleware(http.HandlerFunc(srv.handleEvalEstimate)))
 	mux.Handle("GET /v1/skills/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetEvals)))
 	mux.Handle("PUT /v1/skills/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutEvals)))
@@ -851,6 +853,7 @@ type server struct {
 	agentEvals        agentEvalStore         // agent_evals/agent_eval_cases persistence
 	agentEvalFixtures agentEvalFixtureLoader // the suites shipped as starting points
 	agentEditors      agentEditorResolver    // who may use an agent's evals
+	evalSuites        evalSuiteStore         // the suites a member may run
 	agentEvalJobs     agentEvalJobEnqueuer   // River enqueue seam for agent-eval runs
 	// interactHandler is the fully-wrapped POST /v1/interact chain
 	// (authn.Middleware(handleInteract)), captured once at boot so the

@@ -276,16 +276,25 @@ const estimateChanged = "The run didn't start. The suite, a model or who pays ha
 const estimateRequired = "The run didn't start: it has no estimate_code. Get one from GET /v1/skills/{id}/evals/estimate and send it with the run."
 
 // refuseStaleEstimate stops a start a member makes without the code of the
-// estimate they saw (428), or with one that no longer matches what would run
-// (409, with the new estimate). true means the response has been written.
+// estimate they saw (428), with one that no longer matches what would run (409,
+// with the new estimate), or with a maximum cost the estimate doesn't pass (409,
+// with the estimate). true means the response has been written.
 // Scheduled Gold runs and routing sweeps have no member and never come here.
-func (s *server) refuseStaleEstimate(w http.ResponseWriter, r *http.Request, sent string, in skillEstimateInput) bool {
-	if sent == "" {
-		// "status" and "detail" are what a Bronze answer says it with.
-		httpx.RespondJSON(w, http.StatusPreconditionRequired, map[string]string{
-			"error": estimateRequired, "status": "error", "detail": estimateRequired,
-		})
+func (s *server) refuseStaleEstimate(w http.ResponseWriter, r *http.Request, sent runStart, in skillEstimateInput) bool {
+	// "status" and "detail" are what a Bronze answer says it with.
+	refuse := func(status int, why string, est *skillEvalEstimate) bool {
+		body := map[string]any{"error": why, "status": "error", "detail": why}
+		if est != nil {
+			body["estimate"] = est
+		}
+		httpx.RespondJSON(w, status, body)
 		return true
+	}
+	if sent.MaxCost.invalid {
+		return refuse(http.StatusBadRequest, maxCostInvalid, nil)
+	}
+	if sent.EstimateCode == "" {
+		return refuse(http.StatusPreconditionRequired, estimateRequired, nil)
 	}
 	est, err := s.estimateSkillRun(r.Context(), in)
 	if err != nil {
@@ -293,14 +302,13 @@ func (s *server) refuseStaleEstimate(w http.ResponseWriter, r *http.Request, sen
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not estimate the cost of this run"})
 		return true
 	}
-	if est.Code == sent {
-		return false
+	if est.Code != sent.EstimateCode {
+		return refuse(http.StatusConflict, estimateChanged, &est)
 	}
-	// "status" and "detail" are what a Bronze answer says it with.
-	httpx.RespondJSON(w, http.StatusConflict, map[string]any{
-		"error": estimateChanged, "status": "error", "detail": estimateChanged, "estimate": est,
-	})
-	return true
+	if why := sent.MaxCost.over(est.AmountUSD, noPriceCost+est.AnswerModel.Model); why != "" {
+		return refuse(http.StatusConflict, why, &est)
+	}
+	return false
 }
 
 // addRunCalls records the calls a run made, so its cost is complete only once
