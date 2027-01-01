@@ -1,0 +1,237 @@
+{{/* The Evals tab of an agent (ADR-0177), used by the workspace agent page and
+     the collective-agent page. Only an editor is ever served these. */}}
+
+{{define "fragment_agent_evals"}}
+<div class="card">
+<section>
+  <h3>Test cases</h3>
+  <p class="col-panel-help">A run asks this agent each case as you, and grades the answers. It never counts as live use.</p>
+  {{with .Access}}<div class="alert alert-info" role="note" style="margin-bottom:1rem">{{icon "info"}}<section><p>{{.}} This never fails a test.</p></section></div>{{end}}
+  {{template "fragment_agent_eval_editor" .Editor}}
+</section>
+</div>
+
+<div class="card">
+<section>
+  <h3>Run</h3>
+  <p class="col-panel-help">A run uses the saved cases.</p>
+  <div id="agent-eval-estimate"
+       hx-get="/workspace/agents/{{.AgentID}}/evals/estimate"
+       hx-trigger="load" hx-swap="outerHTML"><p class="col-panel-help">Estimating the cost…</p></div>
+  <button type="button" class="btn"
+          hx-post="/workspace/agents/{{.AgentID}}/evals/runs"
+          hx-include="#agent-eval-estimate" hx-target="#agent-eval-started" hx-swap="innerHTML"
+          hx-disabled-elt="this">{{icon "send"}} Run the saved cases</button>
+  <div id="agent-eval-started" aria-live="polite"></div>
+</section>
+</div>
+
+<div class="card">
+<section>
+  <h3>Runs</h3>
+  <div hx-get="/workspace/agents/{{.AgentID}}/evals/runs"
+       hx-trigger="load, refreshRuns from:body" hx-swap="innerHTML"></div>
+</section>
+</div>
+{{end}}
+
+{{define "fragment_agent_eval_editor"}}
+<div id="agent-eval-editor">
+  {{if not .Stored}}
+    {{if .FromExample}}
+    <div class="alert alert-warning" role="note" style="margin-bottom:1rem">{{icon "warning"}}<section><p>This is the example. Nothing is saved until you save it.</p></section></div>
+    {{else}}
+    <p class="col-panel-help">No cases are saved yet. Add one{{if .HasExample}}, or start from the example shipped for this agent{{end}}.</p>
+    {{if .HasExample}}
+    <button type="button" class="btn-outline" style="margin-bottom:1rem"
+            hx-get="/workspace/agents/{{.AgentID}}/evals/cases?example=1"
+            hx-target="#agent-eval-editor" hx-swap="outerHTML">Start from the example</button>
+    {{end}}
+    {{end}}
+  {{end}}
+  <form class="form" hx-post="/workspace/agents/{{.AgentID}}/evals"
+        hx-target="#agent-eval-save-result" hx-swap="innerHTML">
+    <input type="hidden" name="revision" value="{{.Revision}}">
+    <input type="hidden" name="skill_name" value="{{.SkillName}}">
+    <div data-eval-cases data-max="{{.MaxCases}}">
+      {{range .Cases}}{{template "agent_eval_case" .}}{{end}}
+    </div>
+    <template data-eval-case-template>{{template "agent_eval_case" .Blank}}</template>
+    <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn-outline" data-eval-add-case>{{icon "plus"}} Add case</button>
+      <button type="submit" class="btn">{{icon "check"}} Save cases</button>
+      <small class="col-muted">At most {{.MaxCases}} cases. Each needs an assertion or a check.</small>
+    </div>
+    <div id="agent-eval-save-result" aria-live="polite">{{if .Saved}}<p role="status">Saved.</p>{{end}}</div>
+  </form>
+</div>
+{{end}}
+
+{{define "agent_eval_case"}}
+<fieldset class="col-panel" data-eval-case style="margin-bottom:1rem">
+  <legend><strong>{{.Number}}</strong></legend>
+  <input type="hidden" name="case" value="{{.Key}}">
+  <input type="hidden" name="id.{{.Key}}" value="{{if .Case.ID}}{{.Case.ID}}{{end}}">
+  <input type="hidden" name="files.{{.Key}}" value="{{.Files}}">
+  {{if .Files}}<p class="col-panel-help">This case has input files, so a run skips it.</p>{{end}}
+  <div class="field">
+    <label class="label">Prompt
+      <textarea class="textarea" name="prompt.{{.Key}}" rows="3" required>{{.Case.Prompt}}</textarea>
+    </label>
+  </div>
+  <div class="field">
+    <label class="label">What a good answer looks like <small>(optional)</small>
+      <textarea class="textarea" name="expected.{{.Key}}" rows="2">{{.Case.ExpectedOutput}}</textarea>
+    </label>
+  </div>
+  <div class="field">
+    <span class="label">Assertions <small>(a model judges each)</small></span>
+    <div data-eval-rows="assertion">
+      {{$key := .Key}}{{range .Case.Assertions}}{{template "agent_eval_assertion" (dict "Key" $key "Text" .)}}{{end}}
+    </div>
+    <template data-eval-row-template="assertion">{{template "agent_eval_assertion" (dict "Key" .Key "Text" "")}}</template>
+    <div><button type="button" class="btn-sm-outline" data-eval-add-row="assertion">{{icon "plus"}} Add assertion</button></div>
+  </div>
+  <div class="field">
+    <span class="label">Checks <small>(exact, no model)</small></span>
+    <div data-eval-rows="check">
+      {{range .CheckForms}}{{template "agent_eval_check" .}}{{end}}
+    </div>
+    <template data-eval-row-template="check">{{template "agent_eval_check" .NewCheck}}</template>
+    <div><button type="button" class="btn-sm-outline" data-eval-add-row="check">{{icon "plus"}} Add check</button></div>
+  </div>
+  <button type="button" class="btn-sm-destructive" data-eval-remove-case>{{icon "trash"}} Remove case</button>
+</fieldset>
+{{end}}
+
+{{define "agent_eval_assertion"}}
+<div data-eval-row style="display:flex;gap:0.5rem;margin-bottom:0.4rem">
+  <input class="input" type="text" name="assertion.{{.Key}}" value="{{.Text}}" aria-label="Assertion">
+  <button type="button" class="btn-sm-ghost" data-eval-remove-row aria-label="Remove assertion">{{icon "x"}}</button>
+</div>
+{{end}}
+
+{{define "agent_eval_check"}}
+<div data-eval-row style="display:flex;gap:0.5rem;margin-bottom:0.4rem">
+  <select class="select" name="check.{{.Key}}" aria-label="Check type">
+    {{$type := .Check.Type}}{{range .Types}}<option value="{{.}}"{{if eq . $type}} selected{{end}}>{{.}}</option>{{end}}
+  </select>
+  <input class="input" type="text" name="claim.{{.Key}}" value="{{.Check.Claim}}" aria-label="Check value" placeholder="Value (for contains and exact_match)">
+  <button type="button" class="btn-sm-ghost" data-eval-remove-row aria-label="Remove check">{{icon "x"}}</button>
+</div>
+{{end}}
+
+{{define "fragment_agent_eval_refused"}}
+{{if .Conflict}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section>
+  <p><strong>Not saved: another editor saved these cases first.</strong> Your text is still here.</p>
+  <p><a href="/workspace/agents/{{.AgentID}}#evals" target="_blank" rel="noopener">See the saved cases in a new tab</a>, copy what you want to keep, then load them here.</p>
+  <p><button type="button" class="btn-sm-outline"
+             hx-get="/workspace/agents/{{.AgentID}}/evals/cases"
+             hx-target="#agent-eval-editor" hx-swap="outerHTML"
+             hx-confirm="Replace your unsaved text with the saved cases?">Load the saved cases</button></p>
+</section></div>
+{{else}}
+<div class="alert alert-destructive" role="alert">{{icon "error"}}<section>
+  <p>{{.Error}}</p>
+  {{with .CaseErrors}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section></div>
+{{end}}
+{{end}}
+
+{{define "fragment_agent_eval_estimate"}}
+<div id="agent-eval-estimate"{{if .OOB}} hx-swap-oob="true"{{end}}
+     hx-get="/workspace/agents/{{.AgentID}}/evals/estimate"
+     hx-trigger="refreshEstimate from:body" hx-swap="outerHTML" style="margin-bottom:0.8rem">
+  {{if .Error}}
+    <p class="col-panel-help">{{.Error}}</p>
+  {{else}}
+    <input type="hidden" name="estimate_code" value="{{.Code}}">
+    <p style="margin:0"><strong>Estimated cost: {{.Amount}}</strong> for {{.Cases}} {{if eq .Cases 1}}case{{else}}cases{{end}}.</p>
+    <p class="col-panel-help" style="margin:0">
+      {{if .AnswerModel}}Answers: {{.Answers}} on <code>{{.AnswerModel}}</code>.{{else}}Answers come from the agent's own runtime: their cost is not known.{{end}}
+      {{if .Grading}}Grading: {{.Grading}} on <code>{{.GradingModel}}</code>.{{else}}No case has assertions, so no model grades the run.{{end}}
+      {{if .FromLastRun}}Based on the last run.{{end}}
+      The estimate is not a limit.
+    </p>
+    {{with .Payer}}<p class="col-panel-help" style="margin:0">{{.}}</p>{{end}}
+    {{with .GradingPayer}}<p class="col-panel-help" style="margin:0">Grading: {{.}}</p>{{end}}
+    {{if .SharedEvenly}}<p class="col-panel-help" style="margin:0">This collective splits costs evenly, so the spend is still shared between members.</p>{{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{define "fragment_agent_eval_started"}}
+{{if .Error}}<div class="alert alert-destructive" role="alert" style="margin-top:0.6rem">{{icon "error"}}<section><p>{{.Error}}</p></section></div>
+{{else}}<p role="status">Run started.</p>{{end}}
+{{end}}
+
+{{define "fragment_agent_eval_runs"}}
+{{if .Error}}<p class="col-panel-help">{{.Error}}</p>
+{{else if .Runs}}{{range .Runs}}{{template "fragment_agent_eval_run" .}}{{end}}
+{{else}}<section class="empty"><header><h3>No runs yet.</h3></header></section>{{end}}
+{{end}}
+
+{{define "fragment_agent_eval_run"}}
+<div id="agent-run-{{.RunID}}" style="border-top:1px solid var(--border);padding:0.6rem 0"
+     {{if and .Next (not .Done)}}hx-get="{{.Next}}" hx-trigger="load delay:2s" hx-swap="outerHTML"{{end}}>
+  <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap">
+    <strong>{{.When}}</strong>
+    {{if eq .Status "passed"}}<span class="badge badge-success">passed</span>
+    {{else if .Done}}<span class="badge-destructive">{{.Status}}</span>
+    {{else}}<span class="badge-secondary">{{.Status}}…</span>{{end}}
+    {{if .Done}}
+      {{with .Benchmark}}<span>{{.Passes}} of {{.Total}} passed</span>{{end}}
+      {{template "fragment_agent_eval_cost" .}}
+      {{with .OutOfDate}}<span class="badge-outline">out of date: {{.}}</span>{{end}}
+    {{end}}
+  </div>
+  {{with .Reason}}<p class="col-panel-help" style="margin:0.3rem 0 0">{{.}}</p>{{end}}
+  {{with .GraderWarning}}<p class="col-panel-help" style="margin:0.3rem 0 0">{{.}}</p>{{end}}
+  {{if .Done}}
+  <details style="margin-top:0.3rem" hx-get="/workspace/agents/{{.AgentID}}/evals/runs/{{.RunID}}"
+           hx-trigger="toggle once" hx-target="find div" hx-swap="innerHTML">
+    <summary>Show the cases</summary>
+    <div><p class="col-panel-help">Loading…</p></div>
+  </details>
+  {{end}}
+</div>
+{{end}}
+
+{{define "fragment_agent_eval_cost"}}
+<span {{if and .Next .Done}}hx-get="{{.Next}}&cost=1" hx-trigger="load delay:2s" hx-swap="outerHTML"{{end}}>Cost: {{.CostText}}</span>
+{{end}}
+
+{{define "fragment_agent_eval_detail"}}
+{{if .Error}}<p class="col-panel-help">{{.Error}}</p>
+{{else}}{{with .Run}}
+  {{range .Cases}}
+  <article style="margin-top:0.6rem">
+    <p style="margin:0"><strong>Case {{.CaseID}}</strong>
+      {{if eq .Verdict "passed"}}<span class="badge badge-success">passed</span>
+      {{else if eq .Verdict "failed"}}<span class="badge-destructive">failed</span>
+      {{else}}<span class="badge-secondary">not run</span>{{end}}
+    </p>
+    <p style="margin:0.3rem 0"><small class="col-muted">Prompt</small><br>{{.Prompt}}</p>
+    {{if .Skipped}}<p class="col-panel-help">Cases with input files are not run.</p>
+    {{else}}
+    <small class="col-muted">Answer</small>
+    <pre style="white-space:pre-wrap;margin:0.2rem 0">{{if .Output}}{{.Output}}{{else}}(no answer){{end}}</pre>
+    {{end}}
+    {{with .Reason}}<p style="margin:0.2rem 0"><small class="col-muted">Reason</small><br>{{.}}</p>{{end}}
+  </article>
+  {{else}}
+  <p class="col-panel-help">This run kept no cases.</p>
+  {{end}}
+  <p class="col-panel-help" style="margin-top:0.6rem">
+    Cost: {{.CostText}}{{if eq .Payer "collective"}}, paid by the collective{{else if eq .Payer "member"}}, billed to the member who ran it{{end}}.
+    {{with .AnswerModel}}Answered by <code>{{.}}</code>.{{end}}
+    {{if .Model}}Graded by <code>{{.Vendor}}/{{.Model}}</code>.{{end}}
+    {{with .Mark}}
+      {{if eq .State "current"}}Still describes the agent.{{end}}
+      {{with .Note}}Note: {{.}}.{{end}}
+    {{end}}
+    {{with .OutOfDate}}<strong>Out of date: {{.}} changed since this run.</strong>{{end}}
+  </p>
+{{end}}{{end}}
+{{end}}
