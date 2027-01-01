@@ -116,6 +116,28 @@ and poll routes (§7) return it. It plays no part in `content_hash`.
 *Amended 2026-12-31:* `agent_evals` also has `payer`, `member` or `collective`
 (§8), returned by the list and poll routes. `NULL` on a run from before it.
 
+*Amended 2026-12-31:* a run keeps what it tested. `agent_evals.tested JSONB` is
+`{prompt, model: {vendor, model}, cases}`: a copy of the system prompt, the model
+asked to answer (`null` on a Partner's own runtime) and the cases. The skill
+versions in `skill_versions` also carry their `content_hash`. The grading model is
+`vendor`/`model`, the runner `run_by` and the payer `payer`. The copy goes with
+the run, and so with the agent. It is written when the run is queued; if the
+agent changed before the first answer, that answer corrects it, and a prompt or
+model that differs on a later case ends the run in `error`, so that one run never
+grades two agents. A move to or from the Partner's own runtime counts as a change
+of model, and corrects `partner_runtime` too. A call that failed is not an answer.
+
+Whether a finished run is **out of date** is worked out when it is read, and is
+never stored. The list and poll routes return `mark`: `current`, `out_of_date`
+with each part that differs now (`prompt`, `skills` by name, `model`, `cases`),
+or `not_known` for a run with no copy. Parts are compared by content, so the mark
+goes when the agent returns to what was tested. The model compared is the one
+that would answer the run's payer now, so a default that moves marks a run with no
+edit to the agent. Moving the agent to or from its Partner's own runtime is a
+change of model; what changes on that runtime is not known, and the mark says so.
+A different grading model marks nothing: a run whose grader differs from the
+graded run before it carries `grader_warning` in the list.
+
 *Amended 2026-12-30:* `agent_evals` also has `reason TEXT`, which says why a run
 ended in `error` and is empty otherwise. `interactions` has `is_test` (§4).
 

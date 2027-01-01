@@ -63,9 +63,21 @@ func TestPgxAgentEvalSuite(t *testing.T) {
 		t.Fatalf("stored = %d %s, %v, %v", suite.Revision, suite.Evals, found, err)
 	}
 
-	run, err := store.InsertAgentEvalRun(ctx, agentEvalRunRow{AgentID: agent, CollectiveID: cid, RunBy: owner})
+	run, err := store.InsertAgentEvalRun(ctx, agentEvalRunRow{AgentID: agent, CollectiveID: cid, RunBy: owner,
+		Tested: agentEvalTested{Prompt: "p", Model: &pricedModel{Vendor: "v", Model: "m"}, Cases: []evalCase{{ID: 1, Prompt: "c"}}}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := store.SetAgentEvalTested(ctx, run, agentEvalTested{Prompt: "p2"}, true); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.GetAgentEvalRun(ctx, run, agent, cid)
+	if err != nil || !found || got.tested == nil || got.tested.Prompt != "p2" || !got.partnerRuntime || got.runBy != owner {
+		t.Fatalf("copy read back = %+v, %v, %v", got.tested, found, err)
+	}
+	listed, err := store.ListAgentEvalRuns(ctx, agent, cid)
+	if err != nil || len(listed) != 1 || listed[0].tested == nil || listed[0].tested.Prompt != "p2" {
+		t.Fatalf("copy listed = %+v, %v", listed, err)
 	}
 	if err := store.InsertAgentEvalCase(ctx, run, agentEvalCaseRow{CaseID: 1, Prompt: "p"}); err != nil {
 		t.Fatal(err)
