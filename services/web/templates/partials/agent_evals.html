@@ -75,12 +75,12 @@
   <input type="hidden" name="files.{{.Key}}" value="{{.Files}}">
   {{if .Files}}<p class="col-panel-help">This case has input files, so a run skips it.</p>{{end}}
   <div class="field">
-    <label class="label">Prompt
+    <label class="label" style="display:block">Prompt
       <textarea class="textarea" name="prompt.{{.Key}}" rows="3" required>{{.Case.Prompt}}</textarea>
     </label>
   </div>
   <div class="field">
-    <label class="label">What a good answer looks like <small>(optional)</small>
+    <label class="label" style="display:block">What a good answer looks like <small>(optional)</small>
       <textarea class="textarea" name="expected.{{.Key}}" rows="2">{{.Case.ExpectedOutput}}</textarea>
     </label>
   </div>

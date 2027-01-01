@@ -33,10 +33,18 @@ func serveAgentEvals(t *testing.T, gw *fakeCaller, h func(*server) http.HandlerF
 }
 
 func TestAgentEvalsAddressRefusesANonEditor(t *testing.T) {
-	gw := newFake().on(http.MethodGet, testAgentSuitePath, http.StatusForbidden, `{"error":"access denied"}`)
+	const denied = `{"error":"access denied"}`
+	gw := newFake().on(http.MethodGet, testAgentSuitePath, http.StatusForbidden, denied).
+		on(http.MethodGet, testAgentSuitePath+"/estimate", http.StatusForbidden, denied).
+		on(http.MethodGet, testAgentSuitePath+"/runs", http.StatusForbidden, denied).
+		on(http.MethodGet, testAgentSuitePath+"/runs/r-1", http.StatusForbidden, denied)
 	for name, h := range map[string]func(*server) http.HandlerFunc{
-		"tab":    func(s *server) http.HandlerFunc { return s.handleAgentEvals },
-		"editor": func(s *server) http.HandlerFunc { return s.handleAgentEvalsEditor },
+		"tab":      func(s *server) http.HandlerFunc { return s.handleAgentEvals },
+		"editor":   func(s *server) http.HandlerFunc { return s.handleAgentEvalsEditor },
+		"estimate": func(s *server) http.HandlerFunc { return s.handleAgentEvalsEstimate },
+		"runs":     func(s *server) http.HandlerFunc { return s.handleAgentEvalsRuns },
+		"row":      func(s *server) http.HandlerFunc { return s.handleAgentEvalsRunRow },
+		"detail":   func(s *server) http.HandlerFunc { return s.handleAgentEvalsRunDetail },
 	} {
 		rec := serveAgentEvals(t, gw, h, agentEvalReq(http.MethodGet, ""))
 		if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "<form") {

@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -355,13 +356,20 @@ func (s *server) handleAgentEvalsEstimate(w http.ResponseWriter, r *http.Request
 	sess := sessionFrom(r.Context())
 	agentID := r.PathValue("id")
 	body, status, err := s.gatewayCall(r.Context(), sess, http.MethodGet, agentEvalsPath(agentID, "/estimate"), nil)
+	if err == nil && status == http.StatusForbidden {
+		refuseAgentEvals(w, status)
+		return
+	}
 	view := map[string]any{"AgentID": agentID}
 	var e gwAgentEstimate
 	switch {
 	case err != nil || status >= 500 || (status == http.StatusOK && json.Unmarshal(body, &e) != nil):
 		view["Error"] = "The cost can't be estimated just now."
 	case status != http.StatusOK:
-		view["Error"] = "No estimate: " + strings.TrimPrefix(evalErrorText(body), "The run didn't start. ")
+		why := strings.TrimPrefix(evalErrorText(body), "The run didn't start. ")
+		// The gateway's hint names its API route, which means nothing here.
+		why, _, _ = strings.Cut(why, " (save one with ")
+		view["Error"] = "No estimate: " + why
 	default:
 		view = s.agentEstimateView(r, sess, agentID, e)
 	}
@@ -518,12 +526,17 @@ func (s *server) agentRuns(r *http.Request, sess *session, agentID string) ([]gw
 	if err != nil {
 		return nil, err
 	}
+	if status == http.StatusForbidden {
+		return nil, errNotAgentEditor
+	}
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("list agent eval runs: status %d", status)
 	}
 	var runs []gwAgentRun
 	return runs, json.Unmarshal(body, &runs)
 }
+
+var errNotAgentEditor = errors.New("not an editor of this agent")
 
 // handleAgentEvalsRuns renders the runs, newest first.
 //
@@ -532,6 +545,10 @@ func (s *server) handleAgentEvalsRuns(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	agentID := r.PathValue("id")
 	runs, err := s.agentRuns(r, sess, agentID)
+	if errors.Is(err, errNotAgentEditor) {
+		refuseAgentEvals(w, http.StatusForbidden)
+		return
+	}
 	if err != nil {
 		s.renderFragment(w, "fragment_agent_eval_runs", map[string]any{"Error": "Couldn't load the runs."})
 		return
@@ -552,6 +569,10 @@ func (s *server) handleAgentEvalsRunRow(w http.ResponseWriter, r *http.Request) 
 	agentID, runID := r.PathValue("id"), r.PathValue("run_id")
 	try, _ := strconv.Atoi(r.URL.Query().Get("try"))
 	runs, err := s.agentRuns(r, sess, agentID)
+	if errors.Is(err, errNotAgentEditor) {
+		refuseAgentEvals(w, http.StatusForbidden)
+		return
+	}
 	if err != nil {
 		// A status htmx doesn't swap: the row stays as it is.
 		http.Error(w, "couldn't read the run", http.StatusBadGateway)
