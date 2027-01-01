@@ -196,9 +196,7 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	}
 	harness := silverHarness(callerID, "", "") // model-resolve as the triggering Partner
 	resolved := s.resolveLLM(r.Context(), harness, collectiveID, evalKeyHolder(payer, callerID), "")
-	var sent struct {
-		EstimateCode string `json:"estimate_code"`
-	}
+	var sent runStart
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
 	}
@@ -206,7 +204,7 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	// key below, not as a changed estimate. A skill that fails the spec makes
 	// no call, so it needs no key.
 	noKey := s.evalKeyRefusal(resolved, payer)
-	if noKey == "" && s.refuseStaleEstimate(w, r, sent.EstimateCode, skillEstimateInput{
+	if noKey == "" && s.refuseStaleEstimate(w, r, sent, skillEstimateInput{
 		tier: tierBronze, skill: sk, collectiveID: collectiveID,
 		collectiveSlug: authctx.CollectiveSlug(r.Context()), payer: payer, resolved: resolved,
 	}) {

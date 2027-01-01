@@ -89,7 +89,17 @@ assert_eq "403" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{}')"
 assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals/runs")"
 assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals/estimate")"
 assert_eq "403" "$(code GET "/v1/agents/$AGENT_ID/evals/runs/00000000-0000-0000-0000-000000000001")"
+# The agent's row in the list of suites the member may run, or MISSING.
+suite_row() { # kind id
+  jpython "$(gw GET "/v1/evals/suites?limit=100")" \
+    "next((json.dumps(s) for s in d if s['kind']=='$1' and s['id']=='$2'), 'MISSING')"
+}
+psql_exec -c "INSERT INTO agent_eval_suites (collective_id, agent_id, evals_json)
+  VALUES ('$CID', '$AGENT_ID', '{\"evals\":[{\"id\":1,\"prompt\":\"p\",\"checks\":[{\"type\":\"no_error\"}]}]}');" >/dev/null
+assert_eq "MISSING" "$(suite_row agent "$AGENT_ID")"
 grant_edit
+assert_eq "1" "$(jpath "$(suite_row agent "$AGENT_ID")" "['cases']")"
+drop_suite
 
 # ---- The stored suite ------------------------------------------------------
 step "T71.0d" "An editor is offered the shipped starting point, and nothing is stored yet"
@@ -134,6 +144,13 @@ assert_eq "428" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{}')"
 assert_eq "409" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{"estimate_code":"not-the-code"}')"
 assert_eq "$RUNS_BEFORE" "$(runs_of)"
 
+step "T71.0h" "A run over its maximum cost is refused, returns the estimate and starts nothing"
+OVER=$(gw POST "/v1/agents/$AGENT_ID/evals/runs" "{\"estimate_code\":\"$(estimate_code "$AGENT_ID")\",\"max_cost_usd\":0}")
+case "$OVER" in *"over the maximum"*) pass;; *) fail "expected an over-maximum refusal, got: $OVER";; esac
+assert_eq "True" "$(jpython "$OVER" "d['estimate']['amount_usd']>0")"
+assert_eq "400" "$(code POST "/v1/agents/$AGENT_ID/evals/runs" '{"max_cost_usd":"1"}')"
+assert_eq "$RUNS_BEFORE" "$(runs_of)"
+
 step "T71.1" "POST /v1/agents/{id}/evals/runs enqueues a run (202)"
 SUB=$(submit "$AGENT_ID")
 RUN_ID=$(jpath "$SUB" "['run_id']")
@@ -168,6 +185,12 @@ if [ "$RUN_STATUS" = "passed" ]; then
 else
   skip "run status=$RUN_STATUS (no LLM key in CI — the real-agent leg cannot reach status=ok, so cases record a reachability_error instead of a graded check; see chapter header)"
 fi
+
+step "T71.6b" "Each failed case gives a reason"
+assert_eq "True" "$(jpython "$POLL" "all(bool(c.get('reason')) for c in d.get('cases',[]) if not c.get('skipped') and c.get('passes',0) < max(c.get('total',0),1))")"
+
+step "T71.6c" "The list of suites shows the agent with its newest run"
+assert_eq "$RUN_ID" "$(jpath "$(suite_row agent "$AGENT_ID")" "['last_run']['run_id']")"
 
 # ---- Skill versions ---------------------------------------------------------
 # A run names the skill versions it tested, and keeps naming them after another

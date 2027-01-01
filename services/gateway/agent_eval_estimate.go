@@ -268,10 +268,15 @@ func (s *server) runnableStoredSuite(w http.ResponseWriter, r *http.Request, sc 
 const agentEstimateRequired = "The run didn't start: it has no estimate_code. Get one from GET /v1/agents/{id}/evals/estimate and send it with the run."
 
 // refuseStaleAgentEstimate stops a start without the code of the estimate the
-// member saw (428), or with one that no longer matches what would run (409, with
-// the new estimate). true means the response has been written.
-func (s *server) refuseStaleAgentEstimate(w http.ResponseWriter, r *http.Request, sent string, in agentEstimateInput) bool {
-	if sent == "" {
+// member saw (428), with one that no longer matches what would run (409, with
+// the new estimate), or with a maximum cost the estimate doesn't pass (409, with
+// the estimate). true means the response has been written.
+func (s *server) refuseStaleAgentEstimate(w http.ResponseWriter, r *http.Request, sent runStart, in agentEstimateInput) bool {
+	if sent.MaxCost.invalid {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": maxCostInvalid})
+		return true
+	}
+	if sent.EstimateCode == "" {
 		httpx.RespondJSON(w, http.StatusPreconditionRequired, map[string]string{"error": agentEstimateRequired})
 		return true
 	}
@@ -281,11 +286,29 @@ func (s *server) refuseStaleAgentEstimate(w http.ResponseWriter, r *http.Request
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not estimate the cost of this run"})
 		return true
 	}
-	if est.Code == sent {
-		return false
+	why := estimateChanged
+	if est.Code == sent.EstimateCode {
+		if why = sent.MaxCost.over(est.AmountUSD, est.unknownCost()...); why == "" {
+			return false
+		}
 	}
-	httpx.RespondJSON(w, http.StatusConflict, map[string]any{"error": estimateChanged, "estimate": est})
+	httpx.RespondJSON(w, http.StatusConflict, map[string]any{"error": why, "estimate": est})
 	return true
+}
+
+// unknownCost says why each part of an estimate has no amount.
+func (e agentEvalEstimate) unknownCost() []string {
+	var why []string
+	for _, p := range []*agentEstimatePart{&e.Answers, e.Grading} {
+		switch {
+		case p == nil || p.AmountUSD != nil:
+		case p.PriceStatus == costNotKnown:
+			why = append(why, unknownRuntimeCost)
+		case p.Model != nil:
+			why = append(why, noPriceCost+p.Model.Model)
+		}
+	}
+	return slices.Compact(why)
 }
 
 // handleAgentEvalEstimate shows what a run would cost and who would pay, without

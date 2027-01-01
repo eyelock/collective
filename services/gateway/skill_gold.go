@@ -594,9 +594,7 @@ func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) 
 		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
 		return
 	}
-	var sent struct {
-		EstimateCode string `json:"estimate_code"`
-	}
+	var sent runStart
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
 	}
@@ -610,7 +608,7 @@ func (s *server) handleGoldRunTargetNow(w http.ResponseWriter, r *http.Request) 
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": why})
 		return
 	}
-	if s.refuseStaleEstimate(w, r, sent.EstimateCode, skillEstimateInput{
+	if s.refuseStaleEstimate(w, r, sent, skillEstimateInput{
 		tier: tierGold, skill: sk, collectiveID: collectiveID,
 		collectiveSlug: authctx.CollectiveSlug(r.Context()), doc: doc, payer: payer, resolved: resolved,
 	}) {
