@@ -254,7 +254,8 @@ export function registerEvalRoutes(
       // The name is for the card only; without it the id stands in.
       const named = await get(
         req,
-        `${registryUrl}/v1/${kind}s/${uuidSegment(patch.id)}`,
+        // The record, from the path runTarget checked and built.
+        `${registryUrl}${target.path.slice(0, -"/evals".length)}`,
       );
       const name = named.ok ? (await json(named)).name : undefined;
       const what = `${target.tier ? `${target.tier} ` : ""}evals of ${kind} ${
