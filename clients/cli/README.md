@@ -49,11 +49,13 @@ default tier of a skill is silver; `-tier` is for a skill only. These three
 commands call the gateway only (`GATEWAY_URL`).
 
 - With `-max-cost` it does not ask. Without it, it asks at a terminal; with no
-  terminal, or with an evals token, `-max-cost` is required.
+  terminal, or with an access token, `-max-cost` is required.
 - The maximum is compared with the estimate only. It is not a spending limit: a
   run that costs more than its estimate is not stopped.
 - The start request is sent once. When the wait ends early (`-timeout`, 30m by
-  default), the run continues: read it with `eval show`.
+  default), a silver or agent run continues: read it with `eval show`. A bronze
+  run lives only as long as its start request, so a `-timeout` that ends before
+  the answer cancels it.
 
 | Exit code | Meaning |
 |---|---|

@@ -511,9 +511,9 @@ A proof counts only on the integration it was made through (email: in the collec
 | `PATCH /v1/plugins/{id}/primary-agent` | `plugin:write` | `{ agent_id }` |
 | `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest. A skill's name is unique in its workspace, both its working copy's and its live version's: every create, rename, import, install or make-live that would repeat one answers 409 (ADR-0186 §2) |
 | `GET /v1/plugins/{id}/skills` | `skill:read` | List skills (no bodies) |
-| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186) |
+| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186); `revision` changes with every save of the working copy |
 | `GET /v1/skills/{id}/agents` | `skill:read` | Agents the skill is attached to |
-| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live. 409 `name_taken` for a rename onto another skill's name |
+| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live. 409 `name_taken` for a rename onto another skill's name. Send `revision` (from the read) to save only if nobody saved since: 409 `stale`, and nothing is saved |
 | `GET /v1/skills/{id}/versions` | `skill:read` | Versions newest first: `{ id, seq, name, parent_version_id, created_by, created_at, note, is_live, is_draft, grade }` (ADR-0139 offset pages) |
 | `GET /v1/skills/{id}/live-history` | `skill:read` | Live switches newest first: `{ from_version_id, from_seq, to_version_id, to_seq, actor_kind, actor_id, actor_username, reason, occurred_at }` |
 | `POST /v1/skills/{id}/live` | `skill:publish` (collective skill: `agent:manage_collective`) | `{ version_id?, reason? }` — no `version_id` freezes the working copy and makes it live; a `version_id` rolls back to it. → `{ live_version_id, live_seq, previous_version_id, changed }`; 404 for a version of another skill; 409 for an imported skill whose version has no clean security scan of its own content (ADR-0152 §3), or `name_taken` when another skill of the workspace holds that version's name |
@@ -671,6 +671,11 @@ Every route but `/health` needs a token; a refused request is answered **401** `
 | `GET /v1/concierge/discover[?q=]` | registry `GET /v1/agents` | Adds `caller` to the response. Empty results for a non-empty `q` fire a best-effort `discover-empty` demand signal |
 | `POST /v1/concierge/probe` | gateway `POST /v1/interactions` (level `probe`, fan-out) | Body `{ query?, agent_ids? }`; probes explicit agents or all registered, returns `{ query, caller, candidates: […] }` ranked by confidence. Denials propagate as data. All-declined fires a `probe-all-declined` demand signal |
 | `POST /v1/concierge/broker` | gateway `POST /v1/interactions` | The submission entry point for any engagement level. Same request/response/status as the gateway |
+| `GET /v1/concierge/evals/suites[?limit=&after=]` | gateway `GET /v1/evals/suites` | `{ suites, nextCursor? }` |
+| `GET /v1/concierge/evals/runs/{kind}/{id}/{run_id}` | gateway run read | `kind` is `skill` or `agent` |
+| `GET /v1/concierge/evals/skill-draft/{id}` | registry `GET /v1/skills/{id}` | `{ skill_id, name, description, body, revision }` |
+| `POST /v1/concierge/proposals/eval-run[/confirm]` | gateway estimate, then run start | Body `{ patch: { kind, id, tier?, ignore_hints? } }`. The proposal returns `{ diff, patch }` and starts nothing; confirm takes that `patch`, which holds the estimate code |
+| `POST /v1/concierge/proposals/skill-draft[/confirm]` | registry skill read, then `PUT` | Body `{ patch: { skill_id, revision, name?, description?, body? } }`. The proposal saves nothing; a `revision` that is no longer current answers 409 |
 | `GET /v1/members` | registry `GET /v1/members` | Directory passthrough |
 | `GET /v1/agents/{id}` | registry `GET /v1/agents/{id}` | Passthrough |
 | `GET /v1/gaps[?since=&limit=]` | gateway `GET /v1/demand/report` | Thin proxy |

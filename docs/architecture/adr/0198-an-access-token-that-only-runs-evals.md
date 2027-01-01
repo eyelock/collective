@@ -29,6 +29,7 @@ A CI job or a script needs to run evals. The gateway takes only sign-ins: a Keyc
 - **Accepted risk.** A person who steals the token can start runs until it ends or is revoked, and spend the payer's money. They can also read what a run stores: the answers and a copy of the agent's prompt. The maximum cost does not stop the spending, because the caller states it, and it is compared with the estimate only. No spending cap is built (ADR-0184 is only proposed).
 - A token belongs to its member, not to a workspace: it runs the evals of every skill and agent that member may run.
 - A run that has started is not stopped by revoking the token.
+- The token does not work over MCP. A coding agent uses its member's sign-in.
 - A request with a scope of any other text, which was accepted before, now makes no token.
 
 ## Alternatives considered

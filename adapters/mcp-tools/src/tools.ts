@@ -19,6 +19,7 @@ import { z } from "zod";
 import { registerBrokerageTools } from "./tools_brokerage.js";
 import { readJson } from "./http.js";
 import { fail, failureReason, ok, respond, type ToolResult } from "./result.js";
+import { registerEvalTools, type EvalsOpts } from "./tools_evals.js";
 import { pathId } from "./ids.js";
 import type { MyContextCache } from "./context_cache.js";
 import {
@@ -264,6 +265,7 @@ export function registerTools(
   notificationPrefsOpts?: NotificationPrefsOpts,
   inviteOrAssignRoleOpts?: InviteOrAssignRoleOpts,
   grantAgentAclOpts?: GrantAgentAclOpts,
+  evalsOpts?: EvalsOpts,
 ): void {
   const base = conciergeUrl.replace(/\/$/, "");
   const meter = meterUrl.replace(/\/$/, "");
@@ -1609,4 +1611,6 @@ export function registerTools(
       }
     },
   );
+
+  registerEvalTools(server, token, base, evalsOpts, failed);
 }

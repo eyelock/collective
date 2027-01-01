@@ -7,6 +7,7 @@ import {
   MCP_UNAVAILABLE_REPLY,
   CONCIERGE_SYSTEM_PROMPT,
   CONFIRM_GATED_PROPOSE_TOOLS,
+  READ_TOOLS,
   type McpClientFactory,
   type UsageReporter,
 } from "./chat.js";
@@ -1275,5 +1276,58 @@ describe("stampConversation (ADR-0078)", () => {
     const payload = out.payload as Record<string, unknown>;
     expect(payload.question).toBe("lonely question");
     expect(payload.conversation_id).toBeUndefined();
+  });
+});
+
+describe("eval tools in chat", () => {
+  it("cards run_evals and save_skill_draft, and only reads the rest", () => {
+    for (const t of ["run_evals", "save_skill_draft"]) {
+      expect(CONFIRM_GATED_PROPOSE_TOOLS.has(t)).toBe(true);
+      expect(READ_TOOLS.has(t)).toBe(false);
+    }
+    for (const t of ["list_eval_suites", "get_eval_run", "get_skill_draft"]) {
+      expect(READ_TOOLS.has(t)).toBe(true);
+    }
+  });
+
+  it("shows a card for a proposed run and never lets the model confirm", async () => {
+    const p = fakeProvider([
+      toolCompletion([
+        {
+          id: "tu_1",
+          name: "run_evals",
+          input: { confirm_token: "tok-9" },
+        },
+      ]),
+      toolCompletion([
+        {
+          id: "tu_2",
+          name: "run_evals",
+          input: { patch: { kind: "skill", id: "s1" } },
+        },
+      ]),
+    ]);
+    const client = makeMcpClient(
+      [{ name: "run_evals" }],
+      JSON.stringify({
+        diff: { estimate: { from: null, to: "$0.01 (cases: 1)" } },
+        confirm_token: "tok-9",
+      }),
+    );
+
+    const result = await runChatLoop(
+      [{ role: "user", content: "run the evals" }],
+      "tok",
+      fakeFactory(client),
+      p.provider,
+      "test-model",
+      makeLog(),
+    );
+
+    expect(result).toMatchObject({
+      diffCard: { tool: "run_evals", title: "Run these evals?" },
+    });
+    // The model's own confirm was not carried out: only the proposal was.
+    expect(client.experimental.tasks.callToolStream).toHaveBeenCalledTimes(1);
   });
 });
