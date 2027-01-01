@@ -176,9 +176,7 @@ export function registerEvalTools(
         "get_eval_run",
         () =>
           `${base}/v1/concierge/evals/runs/${args.kind}/${pathId("id", args.id)}${
-            args.run_id === undefined
-              ? ""
-              : `/${pathId("run_id", args.run_id)}`
+            args.run_id === undefined ? "" : `/${pathId("run_id", args.run_id)}`
           }`,
         // Only a case that failed carries a reason.
         (body) => {

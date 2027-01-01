@@ -5,6 +5,7 @@
   - [Build your first agent](/tutorial/build-your-first-agent.md)
   - [Change a skill safely](/tutorial/change-a-skill-safely.md)
   - [Test your own agent](/tutorial/test-your-agent.md)
+  - [Run evals from CI and a coding agent](/tutorial/run-evals-from-ci-and-a-coding-agent.md)
   - [Have your first conversation](/tutorial/have-your-first-conversation.md)
   - [Invite someone to your collective](/tutorial/invite-someone.md)
   - [Share your availability and book time](/tutorial/share-availability-and-book-time.md)
