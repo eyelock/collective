@@ -33,7 +33,7 @@ ALLOWLIST=(
   "56-cost-metering.sh"
   "59-external-identity-resolution.sh"
   "63-trigger-evals.sh"        # internal eval-harness coverage alongside ch62/64
-  "71-agent-evals.sh"          # internal eval-harness coverage (ADR-0177), no separate narrative
+  "71-agent-evals.sh"          # agent evals (ADR-0177); narrative is docs/tutorial/test-your-agent.md
   "72-concierge-journey-evals.sh" # internal eval-harness coverage (issue #507), no separate narrative
   "73-primary-skill-classification.sh"  # internal ADR-0159 R3 coverage; no separate tutorial page yet
   "74-routing-candidates.sh"   # internal ADR-0159 R2 coverage; no separate tutorial page yet
