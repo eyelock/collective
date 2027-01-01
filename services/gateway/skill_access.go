@@ -67,16 +67,26 @@ func (s *server) hasSkillAccess(ctx context.Context, workspaceID, collectiveID s
 	if access == skillReadAccess {
 		return s.perms.HasPermission(ctx, slug, callerID, "skill:read", "workspace", workspaceID)
 	}
+	return s.skillWritable(ctx, workspaceID, collectiveID, func(permission, scopeType, scopeID string) (bool, error) {
+		return s.perms.HasPermission(ctx, slug, callerID, permission, scopeType, scopeID)
+	})
+}
+
+// skillWritable is the write rule for a skill in this workspace, for whichever
+// member the given permission check answers for.
+func (s *server) skillWritable(ctx context.Context, workspaceID, collectiveID string,
+	has func(permission, scopeType, scopeID string) (bool, error),
+) (bool, error) {
 	scope, err := s.routingCandidates.WorkspaceOwnerScope(ctx, workspaceID, collectiveID)
 	if err != nil {
 		return false, err
 	}
 	if scope == "collective" {
-		return s.perms.HasPermission(ctx, slug, callerID, "agent:manage_collective", "collective", collectiveID)
+		return has("agent:manage_collective", "collective", collectiveID)
 	}
-	allowed, err := s.perms.HasPermission(ctx, slug, callerID, "skill:write", "workspace", workspaceID)
+	allowed, err := has("skill:write", "workspace", workspaceID)
 	if err != nil || allowed {
 		return allowed, err
 	}
-	return s.perms.HasPermission(ctx, slug, callerID, "collective:admin", "collective", collectiveID)
+	return has("collective:admin", "collective", collectiveID)
 }

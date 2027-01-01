@@ -28,13 +28,11 @@ func cmdBundle(args []string) error {
 
 func cmdBundleVerify(args []string) error {
 	fs := flag.NewFlagSet("bundle verify", flag.ContinueOnError)
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "usage: collective bundle verify <agent-id>")
+	if err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
-		return fmt.Errorf("usage: collective bundle verify <agent-id>")
-	}
-	agentID := fs.Arg(0)
+	agentID := pos[0]
 	base := registryURL()
 
 	// The signature covers what this caller is given, so fetch signed in.

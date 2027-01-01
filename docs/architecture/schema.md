@@ -58,12 +58,12 @@ The platform's users. Phase 1 has three seed rows (kai, noor, sam) matching the 
 
 ### `agents`
 
-Registered capabilities each Partner publishes. Phase 1 has two seed rows (`tell-me-a-joke`, `tell-me-a-secret`) owned by Kai.
+Registered capabilities. A Partner owns an agent, or the collective does ([ADR-0094](./adr/0094-collective-owned-agents.md)). The two seed rows (`tell-me-a-joke`, `tell-me-a-secret`) are collective-owned templates, not Kai's: `owner_partner` is NULL and `is_template` is true ([ADR-0095](./adr/0095-seeded-template-agents-copy-on-create.md)). Each Partner with a workspace has their own copy of each, with a new `id`.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
-| `owner_partner` | UUID FK → partners(id) | the Partner whose expertise the agent represents |
+| `owner_partner` | UUID FK → partners(id) | the Partner whose expertise the agent represents; NULL for a collective-owned agent |
 | `name` | TEXT | |
 | `description` | TEXT | human-readable summary; concierge text-searches against this |
 | `classification` | TEXT CHECK IN ('assistant','consultant') | governs which engagement levels apply |
@@ -205,16 +205,18 @@ The notifier's projection from `interactions`. Idempotent via the unique index �
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
-| `recipient_partner` | UUID FK → partners(id) | |
-| `notification_type` | TEXT | `question_received` or `question_answered` (Phase 1) |
-| `question_id` | UUID | nullable so future types don't need a question |
+| `collective_id` | UUID NOT NULL FK → collectives(id) | |
+| `recipient_kind` | TEXT NOT NULL DEFAULT 'partner' | `partner` or `collective` |
+| `recipient_id` | UUID NOT NULL | the recipient's id; no foreign key, because it depends on `recipient_kind` |
+| `notification_type` | TEXT NOT NULL | for example `question_received` or `question_answered` |
+| `subject_id` | UUID | the question, review thread or other item the notification is about; nullable |
 | `preview` | TEXT | short snippet for UI |
 | `created_at` | TIMESTAMPTZ NOT NULL DEFAULT now() | |
 | `seen_at` | TIMESTAMPTZ | set when caller marks seen |
 
 Indexes:
-- `uniq_notifications` UNIQUE on `(recipient_partner, notification_type, question_id)` — idempotency
-- `idx_notifications_unseen` partial on `(recipient_partner, created_at DESC) WHERE seen_at IS NULL` — default inbox view
+- `uniq_notifications` UNIQUE on `(recipient_kind, recipient_id, notification_type, subject_id)` — idempotency
+- `idx_notifications_unseen` partial on `(recipient_kind, recipient_id, created_at DESC) WHERE seen_at IS NULL` — default inbox view
 
 ### `notifier_checkpoint`
 

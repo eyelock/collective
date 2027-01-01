@@ -51,24 +51,30 @@ func cmdNetwork(args []string) error {
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "list":
+		if err := noArgs("network list", rest); err != nil {
+			return err
+		}
 		base, err := meWorkspacePath()
 		if err != nil {
 			return err
 		}
 		return regPrint(http.MethodGet, base+"/network", nil)
 	case "annotate":
-		if len(rest) < 2 {
-			return fmt.Errorf("usage: network annotate <edge_id> \"<note>\"")
+		rest, err := plainArgs("network annotate", rest, 2, 2, "usage: network annotate <edge_id> \"<note>\"")
+		if err != nil {
+			return err
 		}
 		return regPrint(http.MethodPatch, "/v1/network/"+url.PathEscape(rest[0]), map[string]string{"annotation": rest[1]})
 	case "remove":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: network remove <edge_id>")
+		rest, err := plainArgs("network remove", rest, 1, 1, "usage: network remove <edge_id>")
+		if err != nil {
+			return err
 		}
 		return regPrint(http.MethodDelete, "/v1/network/"+url.PathEscape(rest[0]), nil)
 	case "message":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: network message <edge_id> [\"<body>\"]")
+		rest, err := plainArgs("network message", rest, 1, 2, "usage: network message <edge_id> [\"<body>\"]")
+		if err != nil {
+			return err
 		}
 		path := "/v1/network/" + url.PathEscape(rest[0]) + "/messages"
 		if len(rest) >= 2 {
@@ -89,13 +95,16 @@ func cmdCard(args []string) error {
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "list":
+		if err := noArgs("card list", rest); err != nil {
+			return err
+		}
 		base, err := meWorkspacePath()
 		if err != nil {
 			return err
 		}
 		return regPrint(http.MethodGet, base+"/cards", nil)
 	case "add":
-		body, err := parseCardFlags("card add", rest)
+		body, _, err := parseCardFlags("card add", rest, 0, "")
 		if err != nil {
 			return err
 		}
@@ -105,17 +114,16 @@ func cmdCard(args []string) error {
 		}
 		return regPrint(http.MethodPost, base+"/cards", body)
 	case "edit":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: card edit <card_id> -name \"...\" [-skills ...] [-contact ...] [-annotation ...]")
-		}
-		body, err := parseCardFlags("card edit", rest[1:])
+		body, pos, err := parseCardFlags("card edit", rest, 1,
+			"usage: card edit <card_id> -name \"...\" [-skills ...] [-contact ...] [-annotation ...]")
 		if err != nil {
 			return err
 		}
-		return regPrint(http.MethodPatch, "/v1/cards/"+url.PathEscape(rest[0]), body)
+		return regPrint(http.MethodPatch, "/v1/cards/"+url.PathEscape(pos[0]), body)
 	case "remove":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: card remove <card_id>")
+		rest, err := plainArgs("card remove", rest, 1, 1, "usage: card remove <card_id>")
+		if err != nil {
+			return err
 		}
 		return regPrint(http.MethodDelete, "/v1/cards/"+url.PathEscape(rest[0]), nil)
 	default:
@@ -124,14 +132,15 @@ func cmdCard(args []string) error {
 }
 
 // parseCardFlags builds a contractor-card body from the shared add/edit flags.
-func parseCardFlags(name string, args []string) (map[string]any, error) {
+func parseCardFlags(name string, args []string, ids int, usage string) (map[string]any, []string, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	cardName := fs.String("name", "", "contact name")
 	skills := fs.String("skills", "", "comma-separated skills")
 	contact := fs.String("contact", "", "outbound contact (email etc.)")
 	annotation := fs.String("annotation", "", "your private note")
-	if err := fs.Parse(args); err != nil {
-		return nil, err
+	pos, err := parseArgs(fs, args, ids, ids, usage)
+	if err != nil {
+		return nil, nil, err
 	}
 	skillList := []string{}
 	for _, s := range strings.Split(*skills, ",") {
@@ -142,7 +151,7 @@ func parseCardFlags(name string, args []string) (map[string]any, error) {
 	return map[string]any{
 		"name": *cardName, "skills": skillList,
 		"contact": *contact, "annotation": *annotation,
-	}, nil
+	}, pos, nil
 }
 
 // ---- invite ----------------------------------------------------------------
@@ -159,7 +168,7 @@ func cmdInvite(args []string) error {
 		// activation (ADR-0069), so no username here.
 		fs := flag.NewFlagSet("invite create", flag.ContinueOnError)
 		cardID := fs.String("card", "", "contractor card id to bring on board")
-		if err := fs.Parse(rest); err != nil {
+		if _, err := parseArgs(fs, rest, 0, 0, ""); err != nil {
 			return err
 		}
 		if *cardID == "" {
@@ -171,14 +180,18 @@ func cmdInvite(args []string) error {
 		}
 		return regPrint(http.MethodPost, base+"/invitations", map[string]string{"card_id": *cardID})
 	case "list":
+		if err := noArgs("invite list", rest); err != nil {
+			return err
+		}
 		base, err := meWorkspacePath()
 		if err != nil {
 			return err
 		}
 		return regPrint(http.MethodGet, base+"/invitations", nil)
 	case "revoke":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: invite revoke <invitation_id>")
+		rest, err := plainArgs("invite revoke", rest, 1, 1, "usage: invite revoke <invitation_id>")
+		if err != nil {
+			return err
 		}
 		base, err := meWorkspacePath()
 		if err != nil {
@@ -191,7 +204,7 @@ func cmdInvite(args []string) error {
 		username := fs.String("username", "", "the username to claim")
 		display := fs.String("display-name", "", "your display name (optional)")
 		password := fs.String("password", "", "the password for your new login (min 8)")
-		if err := fs.Parse(rest); err != nil {
+		if _, err := parseArgs(fs, rest, 0, 0, ""); err != nil {
 			return err
 		}
 		return cmdInviteAccept(*token, *username, *display, *password)
@@ -241,6 +254,10 @@ func cmdProfile(args []string) error {
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "show":
+		rest, err := plainArgs("profile show", rest, 0, 1, "usage: profile show [<username>]")
+		if err != nil {
+			return err
+		}
 		who := ""
 		if len(rest) >= 1 {
 			who = rest[0]
@@ -258,7 +275,7 @@ func cmdProfile(args []string) error {
 		skills := fs.String("skills", "", "comma-separated skills")
 		contact := fs.String("contact", "", "contact info")
 		bio := fs.String("bio", "", "short bio")
-		if err := fs.Parse(rest); err != nil {
+		if _, err := parseArgs(fs, rest, 0, 0, ""); err != nil {
 			return err
 		}
 		me, err := cliUsername()
@@ -289,27 +306,30 @@ func cmdNomination(args []string) error {
 	case "create":
 		fs := flag.NewFlagSet("nomination create", flag.ContinueOnError)
 		rationale := fs.String("rationale", "", "why this Associate should be a Partner")
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: nomination create <username> [-rationale \"...\"]")
-		}
-		if err := fs.Parse(rest[1:]); err != nil {
+		pos, err := parseArgs(fs, rest, 1, 1, "usage: nomination create <username> [-rationale \"...\"]")
+		if err != nil {
 			return err
 		}
 		base, err := meWorkspacePath()
 		if err != nil {
 			return err
 		}
-		return regPrint(http.MethodPost, base+"/nominations", map[string]string{"username": rest[0], "rationale": *rationale})
+		return regPrint(http.MethodPost, base+"/nominations", map[string]string{"username": pos[0], "rationale": *rationale})
 	case "list":
+		if err := noArgs("nomination list", rest); err != nil {
+			return err
+		}
 		return regPrint(http.MethodGet, "/v1/nominations?status=pending", nil)
 	case "approve":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: nomination approve <id>")
+		rest, err := plainArgs("nomination approve", rest, 1, 1, "usage: nomination approve <id>")
+		if err != nil {
+			return err
 		}
 		return regPrint(http.MethodPost, "/v1/nominations/"+url.PathEscape(rest[0])+"/approve", nil)
 	case "decline":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: nomination decline <id>")
+		rest, err := plainArgs("nomination decline", rest, 1, 1, "usage: nomination decline <id>")
+		if err != nil {
+			return err
 		}
 		return regPrint(http.MethodPost, "/v1/nominations/"+url.PathEscape(rest[0])+"/decline", nil)
 	default:

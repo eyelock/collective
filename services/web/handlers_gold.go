@@ -30,6 +30,8 @@ type gwGoldStatus struct {
 		Paused        bool `json:"paused"`
 	} `json:"enrollment"`
 	Targets []gwGoldTarget `json:"targets"`
+	// CanRaise: the viewer may raise what the enrollment spends.
+	CanRaise bool `json:"can_raise"`
 }
 
 // loadGoldIntoPage best-effort fills the editor page's Gold fields. GoldLocked
@@ -53,6 +55,7 @@ func (s *server) loadGoldIntoPage(r *http.Request, sess *session, skillID string
 	page.GoldPaused = gs.Enrollment.Paused
 	page.GoldCadenceDays = gs.Enrollment.CadenceDays
 	page.GoldSpendCapCents = gs.Enrollment.SpendCapCents
+	page.GoldCanRaise = gs.CanRaise
 	page.GoldTargets = goldTargetRows(gs.Targets)
 }
 
@@ -83,7 +86,7 @@ func (s *server) goldPanelData(r *http.Request, sess *session, slug, skillID str
 		"GoldLocked": page.GoldLocked, "GoldEnrolled": page.GoldEnrolled,
 		"GoldPaused": page.GoldPaused, "GoldCadenceDays": page.GoldCadenceDays,
 		"GoldSpendCapCents": page.GoldSpendCapCents, "GoldTargets": page.GoldTargets,
-		"GoldModels": page.GoldModels,
+		"GoldModels": page.GoldModels, "GoldCanRaise": page.GoldCanRaise,
 	}
 }
 
@@ -97,6 +100,23 @@ func (s *server) currentGrade(r *http.Request, sess *session, skillID string) st
 	}
 	grade, _ := skill["grade"].(string)
 	return grade
+}
+
+// goldAction sends one change to the gateway and re-renders the panel, with the
+// gateway's reason when it refused.
+func (s *server) goldAction(w http.ResponseWriter, r *http.Request, method, path string, reqBody []byte) {
+	sess := sessionFrom(r.Context())
+	body, status, err := s.gatewayCall(r.Context(), sess, method, path, reqBody)
+	skillID := r.PathValue("id")
+	grade := s.currentGrade(r, sess, skillID)
+	data := s.goldPanelData(r, sess, r.PathValue("slug"), skillID, grade)
+	switch {
+	case err != nil:
+		data["Error"] = "Couldn't reach the eval engine."
+	case status >= 400:
+		data["Error"] = evalErrorText(body)
+	}
+	s.renderFragment(w, "fragment_gold_panel", data)
 }
 
 // handleGoldEnrollWeb enrolls a skill in Gold with one target model (the
@@ -147,8 +167,6 @@ func (s *server) handleGoldEnrollWeb(w http.ResponseWriter, r *http.Request) {
 //
 // POST /workspaces/{slug}/skills/{id}/gold/patch
 func (s *server) handleGoldPatchWeb(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	slug := r.PathValue("slug")
 	skillID := r.PathValue("id")
 	if err := r.ParseForm(); err != nil {
 		s.renderFragment(w, "fragment_gold_panel", map[string]any{"Error": "bad form"})
@@ -167,23 +185,14 @@ func (s *server) handleGoldPatchWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	patch["paused"] = r.FormValue("paused") == "true"
 	reqBody, _ := json.Marshal(patch)
-	_, _, _ = s.gatewayCall(r.Context(), sess, http.MethodPatch,
-		"/v1/skills/"+url.PathEscape(skillID)+"/gold/enroll", reqBody)
-	grade := s.currentGrade(r, sess, skillID)
-	s.renderFragment(w, "fragment_gold_panel", s.goldPanelData(r, sess, slug, skillID, grade))
+	s.goldAction(w, r, http.MethodPatch, "/v1/skills/"+url.PathEscape(skillID)+"/gold/enroll", reqBody)
 }
 
 // handleGoldUnenrollWeb removes an enrollment entirely.
 //
 // POST /workspaces/{slug}/skills/{id}/gold/unenroll
 func (s *server) handleGoldUnenrollWeb(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	slug := r.PathValue("slug")
-	skillID := r.PathValue("id")
-	_, _, _ = s.gatewayCall(r.Context(), sess, http.MethodDelete,
-		"/v1/skills/"+url.PathEscape(skillID)+"/gold/enroll", nil)
-	grade := s.currentGrade(r, sess, skillID)
-	s.renderFragment(w, "fragment_gold_panel", s.goldPanelData(r, sess, slug, skillID, grade))
+	s.goldAction(w, r, http.MethodDelete, "/v1/skills/"+url.PathEscape(r.PathValue("id"))+"/gold/enroll", nil)
 }
 
 // handleGoldAddTargetWeb adds one model to an existing enrollment.
@@ -206,24 +215,15 @@ func (s *server) handleGoldAddTargetWeb(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	reqBody, _ := json.Marshal(map[string]string{"vendor": vendor, "model": model})
-	_, _, _ = s.gatewayCall(r.Context(), sess, http.MethodPost,
-		"/v1/skills/"+url.PathEscape(skillID)+"/gold/targets", reqBody)
-	grade := s.currentGrade(r, sess, skillID)
-	s.renderFragment(w, "fragment_gold_panel", s.goldPanelData(r, sess, slug, skillID, grade))
+	s.goldAction(w, r, http.MethodPost, "/v1/skills/"+url.PathEscape(skillID)+"/gold/targets", reqBody)
 }
 
 // handleGoldRemoveTargetWeb removes one target model.
 //
 // POST /workspaces/{slug}/skills/{id}/gold/targets/{target_id}/remove
 func (s *server) handleGoldRemoveTargetWeb(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	slug := r.PathValue("slug")
-	skillID := r.PathValue("id")
-	targetID := r.PathValue("target_id")
-	_, _, _ = s.gatewayCall(r.Context(), sess, http.MethodDelete,
-		"/v1/skills/"+url.PathEscape(skillID)+"/gold/targets/"+url.PathEscape(targetID), nil)
-	grade := s.currentGrade(r, sess, skillID)
-	s.renderFragment(w, "fragment_gold_panel", s.goldPanelData(r, sess, slug, skillID, grade))
+	s.goldAction(w, r, http.MethodDelete,
+		"/v1/skills/"+url.PathEscape(r.PathValue("id"))+"/gold/targets/"+url.PathEscape(r.PathValue("target_id")), nil)
 }
 
 // handleGoldRunTargetWeb forces one target to run right now (ADR-0146

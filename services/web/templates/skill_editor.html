@@ -466,7 +466,7 @@
         {{template "fragment_gold_panel" dict "Slug" .Slug "SkillID" .SkillID
             "GoldLocked" .GoldLocked "GoldEnrolled" .GoldEnrolled "GoldPaused" .GoldPaused
             "GoldCadenceDays" .GoldCadenceDays "GoldSpendCapCents" .GoldSpendCapCents
-            "GoldTargets" .GoldTargets "GoldModels" .GoldModels}}
+            "GoldTargets" .GoldTargets "GoldModels" .GoldModels "GoldCanRaise" .GoldCanRaise}}
       </div>
     </details>
 
@@ -1876,6 +1876,9 @@
 {{end}}
 <p class="col-panel-help">A check you start with <strong>Run now</strong> is your run: the collective's eval setting says who pays, as the estimate under each model shows.
   Scheduled checks run as the member who enrolled the skill, who is billed for them, on their own key if they have one. That setting doesn't change them.</p>
+{{if not .GoldCanRaise}}
+<p class="col-panel-help">Only the member who enrolled this skill, while they can edit it, can add a model, raise the cap, check more often or resume the checks. You can pause, lower the cap, check less often, remove a model or un-enroll.</p>
+{{end}}
 <table class="table">
   <thead><tr><th>Model</th><th>Next check</th><th>Last status</th><th>Pass rate</th><th colspan="2"></th></tr></thead>
   <tbody>
@@ -1901,6 +1904,7 @@
   </tbody>
 </table>
 
+{{if .GoldCanRaise}}
 <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/targets" hx-target="#gold-panel" hx-swap="innerHTML"
       style="display:flex;gap:0.5rem;align-items:flex-end;flex-wrap:wrap;margin:0.8rem 0">
   <div class="field" style="min-width:14rem">
@@ -1912,6 +1916,7 @@
     <button type="submit" class="btn-sm btn-secondary">{{icon "sparkles"}} Add model</button>
   </div>
 </form>
+{{end}}
 
 <div style="display:flex;gap:0.6rem;align-items:flex-end;flex-wrap:wrap;border-top:1px solid var(--col-border,#dee2e6);padding-top:0.8rem">
   <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/patch" hx-target="#gold-panel" hx-swap="innerHTML"
@@ -1924,10 +1929,10 @@
       <label class="label">Monthly cap (cents)</label>
       <input class="input" type="number" name="spend_cap_cents" value="{{.GoldSpendCapCents}}" min="0">
     </div>
-    <input type="hidden" name="paused" value="{{if .GoldPaused}}false{{else}}true{{end}}">
+    <input type="hidden" name="paused" value="{{if and .GoldPaused .GoldCanRaise}}false{{else}}true{{end}}">
     <div class="field">
       <label class="label">&nbsp;</label>
-      <button type="submit" class="btn-sm btn-secondary">{{if .GoldPaused}}{{icon "play"}} Resume{{else}}Pause{{end}}</button>
+      <button type="submit" class="btn-sm btn-secondary">{{if not .GoldPaused}}Pause{{else if .GoldCanRaise}}{{icon "play"}} Resume{{else}}{{icon "check"}} Save{{end}}</button>
     </div>
   </form>
   <form hx-post="/workspaces/{{.Slug}}/skills/{{.SkillID}}/gold/unenroll" hx-target="#gold-panel" hx-swap="innerHTML"

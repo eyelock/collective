@@ -83,6 +83,13 @@ type fakeGoldStore struct {
 	// "vendor|model" pairs; nil means every model exists (permissive default
 	// for tests that don't care about catalogue validation).
 	modelCatalogue map[string]bool
+
+	// lostWrite are the members who hold no permission; everyone else holds
+	// every permission asked for.
+	lostWrite map[string]bool
+	permErr   error
+	raiser    string
+	enroller  string
 }
 
 func (f *fakeGoldStore) HasPassingSilver(context.Context, string, string) (bool, error) {
@@ -96,16 +103,19 @@ func (f *fakeGoldStore) Enroll(_ context.Context, skillID, collectiveID, enrolle
 	f.enrolled.cadenceDays, f.enrolled.spendCapCents, f.enrolled.targets = cadenceDays, spendCapCents, targets
 	return f.enrollErr
 }
-func (f *fakeGoldStore) PatchEnrollment(_ context.Context, _, _ string, patch goldPatchRequest) error {
-	f.patch = patch
+func (f *fakeGoldStore) PatchEnrollment(_ context.Context, _, _ string, patch goldPatchRequest, raiser string) error {
+	f.patch, f.raiser = patch, raiser
 	return f.patchErr
 }
 func (f *fakeGoldStore) Unenroll(context.Context, string, string) error {
 	f.unenrolled = true
 	return f.unenrollErr
 }
-func (f *fakeGoldStore) AddTarget(_ context.Context, _, _, vendor, model string) (string, error) {
-	f.addedVendor, f.addedModel = vendor, model
+func (f *fakeGoldStore) HasPermission(_ context.Context, _, partnerID, _, _, _ string) (bool, error) {
+	return !f.lostWrite[partnerID], f.permErr
+}
+func (f *fakeGoldStore) AddTarget(_ context.Context, _, _, vendor, model, enroller string) (string, error) {
+	f.addedVendor, f.addedModel, f.enroller = vendor, model, enroller
 	return f.addTargetID, f.addTargetErr
 }
 func (f *fakeGoldStore) RemoveTarget(_ context.Context, _, _, targetID string) error {
@@ -360,7 +370,8 @@ func TestHandleGoldRemoveTarget(t *testing.T) {
 // ---- runGoldSweep ---------------------------------------------------------
 
 func sweepServer(gold *fakeGoldStore, silver *fakeSilverStore, jobs *fakeEvalJobs) *server {
-	return &server{logger: quietLogger(), gold: gold, silver: silver, evalJobs: jobs}
+	return &server{logger: quietLogger(), gold: gold, silver: silver, evalJobs: jobs,
+		routingCandidates: &fakeRoutingCandidateStore{stateFound: true, workspaceID: accessWorkspace}}
 }
 
 func TestRunGoldSweep_UnchangedSkipsForFree(t *testing.T) {

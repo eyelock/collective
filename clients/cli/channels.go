@@ -30,6 +30,9 @@ func cmdChannels(args []string) error {
 	verb, rest := args[0], args[1:]
 	switch verb {
 	case "list":
+		if err := noArgs("channels list", rest); err != nil {
+			return err
+		}
 		return cmdRoutesList()
 	case "carriers":
 		return cmdCarriersList(rest)
@@ -44,6 +47,9 @@ func cmdChannels(args []string) error {
 	case "disable":
 		return cmdRouteEnable(rest, false)
 	case "identities":
+		if err := noArgs("channels identities", rest); err != nil {
+			return err
+		}
 		return cmdIdentitiesList()
 	case "link":
 		return cmdIdentityLink(rest)
@@ -93,7 +99,7 @@ func cmdRoutesList() error {
 func cmdCarriersList(args []string) error {
 	fs := flag.NewFlagSet("channels carriers", flag.ContinueOnError)
 	adapter := fs.String("adapter", "", "adapter: email | slack | github | jira")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *adapter == "" {
@@ -129,7 +135,7 @@ func cmdRouteAdd(args []string) error {
 	adapter := fs.String("adapter", "", "adapter: email | slack")
 	carrier := fs.String("carrier", "", "carrier integration id (see: collective channels carriers)")
 	address := fs.String("address", "", "address (email / slack channel id)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *adapter == "" || *carrier == "" || *address == "" {
@@ -154,8 +160,9 @@ func cmdRouteAdd(args []string) error {
 }
 
 func cmdRouteRemove(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: collective channels remove <route_id>")
+	args, err := plainArgs("channels remove", args, 1, 1, "usage: collective channels remove <route_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodDelete, "/v1/delivery-routes/"+url.PathEscape(args[0]), nil, nil)
 	if err != nil {
@@ -169,8 +176,9 @@ func cmdRouteRemove(args []string) error {
 }
 
 func cmdRouteTest(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: collective channels test <route_id>")
+	args, err := plainArgs("channels test", args, 1, 1, "usage: collective channels test <route_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodPost, "/v1/delivery-routes/"+url.PathEscape(args[0])+"/test", nil, nil)
 	if err != nil {
@@ -188,8 +196,9 @@ func cmdRouteEnable(args []string, enabled bool) error {
 	if !enabled {
 		verb = "disable"
 	}
-	if len(args) != 1 {
-		return fmt.Errorf("usage: collective channels %s <route_id>", verb)
+	args, err := plainArgs("channels "+verb, args, 1, 1, "usage: collective channels "+verb+" <route_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodPatch, "/v1/delivery-routes/"+url.PathEscape(args[0]),
 		map[string]bool{"enabled": enabled}, nil)
@@ -258,7 +267,7 @@ func cmdIdentityLink(args []string) error {
 	adapter := fs.String("adapter", "", "adapter: email | slack | github | jira")
 	address := fs.String("address", "", "address (email / slack user id / github login / jira account id)")
 	integration := fs.String("integration", "", "integration the handle is in, not for email (see: collective channels carriers)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *adapter == "" || *address == "" {
@@ -295,18 +304,9 @@ func cmdIdentityProve(args []string) error {
 	const usage = "usage: collective channels prove <identity_id> [-code <code>]"
 	fs := flag.NewFlagSet("channels prove", flag.ContinueOnError)
 	code := fs.String("code", "", "the code that was sent to the handle")
-	// The id may come before or after -code.
-	var ids []string
-	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
-			return err
-		}
-		if args = fs.Args(); len(args) > 0 {
-			ids, args = append(ids, args[0]), args[1:]
-		}
-	}
-	if len(ids) != 1 {
-		return fmt.Errorf("%s", usage)
+	ids, err := parseArgs(fs, args, 1, 1, usage)
+	if err != nil {
+		return err
 	}
 	path := "/v1/identity-links/" + url.PathEscape(ids[0]) + "/proof"
 	var req any
@@ -352,8 +352,9 @@ func refusalReason(body []byte) string {
 }
 
 func cmdIdentityUnlink(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: collective channels unlink <identity_id>")
+	args, err := plainArgs("channels unlink", args, 1, 1, "usage: collective channels unlink <identity_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodDelete, "/v1/identity-links/"+url.PathEscape(args[0]), nil, nil)
 	if err != nil {

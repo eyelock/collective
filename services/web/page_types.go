@@ -289,6 +289,7 @@ type SkillEditorPage struct {
 	GoldPaused        bool
 	GoldCadenceDays   int
 	GoldSpendCapCents int
+	GoldCanRaise      bool
 	GoldTargets       []map[string]any
 	// GoldModels is the catalogue (ADR-0119) the enroll/add-target pickers
 	// choose from — never a free-text vendor/model field (a raw string a

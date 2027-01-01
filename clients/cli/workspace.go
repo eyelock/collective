@@ -179,7 +179,7 @@ func cmdWorkspaceTokenCreate(args []string) error {
 	scope := fs.String("scope", "workspace:read", "token scope")
 	expires := fs.String("expires", "", "expiry as RFC3339 (optional)")
 	wsSlug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *name == "" {
@@ -207,7 +207,7 @@ func cmdWorkspaceTokenCreate(args []string) error {
 func cmdWorkspaceTokenList(args []string) error {
 	fs := flag.NewFlagSet("workspace token list", flag.ContinueOnError)
 	wsSlug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -227,7 +227,7 @@ func cmdWorkspaceTokenRevoke(args []string) error {
 	fs := flag.NewFlagSet("workspace token revoke", flag.ContinueOnError)
 	id := fs.String("id", "", "token ID (required)")
 	wsSlug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *id == "" {
@@ -246,7 +246,10 @@ func cmdWorkspaceTokenRevoke(args []string) error {
 	return doAndPrint(req)
 }
 
-func cmdWorkspaceList(_ []string) error {
+func cmdWorkspaceList(args []string) error {
+	if err := noArgs("workspace list", args); err != nil {
+		return err
+	}
 	body, status, err := regCall(http.MethodGet, "/v1/workspaces", nil, nil)
 	if err != nil {
 		return err
@@ -259,7 +262,7 @@ func cmdWorkspaceCreate(args []string) error {
 	slug := fs.String("slug", "", "URL-safe slug (lowercase, digits, hyphens)")
 	name := fs.String("name", "", "display name")
 	desc := fs.String("description", "", "optional description")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *slug == "" || *name == "" {
@@ -277,8 +280,15 @@ func cmdWorkspaceCreate(args []string) error {
 }
 
 func cmdWorkspaceShow(args []string) error {
+	args, err := plainArgs("workspace show", args, 0, 1, "workspace show [<slug>]")
+	if err != nil {
+		return err
+	}
 	slug := ""
 	if len(args) > 0 {
+		if args[0] == "" {
+			return fmt.Errorf("workspace show: the slug is empty (leave it out to show your own workspace)")
+		}
 		slug = args[0]
 	}
 	if slug == "" {
@@ -302,8 +312,11 @@ func cmdWorkspaceUpdate(args []string) error {
 	desc := fs.String("description", "", "new description")
 	makePublic := fs.Bool("public", false, "mark workspace public (discoverable)")
 	makePrivate := fs.Bool("private", false, "mark workspace private")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
+	}
+	if (flagWasSet(fs, "public") && !*makePublic) || (flagWasSet(fs, "private") && !*makePrivate) {
+		return fmt.Errorf("workspace update: use -public or -private, without a value")
 	}
 	if *makePublic && *makePrivate {
 		return fmt.Errorf("-public and -private are mutually exclusive")
@@ -341,7 +354,7 @@ func cmdWorkspaceTransfer(args []string) error {
 	fs := flag.NewFlagSet("workspace transfer", flag.ContinueOnError)
 	slug := fs.String("slug", "", "workspace slug (defaults to caller's own)")
 	to := fs.String("to", "", "new owner username (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *to == "" {
@@ -392,7 +405,7 @@ func resolveWorkspaceSlug(fsSlug *string) (string, error) {
 func cmdWorkspaceMemberList(args []string) error {
 	fs := flag.NewFlagSet("workspace member list", flag.ContinueOnError)
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's own)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	s, err := resolveWorkspaceSlug(slug)
@@ -410,13 +423,11 @@ func cmdWorkspaceMemberAdd(args []string) error {
 	fs := flag.NewFlagSet("workspace member add", flag.ContinueOnError)
 	role := fs.String("role", "workspace.co_admin", "role slug to grant")
 	wsslug := fs.String("workspace", "", "workspace slug (defaults to caller's own)")
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "workspace member add <username> [-role <slug>]")
+	if err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
-		return fmt.Errorf("workspace member add <username> [-role <slug>]")
-	}
-	username := fs.Arg(0)
+	username := pos[0]
 	s, err := resolveWorkspaceSlug(wsslug)
 	if err != nil {
 		return err
@@ -433,13 +444,11 @@ func cmdWorkspaceMemberAdd(args []string) error {
 func cmdWorkspaceMemberRemove(args []string) error {
 	fs := flag.NewFlagSet("workspace member remove", flag.ContinueOnError)
 	wsslug := fs.String("workspace", "", "workspace slug (defaults to caller's own)")
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "workspace member remove <username>")
+	if err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
-		return fmt.Errorf("workspace member remove <username>")
-	}
-	username := fs.Arg(0)
+	username := pos[0]
 	s, err := resolveWorkspaceSlug(wsslug)
 	if err != nil {
 		return err

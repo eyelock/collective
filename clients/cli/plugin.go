@@ -48,7 +48,7 @@ func cmdPluginCreate(args []string) error {
 	description := fs.String("description", "", "plugin description")
 	version := fs.String("version", "0.1.0", "version string")
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *name == "" {
@@ -76,7 +76,7 @@ func cmdPluginCreate(args []string) error {
 func cmdPluginList(args []string) error {
 	fs := flag.NewFlagSet("plugin list", flag.ContinueOnError)
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -96,7 +96,7 @@ func cmdPluginSetAgent(args []string) error {
 	fs := flag.NewFlagSet("plugin set-agent", flag.ContinueOnError)
 	pluginID := fs.String("plugin", "", "plugin ID (required)")
 	agentID := fs.String("agent", "", "agent ID (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *pluginID == "" {
@@ -157,7 +157,7 @@ func cmdPluginSkillImport(args []string) error {
 	sourceURL := fs.String("url", "", "git URL to fetch from (required)")
 	sourceRef := fs.String("ref", "", "branch, tag, or commit SHA; blank = the remote's default branch")
 	skillPath := fs.String("path", "", "in-repo path to SKILL.md's directory; blank = repo root")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *sourceURL == "" {
@@ -196,7 +196,7 @@ func cmdPluginSkillReimport(args []string) error {
 	skillID := fs.String("skill", "", "skill ID to re-import (required)")
 	sourceRef := fs.String("ref", "", "override ref for this re-fetch; blank = re-resolve the recorded ref")
 	replaceDraft := fs.Bool("replace-draft", false, "go ahead even though the skill has changes that are not live (they are replaced)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *skillID == "" {
@@ -248,7 +248,7 @@ func cmdPluginSkillCheckUpdate(args []string) error {
 	fs := flag.NewFlagSet("plugin skill check-update", flag.ContinueOnError)
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's workspace)")
 	skillID := fs.String("skill", "", "skill ID to check (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *skillID == "" {
@@ -272,7 +272,7 @@ func cmdPluginSkillCheckUpdate(args []string) error {
 func cmdPluginSkillVersions(args []string) error {
 	fs := flag.NewFlagSet("plugin skill versions", flag.ContinueOnError)
 	skillID := fs.String("skill", "", "skill ID (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *skillID == "" {
@@ -295,7 +295,7 @@ func cmdPluginSkillMakeLive(args []string) error {
 	skillID := fs.String("skill", "", "skill ID (required)")
 	versionID := fs.String("version", "", "version ID to make live; blank = the current edits")
 	reason := fs.String("reason", "", "why, recorded in the skill's live history")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *skillID == "" {
@@ -383,7 +383,7 @@ func cmdPluginSkillCreate(args []string) error {
 	name := fs.String("name", "", "skill name / slug (required)")
 	bodyFile := fs.String("body-file", "", "path to skill body markdown file (required)")
 	fmJSON := fs.String("frontmatter", "{}", "frontmatter as JSON object")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *plugin == "" {
@@ -422,7 +422,7 @@ func cmdPluginSkillCreate(args []string) error {
 func cmdPluginSkillList(args []string) error {
 	fs := flag.NewFlagSet("plugin skill list", flag.ContinueOnError)
 	plugin := fs.String("plugin", "", "plugin ID (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *plugin == "" {
@@ -441,7 +441,7 @@ func cmdPluginSkillAttach(args []string) error {
 	fs := flag.NewFlagSet("plugin skill attach", flag.ContinueOnError)
 	agentID := fs.String("agent", "", "agent ID (required)")
 	skillID := fs.String("skill", "", "skill ID (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *agentID == "" {
@@ -465,7 +465,7 @@ func cmdPluginSkillDetach(args []string) error {
 	fs := flag.NewFlagSet("plugin skill detach", flag.ContinueOnError)
 	agentID := fs.String("agent", "", "agent ID (required)")
 	skillID := fs.String("skill", "", "skill ID (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *agentID == "" {

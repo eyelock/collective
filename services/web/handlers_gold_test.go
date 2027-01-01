@@ -233,3 +233,39 @@ func TestHandleGoldRemoveTargetWeb(t *testing.T) {
 		t.Fatal("expected a remove call to reach the gateway")
 	}
 }
+
+// A refused change shows the gateway's reason, and a member who may not raise
+// the spend is offered no control that does.
+func TestGoldWeb_RefusalShownAndControlsHidden(t *testing.T) {
+	reg := newFake().on(http.MethodGet, "/v1/skills/sk-1", http.StatusOK, `{"grade":"gold"}`)
+	gw := newFake().
+		on(http.MethodPatch, "/v1/skills/sk-1/gold/enroll", http.StatusForbidden, `{"error":"only the enroller"}`).
+		on(http.MethodGet, "/v1/skills/sk-1/gold", http.StatusOK, `{
+			"enrollment": {"cadence_days": 7, "spend_cap_cents": 500, "paused": true},
+			"targets": [], "can_raise": false
+		}`)
+	s := newTestServer(t, reg, gw, nil)
+	rec := httptest.NewRecorder()
+	r := ctxReq(http.MethodPost, "/workspaces/kai/skills/sk-1/gold/patch", "spend_cap_cents=900&paused=false",
+		map[string]string{"slug": "kai", "id": "sk-1"})
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.handleGoldPatchWeb(rec, r)
+	got := rec.Body.String()
+	if !strings.Contains(got, "only the enroller") {
+		t.Errorf("expected the refusal, got: %s", got)
+	}
+	for _, control := range []string{"Add model", "Resume</button>"} {
+		if strings.Contains(got, control) {
+			t.Errorf("offered %q to a member who may not use it", control)
+		}
+	}
+	// On paused checks they can still save a reduction, which keeps the pause.
+	for _, want := range []string{`name="paused" value="true"`, "Save</button>"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q on a paused enrollment, got: %s", want, got)
+		}
+	}
+	if !strings.Contains(got, "Un-enroll") {
+		t.Error("expected the member to keep the means to stop the spend")
+	}
+}

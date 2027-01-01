@@ -514,6 +514,8 @@ A proof counts only on the integration it was made through (email: in the collec
 
 The gateway's skill routes (evals, description improvement, Gold, routing candidates, security scans, and `POST /v1/skills/draft-from-transcript` in `append` mode) share one permission check. Reading needs `skill:read` on the skill's workspace. Changing anything, spending money or returning model output based on the skill needs `skill:write` on that workspace, or `collective:admin`; for a skill in the collective-owned workspace it needs `agent:manage_collective` instead. A refusal answers **404**. A run or scan is readable only through the skill it belongs to. Where a collective's routing sweeps are platform-approved, accepting a sweep needs platform model admin instead.
 
+A Gold enrollment has a second rule. Only the enrolling member, with write access, may add a model, raise the cap, shorten the cadence, resume paused checks or enroll the skill again; anyone else gets **403**. Members with write access may pause, lower the cap, lengthen the cadence, remove a model and un-enroll, and the enrolling member may do those even without write access; `PATCH` returns the enrollment only to a caller with read access, and `{"status":"updated"}` otherwise. `GET /v1/skills/{id}/gold` carries `can_raise` for the caller ([Gold](../feature-reference/gold-continuous-regression.md#who-may-change-the-spend)).
+
 ### Who pays for skill evals (ADR-0156 §4)
 
 | Route | Auth | Behaviour |

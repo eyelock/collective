@@ -39,6 +39,9 @@ func cmdMember(args []string) error {
 	case "remove":
 		return memberOffboard(rest, "remove")
 	case "handles":
+		if err := noArgs("member handles", rest); err != nil {
+			return err
+		}
 		return memberHandles()
 	case "release-handle":
 		return memberReleaseHandle(rest)
@@ -48,18 +51,23 @@ func cmdMember(args []string) error {
 }
 
 func memberOffboard(args []string, action string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("member %s: username required", action)
-	}
-	username := args[0]
-
-	// Refuse a bad reason before any request, so nothing changes.
-	var reqBody any
+	// Refuse a bad argument or reason before any request, so nothing changes.
+	var (
+		username string
+		reqBody  any
+	)
 	if action == "deactivate" {
-		var err error
-		if reqBody, err = deactivateBody(args); err != nil {
+		name, body, err := deactivateArgs(args)
+		if err != nil {
 			return err
 		}
+		username, reqBody = name, body
+	} else {
+		pos, err := plainArgs("member "+action, args, 1, 1, "member "+action+": username required")
+		if err != nil {
+			return err
+		}
+		username = pos[0]
 	}
 
 	// Resolve username → partner_id via GET /v1/partners/{username}/profile.
@@ -183,8 +191,9 @@ func orRemoved(username string) string {
 }
 
 func memberReleaseHandle(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: collective member release-handle <id>")
+	args, err := plainArgs("member release-handle", args, 1, 1, "usage: collective member release-handle <id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodPost, "/v1/admin/external-identities/"+url.PathEscape(args[0])+"/release", nil, nil)
 	if err != nil {
@@ -206,27 +215,22 @@ func memberReleaseHandle(args []string) error {
 	return fmt.Errorf("member release-handle: unexpected status %d: %s", status, string(body))
 }
 
-// deactivateBody reads the flags after the username and builds the request body
+// deactivateArgs reads the username and the flags, and builds the request body
 // the gateway needs.
-func deactivateBody(args []string) (map[string]string, error) {
+func deactivateArgs(args []string) (string, map[string]string, error) {
 	accepted := strings.Join(deactivationReasons, ", ")
-	if strings.HasPrefix(args[0], "-") {
-		return nil, fmt.Errorf("member deactivate: the username comes first: collective member deactivate <username> -reason <category> [-note \"...\"]; reasons: %s", accepted)
-	}
 	fs := flag.NewFlagSet("member deactivate", flag.ContinueOnError)
 	reason := fs.String("reason", "", "why (required): "+accepted)
 	note := fs.String("note", "", "optional note")
-	if err := fs.Parse(args[1:]); err != nil {
-		return nil, fmt.Errorf("member deactivate: %w; reasons: %s", err, accepted)
-	}
-	if fs.NArg() > 0 {
-		return nil, fmt.Errorf("member deactivate: unexpected argument %q (quote a note of more than one word)", fs.Arg(0))
+	pos, err := parseArgs(fs, args, 1, 1, "member deactivate: username required")
+	if err != nil {
+		return "", nil, fmt.Errorf("member deactivate: %w; reasons: %s", err, accepted)
 	}
 	if *reason == "" {
-		return nil, fmt.Errorf("member deactivate: -reason is required; use one of: %s", accepted)
+		return "", nil, fmt.Errorf("member deactivate: -reason is required; use one of: %s", accepted)
 	}
 	if !slices.Contains(deactivationReasons, *reason) {
-		return nil, fmt.Errorf("member deactivate: unknown reason %q; use one of: %s", *reason, accepted)
+		return "", nil, fmt.Errorf("member deactivate: unknown reason %q; use one of: %s", *reason, accepted)
 	}
-	return map[string]string{"reason_category": *reason, "reason_note": *note}, nil
+	return pos[0], map[string]string{"reason_category": *reason, "reason_note": *note}, nil
 }

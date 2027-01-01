@@ -70,6 +70,7 @@ are excluded. There is no separate "enable public profile" switch — setting yo
 ## Setup
 
 ```bash
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
 KAI_TOKEN=$(acquire_token kai)
 SAM_TOKEN=$(acquire_token sam)
 NOOR_TOKEN=$(acquire_token noor)

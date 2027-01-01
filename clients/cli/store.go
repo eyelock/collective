@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"flag"
@@ -68,7 +69,7 @@ func cmdStore(args []string) error {
 func cmdStoreList(args []string) error {
 	fs := flag.NewFlagSet("store list", flag.ContinueOnError)
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's own)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	ws, err := resolveWorkspaceSlug(slug)
@@ -91,11 +92,26 @@ func cmdStoreCreate(args []string) error {
 	bucket := fs.String("bucket", "", "bucket name (s3 only)")
 	prefix := fs.String("prefix", "", "optional key prefix inside the bucket (s3 only)")
 	slug := fs.String("workspace", "", "workspace slug (defaults to caller's own)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *name == "" {
 		return fmt.Errorf("-name is required")
+	}
+	// Refuse a flag the chosen backend would drop.
+	usedBy := map[string][]string{
+		"repo":        {"github-repo"},
+		"integration": {"github-repo", "s3"},
+		"bucket":      {"s3"},
+		"prefix":      {"s3"},
+	}
+	for _, f := range []string{"repo", "integration", "bucket", "prefix"} {
+		if flagWasSet(fs, f) && !slices.Contains(usedBy[f], *backend) {
+			return fmt.Errorf("-%s does not apply to a %s store", f, *backend)
+		}
+	}
+	if *prefix != "" && *bucket == "" {
+		return fmt.Errorf("-prefix needs -bucket")
 	}
 	ws, err := resolveWorkspaceSlug(slug)
 	if err != nil {
@@ -144,7 +160,7 @@ func cmdStoreRename(args []string) error {
 	fs := flag.NewFlagSet("store rename", flag.ContinueOnError)
 	store := fs.String("store", "", "store id (required)")
 	name := fs.String("name", "", "new name (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" || *name == "" {
@@ -160,7 +176,7 @@ func cmdStoreRename(args []string) error {
 func cmdStoreDelete(args []string) error {
 	fs := flag.NewFlagSet("store delete", flag.ContinueOnError)
 	store := fs.String("store", "", "store id (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" {
@@ -176,7 +192,7 @@ func cmdStoreDelete(args []string) error {
 func cmdStoreItems(args []string) error {
 	fs := flag.NewFlagSet("store items", flag.ContinueOnError)
 	store := fs.String("store", "", "store id (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" {
@@ -194,7 +210,7 @@ func cmdStoreUpload(args []string) error {
 	store := fs.String("store", "", "store id (required)")
 	file := fs.String("file", "", "path to the file to upload (required)")
 	title := fs.String("title", "", "item title (defaults to the filename)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" {
@@ -241,7 +257,7 @@ func cmdStoreLink(args []string) error {
 	store := fs.String("store", "", "store id (required)")
 	u := fs.String("url", "", "link URL (required)")
 	title := fs.String("title", "", "item title (defaults to the URL)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" || *u == "" {
@@ -258,7 +274,7 @@ func cmdStoreLink(args []string) error {
 func cmdStoreItemDelete(args []string) error {
 	fs := flag.NewFlagSet("store item-delete", flag.ContinueOnError)
 	item := fs.String("item", "", "item id (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *item == "" {
@@ -279,7 +295,7 @@ func cmdStoreBind(args []string) error {
 	agent := fs.String("agent", "", "bind to an AGENT (by name): make this store available to the agent at runtime (ADR-0085 runtime grain)")
 	skill := fs.String("skill", "", "package with a SKILL (by name): this store's items ship in every YNH bundle that carries the skill (ADR-0085)")
 	item := fs.String("item", "", "item id — set to reference a single item (item-grain) instead of the whole store")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" {
@@ -331,7 +347,7 @@ func cmdStoreBind(args []string) error {
 func cmdStoreUnbind(args []string) error {
 	fs := flag.NewFlagSet("store unbind", flag.ContinueOnError)
 	binding := fs.String("binding", "", "binding id (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *binding == "" {
@@ -347,7 +363,7 @@ func cmdStoreUnbind(args []string) error {
 func cmdStoreBindings(args []string) error {
 	fs := flag.NewFlagSet("store bindings", flag.ContinueOnError)
 	store := fs.String("store", "", "store id (required)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *store == "" {

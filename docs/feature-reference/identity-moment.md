@@ -46,6 +46,7 @@ and the question + answer extracted from the stored payloads — never a raw UUI
 ## Setup
 
 ```bash
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
 SAM_TOKEN=$(acquire_token sam)    # the asker
 KAI_TOKEN=$(acquire_token kai)    # owns the published, open tell-me-a-joke agent
 NOOR_TOKEN=$(acquire_token noor)  # a non-party

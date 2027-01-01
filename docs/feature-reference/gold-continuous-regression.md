@@ -77,6 +77,31 @@ the Partner who enrolled the skill, and the pass threshold is theirs.
 
 ---
 
+## Who may change the spend
+
+Enrolling is the consent to the spend, so it stays with the member who
+enrolled.
+
+| Change | Who may make it |
+|---|---|
+| Add a model, raise the cap, shorten the cadence, resume paused checks, enroll again | The enrolling member, while they have write access to the skill |
+| Pause, lower the cap, lengthen the cadence, remove a model, un-enroll | Any member with write access to the skill, and the enrolling member even without it |
+
+Another member who tries a change in the first row gets **403**, and nothing
+changes. A request that mixes a reduction with a raise is refused whole. An
+enrolling member who can no longer read the skill can still pause or lower, and
+the answer is then `{"status":"updated"}`, without the enrollment. To take
+a skill's checks over, un-enroll it and enroll it yourself: the runs are then
+yours.
+
+If the enrolling member can no longer edit the skill, the next sweep that finds
+a check due pauses the enrollment and notifies them
+(`skill.gold.access_lost`). Resuming is theirs, once they have access again. A
+run another member starts that gets no answer does not bring the next scheduled
+check forward.
+
+---
+
 ## Regression
 
 Scored per target, against that target's *own* history:
@@ -115,7 +140,7 @@ DELETE /v1/skills/{id}/gold/enroll
 POST   /v1/skills/{id}/gold/targets                 {vendor, model}   — add one model to a live enrollment
 DELETE /v1/skills/{id}/gold/targets/{target_id}
 POST   /v1/skills/{id}/gold/targets/{target_id}/run   {estimate_code} — check one model now
-GET    /v1/skills/{id}/gold                         → {enrollment, targets:[{vendor,model,next_check_at,last_status,last_pass_rate,regressed}]}
+GET    /v1/skills/{id}/gold                         → {enrollment, targets:[{vendor,model,next_check_at,last_status,last_pass_rate,regressed}], can_raise}
 ```
 
 Enrollment requires a passing Silver run on the skill's **live version** —
