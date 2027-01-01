@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -74,6 +75,8 @@ type goldTarget struct {
 type goldStatus struct {
 	Enrollment *goldEnrollment `json:"enrollment,omitempty"`
 	Targets    []goldTarget    `json:"targets,omitempty"`
+	// CanRaise reports whether the caller may raise what the enrollment spends.
+	CanRaise bool `json:"can_raise"`
 }
 
 // dueTarget is one (skill, target) pair the sweep found due for a check.
@@ -97,11 +100,19 @@ type dueTarget struct {
 type goldStore interface {
 	GetEnrollment(ctx context.Context, skillID, collectiveID string) (goldEnrollment, []goldTarget, bool, error)
 	// Enroll creates the enrollment row + its initial targets in one
-	// transaction. Fails if the skill has no passing Silver row (ADR-0146 §1).
+	// transaction. It returns errGoldNotEnroller, changing nothing, when another
+	// member holds the enrollment.
 	Enroll(ctx context.Context, skillID, collectiveID, enrolledBy string, cadenceDays, spendCapCents int, targets []goldTargetInput) error
-	PatchEnrollment(ctx context.Context, skillID, collectiveID string, patch goldPatchRequest) error
+	// PatchEnrollment applies the patch if raiser is the enrolling member, or if
+	// the patch only reduces or stops the spend. Otherwise it returns
+	// errGoldNotEnroller. An empty raiser may only reduce or stop.
+	PatchEnrollment(ctx context.Context, skillID, collectiveID string, patch goldPatchRequest, raiser string) error
 	Unenroll(ctx context.Context, skillID, collectiveID string) error
-	AddTarget(ctx context.Context, skillID, collectiveID, vendor, model string) (string, error)
+	// AddTarget adds a model to the enrollment that enroller holds.
+	AddTarget(ctx context.Context, skillID, collectiveID, vendor, model, enroller string) (string, error)
+	// HasPermission answers for a member with no request in progress, as the
+	// registry's permission check does. A deactivated member holds nothing.
+	HasPermission(ctx context.Context, collectiveID, partnerID, permission, scopeType, scopeID string) (bool, error)
 	RemoveTarget(ctx context.Context, skillID, collectiveID, targetID string) error
 	// GetTarget fetches one target regardless of due-ness — the manual "Run
 	// now" path forces a run outside the sweep's own schedule (ADR-0146 §9
@@ -150,6 +161,83 @@ type goldStore interface {
 	// insert precedent — Gold's alert is a one-shot system event, not a
 	// projection, so it doesn't need the notifier's interaction-driven path.
 	NotifyPartner(ctx context.Context, collectiveID, partnerID, notificationType, preview string) error
+}
+
+// ---------------------------------------------------------------------------
+// Who may raise the spend (ADR-0146 §6).
+// ---------------------------------------------------------------------------
+
+// errGoldNotEnroller is a change that only the enrolling member may make.
+var errGoldNotEnroller = errors.New("only the enrolling member may raise the spend")
+
+// goldNotEnrollerMessage is what a refused caller is told.
+const goldNotEnrollerMessage = "Only the member who enrolled this skill in Gold, while they can edit it, can add a model, raise the cap, check more often or resume the checks. You can pause, lower the cap, check less often, remove a model or un-enroll."
+
+func respondGoldRefused(w http.ResponseWriter) {
+	httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": goldNotEnrollerMessage})
+}
+
+// goldReduceAccess admits a caller who may reduce or stop an enrollment: a
+// member with write access to the skill, or the enrolling member, who keeps
+// this even without it. canRaise is true only for the enrolling member with
+// write access.
+func (s *server) goldReduceAccess(w http.ResponseWriter, r *http.Request, skillID, collectiveID string) (enr goldEnrollment, found, canRaise, ok bool) {
+	if _, err := uuid.Parse(skillID); err != nil {
+		httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "skill not found in this collective"})
+		return enr, false, false, false
+	}
+	enr, _, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load Gold status"})
+		return enr, false, false, false
+	}
+	callerID := authctx.PartnerID(r.Context())
+	if !found || callerID == "" || enr.EnrolledBy != callerID {
+		_, ok = s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess)
+		return enr, found, false, ok
+	}
+	canRaise, err = s.memberCanWriteSkill(r.Context(), skillID, collectiveID, callerID)
+	if err != nil {
+		s.logger.Error("skill access check failed", "err", err, "skill", skillID)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "permission check failed"})
+		return enr, found, false, false
+	}
+	return enr, found, canRaise, true
+}
+
+// memberCanWriteSkill applies the skill write rule to a named member, from the
+// database, so that it also answers in the sweep, which has no caller.
+func (s *server) memberCanWriteSkill(ctx context.Context, skillID, collectiveID, partnerID string) (bool, error) {
+	workspaceID, _, _, _, _, found, err := s.routingCandidates.SkillRoutingState(ctx, skillID, collectiveID)
+	if err != nil || !found {
+		return false, err
+	}
+	return s.skillWritable(ctx, workspaceID, collectiveID, func(permission, scopeType, scopeID string) (bool, error) {
+		return s.gold.HasPermission(ctx, collectiveID, partnerID, permission, scopeType, scopeID)
+	})
+}
+
+// callerMayReadSkill reports whether the caller holds read access to the skill.
+func (s *server) callerMayReadSkill(ctx context.Context, skillID, collectiveID string) (bool, error) {
+	workspaceID, _, _, _, _, found, err := s.routingCandidates.SkillRoutingState(ctx, skillID, collectiveID)
+	if err != nil || !found {
+		return false, err
+	}
+	return s.hasSkillAccess(ctx, workspaceID, collectiveID, skillReadAccess)
+}
+
+// respondGoldStatus writes the enrollment as it now stands.
+func (s *server) respondGoldStatus(w http.ResponseWriter, r *http.Request, code int, skillID, collectiveID string, canRaise bool) {
+	enr, targets, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load Gold status"})
+		return
+	}
+	if !found {
+		httpx.RespondJSON(w, code, goldStatus{})
+		return
+	}
+	httpx.RespondJSON(w, code, goldStatus{Enrollment: &enr, Targets: targets, CanRaise: canRaise})
 }
 
 // ---------------------------------------------------------------------------
@@ -264,11 +352,14 @@ func (s *server) handleGoldEnroll(w http.ResponseWriter, r *http.Request) {
 		cap = 500
 	}
 	if err := s.gold.Enroll(r.Context(), skillID, collectiveID, callerID, cadence, cap, req.Targets); err != nil {
+		if errors.Is(err, errGoldNotEnroller) {
+			respondGoldRefused(w)
+			return
+		}
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not enroll"})
 		return
 	}
-	enr, targets, _, _ := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
-	httpx.RespondJSON(w, http.StatusCreated, goldStatus{Enrollment: &enr, Targets: targets})
+	s.respondGoldStatus(w, r, http.StatusCreated, skillID, collectiveID, true)
 }
 
 // handleGoldPatch updates cadence/cap/pause on an existing enrollment.
@@ -280,7 +371,8 @@ func (s *server) handleGoldPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skillID := r.PathValue("id")
-	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+	_, found, canRaise, ok := s.goldReduceAccess(w, r, skillID, collectiveID)
+	if !ok {
 		return
 	}
 	var req goldPatchRequest
@@ -288,12 +380,34 @@ func (s *server) handleGoldPatch(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
-	if err := s.gold.PatchEnrollment(r.Context(), skillID, collectiveID, req); err != nil {
-		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not update enrollment"})
+	// The enrolling member may reduce or stop without read access, which does
+	// not let them read the status. Checked before the change, so that a failed
+	// check changes nothing.
+	mayRead, err := s.callerMayReadSkill(r.Context(), skillID, collectiveID)
+	if err != nil {
+		s.logger.Error("skill access check failed", "err", err, "skill", skillID)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "permission check failed"})
 		return
 	}
-	enr, targets, _, _ := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
-	httpx.RespondJSON(w, http.StatusOK, goldStatus{Enrollment: &enr, Targets: targets})
+	if found {
+		raiser := ""
+		if canRaise {
+			raiser = authctx.PartnerID(r.Context())
+		}
+		if err := s.gold.PatchEnrollment(r.Context(), skillID, collectiveID, req, raiser); err != nil {
+			if errors.Is(err, errGoldNotEnroller) {
+				respondGoldRefused(w)
+				return
+			}
+			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not update enrollment"})
+			return
+		}
+	}
+	if !mayRead {
+		httpx.RespondJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+		return
+	}
+	s.respondGoldStatus(w, r, http.StatusOK, skillID, collectiveID, canRaise)
 }
 
 // handleGoldUnenroll removes an enrollment entirely (targets cascade; eval
@@ -306,7 +420,7 @@ func (s *server) handleGoldUnenroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skillID := r.PathValue("id")
-	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+	if _, _, _, ok := s.goldReduceAccess(w, r, skillID, collectiveID); !ok {
 		return
 	}
 	if err := s.gold.Unenroll(r.Context(), skillID, collectiveID); err != nil {
@@ -343,7 +457,17 @@ func (s *server) handleGoldAddTarget(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": t.Vendor + "/" + t.Model + " isn't in the model catalogue"})
 		return
 	}
-	id, err := s.gold.AddTarget(r.Context(), skillID, collectiveID, t.Vendor, t.Model)
+	enr, _, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	if err != nil {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load Gold status"})
+		return
+	}
+	callerID := authctx.PartnerID(r.Context())
+	if found && enr.EnrolledBy != callerID {
+		respondGoldRefused(w)
+		return
+	}
+	id, err := s.gold.AddTarget(r.Context(), skillID, collectiveID, t.Vendor, t.Model, callerID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not add target"})
 		return
@@ -361,7 +485,7 @@ func (s *server) handleGoldRemoveTarget(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	skillID := r.PathValue("id")
-	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillWriteAccess); !ok {
+	if _, _, _, ok := s.goldReduceAccess(w, r, skillID, collectiveID); !ok {
 		return
 	}
 	targetID := r.PathValue("target_id")
@@ -385,16 +509,20 @@ func (s *server) handleGoldStatus(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireSkillAccess(w, r, skillID, collectiveID, skillReadAccess); !ok {
 		return
 	}
-	enr, targets, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
+	enr, _, found, err := s.gold.GetEnrollment(r.Context(), skillID, collectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load Gold status"})
 		return
 	}
-	if !found {
-		httpx.RespondJSON(w, http.StatusOK, goldStatus{})
-		return
+	canRaise := false
+	if callerID := authctx.PartnerID(r.Context()); found && callerID != "" && enr.EnrolledBy == callerID {
+		if canRaise, err = s.memberCanWriteSkill(r.Context(), skillID, collectiveID, callerID); err != nil {
+			s.logger.Error("skill access check failed", "err", err, "skill", skillID)
+			httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "permission check failed"})
+			return
+		}
 	}
-	httpx.RespondJSON(w, http.StatusOK, goldStatus{Enrollment: &enr, Targets: targets})
+	s.respondGoldStatus(w, r, http.StatusOK, skillID, collectiveID, canRaise)
 }
 
 // handleGoldRunTargetNow forces one target to run right now, bypassing both
