@@ -19,14 +19,29 @@ func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEval
 	if row.RunBy != "" {
 		runBy = row.RunBy
 	}
+	tested, err := json.Marshal(row.Tested)
+	if err != nil {
+		return "", err
+	}
 	var id string
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer, partner_runtime)
-		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''), $5)
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer, partner_runtime, tested)
+		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''), $5, $6)
 		RETURNING id::text`,
-		row.AgentID, row.CollectiveID, runBy, row.Payer, row.PartnerRuntime,
+		row.AgentID, row.CollectiveID, runBy, row.Payer, row.PartnerRuntime, tested,
 	).Scan(&id)
 	return id, err
+}
+
+func (s pgxAgentEvalStore) SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested, partnerRuntime bool) error {
+	raw, err := json.Marshal(tested)
+	if err != nil {
+		return err
+	}
+	// A runtime runs none of the skills an earlier attempt may have recorded.
+	_, err = s.pool.Exec(ctx, `UPDATE agent_evals SET tested = $2, partner_runtime = $3,
+		skill_versions = CASE WHEN $3 THEN NULL ELSE skill_versions END WHERE id = $1`, runID, raw, partnerRuntime)
+	return err
 }
 
 func (s pgxAgentEvalStore) UpdateAgentEvalStatus(ctx context.Context, runID, status string) error {
@@ -92,7 +107,8 @@ func (s pgxAgentEvalStore) InsertAgentEvalCase(ctx context.Context, runID string
 
 func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, '')
+		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, ''),
+		       tested, partner_runtime, COALESCE(run_by::text, '')
 		FROM agent_evals
 		WHERE agent_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -106,13 +122,17 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 	for rows.Next() {
 		var it agentRunListItem
 		var created time.Time
-		var bench, versions []byte
-		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions, &it.Payer); err != nil {
+		var bench, versions, tested []byte
+		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions, &it.Payer, &tested, &it.partnerRuntime, &it.runBy); err != nil {
 			return nil, err
 		}
 		if it.SkillVersions, err = decodeSkillVersions(versions); err != nil {
 			return nil, err
 		}
+		if it.tested, err = decodeTested(tested); err != nil {
+			return nil, err
+		}
+		it.payer = it.Payer
 		it.CreatedAt = created.UTC().Format(time.RFC3339)
 		it.Benchmark = json.RawMessage(bench)
 		out = append(out, it)
@@ -123,13 +143,14 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error) {
 	var d agentRunDetail
 	var created time.Time
-	var bench, versions []byte
+	var bench, versions, tested []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, '')
+		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, ''),
+		       tested, partner_runtime, COALESCE(run_by::text, '')
 		FROM agent_evals
 		WHERE id = $1 AND agent_id = $2 AND collective_id = $3`,
 		runID, agentID, collectiveID,
-	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions, &d.Payer)
+	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions, &d.Payer, &tested, &d.partnerRuntime, &d.runBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentRunDetail{}, false, nil
 	}
@@ -139,6 +160,10 @@ func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, 
 	if d.SkillVersions, err = decodeSkillVersions(versions); err != nil {
 		return agentRunDetail{}, false, err
 	}
+	if d.tested, err = decodeTested(tested); err != nil {
+		return agentRunDetail{}, false, err
+	}
+	d.payer = d.Payer
 	d.CreatedAt = created.UTC().Format(time.RFC3339)
 	d.Benchmark = json.RawMessage(bench)
 	return d, true, nil

@@ -116,6 +116,19 @@ type fakeAgentEvalStore struct {
 	usage         map[string]agentRunUsage
 	listed        []agentRunListItem
 	costErr       error
+
+	tested         *agentEvalTested // the stored copy
+	partnerRuntime bool
+	rewritten      int // times the worker corrected it
+	testedErr      error
+}
+
+func (f *fakeAgentEvalStore) SetAgentEvalTested(_ context.Context, _ string, t agentEvalTested, runtime bool) error {
+	f.tested, f.rewritten, f.partnerRuntime = &t, f.rewritten+1, runtime
+	if runtime {
+		f.versions, f.skillVersions = nil, nil
+	}
+	return f.testedErr
 }
 
 func (f *fakeAgentEvalStore) AddAgentEvalRunCalls(_ context.Context, _ string, calls, failed int) error {
@@ -201,7 +214,8 @@ func (f *fakeAgentEvalStore) GetAgentEvalRun(_ context.Context, runID, agentID, 
 	if f.status != "" {
 		status = f.status
 	}
-	return agentRunDetail{RunID: runID, Status: status, SkillVersions: f.versions}, true, nil
+	src := runSource{tested: f.tested, partnerRuntime: f.partnerRuntime, runBy: vCaller}
+	return agentRunDetail{RunID: runID, Status: status, SkillVersions: f.versions, runSource: src}, true, nil
 }
 func (f *fakeAgentEvalStore) GetAgentEvalRunCases(context.Context, string) ([]agentCaseDetail, error) {
 	var out []agentCaseDetail
