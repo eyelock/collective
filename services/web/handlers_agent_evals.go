@@ -130,8 +130,11 @@ func suiteFromForm(form url.Values) agentSuiteDoc {
 			next++
 			c.ID = next
 		}
-		if files := strings.Fields(form.Get("files." + key)); len(files) > 0 {
-			c.Files = files
+		// One name per line: a name may hold spaces. A form posts CRLF.
+		for _, f := range strings.Split(form.Get("files."+key), "\n") {
+			if f = strings.TrimSuffix(f, "\r"); f != "" {
+				c.Files = append(c.Files, f)
+			}
 		}
 		for _, a := range form["assertion."+key] {
 			if a = strings.TrimSpace(a); a != "" {
@@ -195,6 +198,40 @@ var agentAccessLines = map[string]string{
 	"nobody":        "No other member can ask this agent today.",
 }
 
+// agentEvalsHome is the page that holds this agent's evals for the caller: the
+// admin page for a collective agent, else the agent's page in the workspace that
+// lists it (the caller's own, or one they help run).
+func (s *server) agentEvalsHome(r *http.Request, sess *session, agentID string) string {
+	id := url.PathEscape(agentID)
+	own := "/workspace/agents/" + id + "#evals"
+	agent, err := s.registryGetJSON(r.Context(), sess, "/v1/agents/"+id)
+	if err != nil {
+		return own
+	}
+	if str(agent["owner_scope"]) == "collective" {
+		return "/admin/agents/" + id + "#evals"
+	}
+	lists := func(slug string) bool {
+		resp, err := s.registryGetJSON(r.Context(), sess, "/v1/workspaces/"+url.PathEscape(slug)+"/agents")
+		return err == nil && slices.ContainsFunc(listFromMap(resp, "agents"), func(a map[string]any) bool {
+			return str(a["agent_id"]) == agentID
+		})
+	}
+	if lists(sess.Username) {
+		return own
+	}
+	resp, err := s.registryGetJSON(r.Context(), sess, "/v1/workspaces")
+	if err != nil {
+		return own
+	}
+	for _, ws := range listFromMap(resp, "workspaces") {
+		if slug := str(ws["slug"]); slug != sess.Username && lists(slug) {
+			return "/workspaces/" + url.PathEscape(slug) + "/agents/" + id + "#evals"
+		}
+	}
+	return own
+}
+
 // handleAgentEvals renders the tab's contents. Its address is for the page that
 // holds it, so a visit to it goes there.
 //
@@ -208,7 +245,7 @@ func (s *server) handleAgentEvals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("HX-Request") == "" {
-		http.Redirect(w, r, "/workspace/agents/"+url.PathEscape(agentID)+"#evals", http.StatusSeeOther)
+		http.Redirect(w, r, s.agentEvalsHome(r, sess, agentID), http.StatusSeeOther)
 		return
 	}
 	s.renderFragment(w, "fragment_agent_evals", map[string]any{
@@ -260,7 +297,7 @@ func (s *server) handleAgentEvalsSave(w http.ResponseWriter, r *http.Request) {
 	case err != nil || status >= 500:
 		refuse(map[string]any{"Error": "Nothing was saved: the eval engine couldn't be reached. Your text is still here."})
 	case status == http.StatusConflict:
-		refuse(map[string]any{"Conflict": true})
+		refuse(map[string]any{"Conflict": true, "Home": s.agentEvalsHome(r, sess, agentID)})
 	case status >= 400:
 		refuse(map[string]any{"Error": "Nothing was saved: " + evalErrorText(body), "CaseErrors": evalCaseErrors(body)})
 	default:

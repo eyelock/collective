@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,7 +104,7 @@ func TestSuiteFromForm(t *testing.T) {
 		"prompt.n1":    {" new "},
 		"id.c0":        {"7"},
 		"prompt.c0":    {"old"},
-		"files.c0":     {"a.txt b.txt"},
+		"files.c0":     {"a.txt\r\nb.txt"},
 		"assertion.c0": {"one, with a comma", " "},
 		"check.n1":     {"no_error", "contains"},
 		"claim.n1":     {"", "hi"},
@@ -116,6 +117,59 @@ func TestSuiteFromForm(t *testing.T) {
 	}
 	if c := doc.Evals[1]; len(c.Assertions) != 1 || len(c.Files) != 2 {
 		t.Errorf("kept case: %+v", c)
+	}
+}
+
+// A web save must not change the file names of a suite stored through the API.
+func TestAgentEvalsFileNamesRoundTrip(t *testing.T) {
+	want := []string{"data/my report.csv", "notes.txt"}
+	view := editorView("ag-1", gwAgentSuite{Evals: &agentSuiteDoc{Evals: []agentSuiteCase{{ID: 1, Files: want}}}}, false)
+	gw := newFake().on(http.MethodGet, testAgentSuitePath, http.StatusOK,
+		`{"evals":{"evals":[{"id":1,"prompt":"p","files":["data/my report.csv","notes.txt"]}]},"revision":1}`)
+	got := serveAgentEvals(t, gw, func(s *server) http.HandlerFunc { return s.handleAgentEvalsEditor },
+		agentEvalReq(http.MethodGet, "")).Body.String()
+	wantIn(t, got, `name="files.c0" value="`+view.Cases[0].Files+`"`)
+
+	// The browser posts the field's line breaks as CRLF.
+	posted := strings.ReplaceAll(view.Cases[0].Files, "\n", "\r\n")
+	doc := suiteFromForm(url.Values{"case": {"c0"}, "files.c0": {posted}})
+	if !slices.Equal(doc.Evals[0].Files, want) {
+		t.Errorf("files: %q", doc.Evals[0].Files)
+	}
+}
+
+// The evals are on a different page for each kind of editor, and both the save
+// conflict's link and a visit to the tab's address must reach it.
+func TestAgentEvalsReachTheEditorsPage(t *testing.T) {
+	const (
+		listed = `{"agents":[{"agent_id":"ag-1"}]}`
+		none   = `{"agents":[]}`
+	)
+	for name, tc := range map[string]struct{ scope, own, team, want string }{
+		"owner":              {"partner", listed, none, "/workspace/agents/ag-1#evals"},
+		"workspace co-admin": {"partner", none, listed, "/workspaces/team/agents/ag-1#evals"},
+		"collective agent":   {"collective", none, none, "/admin/agents/ag-1#evals"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reg := newFake().
+				on(http.MethodGet, "/v1/agents/ag-1", http.StatusOK, `{"owner_scope":"`+tc.scope+`"}`).
+				on(http.MethodGet, "/v1/workspaces", http.StatusOK, `{"workspaces":[{"slug":"team"}]}`).
+				on(http.MethodGet, "/v1/workspaces/"+testSession().Username+"/agents", http.StatusOK, tc.own).
+				on(http.MethodGet, "/v1/workspaces/team/agents", http.StatusOK, tc.team)
+			gw := newFake().on(http.MethodGet, testAgentSuitePath, http.StatusOK, testAgentSuite).
+				on(http.MethodPut, testAgentSuitePath, http.StatusConflict, `{"error":"changed"}`)
+			s := newTestServer(t, reg, gw, nil)
+
+			rec := httptest.NewRecorder()
+			s.handleAgentEvalsSave(rec, agentEvalReq(http.MethodPost, "revision=1"))
+			wantIn(t, rec.Body.String(), `href="`+tc.want+`"`)
+
+			rec = httptest.NewRecorder()
+			s.handleAgentEvals(rec, ctxReq(http.MethodGet, "/x", "", map[string]string{"id": "ag-1"}))
+			if got := rec.Header().Get("Location"); got != tc.want {
+				t.Errorf("a visit goes to %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

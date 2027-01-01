@@ -125,7 +125,7 @@
 {{if .Conflict}}
 <div class="alert alert-destructive" role="alert">{{icon "error"}}<section>
   <p><strong>Not saved: another editor saved these cases first.</strong> Your text is still here.</p>
-  <p><a href="/workspace/agents/{{.AgentID}}#evals" target="_blank" rel="noopener">See the saved cases in a new tab</a>, copy what you want to keep, then load them here.</p>
+  <p><a href="{{.Home}}" target="_blank" rel="noopener">See the saved cases in a new tab</a>, copy what you want to keep, then load them here.</p>
   <p><button type="button" class="btn-sm-outline"
              hx-get="/workspace/agents/{{.AgentID}}/evals/cases"
              hx-target="#agent-eval-editor" hx-swap="outerHTML"
