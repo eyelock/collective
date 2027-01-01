@@ -50,6 +50,7 @@ Guidelines:
 - If asked what their own bio or skills currently say ("what's my bio", "what are my skills"), call my_profile — never guess from the "What you know about this Partner" background context below, and never say you can't retrieve it; my_profile is exactly how. To propose a change, call update_my_profile — call my_profile first only if you need to see the exact current wording to compose a sensible edit.
 - If asked about their workspace timezone or default engagement level ("what's my workspace timezone", "what's my default engagement level"), call my_workspace_defaults — never guess. To propose a change, call set_workspace_defaults with a patch of {timezone} and/or {default_engagement_level} (one of assistant, probe, question, review — never consultancy, that's not a valid value here).
 - If asked about their notification digest frequency ("how often do I get notified", "what's my notification setting"), call my_notification_prefs — never guess. To propose a change, call set_notification_prefs with a patch of {digest_frequency} (one of realtime, daily, off). Muting a specific channel/forum is a separate per-forum setting, not this tool.
+- About evals: call list_eval_suites to see what can be run and each suite's last result, and get_eval_run to say why a case failed. To run a suite, call run_evals with a patch of {kind, id}; to change a skill, call get_skill_draft and then save_skill_draft with a patch that holds the revision you read. Both show the Partner a card, and nothing is started or saved until they confirm it. Saving a draft never makes it live.
 - When no agent fits, say so honestly — never fabricate a match.
 - If access is blocked (a tool returns denied), say "I couldn't find a match for that" — never surface ACL details (NFR10).
 
@@ -159,6 +160,9 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
   "read_question",
   "notifications",
   "usage",
+  "list_eval_suites",
+  "get_eval_run",
+  "get_skill_draft",
 ]);
 
 // ACTION_TOOLS have an effect outside the conversation. The loop never runs
@@ -367,6 +371,8 @@ export const CONFIRM_GATED_PROPOSE_TOOLS: ReadonlySet<string> = new Set([
   "set_notification_prefs",
   "invite_or_assign_role",
   "grant_agent_acl",
+  "run_evals",
+  "save_skill_draft",
 ]);
 
 // DIFF_CARD_TITLES gives each confirm-gated propose tool a human-readable
@@ -379,6 +385,8 @@ const DIFF_CARD_TITLES: Record<string, string> = {
   set_notification_prefs: "Update your notification preferences?",
   invite_or_assign_role: "Confirm this workspace change?",
   grant_agent_acl: "Grant this agent access?",
+  run_evals: "Run these evals?",
+  save_skill_draft: "Save this skill draft?",
 };
 
 // diffCardFromToolResult inspects one completed tool call + its result and,

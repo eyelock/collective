@@ -1692,7 +1692,7 @@
   <tbody>
   {{range .Runs}}
     <tr {{if and .Terminal (not .Skipped) (not $.HasActiveRun)}}style="cursor:pointer" hx-get="{{.ScoreURL}}" hx-target="#silver-result" hx-swap="innerHTML"{{end}}>
-      <td>{{.CreatedAt}}</td>
+      <td>{{.CreatedAt}}{{with .TokenName}}<br><small class="text-muted">token «{{.}}»</small>{{end}}</td>
       <td>{{if .Gold}}🥇 {{else if .Silver}}🥈 {{else if .Bronze}}🥉 {{end}}{{.Kind}}</td>
       <td>{{if .Model}}<small>{{.Model}}</small>{{else}}<span class="text-muted">—</span>{{end}}</td>
       <td>{{.Status}}{{if .TriggerFailed}} <span class="{{if $.HasActiveRun}}badge-secondary{{else}}badge{{end}}" data-tooltip="description routing check failed" tabindex="0" style="font-size:0.7rem">description</span>{{end}}</td>

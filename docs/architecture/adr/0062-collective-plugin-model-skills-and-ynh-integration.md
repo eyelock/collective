@@ -9,6 +9,9 @@
 `/git/<collective>/<workspace>/<plugin id>`, so a workspace with several plugins can install each
 of them. The collective part must be the slug of the token's collective. The address without a
 plugin id answers 404 and says to copy the address from the plugin's page.
+**Note (2027-01-01, [ADR-0198](0198-an-access-token-that-only-runs-evals.md)):** a new token's scope
+is checked, and a third scope, `evals:run`, opens the gateway's eval run routes and not the git
+address.
 
 ## Context
 

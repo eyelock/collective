@@ -13,6 +13,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -152,9 +153,17 @@ usage:
                                           fetch + quarantine + scan (ADR-0152); NOT monitored for upstream changes
   collective plugin skill reimport -skill <id> [-ref <ref>] [-workspace <slug>]
                                           re-fetch the same source, re-scan; replaces current content
-  collective workspace token create -name <n> [-scope workspace:read] [-expires <RFC3339>]
+  collective workspace token create -name <n> [-scope workspace:read|workspace:write|evals:run] [-expires <RFC3339>]
   collective workspace token list
   collective workspace token revoke -id <id>
+
+  collective eval run  -skill <id> | -agent <id> [-tier silver|bronze] [-max-cost <dollars>]
+                       [-timeout <duration>] [-ignore-hints] [-json]
+                                          estimate, start and wait for an eval run. -max-cost is
+                                          compared with the estimate only; it is not a spending limit.
+                                          Exit: 0 passed, 1 could not run or finish, 2 wrong usage, 3 failed
+  collective eval list -skill <id> | -agent <id> [-json]
+  collective eval show -skill <id> | -agent <id> <run id> [-json]
 
   collective store list   [-workspace <slug>]
   collective store create -name <n> [-backend native|github-repo] [-repo o/r] [-integration <id>]
@@ -169,6 +178,8 @@ usage:
   collective store bindings -store <id>
 
 env:
+  COLLECTIVE_TOKEN  used before the saved sign-in, by every command. An evals
+                    token (cpt_…) can only run the eval commands
   KEYCLOAK_URL, REALM, CLIENT_ID, CONCIERGE_URL, METER_URL, REGISTRY_URL, GATEWAY_URL
   COLLECTIVE_CONFIG_DIR  (defaults to ~/.collective)
 `)
@@ -264,6 +275,8 @@ func main() {
 		err = cmdStore(args)
 	case "bundle":
 		err = cmdBundle(args)
+	case "eval":
+		err = cmdEval(args)
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -273,6 +286,10 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		var coded exitError
+		if errors.As(err, &coded) {
+			os.Exit(coded.code)
+		}
 		os.Exit(1)
 	}
 }
@@ -296,7 +313,27 @@ func saveToken(token string) error {
 	return os.WriteFile(tokenPath(), []byte(token), 0o600)
 }
 
+// envToken is COLLECTIVE_TOKEN, which wins over the saved sign-in.
+func envToken() string { return strings.TrimSpace(os.Getenv("COLLECTIVE_TOKEN")) }
+
+// isAccessToken tells a cpt_ access token from a sign-in.
+func isAccessToken(token string) bool { return strings.HasPrefix(token, "cpt_") }
+
+// loadToken is the sign-in for every command but eval. An access token is not
+// one: of the CLI's commands, an evals token can run only those.
 func loadToken() (string, error) {
+	token, err := bearerToken()
+	if err == nil && isAccessToken(token) {
+		return "", fmt.Errorf("an access token (cpt_…) is not a sign-in: an evals token can only run evals (`collective eval`). Unset COLLECTIVE_TOKEN to use your saved sign-in")
+	}
+	return token, err
+}
+
+// bearerToken is COLLECTIVE_TOKEN or the saved sign-in, whatever its kind.
+func bearerToken() (string, error) {
+	if token := envToken(); token != "" {
+		return token, nil
+	}
 	b, err := os.ReadFile(tokenPath())
 	if err != nil {
 		if os.IsNotExist(err) {

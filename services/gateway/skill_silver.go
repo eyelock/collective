@@ -67,10 +67,13 @@ type silverRunRow struct {
 	// Payer is who pays, as set when a member started the run (ADR-0156 §4).
 	// Empty for scheduled Gold runs and routing sweeps.
 	Payer string
+	// Token is the evals token the run was started with, if any.
+	Token runToken
 }
 
 // runListItem is one row of the eval-history list.
 type runListItem struct {
+	runToken
 	RunID            string          `json:"run_id"`
 	Kind             string          `json:"kind"`
 	Status           string          `json:"status"`
@@ -91,6 +94,7 @@ type runListItem struct {
 
 // runDetail is one polled run; cases are present only at a terminal status.
 type runDetail struct {
+	runToken
 	RunID            string          `json:"run_id"`
 	Kind             string          `json:"kind"`
 	Status           string          `json:"status"`
@@ -101,6 +105,8 @@ type runDetail struct {
 	Vendor           string          `json:"vendor,omitempty"`
 	Model            string          `json:"model,omitempty"`
 	Payer            string          `json:"payer,omitempty"`
+	// Reason says why a Bronze run did not pass; it has no cases to say it.
+	Reason string `json:"reason,omitempty"`
 	// Cost is what a finished run actually cost.
 	Cost *evalRunCost `json:"cost,omitempty"`
 }
@@ -116,6 +122,8 @@ type caseDetail struct {
 	WithoutPasses int         `json:"without_passes"`
 	Total         int         `json:"total"`
 	Skipped       bool        `json:"skipped"`
+	// Reason says why the case failed with the skill; empty for one that passed.
+	Reason string `json:"reason,omitempty"`
 }
 
 // silverStore is the persistence seam for the Silver run lifecycle + history.
@@ -440,10 +448,13 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 	var pin struct {
 		TargetVendor string `json:"target_vendor"`
 		TargetModel  string `json:"target_model"`
-		EstimateCode string `json:"estimate_code"`
+		runStart
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&pin)
+	}
+	if !requireMaxCost(w, r, pin.runStart) {
+		return
 	}
 
 	raw, ok, err := s.silver.GetEvalsJSON(r.Context(), skillID, collectiveID)
@@ -507,7 +518,7 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load the skill"})
 		return
 	}
-	if s.refuseStaleEstimate(w, r, pin.EstimateCode, skillEstimateInput{
+	if s.refuseStaleEstimate(w, r, pin.runStart, skillEstimateInput{
 		tier: tierSilver, skill: sk, collectiveID: collectiveID, collectiveSlug: collectiveSlug,
 		doc: doc, payer: payer, resolved: resolved,
 	}) {
@@ -524,7 +535,7 @@ func (s *server) handleSilverRun(w http.ResponseWriter, r *http.Request) {
 
 	runID, err := s.silver.InsertSilverRun(r.Context(), silverRunRow{
 		SkillID: skillID, CollectiveID: collectiveID, RunBy: callerID, AppliedThreshold: applied,
-		Payer: payer,
+		Payer: payer, Token: tokenOfRun(r.Context()),
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})
@@ -627,6 +638,10 @@ func (s *server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		cases, err := s.silver.GetRunCases(r.Context(), runID)
 		if err == nil {
 			sort.Slice(cases, func(i, j int) bool { return cases[i].CaseID < cases[j].CaseID })
+			for i := range cases {
+				c := &cases[i]
+				c.Reason = failedCaseReason(c.Skipped, c.Results.DispatchError, c.WithPasses, c.Total, c.Results.CheckResults, c.Results.AssertionResults)
+			}
 			run.Cases = cases
 		}
 		if c, ok := s.runCosts(r.Context(), collectiveID, []string{runID})[runID]; ok {

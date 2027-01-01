@@ -225,6 +225,7 @@
   {{end}}
   <p class="col-panel-help" style="margin-top:0.6rem">
     Cost: {{.CostText}}{{if eq .Payer "collective"}}, paid by the collective{{else if eq .Payer "member"}}, billed to the member who ran it{{end}}.
+    {{with .TokenName}}Started with the token «{{.}}».{{end}}
     {{with .AnswerModel}}Answered by <code>{{.}}</code>.{{end}}
     {{if .Model}}Graded by <code>{{.Vendor}}/{{.Model}}</code>.{{end}}
     {{with .Mark}}

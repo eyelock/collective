@@ -40,6 +40,8 @@ ALLOWLIST=(
   "75-inbound-webhook-trust.sh"  # ADR-0093 inbound trust rule; no separate tutorial page
   "76-workspace-ownership.sh"    # workspace ownership checks; no separate tutorial page
   "77-proving-handles.sh"        # proving an external handle; no separate tutorial page
+  "78-evals-token.sh"          # refusals of the evals:run token (ADR-0198); its narrative is ch79's tutorial
+  "79-evals-from-ci-and-agent.sh" # narrative is docs/tutorial/run-evals-from-ci-and-a-coding-agent.md
 )
 
 python3 - "$E2E_DIR" "$ORDER_YAML" "${ALLOWLIST[@]}" <<'PYEOF'

@@ -5,13 +5,14 @@ Narrative companion to the machine-readable spec. Covers auth models, silent den
 
 ## Authentication
 
-The platform uses five auth mechanisms. Most `/v1/*` endpoints require the first:
+The platform uses six auth mechanisms. Most `/v1/*` endpoints require the first:
 
 1. **Partner JWT** — `Authorization: Bearer <jwt>` issued by Keycloak (`POST /realms/c0/protocol/openid-connect/token`). The platform extracts `partner_id` from the custom claim (falling back to `sub`) and `collective_id` (the collective slug). Issuer + audience must match `OIDC_ISSUER_URL` / `OIDC_AUDIENCE`. The concierge, gateway, registry, **and meter** each validate independently (ADR-0031) — defence in depth; there is no "trusted internal service" any more.
 2. **Member session tokens** — collective-signed JWTs the gateway mints on invite acceptance (`token_type: member_session`, 12-hour TTL, ADR-0069/0077). Accepted everywhere partner JWTs are: the gateway publishes its JWKS at `/v1/.well-known/jwks.json` and the registry/meter trust that issuer alongside Keycloak.
 3. **Call-tokens** — short-lived collective-signed JWTs for service-to-service hops (ADR-0071): gateway → partner runtime, internal dispatch, and the registry's internal parties read (ADR-0084). Verified **in-handler** against the collective JWKS with an audience bound to the target endpoint; these routes bypass the partner-JWT middleware.
 4. **HTTP Basic + PAT** — the registry's `/git/*` endpoints. The PAT (`cpt_…`, created via the workspace tokens API) goes in the Basic-auth password field; only its SHA-256 hash is stored.
-5. **Webhook signatures** — the gateway's `/v1/inbound/{adapter}/events` verifies the adapter's native scheme (Slack signing secret, GitHub `X-Hub-Signature-256`, Jira webhook secret).
+5. **Evals access token** — a `cpt_…` token with scope `evals:run`, as a bearer token on the eval run routes only (see [Evals token](#evals-token-adr-0198)).
+6. **Webhook signatures** — the gateway's `/v1/inbound/{adapter}/events` verifies the adapter's native scheme (Slack signing secret, GitHub `X-Hub-Signature-256`, Jira webhook secret).
 
 ### Silent denial (NFR10)
 
@@ -124,7 +125,7 @@ Only a member who can edit the agent may use these routes: its owner, a member w
 | `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases, access }`. `access` says whether other members can ask the agent today: `everyone`, `named_members` or `nobody`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
 | `PUT /v1/agents/{id}/evals` | Body `{ evals, revision }`, `revision` being the one the edit started from → **200** `{ status, revision, case_count }`. **409** if the suite was saved since; **400** for an invalid suite or more than 20 cases |
 | `GET /v1/agents/{id}/evals/estimate` | The cost of a run of the saved suite, without starting it. Query `target_vendor`, `target_model` (the judge's model) → `{ amount_usd, price_status, answers, grading, payer, basis, cases, estimate_code }`; see below. **400** if no suite is saved; **409** with the reason if there is no usable key |
-| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ estimate_code, target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`. **400** if none is saved. **409** with the reason if there is no usable key. **428** with no `estimate_code`; **409** `{ error, estimate }` if the suite, a model, the payer or the key that pays has changed since the estimate. Nothing runs on any of these |
+| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ estimate_code, max_cost_usd?, target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`. **400** if none is saved. **409** with the reason if there is no usable key. **428** with no `estimate_code`; **409** `{ error, estimate }` if the suite, a model, the payer or the key that pays has changed since the estimate, or if the estimate does not pass `max_cost_usd` (see [Maximum cost](#maximum-cost-of-a-run)). Nothing runs on any of these |
 | `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, reason?, created_at, benchmark, vendor, model, skill_versions, payer?, cost, answer_model?, mark?, grader_warning? }` |
 | `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields without `grader_warning`, plus `cases` once it has finished: `{ case_id, prompt, output, results, passes, total, skipped, reachability_error?, reason? }`, `reason` on each failed case. `passes` and `total` count assertions and checks, not cases |
 
@@ -318,7 +319,7 @@ Suggests creating a project when the caller's recent work spans ≥ `min` (defau
 
 ## Registry (`:7101`)
 
-Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`; the two listings and the bundle also read a token when one is sent), the `/git/*` endpoints (HTTP Basic + PAT), and `/v1/internal/*` (call-token, verified in-handler).
+Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`; the two listings and the bundle also read a token when one is sent), the `/git/*` endpoints (HTTP Basic + PAT, which refuse an `evals:run` token), and `/v1/internal/*` (call-token, verified in-handler).
 
 Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<slug>`). Permission slugs below are checked via the RBAC store at a scope (`collective`, `workspace`, `project`, `channel`).
 
@@ -510,9 +511,9 @@ A proof counts only on the integration it was made through (email: in the collec
 | `PATCH /v1/plugins/{id}/primary-agent` | `plugin:write` | `{ agent_id }` |
 | `POST /v1/plugins/{id}/skills` | `skill:write` | `{ name, frontmatter?, body }` — spec-validated (ADR-0081, returns `warnings`), body encrypted at rest. A skill's name is unique in its workspace, both its working copy's and its live version's: every create, rename, import, install or make-live that would repeat one answers 409 (ADR-0186 §2) |
 | `GET /v1/plugins/{id}/skills` | `skill:read` | List skills (no bodies) |
-| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186) |
+| `GET /v1/skills/{id}` | `skill:read` | The working copy with decrypted body; `lifecycle` is the **live** version's grade + shield; `versions` = `{ live: {version_id, seq}, draft: {version_id, seq, lifecycle} \| null, unpublished_changes, can_publish }` (ADR-0186); `revision` changes with every save of the working copy |
 | `GET /v1/skills/{id}/agents` | `skill:read` | Agents the skill is attached to |
-| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live. 409 `name_taken` for a rename onto another skill's name |
+| `PUT /v1/skills/{id}` | `skill:write` | Update the working copy — agents keep running the live version until it is made live. 409 `name_taken` for a rename onto another skill's name. Send `revision` (from the read) to save only if nobody saved since: 409 `stale`, and nothing is saved |
 | `GET /v1/skills/{id}/versions` | `skill:read` | Versions newest first: `{ id, seq, name, parent_version_id, created_by, created_at, note, is_live, is_draft, grade }` (ADR-0139 offset pages) |
 | `GET /v1/skills/{id}/live-history` | `skill:read` | Live switches newest first: `{ from_version_id, from_seq, to_version_id, to_seq, actor_kind, actor_id, actor_username, reason, occurred_at }` |
 | `POST /v1/skills/{id}/live` | `skill:publish` (collective skill: `agent:manage_collective`) | `{ version_id?, reason? }` — no `version_id` freezes the working copy and makes it live; a `version_id` rolls back to it. → `{ live_version_id, live_seq, previous_version_id, changed }`; 404 for a version of another skill; 409 for an imported skill whose version has no clean security scan of its own content (ADR-0152 §3), or `name_taken` when another skill of the workspace holds that version's name |
@@ -555,9 +556,34 @@ Scheduled Gold runs and routing sweeps have no member to show an estimate to, an
 
 An agent eval run does not start either when there is no usable model key: **409** with the reason. It needs a key for the model that answers, unless the agent runs on its Partner's own runtime, and one for the judge when a case has assertions. A run in an agent's run list, and a polled run, carry `payer`, which is absent on a run from before it was stored.
 
+In a polled skill run each case that failed with the skill carries `reason`: what stopped the model answering, or each check and assertion it did not meet. A Bronze run has no cases; one that did not pass carries `reason` on the run itself.
+
 A finished run in the eval history carries `cost: { status, actual_usd }`. `status` is `final`, `pending` (the usage ledger is not complete yet), `no_price_set` or `not_recorded` (a run from before costs were recorded, or one that stopped before it recorded its calls); `actual_usd` is set only when `final`.
 
 `POST /v1/skills/{id}/evals/runs` and `POST /v1/skills/{id}/gold/targets/{target_id}/run` answer **409** with the reason when there is no usable model key; the run does not start. A Bronze result and a run in the eval history carry `payer`, which is absent where no payer was chosen (an earlier run, a routing sweep or a scheduled Gold run).
+
+#### Maximum cost of a run
+
+Every run a member starts takes an optional `max_cost_usd` beside `estimate_code`: on `POST /v1/skills/{id}/evals/runs`, `POST /v1/skills/{id}/gold/targets/{target_id}/run` and `POST /v1/agents/{id}/evals/runs`. The run is refused with **409** `{ error, estimate }`, and costs nothing, when the estimate is higher than the maximum or is not known; `error` says whether a model has no price or the answers come from a Partner's own runtime. **400** for a value that is not a number of 0 or more.
+
+The maximum is compared with the estimate only. It is not a spending limit: a run that costs more than its estimate is not stopped.
+
+### Evals token (ADR-0198)
+
+An access token with scope `evals:run` is sent as `Authorization: Bearer cpt_…` to these gateway routes, and to no other: `GET …/evals/estimate`, `POST …/evals/runs`, `GET …/evals/runs` and `GET …/evals/runs/{run_id}`, under `/v1/skills/{id}` and `/v1/agents/{id}`.
+
+- The request acts as the member who made the token, who must be active and able to run those evals (edit the agent, or write to the skill), for reading runs too.
+- A run start must carry `max_cost_usd`: **400** without it.
+- **401** for a token that is revoked, ended, of another scope or of a deactivated member. Every other route answers an evals token as it answers an unknown credential.
+- A run started with a token carries `token_id` and `token_name` in the list and read answers.
+
+Anyone who holds the token can start runs until it ends or is revoked, and spend the payer's money, and can read what a run stores. The maximum cost does not stop this, because the caller states it.
+
+### Suites you may run
+
+| Route | Auth | Behaviour |
+|---|---|---|
+| `GET /v1/evals/suites[?limit=&after=]` | member | The skills and agents that have evals and whose evals the caller may run (a skill they can write to, an agent they can edit), by name: a bare array of `{ kind, id, name, cases, last_run? }`. `kind` is `skill` or `agent`; `last_run` is `{ run_id, tier?, status, created_at }`, `tier` for a skill. Paginates per ADR-0139 (`Link: …; rel="next"`) |
 
 ### Publishing + marketplace
 
@@ -572,7 +598,7 @@ A finished run in the eval history carries `cost: { status, actual_usd }`. `stat
 
 | Route | Auth | Behaviour |
 |---|---|---|
-| `POST /v1/workspaces/{slug}/tokens` | `token:write` | `{ name, scope? (default "workspace:read"), expires_at? }` → **201** `{ token: "cpt_…", id, name, scope }` — plaintext shown once |
+| `POST /v1/workspaces/{slug}/tokens` | `token:write` | `{ name, scope? ("workspace:read" (default), "workspace:write" or "evals:run"), expires_at? }`, `expires_at` required for `evals:run`, at most 90 days ahead; **400** for another scope or end date → **201** `{ token: "cpt_…", id, name, scope }` — plaintext shown once |
 | `GET /v1/workspaces/{slug}/tokens` | `token:write` | `{ tokens: [{ id, name, scope, created_at, expires_at }] }` |
 | `DELETE /v1/workspaces/{slug}/tokens/{id}` | `token:write` | Revoke |
 | `GET /git/.well-known/signing-key` | none | Base64 Ed25519 bundle-signing public key; 404 if unconfigured |
@@ -612,6 +638,10 @@ Backends: `native` (bytes inline, AES-256-GCM at rest), `github-repo` (read/refe
 
 **Response (200):** the `{ agent, access }` shape of `GET /v1/agents/{id}/access`, with `system_prompt` and `runtime_url` only when `access.allowed` is true. No Associate visibility filter: the decision answers. **404** if the agent is missing or withdrawn.
 
+### Internal evals token check (ADR-0198)
+
+`POST /v1/internal/evals-tokens/check` with `{ token }`, called by the gateway with a call-token (audience `collective:internal/evals-token`). **200** `{ token_id, token_name, partner_id, username, collective_id, collective_slug }`; **404** when there is no usable `evals:run` token.
+
 ### Internal parties read (ADR-0084)
 
 #### `GET /v1/internal/contexts/{kind}/{id}/parties`
@@ -641,6 +671,11 @@ Every route but `/health` needs a token; a refused request is answered **401** `
 | `GET /v1/concierge/discover[?q=]` | registry `GET /v1/agents` | Adds `caller` to the response. Empty results for a non-empty `q` fire a best-effort `discover-empty` demand signal |
 | `POST /v1/concierge/probe` | gateway `POST /v1/interactions` (level `probe`, fan-out) | Body `{ query?, agent_ids? }`; probes explicit agents or all registered, returns `{ query, caller, candidates: […] }` ranked by confidence. Denials propagate as data. All-declined fires a `probe-all-declined` demand signal |
 | `POST /v1/concierge/broker` | gateway `POST /v1/interactions` | The submission entry point for any engagement level. Same request/response/status as the gateway |
+| `GET /v1/concierge/evals/suites[?limit=&after=]` | gateway `GET /v1/evals/suites` | `{ suites, nextCursor? }` |
+| `GET /v1/concierge/evals/runs/{kind}/{id}/{run_id}` | gateway run read | `kind` is `skill` or `agent` |
+| `GET /v1/concierge/evals/skill-draft/{id}` | registry `GET /v1/skills/{id}` | `{ skill_id, name, description, body, revision }` |
+| `POST /v1/concierge/proposals/eval-run[/confirm]` | gateway estimate, then run start | Body `{ patch: { kind, id, tier?, ignore_hints? } }`. The proposal returns `{ diff, patch }` and starts nothing; confirm takes that `patch`, which holds the estimate code |
+| `POST /v1/concierge/proposals/skill-draft[/confirm]` | registry skill read, then `PUT` | Body `{ patch: { skill_id, revision, name?, description?, body? } }`. The proposal saves nothing; a `revision` that is no longer current answers 409 |
 | `GET /v1/members` | registry `GET /v1/members` | Directory passthrough |
 | `GET /v1/agents/{id}` | registry `GET /v1/agents/{id}` | Passthrough |
 | `GET /v1/gaps[?since=&limit=]` | gateway `GET /v1/demand/report` | Thin proxy |

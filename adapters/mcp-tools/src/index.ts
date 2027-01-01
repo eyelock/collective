@@ -13,3 +13,4 @@ export { InviteOrAssignRoleTokenStore } from "./invite_or_assign_role_tokens.js"
 export type { InviteOrAssignRolePatch } from "./invite_or_assign_role_tokens.js";
 export { GrantAgentAclTokenStore } from "./grant_agent_acl_tokens.js";
 export type { GrantAgentAclPatch } from "./grant_agent_acl_tokens.js";
+export { ProposalStore } from "./proposal_tokens.js";

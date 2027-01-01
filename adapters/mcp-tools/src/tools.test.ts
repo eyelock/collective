@@ -177,7 +177,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 // ── Tool list ──────────────────────────────────────────────────────────────
 
-it("exposes all 23 canonical tools", async () => {
+it("exposes all 28 canonical tools", async () => {
   stubFetch({});
   const { client } = await setup();
   const { tools } = await client.listTools();
@@ -188,10 +188,13 @@ it("exposes all 23 canonical tools", async () => {
     "discover",
     "escalate_engagement",
     "get_agent",
+    "get_eval_run",
+    "get_skill_draft",
     "grant_agent_acl",
     "inbox",
     "interact",
     "invite_or_assign_role",
+    "list_eval_suites",
     "list_members",
     "mark_seen",
     "my_context",
@@ -202,6 +205,8 @@ it("exposes all 23 canonical tools", async () => {
     "notifications",
     "probe",
     "read_question",
+    "run_evals",
+    "save_skill_draft",
     "set_notification_prefs",
     "set_workspace_defaults",
     "update_my_profile",

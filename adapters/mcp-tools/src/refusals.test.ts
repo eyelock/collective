@@ -65,6 +65,11 @@ const CALLS: Record<string, Call[]> = {
   notifications: [() => ({})],
   mark_seen: [() => ({}), () => ({ notification_id: ID })],
   usage: [() => ({})],
+  list_eval_suites: [() => ({})],
+  run_evals: [() => ({ patch: { kind: "skill", id: ID } })],
+  get_eval_run: [() => ({ kind: "skill", id: ID, run_id: ID })],
+  get_skill_draft: [() => ({ skill_id: ID })],
+  save_skill_draft: [() => ({ patch: { skill_id: ID, revision: "r1" } })],
 };
 
 const NEUTRAL_STATUS = "unavailable";

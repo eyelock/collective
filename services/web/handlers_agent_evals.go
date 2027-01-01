@@ -506,6 +506,7 @@ type gwAgentRun struct {
 	Vendor        string        `json:"vendor"`
 	Model         string        `json:"model"`
 	Payer         string        `json:"payer"`
+	TokenName     string        `json:"token_name"`
 	Cost          *gwAgentCost  `json:"cost"`
 	AnswerModel   *gwModel      `json:"answer_model"`
 	Mark          *gwAgentMark  `json:"mark"`

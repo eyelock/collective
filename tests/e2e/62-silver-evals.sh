@@ -188,4 +188,9 @@ step "T62.9" "GET /v1/skills/{id}/evals/runs lists the run, newest first"
 LIST=$(gw GET "/v1/skills/$SKILL_ID/evals/runs")
 assert_eq "silver" "$(jpython "$LIST" "d[0]['kind']")"
 
+step "T62.10" "GET /v1/evals/suites lists the skill with its newest run, and each failed case has a reason"
+ROW=$(jpython "$(gw GET "/v1/evals/suites?limit=100")" "next((json.dumps(s) for s in d if s['id']=='$SKILL_ID'), 'MISSING')")
+assert_eq "skill:silver:$RUN_ID" "$(jpython "$ROW" "d['kind']+':'+d['last_run']['tier']+':'+d['last_run']['run_id']")"
+assert_eq "True" "$(jpython "$(gw GET "/v1/skills/$SKILL_ID/evals/runs/$RUN_ID")" "all(bool(c.get('reason')) for c in d.get('cases',[]) if not c.get('skipped') and c.get('with_passes',0) < max(c.get('total',0),1))")"
+
 print_summary

@@ -182,6 +182,28 @@ collective workspace token list
 collective workspace token revoke -id "<token-id>"
 ```
 
+### Token scopes
+
+A token has one scope, chosen when you make it:
+
+| Scope | What it opens | End date |
+|---|---|---|
+| `workspace:read` (default) | The git address of your plugin bundles | Optional |
+| `workspace:write` | The same | Optional |
+| `evals:run` | Only four actions on the evals of a skill or agent: get the estimate, start a run, list the runs and read a run. Not the git address | Required, at most 90 days ahead |
+
+An `evals:run` token is for a script or a CI job. It acts as you, so it runs only the evals you
+may run, and a run it starts must state a maximum cost (`max_cost_usd`). Revoke it as any other
+token.
+
+The CLI reads it from `COLLECTIVE_TOKEN`: see
+[Eval runs](../../clients/cli/README.md#eval-runs) for `collective eval run`, `list` and `show`.
+
+> **Warning:** anyone who steals an `evals:run` token can start runs until it ends or you revoke
+> it, and spend the money of whoever pays for runs. They can also read what a run stores: the
+> answers and a copy of the agent's prompt. The maximum cost does not stop this, because whoever
+> starts the run states it. There is no spending cap.
+
 ---
 
 ## Step 5 — Clone the bundle with ynh
@@ -383,7 +405,7 @@ fetch public key, verify signature) and exits non-zero if verification fails.
 |----------|-----------|
 | Body encryption at rest | AES-256-GCM per workspace key, wrapped by `COLLECTIVE_ROOT_KEY` |
 | Per-workspace isolation | Each workspace has its own 32-byte AES key; one workspace cannot read another's skills |
-| Git auth | HTTP Basic — username + PAT; PAT stored as sha256 hash only |
+| Git auth | HTTP Basic — username + PAT; PAT stored as sha256 hash only; an `evals:run` token is refused |
 | PAT expiry | `expires_at IS NULL OR expires_at > now()` enforced on every lookup |
 | Bundle integrity | `ynh install --ref <full commit SHA>` installs that commit or fails. The Ed25519 signature over CHECKSUMS.sha256 is for checking by hand; ynh does not check it |
 
@@ -398,7 +420,7 @@ collective plugin skill create -plugin <id> -name <n> -body-file <path> [-frontm
 collective plugin skill list   -plugin <id>
 collective plugin skill attach -agent <id> -skill <id>
 collective plugin skill detach -agent <id> -skill <id>
-collective workspace token create -name <n> [-scope workspace:read] [-expires <RFC3339>]
+collective workspace token create -name <n> [-scope workspace:read|workspace:write|evals:run] [-expires <RFC3339>]
 collective workspace token list   [-workspace <slug>]
 collective workspace token revoke -id <id>
 collective publish <agent-id>

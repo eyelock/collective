@@ -33,10 +33,45 @@ go run . discover -q joke
 | `collective answer <question_id> -text "..."` | Reply to a question — only the target Partner is permitted |
 | `collective notifications [-include-seen]` | List the caller's notifications (unseen by default) |
 | `collective mark-seen <notification_id>` (or `-all`) | Mark one notification seen, or all unseen at once |
+| `collective eval run -skill <id> \| -agent <id> [-tier silver\|bronze] [-max-cost <dollars>] [-timeout <duration>] [-ignore-hints] [-json]` | Estimate, start and wait for an eval run ([Eval runs](#eval-runs)) |
+| `collective eval list -skill <id> \| -agent <id> [-json]` | The runs of a skill or agent |
+| `collective eval show -skill <id> \| -agent <id> <run id> [-json]` | One run, with each failed case and its reason |
 
 Flags may come before or after the other arguments of a command; after `--`
 nothing is read as a flag. The CLI refuses an argument it cannot use: an extra
 word, a flag the command does not have, or a flag given twice.
+
+## Eval runs
+
+`eval run` prints the estimate, the models and who pays, starts the run, waits
+for it, and prints each failed case with its reason and the actual cost. The
+default tier of a skill is silver; `-tier` is for a skill only. These three
+commands call the gateway only (`GATEWAY_URL`).
+
+- With `-max-cost` it does not ask. Without it, it asks at a terminal; with no
+  terminal, or with an access token, `-max-cost` is required.
+- The maximum is compared with the estimate only. It is not a spending limit: a
+  run that costs more than its estimate is not stopped.
+- The start request is sent once. When the wait ends early (`-timeout`, 30m by
+  default), a silver or agent run continues: read it with `eval show`. A bronze
+  run lives only as long as its start request, so a `-timeout` that ends before
+  the answer cancels it.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The run passed |
+| 1 | It could not run or finish: refused, ended in error, no connection, or the wait ended |
+| 2 | Wrong usage; nothing was started |
+| 3 | It ran and failed |
+
+## Sign-in from the environment
+
+`COLLECTIVE_TOKEN` is used before the saved sign-in, by every command. With an
+evals token (`cpt_…`, scope `evals:run`) only the `eval` commands run:
+
+```bash
+COLLECTIVE_TOKEN="$EVALS_TOKEN" collective eval run -skill "$SKILL_ID" -max-cost 0.50
+```
 
 ## Examples
 

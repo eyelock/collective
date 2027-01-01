@@ -25,6 +25,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -623,6 +624,7 @@ func (s *server) handleGetSkillWithBody(w http.ResponseWriter, r *http.Request) 
 		"frontmatter":  sk.Frontmatter,
 		"body":         string(plaintext),
 		"runtime_mode": sk.RuntimeMode,
+		"revision":     skillRevision(sk),
 		"lifecycle":    lifecycle,
 		"grade":        lifecycle.Grade,
 	}
@@ -720,9 +722,15 @@ func (s *server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
 		Frontmatter *json.RawMessage `json:"frontmatter"`
 		Body        *string          `json:"body"`
 		RuntimeMode *string          `json:"runtime_mode"`
+		// Revision, when sent, is the revision the caller read.
+		Revision *string `json:"revision"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "invalid JSON"})
+		return
+	}
+	if req.Revision != nil && *req.Revision != skillRevision(current) {
+		respondJSON(w, http.StatusConflict, map[string]string{"status": "stale", "reason": skillStaleReason})
 		return
 	}
 	// Partial patch: keep the stored mode unless the caller supplies a valid one.
@@ -782,7 +790,17 @@ func (s *server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.plugins.UpdateSkill(r.Context(), skillID, name, fm, ct, iv, runtimeMode); err != nil {
+	save := func() error {
+		if req.Revision != nil {
+			return s.plugins.UpdateSkillAtRevision(r.Context(), skillID, *req.Revision, name, fm, ct, iv, runtimeMode)
+		}
+		return s.plugins.UpdateSkill(r.Context(), skillID, name, fm, ct, iv, runtimeMode)
+	}
+	if err := save(); err != nil {
+		if errors.Is(err, errSkillRevisionStale) {
+			respondJSON(w, http.StatusConflict, map[string]string{"status": "stale", "reason": skillStaleReason})
+			return
+		}
 		if isSkillNameTaken(err) {
 			respondSkillNameTaken(w)
 			return

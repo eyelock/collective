@@ -315,6 +315,40 @@ Grant access to one of the caller's own agents. Changes nothing until confirmed 
 
 The diff includes `partners_affected`, the number of Partners whose access level changes.
 
+## Eval tools (ADR-0198)
+
+Five tools run a skill's or an agent's saved evals and edit a skill's draft. **No tool makes a draft live, and no tool changes a suite.** They use the Partner's own sign-in, with the same rights as the web UI. An `evals:run` access token does not work over MCP.
+
+`run_evals` and `save_skill_draft` take two calls, with `patch`, then `confirm_token` or `discard_token`, under the rules of [Tools that ask for confirmation](#tools-that-ask-for-confirmation). The first call changes nothing.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `list_eval_suites` | `limit?`, `cursor?` | `{ suites, nextCursor? }`: the skills and agents that have evals and that the Partner may run, each with its newest run |
+| `run_evals` | `patch`, `confirm_token` or `discard_token` | First the run, the estimate, the models and who pays; then the run id |
+| `get_eval_run` | `kind`, `id`, `run_id?` | The run's state; without `run_id`, the newest run. A finished run has `cases_total`, `failed_cases` (each with its `reason`) and the actual cost |
+| `get_skill_draft` | `skill_id` | `{ skill_id, name, description, body, revision }` |
+| `save_skill_draft` | `patch`, `confirm_token` or `discard_token` | First what changes; then `{ "status": "ok" }` |
+
+### `run_evals`
+
+```json
+{ "name": "run_evals", "arguments": { "patch": { "kind": "skill", "id": "<uuid>", "tier": "silver" } } }
+{ "name": "run_evals", "arguments": { "confirm_token": "<token>" } }
+```
+
+`kind` is `skill` or `agent`. For a skill, `tier` is `silver` (default) or `bronze`, and `ignore_hints: true` starts a silver run despite hints on the description. A skill run tests the draft; an agent run tests what is live. The confirm call is refused, with the new estimate, if the suite, a model or who pays has changed, and nothing runs. The start request is sent once. A run whose cases fail is an ordinary result, not a refusal: read it with `get_eval_run`.
+
+A silver or agent run answers at once with its `run_id`. A bronze run answers when it is over. A client commonly stops waiting after 60 seconds, so after 45 seconds the confirm answers `run_status: "running"` with no `run_id`. The run goes on and is paid for once. While it runs, another bronze confirm for the same skill by the same Partner is refused, and `get_eval_run` without `run_id` answers `running`; after that it returns the finished run. The Concierge keeps this in memory, so a restart of it forgets the run and ends the request to the gateway. With `ignore_hints`, the chat's confirmation card says that the hints are ignored.
+
+### `save_skill_draft`
+
+```json
+{ "name": "save_skill_draft", "arguments": { "patch": { "skill_id": "<uuid>", "revision": "<from get_skill_draft>", "body": "…" } } }
+{ "name": "save_skill_draft", "arguments": { "confirm_token": "<token>" } }
+```
+
+`patch` takes `skill_id`, `revision` and any of `name`, `description` and `body`. It needs the right to edit the skill. If another person saved since that `revision` was read, the save is refused and nothing is lost.
+
 ## Resources (ADR-0065)
 
 Static, subscribable resources:

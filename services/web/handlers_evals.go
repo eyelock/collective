@@ -340,6 +340,8 @@ type gwRun struct {
 	// Payer is who pays for the run; Cost what it cost, once it has finished.
 	Payer string  `json:"payer,omitempty"`
 	Cost  *gwCost `json:"cost,omitempty"`
+	// TokenName names the evals token the run was started with, if any.
+	TokenName string `json:"token_name,omitempty"`
 }
 
 type gwTrigger struct {
@@ -470,6 +472,7 @@ func (run gwRun) historyRow(slug, skillID string) map[string]any {
 		"Gold":      run.Kind == "gold",
 		"Skipped":   run.Status == "skipped",
 		"Cost":      run.Cost.text(),
+		"TokenName": run.TokenName,
 	}
 	if t := run.Benchmark.Trigger; t != nil && !t.Passed {
 		row["TriggerFailed"] = true

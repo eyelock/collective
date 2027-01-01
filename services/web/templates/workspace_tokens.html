@@ -1,7 +1,7 @@
 {{define "content"}}
 <hgroup>
   <h1>Personal Access Tokens</h1>
-  <p>PATs authenticate <code>ynh install</code> and ZIP downloads of your plugin bundles. <a href="/workspaces/{{.Slug}}/plugins">← back to plugins</a></p>
+  <p>Workspace PATs authenticate <code>ynh install</code> and ZIP downloads of your plugin bundles. An <code>evals:run</code> token only runs evals. <a href="/workspaces/{{.Slug}}/plugins">← back to plugins</a></p>
 </hgroup>
 
 {{if .Error}}
@@ -62,15 +62,18 @@
     </div>
     <div class="field">
       <label class="label" for="token-scope">Scope</label>
-      <select class="select" id="token-scope" name="scope">
+      <select class="select" id="token-scope" name="scope"
+                onchange="this.form.elements.expires_at.required = this.value === 'evals:run'">
         <option value="workspace:read">workspace:read (default)</option>
         <option value="workspace:write">workspace:write</option>
+        <option value="evals:run">evals:run (run evals only)</option>
       </select>
     </div>
     <div class="field">
-      <label class="label" for="token-expires">Expires at (optional, RFC3339)</label>
+      <label class="label" for="token-expires">Expires at (RFC3339; optional, but required for evals:run)</label>
       <input class="input" id="token-expires" type="text" name="expires_at" maxlength="30" placeholder="2027-01-01T00:00:00Z">
     </div>
+    {{template "evals_token_risk"}}
     <button type="submit" class="btn">{{icon "plus"}} Create token</button>
   </form>
 </section>
