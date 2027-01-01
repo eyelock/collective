@@ -282,3 +282,119 @@ describe("reads", () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe("description hints on the card", () => {
+  it("says they are ignored, only when they are", async () => {
+    upstream({
+      [`GET ${GATEWAY}/v1/skills/${ID}/evals/estimate?tier=silver`]: [
+        200,
+        ESTIMATE,
+      ],
+    });
+    const url = "/v1/concierge/proposals/eval-run";
+    const ignored = await post(url, {
+      kind: "skill",
+      id: ID,
+      ignore_hints: true,
+    });
+    expect(ignored.json().diff.description_hints.to).toContain("ignored");
+    const kept = await post(url, { kind: "skill", id: ID });
+    expect(kept.json().diff.description_hints).toBeUndefined();
+  });
+});
+
+describe("a bronze run longer than a client's wait", () => {
+  const confirm = "/v1/concierge/proposals/eval-run/confirm";
+  const patch = {
+    kind: "skill",
+    id: ID,
+    tier: "bronze",
+    estimate_code: "abc",
+  };
+  const runsUrl = `${GATEWAY}/v1/skills/${ID}/evals/runs`;
+  const newest = `/v1/concierge/evals/runs/skill/${ID}`;
+
+  afterEach(() => vi.useRealTimers());
+
+  it("answers before 60 seconds, starts no second run, and gives the first once it ends", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    let starts = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          starts++;
+          await held;
+        }
+        const body =
+          init?.method === "POST"
+            ? { eval_id: ID, status: "passed" }
+            : url === runsUrl
+              ? [{ run_id: ID }]
+              : { run_id: ID, status: "passed" };
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => body,
+        };
+      }),
+    );
+    const app = buildApp();
+    const send = () =>
+      app.inject({ method: "POST", url: confirm, payload: { patch } });
+
+    const first = send();
+    await vi.waitFor(() => expect(starts).toBe(1));
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect((await first).json()).toMatchObject({
+      status: "ok",
+      run_status: "running",
+    });
+
+    const second = await send();
+    expect(second.statusCode).toBe(409);
+    expect(second.json().reason).toContain("nothing was started");
+    expect(starts).toBe(1);
+    expect((await app.inject(newest)).json()).toEqual({
+      kind: "bronze",
+      status: "running",
+    });
+
+    finish();
+    await vi.waitFor(async () =>
+      expect((await app.inject(newest)).json()).toEqual({
+        run_id: ID,
+        status: "passed",
+      }),
+    );
+    // Over, so the next one may start.
+    expect((await send()).json().run_status).toBe("passed");
+    expect(starts).toBe(2);
+  });
+
+  it("frees the skill when the start fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("down");
+      }),
+    );
+    const app = buildApp();
+    const send = () =>
+      app.inject({ method: "POST", url: confirm, payload: { patch } });
+    expect((await send()).statusCode).toBe(500);
+    expect((await send()).statusCode).toBe(500);
+  });
+
+  it("says when there is no run, and rejects a bad kind", async () => {
+    upstream({ [`GET ${runsUrl}`]: [200, []] });
+    const res = await buildApp().inject(newest);
+    expect(res.statusCode).toBe(404);
+    expect(res.json().reason).toBe("there is no run yet");
+    const bad = await buildApp().inject(`/v1/concierge/evals/runs/x/${ID}`);
+    expect(bad.statusCode).toBe(400);
+  });
+});

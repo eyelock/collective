@@ -703,6 +703,9 @@ test-e2e-77:
 test-e2e-78:
 	@./tests/e2e/78-evals-token.sh
 
+test-e2e-79:
+	@./tests/e2e/79-evals-from-ci-and-agent.sh
+
 test-e2e-44:
 	@./tests/e2e/44-tasks-first-class.sh
 

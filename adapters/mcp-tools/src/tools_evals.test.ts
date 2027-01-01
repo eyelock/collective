@@ -110,3 +110,12 @@ it("get_eval_run keeps only the failed cases and counts them all", async () => {
     },
   });
 });
+
+it("get_eval_run without run_id asks for the newest run", async () => {
+  const call = await setup();
+  backend(200, { status: "running" });
+  await call("get_eval_run", { kind: "skill", id: ID });
+  expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).toMatch(
+    new RegExp(`/v1/concierge/evals/runs/skill/${ID}$`),
+  );
+});
