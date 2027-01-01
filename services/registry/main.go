@@ -356,6 +356,9 @@ func main() {
 	mux.HandleFunc("GET /v1/workspaces/{slug}/tokens", srv.handleListTokens)
 	mux.HandleFunc("DELETE /v1/workspaces/{slug}/tokens/{id}", srv.handleRevokeToken)
 
+	// ADR-0198 — the gateway's check of an evals:run token.
+	mux.HandleFunc("POST /v1/internal/evals-tokens/check", srv.handleInternalEvalsTokenCheck)
+
 	// Phase 4 Track D — workspace git smart HTTP endpoint (ADR-0062).
 	// Unauthenticated by JWT; auth via HTTP Basic + PAT.
 	srv.registerGitRoutes(mux)

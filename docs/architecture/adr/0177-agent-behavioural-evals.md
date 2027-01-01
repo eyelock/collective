@@ -270,6 +270,8 @@ chosen in §1.
 
 ### 7. Runner — mirrors Silver's submit/poll/list shape
 
+*Amended 2027-01-01 ([ADR-0198](0198-an-access-token-that-only-runs-evals.md)):* the estimate, start, list and read routes also take an `evals:run` access token, whose member must be able to edit the agent. A run started with one states `max_cost_usd` and records the token.
+
 *Amended 2026-12-29: the suite routes, and who may use any of them.*
 
 ```

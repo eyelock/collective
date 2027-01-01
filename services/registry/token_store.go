@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -30,11 +32,28 @@ type tokenStore interface {
 	// (0 = not found or not owned by this partner).
 	RevokeToken(ctx context.Context, tokenID, partnerID string) (int64, error)
 
-	// LookupToken finds a token by its hash, checks it is not expired and that
+	// LookupToken finds a workspace token by its hash (never an evals:run one),
+	// checks it is not expired and that
 	// its owner is not deactivated (ADR-0144), updates last_used_at, and returns
 	// the partner_id it belongs to.
 	// Returns ("", nil) when no token matches all of that.
 	LookupToken(ctx context.Context, tokenHash string) (partnerID string, err error)
+
+	// LookupEvalsToken finds an evals:run token by its hash, checks that it has
+	// an end date that is not passed and not more than 90 days after it was
+	// made, and that its owner is not deactivated, and updates last_used_at.
+	// Returns (nil, nil) when no token matches all of that.
+	LookupEvalsToken(ctx context.Context, tokenHash string) (*evalsTokenOwner, error)
+}
+
+// evalsTokenOwner is a usable evals:run token and the member who made it.
+type evalsTokenOwner struct {
+	TokenID        string `json:"token_id"`
+	TokenName      string `json:"token_name"`
+	PartnerID      string `json:"partner_id"`
+	Username       string `json:"username"`
+	CollectiveID   string `json:"collective_id"`
+	CollectiveSlug string `json:"collective_slug"`
 }
 
 type pgxTokenStore struct {
@@ -98,14 +117,44 @@ func (s pgxTokenStore) LookupToken(ctx context.Context, tokenHash string) (strin
 		SET last_used_at = now()
 		FROM partners p
 		WHERE t.token_hash = $1
+		  AND t.scope <> $2
 		  AND (t.expires_at IS NULL OR t.expires_at > now())
 		  AND p.id = t.partner_id
 		  AND p.deactivated_at IS NULL
 		RETURNING t.partner_id::text`,
-		tokenHash,
+		tokenHash, scopeEvalsRun,
 	).Scan(&partnerID)
 	if err != nil {
 		return "", nil // no usable token → caller treats as 401
 	}
 	return partnerID, nil
+}
+
+// The end date is checked again here because a registry from before scopes were
+// checked, still serving during an upgrade, can make a token with this scope and
+// no end date. The day over 90 allows for a difference between the service's
+// clock and the database's.
+func (s pgxTokenStore) LookupEvalsToken(ctx context.Context, tokenHash string) (*evalsTokenOwner, error) {
+	var o evalsTokenOwner
+	err := s.pool.QueryRow(ctx, `
+		UPDATE partner_tokens t
+		SET last_used_at = now()
+		FROM partners p, collectives c
+		WHERE t.token_hash = $1
+		  AND t.scope = $2
+		  AND t.expires_at > now()
+		  AND t.expires_at <= t.created_at + interval '91 days'
+		  AND p.id = t.partner_id
+		  AND p.deactivated_at IS NULL
+		  AND c.id = p.collective_id
+		RETURNING t.id::text, t.name, p.id::text, p.username, c.id::text, c.slug`,
+		tokenHash, scopeEvalsRun,
+	).Scan(&o.TokenID, &o.TokenName, &o.PartnerID, &o.Username, &o.CollectiveID, &o.CollectiveSlug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &o, nil
 }

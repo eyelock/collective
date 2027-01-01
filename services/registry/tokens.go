@@ -1,7 +1,8 @@
 // Partner Access Tokens (PATs) — ADR-0062.
 //
-// PATs are long-lived credentials that authenticate git smart HTTP clones of
-// the workspace plugin bundle. The plaintext token is returned once on creation
+// A PAT has one scope. The workspace scopes authenticate git smart HTTP clones
+// of the workspace plugin bundle; evals:run opens only the gateway's eval run
+// routes (ADR-0198). Each is refused where the other is asked for. The plaintext token is returned once on creation
 // and never stored; only its sha256 hash lives in partner_tokens.
 //
 // Routes:
@@ -21,6 +22,16 @@ import (
 )
 
 const tokenPrefix = "cpt_"
+
+// The scopes a new token may have.
+const (
+	scopeWorkspaceRead  = "workspace:read"
+	scopeWorkspaceWrite = "workspace:write"
+	scopeEvalsRun       = "evals:run"
+)
+
+// evalsTokenMaxLife is how far ahead an evals:run token may end.
+const evalsTokenMaxLife = 90 * 24 * time.Hour
 
 // POST /v1/workspaces/{slug}/tokens
 func (s *server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +68,13 @@ func (s *server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	scope := req.Scope
 	if scope == "" {
-		scope = "workspace:read"
+		scope = scopeWorkspaceRead
+	}
+	switch scope {
+	case scopeWorkspaceRead, scopeWorkspaceWrite, scopeEvalsRun:
+	default:
+		respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "unknown scope: use workspace:read, workspace:write or evals:run"})
+		return
 	}
 
 	var expiresAt *time.Time
@@ -68,6 +85,13 @@ func (s *server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		expiresAt = &t
+	}
+	if scope == scopeEvalsRun {
+		now := time.Now()
+		if expiresAt == nil || !expiresAt.After(now) || expiresAt.After(now.Add(evalsTokenMaxLife)) {
+			respondJSON(w, http.StatusBadRequest, map[string]string{"status": "error", "reason": "an evals:run token needs expires_at, in the future and at most 90 days ahead"})
+			return
+		}
 	}
 
 	raw := make([]byte, 32)

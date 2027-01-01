@@ -217,6 +217,7 @@ func main() {
 		db:                  pool,
 		registry:            registry,
 		agentEditors:        registry,
+		evalsTokens:         registry,
 		perms:               registry,
 		skillRuntime:        pgxSkillRuntimeStore{pool: pool},
 		keyStore:            keyStore,
@@ -522,13 +523,13 @@ func main() {
 	mux.Handle("GET /v1/evals/settings", authn.Middleware(http.HandlerFunc(srv.handleGetEvalSettings)))
 	mux.Handle("PUT /v1/evals/settings", authn.Middleware(http.HandlerFunc(srv.handlePutEvalSettings)))
 	mux.Handle("GET /v1/evals/suites", authn.Middleware(http.HandlerFunc(srv.handleListEvalSuites)))
-	mux.Handle("GET /v1/skills/{id}/evals/estimate", authn.Middleware(http.HandlerFunc(srv.handleEvalEstimate)))
+	mux.Handle("GET /v1/skills/{id}/evals/estimate", srv.evalRoute(authn.Middleware, srv.handleEvalEstimate))
 	mux.Handle("GET /v1/skills/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetEvals)))
 	mux.Handle("PUT /v1/skills/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutEvals)))
 	mux.Handle("POST /v1/skills/{id}/evals/suggest", authn.Middleware(http.HandlerFunc(srv.handleSuggestEvals)))
-	mux.Handle("POST /v1/skills/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleEvalRunSubmit)))
-	mux.Handle("GET /v1/skills/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleListRuns)))
-	mux.Handle("GET /v1/skills/{id}/evals/runs/{run_id}", authn.Middleware(http.HandlerFunc(srv.handleGetRun)))
+	mux.Handle("POST /v1/skills/{id}/evals/runs", srv.evalRoute(authn.Middleware, srv.handleEvalRunSubmit))
+	mux.Handle("GET /v1/skills/{id}/evals/runs", srv.evalRoute(authn.Middleware, srv.handleListRuns))
+	mux.Handle("GET /v1/skills/{id}/evals/runs/{run_id}", srv.evalRoute(authn.Middleware, srv.handleGetRun))
 	mux.Handle("POST /v1/skills/{id}/description/improve", authn.Middleware(http.HandlerFunc(srv.handleImproveDescription)))
 	// Gold — continuous regression + drift alerting (ADR-0149, S7).
 	mux.Handle("POST /v1/skills/{id}/gold/enroll", authn.Middleware(http.HandlerFunc(srv.handleGoldEnroll)))
@@ -551,12 +552,12 @@ func main() {
 	mux.Handle("GET /v1/agents/{id}/skills", authn.Middleware(http.HandlerFunc(srv.handleAgentEnabledSkills)))
 	// Agent behavioural evals (ADR-0177, #501) — mirrors the skill evals runner
 	// shape, but dispatches through the real /v1/interact path (§4).
-	mux.Handle("GET /v1/agents/{id}/evals/estimate", authn.Middleware(http.HandlerFunc(srv.handleAgentEvalEstimate)))
+	mux.Handle("GET /v1/agents/{id}/evals/estimate", srv.evalRoute(authn.Middleware, srv.handleAgentEvalEstimate))
 	mux.Handle("GET /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvals)))
 	mux.Handle("PUT /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutAgentEvals)))
-	mux.Handle("POST /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleSubmitAgentEvalRun)))
-	mux.Handle("GET /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleListAgentEvalRuns)))
-	mux.Handle("GET /v1/agents/{id}/evals/runs/{run_id}", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvalRun)))
+	mux.Handle("POST /v1/agents/{id}/evals/runs", srv.evalRoute(authn.Middleware, srv.handleSubmitAgentEvalRun))
+	mux.Handle("GET /v1/agents/{id}/evals/runs", srv.evalRoute(authn.Middleware, srv.handleListAgentEvalRuns))
+	mux.Handle("GET /v1/agents/{id}/evals/runs/{run_id}", srv.evalRoute(authn.Middleware, srv.handleGetAgentEvalRun))
 	// External judge endpoint (#507) — lets an out-of-process eval harness (the
 	// concierge journey suite) reuse ADR-0170's single-leg judge machinery.
 	mux.Handle("POST /v1/evals/judge", authn.Middleware(http.HandlerFunc(srv.handleJudgeExternal)))
@@ -779,6 +780,7 @@ type server struct {
 	transitions         transitionsStore
 	interactions        interactions.Store
 	signer              *auth.Signer
+	evalsTokens         evalsTokenChecker // who an evals:run token belongs to (ADR-0198)
 	runtime             runtimeInvoker
 	// kc creates the invited member's real Keycloak login at accept (ADR-0120) —
 	// realm-scoped manage-users service account, no master admin. See

@@ -13,6 +13,7 @@ const (
 	collectiveSlugKey
 	tokenKey
 	usernameKey
+	evalsTokenKey
 )
 
 // WithIdentity stamps a verified caller's identity into ctx. Called once by
@@ -61,4 +62,22 @@ func Token(ctx context.Context) string {
 func Username(ctx context.Context) string {
 	v, _ := ctx.Value(usernameKey).(string)
 	return v
+}
+
+// EvalsTokenRef names the evals:run token a request was made with (ADR-0198).
+type EvalsTokenRef struct {
+	ID   string
+	Name string
+}
+
+// WithEvalsToken marks a request as made with an evals:run token.
+func WithEvalsToken(ctx context.Context, ref EvalsTokenRef) context.Context {
+	return context.WithValue(ctx, evalsTokenKey, ref)
+}
+
+// EvalsToken is the evals:run token of this request; ok is false for a request
+// a member signed in for.
+func EvalsToken(ctx context.Context) (ref EvalsTokenRef, ok bool) {
+	ref, ok = ctx.Value(evalsTokenKey).(EvalsTokenRef)
+	return ref, ok
 }

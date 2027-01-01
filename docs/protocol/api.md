@@ -5,13 +5,14 @@ Narrative companion to the machine-readable spec. Covers auth models, silent den
 
 ## Authentication
 
-The platform uses five auth mechanisms. Most `/v1/*` endpoints require the first:
+The platform uses six auth mechanisms. Most `/v1/*` endpoints require the first:
 
 1. **Partner JWT** — `Authorization: Bearer <jwt>` issued by Keycloak (`POST /realms/c0/protocol/openid-connect/token`). The platform extracts `partner_id` from the custom claim (falling back to `sub`) and `collective_id` (the collective slug). Issuer + audience must match `OIDC_ISSUER_URL` / `OIDC_AUDIENCE`. The concierge, gateway, registry, **and meter** each validate independently (ADR-0031) — defence in depth; there is no "trusted internal service" any more.
 2. **Member session tokens** — collective-signed JWTs the gateway mints on invite acceptance (`token_type: member_session`, 12-hour TTL, ADR-0069/0077). Accepted everywhere partner JWTs are: the gateway publishes its JWKS at `/v1/.well-known/jwks.json` and the registry/meter trust that issuer alongside Keycloak.
 3. **Call-tokens** — short-lived collective-signed JWTs for service-to-service hops (ADR-0071): gateway → partner runtime, internal dispatch, and the registry's internal parties read (ADR-0084). Verified **in-handler** against the collective JWKS with an audience bound to the target endpoint; these routes bypass the partner-JWT middleware.
 4. **HTTP Basic + PAT** — the registry's `/git/*` endpoints. The PAT (`cpt_…`, created via the workspace tokens API) goes in the Basic-auth password field; only its SHA-256 hash is stored.
-5. **Webhook signatures** — the gateway's `/v1/inbound/{adapter}/events` verifies the adapter's native scheme (Slack signing secret, GitHub `X-Hub-Signature-256`, Jira webhook secret).
+5. **Evals access token** — a `cpt_…` token with scope `evals:run`, as a bearer token on the eval run routes only (see [Evals token](#evals-token-adr-0198)).
+6. **Webhook signatures** — the gateway's `/v1/inbound/{adapter}/events` verifies the adapter's native scheme (Slack signing secret, GitHub `X-Hub-Signature-256`, Jira webhook secret).
 
 ### Silent denial (NFR10)
 
@@ -318,7 +319,7 @@ Suggests creating a project when the caller's recent work spans ≥ `min` (defau
 
 ## Registry (`:7101`)
 
-Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`; the two listings and the bundle also read a token when one is sent), the `/git/*` endpoints (HTTP Basic + PAT), and `/v1/internal/*` (call-token, verified in-handler).
+Partner Workspace + Agent registry, RBAC decision point, and the plugin/skill/store source of truth. **The entire mux is JWT-validated** (partner JWTs + member session tokens); the exceptions are the public reads (`/health`, `/v1/public/collective`, `/v1/marketplace.json`, `/v1/partners/{username}/marketplace.json`, `/v1/agents/{id}/bundle`, `/v1/invitations/accept`; the two listings and the bundle also read a token when one is sent), the `/git/*` endpoints (HTTP Basic + PAT, which refuse an `evals:run` token), and `/v1/internal/*` (call-token, verified in-handler).
 
 Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<slug>`). Permission slugs below are checked via the RBAC store at a scope (`collective`, `workspace`, `project`, `channel`).
 
@@ -567,6 +568,17 @@ Every run a member starts takes an optional `max_cost_usd` beside `estimate_code
 
 The maximum is compared with the estimate only. It is not a spending limit: a run that costs more than its estimate is not stopped.
 
+### Evals token (ADR-0198)
+
+An access token with scope `evals:run` is sent as `Authorization: Bearer cpt_…` to these gateway routes, and to no other: `GET …/evals/estimate`, `POST …/evals/runs`, `GET …/evals/runs` and `GET …/evals/runs/{run_id}`, under `/v1/skills/{id}` and `/v1/agents/{id}`.
+
+- The request acts as the member who made the token, who must be active and able to run those evals (edit the agent, or write to the skill), for reading runs too.
+- A run start must carry `max_cost_usd`: **400** without it.
+- **401** for a token that is revoked, ended, of another scope or of a deactivated member. Every other route answers an evals token as it answers an unknown credential.
+- A run started with a token carries `token_id` and `token_name` in the list and read answers.
+
+Anyone who holds the token can start runs until it ends or is revoked, and spend the payer's money, and can read what a run stores. The maximum cost does not stop this, because the caller states it.
+
 ### Suites you may run
 
 | Route | Auth | Behaviour |
@@ -586,7 +598,7 @@ The maximum is compared with the estimate only. It is not a spending limit: a ru
 
 | Route | Auth | Behaviour |
 |---|---|---|
-| `POST /v1/workspaces/{slug}/tokens` | `token:write` | `{ name, scope? (default "workspace:read"), expires_at? }` → **201** `{ token: "cpt_…", id, name, scope }` — plaintext shown once |
+| `POST /v1/workspaces/{slug}/tokens` | `token:write` | `{ name, scope? ("workspace:read" (default), "workspace:write" or "evals:run"), expires_at? }`, `expires_at` required for `evals:run`, at most 90 days ahead; **400** for another scope or end date → **201** `{ token: "cpt_…", id, name, scope }` — plaintext shown once |
 | `GET /v1/workspaces/{slug}/tokens` | `token:write` | `{ tokens: [{ id, name, scope, created_at, expires_at }] }` |
 | `DELETE /v1/workspaces/{slug}/tokens/{id}` | `token:write` | Revoke |
 | `GET /git/.well-known/signing-key` | none | Base64 Ed25519 bundle-signing public key; 404 if unconfigured |
@@ -625,6 +637,10 @@ Backends: `native` (bytes inline, AES-256-GCM at rest), `github-repo` (read/refe
 **Internal, call-token only**: how the gateway reads an agent it is about to run. The handler verifies a collective-signed call-token with audience `collective:internal/agent-run` against the gateway JWKS; the collective and the calling member come from its claims. A member's token is refused (401).
 
 **Response (200):** the `{ agent, access }` shape of `GET /v1/agents/{id}/access`, with `system_prompt` and `runtime_url` only when `access.allowed` is true. No Associate visibility filter: the decision answers. **404** if the agent is missing or withdrawn.
+
+### Internal evals token check (ADR-0198)
+
+`POST /v1/internal/evals-tokens/check` with `{ token }`, called by the gateway with a call-token (audience `collective:internal/evals-token`). **200** `{ token_id, token_name, partner_id, username, collective_id, collective_slug }`; **404** when there is no usable `evals:run` token.
 
 ### Internal parties read (ADR-0084)
 

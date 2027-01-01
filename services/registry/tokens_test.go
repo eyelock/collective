@@ -30,6 +30,11 @@ type fakeTokenStore struct {
 	listFn   func(ctx context.Context, partnerID string) ([]TokenRow, error)
 	revokeFn func(ctx context.Context, tokenID, partnerID string) (int64, error)
 	lookupFn func(ctx context.Context, tokenHash string) (string, error)
+	evalsFn  func(ctx context.Context, tokenHash string) (*evalsTokenOwner, error)
+}
+
+func (f *fakeTokenStore) LookupEvalsToken(ctx context.Context, tokenHash string) (*evalsTokenOwner, error) {
+	return f.evalsFn(ctx, tokenHash)
 }
 
 func (f *fakeTokenStore) CreateToken(ctx context.Context, partnerID, name, scope, tokenHash string, expiresAt *time.Time) (TokenRow, error) {
