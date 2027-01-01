@@ -2,6 +2,8 @@
 // without a database — see access_test.go for the table of cases.
 package main
 
+import "strings"
+
 // ACLRow is the projection of one row from agent_acls that the resolver cares
 // about. Decoupled from the DB driver to keep decideAccess a pure function.
 type ACLRow struct {
@@ -26,6 +28,33 @@ func aclRowsForStanding(rows []ACLRow, standing, caller string) []ACLRow {
 		}
 	}
 	return out
+}
+
+// What memberAccess answers.
+const (
+	accessEveryone     = "everyone"
+	accessNamedMembers = "named_members"
+	accessNobody       = "nobody"
+)
+
+// memberAccess says whether members other than the owner can ask an agent today
+// (ADR-0177 §4): every member, with no grant of their own; only members named in
+// a grant; or nobody. It asks decideAccess, so a rule that stops resolving shows
+// here too. A bounded grant lets a member probe the agent, not ask it.
+func memberAccess(rows []ACLRow, owner string) string {
+	asks := func(caller string) bool {
+		d := decideAccess(rows, caller, owner)
+		return d.Allowed && d.Level != "bounded"
+	}
+	if asks("a-member-with-no-grant") {
+		return accessEveryone
+	}
+	for _, r := range rows {
+		if id, ok := strings.CutPrefix(r.Subject, "partner:"); ok && id != owner && asks(id) {
+			return accessNamedMembers
+		}
+	}
+	return accessNobody
 }
 
 // decideAccess applies the canonical resolution order to an agent's full set

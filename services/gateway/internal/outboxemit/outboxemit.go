@@ -82,6 +82,17 @@ type Emitter struct {
 	// tokens (and the estimator that produced them) to routed llm.usage
 	// events. Nil omits only the estimate, never the event.
 	Counterfactual CounterfactualEstimator
+	// TestPayer, when set, marks what is written as a test of the agent
+	// EvalRunID names the eval run of a test, which is how the run's cost is
+	// read from the ledger. Recorded, when set, is called for each usage record
+	// written.
+	EvalRunID string
+	Recorded  func()
+	// (ADR-0177 §4): the interaction is tagged, so it never counts as live use,
+	// and its spend is recorded as eval spend with no routing trace. It is who
+	// pays for the run (ADR-0156 §4): "member" names the caller as the spend's
+	// owner, "collective" names no owner.
+	TestPayer string
 }
 
 // EmitOutbox writes one outbox event of eventType (e.g. interaction.executed)
@@ -120,6 +131,9 @@ func (e *Emitter) EmitOutbox(
 	}
 	if safeguards != nil {
 		payload["safeguards"] = safeguards
+	}
+	if e.TestPayer != "" {
+		payload["test"] = true
 	}
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -167,9 +181,23 @@ func (e *Emitter) EmitLLMUsage(ctx context.Context, collectiveID, interactionID 
 		"owner_partner":      AttributedOwner(agent, callerID),
 		"occurred_at":        occurredAt,
 	}
+	if e.TestPayer != "" {
+		payload["source"], payload["eval_kind"] = "eval", "agent"
+		payload["payer"] = e.TestPayer
+		if e.EvalRunID != "" {
+			payload["eval_run_id"] = e.EvalRunID
+		}
+		// The cost split bills an agent's owner by owner_partner, so a test
+		// names whoever pays for it, not the owner of the agent.
+		payload["owner_partner"] = ""
+		if e.TestPayer == "member" {
+			payload["owner_partner"] = callerID
+		}
+	}
 	// The dispatch trace stays absent on every non-routed llm.usage event, so
-	// those events remain byte-identical to before ADR-0159 slice 1.
-	if usage.RoutedSkillID != "" {
+	// those events remain byte-identical to before ADR-0159 slice 1. A test
+	// carries none either: it is not part of the routing statistics.
+	if usage.RoutedSkillID != "" && e.TestPayer == "" {
 		payload["routed_skill_id"] = usage.RoutedSkillID
 		payload["routing_eval_id"] = usage.RoutingEvalID
 		payload["routing_dial"] = usage.RoutingDial
@@ -193,5 +221,9 @@ func (e *Emitter) EmitLLMUsage(ctx context.Context, collectiveID, interactionID 
 	}
 	if err := e.Outbox.InsertOutbox(ctx, id, collectiveID, "llm.usage", payloadJSON); err != nil {
 		e.Logger.Error("llm.usage emit failed", "err", err, "interaction", interactionID)
+		return
+	}
+	if e.Recorded != nil {
+		e.Recorded()
 	}
 }

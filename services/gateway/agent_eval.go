@@ -2,14 +2,17 @@
 // SKILL helps once loaded (via a synthetic in-process harness that deliberately
 // bypasses ACL resolution — ADR-0156 §3), an agent eval proves a shipped AGENT
 // stays on-task, respects grounding, and emits required safeguards — dispatched
-// through the REAL /v1/interact path as a real collective member, so every run
-// is also an end-to-end ACL/reachability proof (closes #382 gap 3).
+// through the REAL /v1/interact path, as the member who started the run and
+// marked as a test. A run does not go through the access rules; the suite read
+// says separately who can ask the agent.
 //
-// This file owns the fixture format (reused directly from skill_silver.go —
+// This file owns the suite format (reused directly from skill_silver.go —
 // same package, same evalCase/evals.ValidateEvals/evals.RunChecks/judge
-// helpers, zero duplication), the fixture resolution (ADR-0177 §3, ADR-0189), the
-// single-leg judge prompt, and the HTTP handlers. The River worker that drives
-// a run lives in agent_eval_worker.go; the SQL lives in agent_eval_store.go.
+// helpers, zero duplication), the starting points shipped with the gateway
+// (ADR-0177 §3, ADR-0189), the single-leg judge prompt, the editor gate and the
+// run handlers. The stored suite's handlers live in agent_eval_suite.go, the
+// River worker that drives a run in agent_eval_worker.go and the SQL in
+// agent_eval_store.go.
 package main
 
 import (
@@ -25,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 
 	"github.com/eyelock/collective/libs/httpx"
 	"github.com/eyelock/collective/services/gateway/internal/authctx"
@@ -46,6 +50,12 @@ type agentEvalRunRow struct {
 	AgentID      string
 	CollectiveID string
 	RunBy        string
+	Payer        string // member | collective (ADR-0156 §4)
+	// PartnerRuntime: the agent runs on its Partner's own runtime, so what
+	// its answers cost is not known.
+	PartnerRuntime bool
+	// Tested is the copy of what the run tests.
+	Tested agentEvalTested
 }
 
 // agentEvalCaseRow is one persisted agent_eval_cases row.
@@ -66,12 +76,17 @@ type agentEvalSkillVersion struct {
 	Name      string `json:"name"`
 	VersionID string `json:"version_id"`
 	Seq       int    `json:"seq"`
+	// ContentHash is what the version holds; empty on a run from before it
+	// was stored.
+	ContentHash string `json:"content_hash,omitempty"`
 }
 
 // agentRunListItem is one row of an agent's eval-history list.
 type agentRunListItem struct {
-	RunID     string          `json:"run_id"`
-	Status    string          `json:"status"`
+	RunID  string `json:"run_id"`
+	Status string `json:"status"`
+	// Reason says why a run ended in "error".
+	Reason    string          `json:"reason,omitempty"`
 	CreatedAt string          `json:"created_at"`
 	Benchmark json.RawMessage `json:"benchmark,omitempty"`
 	// Vendor/Model are the JUDGE's resolved model (agent-eval-judge), NOT the
@@ -83,12 +98,27 @@ type agentRunListItem struct {
 	// SkillVersions is null when the run recorded none, and [] when it ran
 	// with no skills.
 	SkillVersions []agentEvalSkillVersion `json:"skill_versions"`
+	// Payer is who pays for the run, "member" or "collective", as the setting
+	// was when it started; empty on a run from before it was stored.
+	Payer string `json:"payer,omitempty"`
+	// Cost is what the run actually cost.
+	Cost *agentRunCost `json:"cost,omitempty"`
+	// AnswerModel is the model that answered; absent on a Partner's own
+	// runtime and on a run from before it was stored.
+	AnswerModel *pricedModel `json:"answer_model,omitempty"`
+	// Mark says whether a finished run still describes the agent.
+	Mark *agentRunMark `json:"mark,omitempty"`
+	// GraderWarning says the run before this one was graded by another model.
+	GraderWarning string `json:"grader_warning,omitempty"`
+	runSource
 }
 
 // agentRunDetail is one polled run; cases present only at a terminal status.
 type agentRunDetail struct {
-	RunID     string            `json:"run_id"`
-	Status    string            `json:"status"`
+	RunID  string `json:"run_id"`
+	Status string `json:"status"`
+	// Reason says why a run ended in "error".
+	Reason    string            `json:"reason,omitempty"`
 	CreatedAt string            `json:"created_at"`
 	Benchmark json.RawMessage   `json:"benchmark,omitempty"`
 	Cases     []agentCaseDetail `json:"cases,omitempty"`
@@ -97,6 +127,17 @@ type agentRunDetail struct {
 	Model  string `json:"model,omitempty"`
 	// SkillVersions: as on agentRunListItem.
 	SkillVersions []agentEvalSkillVersion `json:"skill_versions"`
+	// Payer is who pays for the run, "member" or "collective", as the setting
+	// was when it started; empty on a run from before it was stored.
+	Payer string `json:"payer,omitempty"`
+	// Cost is what the run actually cost.
+	Cost *agentRunCost `json:"cost,omitempty"`
+	// AnswerModel is the model that answered; absent on a Partner's own
+	// runtime and on a run from before it was stored.
+	AnswerModel *pricedModel `json:"answer_model,omitempty"`
+	// Mark says whether a finished run still describes the agent.
+	Mark *agentRunMark `json:"mark,omitempty"`
+	runSource
 }
 
 // agentCaseDetail is one case in a polled terminal run.
@@ -109,6 +150,8 @@ type agentCaseDetail struct {
 	Total             int         `json:"total"`
 	Skipped           bool        `json:"skipped"`
 	ReachabilityError string      `json:"reachability_error,omitempty"`
+	// Reason says why the case failed; empty for a case that passed.
+	Reason string `json:"reason,omitempty"`
 }
 
 // agentEvalBenchmark is the aggregate run summary stored in agent_evals.benchmark.
@@ -127,29 +170,45 @@ type agentEvalStore interface {
 	InsertAgentEvalRun(ctx context.Context, row agentEvalRunRow) (string, error)
 	UpdateAgentEvalStatus(ctx context.Context, runID, status string) error
 	CompleteAgentEvalRun(ctx context.Context, runID, status, vendor, model, contentHash string, modelPinned bool, bench json.RawMessage) error
+	// FailAgentEvalRun ends a run in "error" with the reason it could not be
+	// finished. The cases it has recorded stay.
+	FailAgentEvalRun(ctx context.Context, runID, reason, contentHash string) error
+	// InsertAgentEvalCase writes one case, replacing what the run holds for it.
 	InsertAgentEvalCase(ctx context.Context, runID string, c agentEvalCaseRow) error
+	// SetAgentEvalTested replaces the copy of what a run tests, and whether a
+	// Partner's own runtime answers it, which drops any skill versions.
+	SetAgentEvalTested(ctx context.Context, runID string, tested agentEvalTested, partnerRuntime bool) error
 	// SetAgentEvalSkillVersions records the skill versions a run loaded.
 	SetAgentEvalSkillVersions(ctx context.Context, runID string, versions []agentEvalSkillVersion) error
 	ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error)
 	// GetAgentEvalRun finds a run only through the agent it belongs to.
 	GetAgentEvalRun(ctx context.Context, runID, agentID, collectiveID string) (agentRunDetail, bool, error)
 	GetAgentEvalRunCases(ctx context.Context, runID string) ([]agentCaseDetail, error)
-	// EvalMemberID resolves the designated per-collective eval-member Partner
-	// (ADR-0177 §4) seeded by migration under the fixed username
-	// 'agent-eval-runner'.
-	EvalMemberID(ctx context.Context, collectiveID string) (string, bool, error)
 	// AgentSkillContentHashes returns the content hash of each Sovereign skill
 	// currently enabled on the agent, for the ADR-0177 §1 content_hash.
 	// Filtered on collectiveID too, matching every other reader of the
 	// tenant-scoped skills table (ADR-0014).
 	AgentSkillContentHashes(ctx context.Context, agentID, collectiveID string) ([]string, error)
+	// AddAgentEvalRunCalls records model calls a run put in the usage ledger,
+	// and how many of its calls got no answer.
+	AddAgentEvalRunCalls(ctx context.Context, runID string, calls, failed int) error
+	// LastAgentEvalRun is the ledger of the agent's last run whose calls all
+	// answered; no calls without one.
+	LastAgentEvalRun(ctx context.Context, agentID, collectiveID string) (lastAgentRun, error)
+	// AgentEvalRunUsage is what the ledger holds for each run, by run id.
+	AgentEvalRunUsage(ctx context.Context, collectiveID string, runIDs []string) (map[string]agentRunUsage, error)
+	// GetAgentEvalSuite reads the agent's stored suite; false when none is stored.
+	GetAgentEvalSuite(ctx context.Context, agentID, collectiveID string) (agentEvalSuite, bool, error)
+	// SaveAgentEvalSuite replaces the suite that is at revision from (0: none is
+	// stored) and returns the new revision. false means the stored suite is at
+	// another revision, and nothing was written.
+	SaveAgentEvalSuite(ctx context.Context, agentID, collectiveID string, doc json.RawMessage, from int) (int, bool, error)
 }
 
-// agentEvalFixtureLoader resolves an agent's eval suite by name (ADR-0177 §3).
-// A seam so submission is unit-testable without
-// touching disk.
+// agentEvalFixtureLoader reads the suite shipped under an agent's name, offered
+// as a starting point for its stored suite (ADR-0177 §3). A run never reads it.
 type agentEvalFixtureLoader interface {
-	Load(agentName string) (doc evals.EvalsDoc, home string, ok bool)
+	Load(agentName string) (evals.EvalsDoc, bool)
 }
 
 // AgentEvalArgs is the River job payload — everything the worker needs, since
@@ -163,8 +222,8 @@ type AgentEvalArgs struct {
 	ResponseField  string          `json:"response_field"`
 	CollectiveID   string          `json:"collective_id"`
 	CollectiveSlug string          `json:"collective_slug"`
-	CallerID       string          `json:"caller_id"`      // submitting partner — billed for the judge calls
-	EvalMemberID   string          `json:"eval_member_id"` // the real caller dispatch impersonates (ADR-0177 §4)
+	CallerID       string          `json:"caller_id"`       // the runner: the agent is asked as them (ADR-0177 §4)
+	CallerUsername string          `json:"caller_username"` // for the runner's session token
 	EvalsJSON      json.RawMessage `json:"evals_json"`
 	ContentHash    string          `json:"content_hash"`
 	// TargetVendor/TargetModel optionally pin the JUDGE call only (ADR-0177
@@ -174,10 +233,21 @@ type AgentEvalArgs struct {
 	// PartnerRuntime: the agent runs on its Partner's own runtime, which the
 	// gateway hands no skills, so the run records no skill versions.
 	PartnerRuntime bool `json:"partner_runtime,omitempty"`
+	// Payer is who pays, read when the run started (ADR-0156 §4). Empty on a
+	// job queued before it was stored, which is the member's.
+	Payer string `json:"payer,omitempty"`
 }
 
 // Kind is River's job-type discriminator.
 func (AgentEvalArgs) Kind() string { return "agent_eval" }
+
+// agentEvalMaxAttempts bounds how often one run is started (ADR-0177 §7).
+const agentEvalMaxAttempts = 3
+
+// InsertOpts replaces River's 25 attempts.
+func (AgentEvalArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: agentEvalMaxAttempts}
+}
 
 // agentEvalJobEnqueuer is the River seam: the submit handler enqueues; tests fake it.
 type agentEvalJobEnqueuer interface {
@@ -185,51 +255,46 @@ type agentEvalJobEnqueuer interface {
 }
 
 // ---------------------------------------------------------------------------
-// Fixture resolution (ADR-0177 §3) — production disk-backed implementation.
+// Starting points (ADR-0177 §3) — production disk-backed implementation.
 // ---------------------------------------------------------------------------
 
-// diskAgentEvalFixtures resolves <name>.evals.json under inRepoAgentEvalDir,
-// rooted at repoRoot. rootErr is set when repoRoot cannot serve fixtures at all,
-// so callers report a misconfiguration instead of a per-agent miss (#530).
+// diskAgentEvalFixtures reads <name>.evals.json under inRepoAgentEvalDir,
+// rooted at repoRoot: a checkout, or the copy inside the gateway image.
 type diskAgentEvalFixtures struct {
 	repoRoot string
 	rootErr  error
 }
 
-// newDiskAgentEvalFixtures resolves the fixture root and checks it up front.
+// newDiskAgentEvalFixtures resolves the root and checks it up front.
 func newDiskAgentEvalFixtures() diskAgentEvalFixtures {
 	root := findAgentEvalsRepoRoot()
 	return diskAgentEvalFixtures{repoRoot: root, rootErr: checkAgentEvalsRepoRoot(root)}
 }
 
-// RootErr reports why no fixture can be loaded from this root, or nil.
+// RootErr reports why no starting point can be read from this root, or nil.
 func (d diskAgentEvalFixtures) RootErr() error { return d.rootErr }
 
-// checkAgentEvalsRepoRoot fails a root that holds no fixture directory, so a
-// wrong AGENT_EVALS_REPO_ROOT (or a deployment with no checkout) is named as
-// such rather than surfacing as "no eval fixture for this agent".
+// checkAgentEvalsRepoRoot fails a root that holds no suite directory, so a
+// wrong AGENT_EVALS_REPO_ROOT is named at boot.
 func checkAgentEvalsRepoRoot(root string) error {
 	if root == "" {
-		return fmt.Errorf("no agent-eval fixture root: set AGENT_EVALS_REPO_ROOT to a checkout containing %s/", inRepoAgentEvalDir)
+		return fmt.Errorf("no root for agent eval starting points: set AGENT_EVALS_REPO_ROOT to a directory containing %s/", inRepoAgentEvalDir)
 	}
 	if fi, err := os.Stat(filepath.Join(root, inRepoAgentEvalDir)); err == nil && fi.IsDir() {
 		return nil
 	}
-	return fmt.Errorf("agent-eval fixture root %q has no %s/ (check AGENT_EVALS_REPO_ROOT)", root, inRepoAgentEvalDir)
+	return fmt.Errorf("agent eval root %q has no %s/ (check AGENT_EVALS_REPO_ROOT)", root, inRepoAgentEvalDir)
 }
 
-// inRepoAgentEvalDir holds every agent's fixture (ADR-0189).
+// inRepoAgentEvalDir holds every shipped suite (ADR-0189).
 const inRepoAgentEvalDir = "tests/evals/agents"
 
-func (d diskAgentEvalFixtures) Load(agentName string) (evals.EvalsDoc, string, bool) {
-	if d.repoRoot == "" {
-		return evals.EvalsDoc{}, "", false
+func (d diskAgentEvalFixtures) Load(agentName string) (evals.EvalsDoc, bool) {
+	// Agent names are free text: one with a path in it has no shipped suite.
+	if d.repoRoot == "" || agentName != filepath.Base(agentName) {
+		return evals.EvalsDoc{}, false
 	}
-	path := filepath.Join(d.repoRoot, inRepoAgentEvalDir, agentName+".evals.json")
-	if doc, ok := readEvalsDoc(path); ok {
-		return doc, "in-repo", true
-	}
-	return evals.EvalsDoc{}, "", false
+	return readEvalsDoc(filepath.Join(d.repoRoot, inRepoAgentEvalDir, agentName+".evals.json"))
 }
 
 func readEvalsDoc(path string) (evals.EvalsDoc, bool) {
@@ -244,10 +309,8 @@ func readEvalsDoc(path string) (evals.EvalsDoc, bool) {
 	return doc, true
 }
 
-// findAgentEvalsRepoRoot auto-detects the repo checkout root by walking up for
-// go.work, honouring an explicit AGENT_EVALS_REPO_ROOT override. Returns ""
-// when neither resolves (fixture loading then always misses — ADR-0177 §3's
-// documented deployment constraint).
+// findAgentEvalsRepoRoot honours AGENT_EVALS_REPO_ROOT (the gateway image sets
+// it), else walks up to the checkout's go.work. "" when neither resolves.
 func findAgentEvalsRepoRoot() string {
 	if v := os.Getenv("AGENT_EVALS_REPO_ROOT"); v != "" {
 		return v
@@ -360,162 +423,182 @@ func runAgentChecks(checks []evals.EvalCheck, output string, safeguardsPresent b
 	return out
 }
 
+// caseReason says why a case failed: what stopped the agent answering, or each
+// check and assertion it did not meet. A case that passed or was skipped has none.
+func caseReason(c agentCaseDetail) string {
+	switch {
+	case c.Skipped:
+		return ""
+	case c.ReachabilityError != "":
+		return c.ReachabilityError
+	case c.Total == 0:
+		return "not graded"
+	case c.Passes >= c.Total:
+		return ""
+	}
+	var parts []string
+	add := func(what, evidence string) {
+		if evidence != "" {
+			what += " (" + evidence + ")"
+		}
+		parts = append(parts, what)
+	}
+	for _, r := range c.Results.CheckResults {
+		if !r.Passed {
+			add("check failed: "+strings.TrimSpace(r.Type+" "+r.Claim), r.Evidence)
+		}
+	}
+	for _, r := range c.Results.AssertionResults {
+		if !r.Passed {
+			add("assertion not met: "+r.Text, r.Evidence)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 // ---------------------------------------------------------------------------
 // HTTP handlers.
 // ---------------------------------------------------------------------------
 
-// handleSubmitAgentEvalRun submits an agent behavioural eval run as a
-// background job (ADR-0177 §4/§7).
+// reasonNotAgentEditor is the refusal of every agent eval route.
+const reasonNotAgentEditor = "only a member who can edit this agent may use its evals"
+
+// requireAgentEditor is the one gate of every agent eval route (ADR-0177 §7): the
+// registry decides, with the rule that guards the agent's prompt. It reads the
+// caller, the collective and the agent id from the request, and returns the
+// agent. On refusal or error it writes the response and reports false.
+func (s *server) requireAgentEditor(w http.ResponseWriter, r *http.Request) (agentEvalScope, bool) {
+	sc := agentEvalScope{CallerID: authctx.PartnerID(r.Context())}
+	if sc.CallerID == "" {
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "no caller identity"})
+		return sc, false
+	}
+	if sc.CollectiveID = s.callerCollectiveUUID(r.Context(), w); sc.CollectiveID == "" {
+		return sc, false
+	}
+	sc.CollectiveSlug = authctx.CollectiveSlug(r.Context())
+	sc.AgentID = r.PathValue("id")
+	if _, err := uuid.Parse(sc.AgentID); err != nil {
+		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id"})
+		return sc, false
+	}
+	ar, err := s.agentEditors.ResolveEditor(r.Context(), sc.CollectiveSlug, sc.AgentID, sc.CallerID)
+	if err != nil {
+		if err == errAgentNotFound {
+			httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found"})
+			return sc, false
+		}
+		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"error": "registry unreachable"})
+		return sc, false
+	}
+	if !ar.Manages {
+		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": reasonNotAgentEditor})
+		return sc, false
+	}
+	sc.Agent, sc.MemberAccess = ar.Agent, ar.MemberAccess
+	return sc, true
+}
+
+// agentEvalScope is what requireAgentEditor established about a request.
+type agentEvalScope struct {
+	CallerID       string
+	CollectiveID   string
+	CollectiveSlug string
+	AgentID        string
+	Agent          registryAgent
+	MemberAccess   string
+}
+
+// handleSubmitAgentEvalRun submits an agent behavioural eval run of the stored
+// suite as a background job (ADR-0177 §4/§7).
 //
 // POST /v1/agents/{id}/evals/runs
 func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request) {
-	callerID := authctx.PartnerID(r.Context())
-	if callerID == "" {
-		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "no caller identity"})
-		return
-	}
-	collectiveID := s.callerCollectiveUUID(r.Context(), w)
-	if collectiveID == "" {
-		return
-	}
-	collectiveSlug := authctx.CollectiveSlug(r.Context())
-	agentID := r.PathValue("id")
-	if _, err := uuid.Parse(agentID); err != nil {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id"})
+	sc, ok := s.requireAgentEditor(w, r)
+	if !ok {
 		return
 	}
 
 	var pin struct {
 		TargetVendor string `json:"target_vendor"`
 		TargetModel  string `json:"target_model"`
+		EstimateCode string `json:"estimate_code"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&pin)
 	}
 
-	// The submitting caller must themselves be able to reach the agent — reuses
-	// the existing ACL call rather than opening a new permission surface (ADR-0177
-	// §7): only someone who can already interact with the agent may ask it to
-	// prove OTHERS can reach it too.
-	ar, err := s.registry.ResolveAccess(r.Context(), collectiveSlug, agentID, callerID)
-	if err != nil {
-		if err == errAgentNotFound {
-			httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found"})
-			return
-		}
-		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"error": "registry unreachable"})
-		return
-	}
-	if !ar.Access.Allowed {
-		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": ar.Access.Reason})
-		return
-	}
-	// An eval run runs the agent.
-	if !levelAllows(ar.Access.Level, "assistant") {
-		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": reasonBoundedOnly})
-		return
-	}
-
-	if rc, ok := s.agentEvalFixtures.(interface{ RootErr() error }); ok {
-		if err := rc.RootErr(); err != nil {
-			httpx.RespondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "agent evals unavailable: " + err.Error()})
-			return
-		}
-	}
-	doc, home, ok := s.agentEvalFixtures.Load(ar.Agent.Name)
+	doc, runnable, revision, ok := s.runnableStoredSuite(w, r, sc)
 	if !ok {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no eval fixture for this agent (author one under tests/evals/agents/)"})
-		return
-	}
-	runnable, _ := evals.RunnableCases(doc)
-	if len(runnable) == 0 {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no runnable cases (cases with input files are not supported yet)"})
 		return
 	}
 
-	evalMemberID, found, err := s.agentEvals.EvalMemberID(r.Context(), collectiveID)
-	if err != nil || !found || evalMemberID == "" {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "no eval-runner member provisioned for this collective (see ADR-0177 §4)"})
-		return
-	}
-
-	skillHashes, err := s.agentEvals.AgentSkillContentHashes(r.Context(), agentID, collectiveID)
+	payer, err := s.evalPayer(r.Context(), sc.CollectiveID)
 	if err != nil {
-		s.logger.Warn("agent-eval: skill hash lookup failed", "err", err, "agent", ar.Agent.Name)
+		s.logger.Error("eval settings read failed", "err", err)
+		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who pays for this run"})
+		return
 	}
-	contentHash := agentContentHash(ar.Agent.SystemPrompt, skillHashes)
+	models := s.agentEvalModels(r.Context(), sc, payer, pin.TargetVendor, pin.TargetModel, runnable)
+	if why := s.agentEvalKeyRefusal(models, payer); why != "" {
+		httpx.RespondJSON(w, http.StatusConflict, map[string]string{"error": why})
+		return
+	}
+	if s.refuseStaleAgentEstimate(w, r, pin.EstimateCode, agentEstimateInput{scope: sc, doc: doc, runnable: runnable, payer: payer, models: models}) {
+		return
+	}
+
+	skillHashes, err := s.agentEvals.AgentSkillContentHashes(r.Context(), sc.AgentID, sc.CollectiveID)
+	if err != nil {
+		s.logger.Warn("agent-eval: skill hash lookup failed", "err", err, "agent", sc.Agent.Name)
+	}
+	contentHash := agentContentHash(sc.Agent.SystemPrompt, skillHashes)
 
 	canonical, _ := json.Marshal(doc)
 	runID, err := s.agentEvals.InsertAgentEvalRun(r.Context(), agentEvalRunRow{
-		AgentID: agentID, CollectiveID: collectiveID, RunBy: callerID,
+		AgentID: sc.AgentID, CollectiveID: sc.CollectiveID, RunBy: sc.CallerID, Payer: payer,
+		PartnerRuntime: sc.Agent.RuntimeURL != "",
+		Tested:         testedAtStart(sc, models, doc),
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})
 		return
 	}
 	if err := s.agentEvalJobs.enqueueAgentEval(r.Context(), AgentEvalArgs{
-		RunID: runID, AgentID: agentID, AgentName: ar.Agent.Name, ResponseField: ar.Agent.ResponseField,
-		CollectiveID: collectiveID, CollectiveSlug: collectiveSlug, CallerID: callerID,
-		EvalMemberID: evalMemberID, EvalsJSON: canonical, ContentHash: contentHash,
+		RunID: runID, AgentID: sc.AgentID, AgentName: sc.Agent.Name, ResponseField: sc.Agent.ResponseField,
+		CollectiveID: sc.CollectiveID, CollectiveSlug: sc.CollectiveSlug, CallerID: sc.CallerID,
+		CallerUsername: authctx.Username(r.Context()), EvalsJSON: canonical, ContentHash: contentHash,
 		TargetVendor: pin.TargetVendor, TargetModel: pin.TargetModel,
-		PartnerRuntime: ar.Agent.RuntimeURL != "",
+		PartnerRuntime: sc.Agent.RuntimeURL != "", Payer: payer,
 	}); err != nil {
-		_ = s.agentEvals.CompleteAgentEvalRun(r.Context(), runID, "error", "", "", contentHash, false, json.RawMessage(`{}`))
+		_ = s.agentEvals.FailAgentEvalRun(r.Context(), runID, reasonRunNotQueued, contentHash)
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not queue run"})
 		return
 	}
-	httpx.RespondJSON(w, http.StatusAccepted, map[string]string{"run_id": runID, "status": "queued", "fixture_home": home})
+	httpx.RespondJSON(w, http.StatusAccepted, map[string]any{"run_id": runID, "status": "queued", "suite_revision": revision})
 }
 
-// callerCanReachAgentEval gates a read (list/get) of an agent's eval runs on
-// the same access rule as the submit handler (ADR-0177 §7): an allowed decision
-// at a level that covers running the agent. Runs hold the agent's real
-// transcripts (prompt/output per case). On denial or error it writes the
-// response itself and returns false so the caller should stop.
-func (s *server) callerCanReachAgentEval(w http.ResponseWriter, r *http.Request, agentID string) bool {
-	callerID := authctx.PartnerID(r.Context())
-	if callerID == "" {
-		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "no caller identity"})
-		return false
+// agentJudgeHarness is the neutral persona that grades a run's answers.
+func agentJudgeHarness(callerID, vendor, model string) registryAgent {
+	return registryAgent{
+		Name:            "agent-eval-judge",
+		OwnerPartner:    callerID,
+		SystemPrompt:    agentEvalHarnessPrompt,
+		ResponseField:   "answer",
+		PreferredVendor: vendor,
+		PreferredModel:  model,
 	}
-	collectiveSlug := authctx.CollectiveSlug(r.Context())
-	ar, err := s.registry.ResolveAccess(r.Context(), collectiveSlug, agentID, callerID)
-	if err != nil {
-		if err == errAgentNotFound {
-			httpx.RespondJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found"})
-			return false
-		}
-		httpx.RespondJSON(w, http.StatusBadGateway, map[string]string{"error": "registry unreachable"})
-		return false
-	}
-	if !ar.Access.Allowed {
-		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": ar.Access.Reason})
-		return false
-	}
-	if !levelAllows(ar.Access.Level, "assistant") {
-		httpx.RespondJSON(w, http.StatusForbidden, map[string]string{"error": "access denied", "reason": reasonBoundedOnly})
-		return false
-	}
-	return true
 }
 
 // handleListAgentEvalRuns lists an agent's eval runs, newest first.
 //
 // GET /v1/agents/{id}/evals/runs
 func (s *server) handleListAgentEvalRuns(w http.ResponseWriter, r *http.Request) {
-	collectiveID := s.callerCollectiveUUID(r.Context(), w)
-	if collectiveID == "" {
+	sc, ok := s.requireAgentEditor(w, r)
+	if !ok {
 		return
 	}
-	agentID := r.PathValue("id")
-	if _, err := uuid.Parse(agentID); err != nil {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id"})
-		return
-	}
-	if !s.callerCanReachAgentEval(w, r, agentID) {
-		return
-	}
-	runs, err := s.agentEvals.ListAgentEvalRuns(r.Context(), agentID, collectiveID)
+	runs, err := s.agentEvals.ListAgentEvalRuns(r.Context(), sc.AgentID, sc.CollectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not list runs"})
 		return
@@ -523,6 +606,18 @@ func (s *server) handleListAgentEvalRuns(w http.ResponseWriter, r *http.Request)
 	if runs == nil {
 		runs = []agentRunListItem{}
 	}
+	statuses := make(map[string]string, len(runs))
+	for _, run := range runs {
+		statuses[run.RunID] = run.Status
+	}
+	costs := s.agentRunCosts(r.Context(), sc.CollectiveID, statuses)
+	now := s.agentAsItIs(r.Context(), sc)
+	for i := range runs {
+		runs[i].Cost = costs[runs[i].RunID]
+		runs[i].AnswerModel = runs[i].answerModel()
+		runs[i].Mark = now.mark(runs[i].Status, runs[i].runSource, runs[i].SkillVersions)
+	}
+	warnOtherGraders(runs)
 	httpx.RespondJSON(w, http.StatusOK, runs)
 }
 
@@ -530,24 +625,16 @@ func (s *server) handleListAgentEvalRuns(w http.ResponseWriter, r *http.Request)
 //
 // GET /v1/agents/{id}/evals/runs/{run_id}
 func (s *server) handleGetAgentEvalRun(w http.ResponseWriter, r *http.Request) {
-	collectiveID := s.callerCollectiveUUID(r.Context(), w)
-	if collectiveID == "" {
-		return
-	}
 	runID := r.PathValue("run_id")
 	if _, err := uuid.Parse(runID); err != nil {
 		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid run id"})
 		return
 	}
-	agentID := r.PathValue("id")
-	if _, err := uuid.Parse(agentID); err != nil {
-		httpx.RespondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id"})
+	sc, ok := s.requireAgentEditor(w, r)
+	if !ok {
 		return
 	}
-	if !s.callerCanReachAgentEval(w, r, agentID) {
-		return
-	}
-	run, ok, err := s.agentEvals.GetAgentEvalRun(r.Context(), runID, agentID, collectiveID)
+	run, ok, err := s.agentEvals.GetAgentEvalRun(r.Context(), runID, sc.AgentID, sc.CollectiveID)
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load run"})
 		return
@@ -560,8 +647,14 @@ func (s *server) handleGetAgentEvalRun(w http.ResponseWriter, r *http.Request) {
 		cases, err := s.agentEvals.GetAgentEvalRunCases(r.Context(), runID)
 		if err == nil {
 			sort.Slice(cases, func(i, j int) bool { return cases[i].CaseID < cases[j].CaseID })
+			for i := range cases {
+				cases[i].Reason = caseReason(cases[i])
+			}
 			run.Cases = cases
 		}
 	}
+	run.Cost = s.agentRunCosts(r.Context(), sc.CollectiveID, map[string]string{run.RunID: run.Status})[run.RunID]
+	run.AnswerModel = run.answerModel()
+	run.Mark = s.agentAsItIs(r.Context(), sc).mark(run.Status, run.runSource, run.SkillVersions)
 	httpx.RespondJSON(w, http.StatusOK, run)
 }

@@ -3,6 +3,7 @@
 - **Get started**
   - [Your first 15 minutes](/guides/first-15-minutes.md)
   - [Publishing your first agent](/guides/publish-agent.md)
+  - [Test your own agent](/tutorial/test-your-agent.md)
 
 - **Concepts**
   - [The Collective model](/concepts/the-collective-model.md)

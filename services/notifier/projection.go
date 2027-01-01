@@ -385,6 +385,7 @@ func projectOnce(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) (
 		       agent_name, request_payload, response_payload, recorded_at
 		FROM interactions
 		WHERE recorded_at > $1
+		  AND NOT is_test
 		  AND (engagement_level IN ('assistant','question','review','consultancy')
 		       OR response_payload ->> 'pending_id' IS NOT NULL)
 		ORDER BY recorded_at

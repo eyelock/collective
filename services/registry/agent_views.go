@@ -23,6 +23,11 @@ type agentView struct {
 type accessView struct {
 	Agent  agentView      `json:"agent"`
 	Access AccessDecision `json:"access"`
+	// Manages answers managesAgent. Only the internal read sets it, and only
+	// when asked (?editor=1).
+	Manages bool `json:"manages,omitempty"`
+	// MemberAccess answers memberAccess, for a caller who manages the agent.
+	MemberAccess string `json:"member_access,omitempty"`
 }
 
 // viewAgent shapes a; withConfig adds the prompt and runtime address.
@@ -88,8 +93,10 @@ func (s *server) agentVisible(w http.ResponseWriter, r *http.Request, cid, agent
 // managesAgent reports whether caller may read the agent's prompt and runtime
 // address: a member in partner standing who owns it, or who could change it
 // (the PATCH gate: agent:edit on its workspace, or agent:manage_collective for
-// a collective-owned agent). Being allowed to ask the agent is not enough. Any
-// failed lookup answers no.
+// a collective-owned agent). Being allowed to ask the agent is not enough, and a
+// deactivated owner manages nothing (HasPermission already refuses a deactivated
+// member the other way in). Any failed lookup answers no. The gateway gates an agent's evals on the same
+// answer (ADR-0177 §7).
 func (s *server) managesAgent(ctx context.Context, cid, caller string, a Agent) bool {
 	if _, err := uuid.Parse(caller); err != nil {
 		return false
@@ -103,7 +110,12 @@ func (s *server) managesAgent(ctx context.Context, cid, caller string, a Agent) 
 		return false
 	}
 	if a.OwnerPartner == caller {
-		return true
+		deactivated, err := s.visibility.Deactivated(ctx, cid, caller)
+		if err != nil {
+			s.logger.Error("deactivation check failed", "err", err)
+			return false
+		}
+		return !deactivated
 	}
 	permission, scopeType, scopeID := "agent:manage_collective", ScopeCollective, cid
 	if a.OwnerScope != "collective" {

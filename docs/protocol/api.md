@@ -117,13 +117,28 @@ Preview the exact safeguards block the gateway would attach for this agent. 404 
 
 ### Agent evals (ADR-0177)
 
+Only a member who can edit the agent may use these routes: its owner, a member with `agent:edit` on its workspace, or with `agent:manage_collective` for a collective-owned agent. Anyone else gets **403**, including a member who can ask the agent.
+
 | Route | Behaviour |
 |---|---|
-| `POST /v1/agents/{id}/evals/runs` | Body `{ target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", fixture_home }` |
-| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, created_at, benchmark, vendor, model, skill_versions }` |
-| `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields, plus `cases` once it has finished |
+| `GET /v1/agents/{id}/evals` | `{ evals, revision, example?, max_cases, access }`. `access` says whether other members can ask the agent today: `everyone`, `named_members` or `nobody`. `evals` is `null` and `revision` `0` when nothing is saved; `example` is then the suite shipped under the agent's name, if there is one |
+| `PUT /v1/agents/{id}/evals` | Body `{ evals, revision }`, `revision` being the one the edit started from → **200** `{ status, revision, case_count }`. **409** if the suite was saved since; **400** for an invalid suite or more than 20 cases |
+| `GET /v1/agents/{id}/evals/estimate` | The cost of a run of the saved suite, without starting it. Query `target_vendor`, `target_model` (the judge's model) → `{ amount_usd, price_status, answers, grading, payer, basis, cases, estimate_code }`; see below. **400** if no suite is saved; **409** with the reason if there is no usable key |
+| `POST /v1/agents/{id}/evals/runs` | Runs the saved suite. Body `{ estimate_code, target_vendor?, target_model? }` (the judge's model) → **202** `{ run_id, status: "queued", suite_revision }`. **400** if none is saved. **409** with the reason if there is no usable key. **428** with no `estimate_code`; **409** `{ error, estimate }` if the suite, a model, the payer or the key that pays has changed since the estimate. Nothing runs on any of these |
+| `GET /v1/agents/{id}/evals/runs` | Runs, newest first: `{ run_id, status, reason?, created_at, benchmark, vendor, model, skill_versions, payer?, cost, answer_model?, mark?, grader_warning? }` |
+| `GET /v1/agents/{id}/evals/runs/{run_id}` | One run: the same fields without `grader_warning`, plus `cases` once it has finished: `{ case_id, prompt, output, results, passes, total, skipped, reachability_error?, reason? }`, `reason` on each failed case. `passes` and `total` count assertions and checks, not cases |
 
-`vendor` and `model` name the judge's model, not the agent's. `skill_versions` lists the skill versions the run tested, `[{ skill_id, name, version_id, seq }]`, fixed when the run starts. It is `null` when no versions were recorded (an earlier run, one that has not started, or an agent on its Partner's own runtime) and `[]` when the run had no skills.
+The estimate has two parts, `answers` and `grading`, each `{ model: { vendor, model }, key_source, amount_usd, price_status }`. `grading` is `null` when no case has assertions. `price_status` is `estimated`, `no_price_set` or `not_known` (answers from a Partner's own runtime, which have no `model`). The top-level `amount_usd` is the two parts together, and is `null` unless each part has an amount: a missing price is never `0`. `basis` is `last_run` when the agent's last run whose calls all answered used the same models, and its tokens per case are used; otherwise `length`, from the length of the prompt, skills and cases and the full answer allowance. The estimate is not a limit: an agent with tools can call its model more than once a case.
+
+`cost` is what a run actually cost, `{ status, actual_usd, grading_usd? }`. `status` is `final`, `pending` (not finished, or the ledger does not yet hold every call), `no_price_set`, `not_known` (the run's answers came from a Partner's own runtime, even when none arrived; `grading_usd` is what grading cost, when it was graded) or `not_recorded` (a run from before costs were recorded, or one that ended before it reached a case). `actual_usd` is `null` unless `status` is `final`.
+
+A run asks the agent as the member who submitted it: the right to edit admits them, the owner's approval step is skipped, and the interaction is marked as a test that never counts as live use. No request field or header can set that mark. A run ends in `error`, with `reason` saying why and nothing sent to the agent, if that member can no longer edit the agent or has been deactivated when it starts. A run is started at most 3 times, and no answer is asked for twice. `evals` is an `evals.json` document (ADR-0140 §1).
+
+`vendor` and `model` name the judge's model, not the agent's; `answer_model` `{ vendor, model }` is the model asked to answer, absent on a Partner's own runtime and on an earlier run. `skill_versions` lists the skill versions the run tested, `[{ skill_id, name, version_id, seq, content_hash? }]`, fixed when the run starts. It is `null` when no versions were recorded (an earlier run, one that has not started, or an agent on its Partner's own runtime) and `[]` when the run had no skills.
+
+A finished run carries `mark`, `{ state, changed?, skills?, note? }`, worked out when it is read. `state` is `current`, `out_of_date` or `not_known` (an earlier run, `note`: `not known what was tested`). `changed` names each part that differs from what the run tested, `prompt`, `skills`, `model` or `cases`, and `skills` names the skills. Changing a part back removes it. For an agent on its Partner's own runtime, `note` says that changes on that runtime are not known. A different grading model does not change the mark; in the list, `grader_warning` is set on a run graded by another model than the graded run before it. `mark` is absent while a run is going, or if the agent can't be read.
+
+A run also ends in `error` if the agent's prompt or model changes between two of its answers, a move to or from its Partner's own runtime included.
 
 ### Approval gate (FR31, ADR-0054)
 
@@ -323,7 +338,7 @@ Handlers resolve the collective from the JWT (legacy fallback: `?collective_id=<
 | `GET /v1/agents/{id}` | member | One agent: `{ agent_id, name, description, classification, owner_scope, owner_partner, owner_username, system_prompt?, response_field, runtime_url?, hosted, withdrawn_at?, requires_approval, plugin_id?, frontmatter?, risk_level?, preferred_model? }`. 404 if missing or withdrawn, or an Associate has no share of it |
 | `GET /v1/agents/{id}/access` | member | `{ agent: {…}, access: { allowed, level: "owner"\|"full"\|"bounded"\|"denied", reason } }`. **The caller is resolved from the verified token** (ADR-0031). For an Associate, 404 unless the agent is shared with them or the decision allows them |
 | `PATCH /v1/agents/{id}` | `agent:write` | Update agent fields |
-| `DELETE /v1/agents/{id}` | owner | Delete agent. **409** if it has history (questions, reviews, discussions and other records that refer to it); nothing is removed. Withdraw it instead. Also **409** while it is a scheduling front desk (schedule `confirmation_mode: agent`): change the mode to `human` or `auto` with [`PUT /v1/schedule/settings`](openapi/gateway.yaml), then delete. No withdrawal is needed for that |
+| `DELETE /v1/agents/{id}` | owner | Delete agent. **409** if it has history (questions, reviews, discussions and other records that refer to it); nothing is removed. Withdraw it instead. Its eval suite and eval runs are not history: they are deleted with it. Also **409** while it is a scheduling front desk (schedule `confirmation_mode: agent`): change the mode to `human` or `auto` with [`PUT /v1/schedule/settings`](openapi/gateway.yaml), then delete. No withdrawal is needed for that |
 | `PUT /v1/agents/{id}/runtime` | owner | Set `runtime_url` (Partner-hosted runtime) |
 | `POST /v1/agents/{id}/withdraw` | owner | Terminal withdrawal (EU AI Act): stamps `withdrawn_at`, unpublishes, notifies callers. **202** |
 
@@ -516,7 +531,9 @@ The gateway's skill routes (evals, description improvement, Gold, routing candid
 
 A Gold enrollment has a second rule. Only the enrolling member, with write access, may add a model, raise the cap, shorten the cadence, resume paused checks or enroll the skill again; anyone else gets **403**. Members with write access may pause, lower the cap, lengthen the cadence, remove a model and un-enroll, and the enrolling member may do those even without write access; `PATCH` returns the enrollment only to a caller with read access, and `{"status":"updated"}` otherwise. `GET /v1/skills/{id}/gold` carries `can_raise` for the caller ([Gold](../feature-reference/gold-continuous-regression.md#who-may-change-the-spend)).
 
-### Who pays for skill evals (ADR-0156 §4)
+### Who pays for evals (ADR-0156 §4)
+
+The setting covers an eval run a member starts, for a skill or an agent (ADR-0177 §8).
 
 | Route | Auth | Behaviour |
 |---|---|---|
@@ -534,7 +551,9 @@ A skill run a member starts must carry `estimate_code` in the body, on `POST /v1
 
 With no usable key, Bronze does not check the code, as there is no estimate to take one from. It calls no model: it answers **409** with the key reason or, for a skill that fails the spec, **200** with `status: failed`, and records that result.
 
-Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs (`POST /v1/agents/{id}/evals/runs`) take none.
+Scheduled Gold runs and routing sweeps have no member to show an estimate to, and need no code. Agent eval runs have their own estimate, under [Agent evals](#agent-evals-adr-0177).
+
+An agent eval run does not start either when there is no usable model key: **409** with the reason. It needs a key for the model that answers, unless the agent runs on its Partner's own runtime, and one for the judge when a case has assertions. A run in an agent's run list, and a polled run, carry `payer`, which is absent on a run from before it was stored.
 
 A finished run in the eval history carries `cost: { status, actual_usd }`. `status` is `final`, `pending` (the usage ledger is not complete yet), `no_price_set` or `not_recorded` (a run from before costs were recorded, or one that stopped before it recorded its calls); `actual_usd` is set only when `final`.
 

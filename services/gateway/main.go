@@ -216,6 +216,7 @@ func main() {
 		logger:              logger,
 		db:                  pool,
 		registry:            registry,
+		agentEditors:        registry,
 		perms:               registry,
 		skillRuntime:        pgxSkillRuntimeStore{pool: pool},
 		keyStore:            keyStore,
@@ -281,8 +282,8 @@ func main() {
 		agentEvalFixtures:   evalFixtures,
 	}
 	if err := evalFixtures.RootErr(); err != nil {
-		// Not fatal: the rest of the gateway serves; agent-eval runs answer 503 with this reason.
-		logger.Warn("agent evals unavailable", "err", err)
+		// Not fatal: stored suites run without them.
+		logger.Warn("agent eval starting points unavailable", "err", err)
 	}
 
 	// Raw inbound-event archive (replay/backfill insurance) — on by default,
@@ -548,6 +549,9 @@ func main() {
 	mux.Handle("GET /v1/agents/{id}/skills", authn.Middleware(http.HandlerFunc(srv.handleAgentEnabledSkills)))
 	// Agent behavioural evals (ADR-0177, #501) — mirrors the skill evals runner
 	// shape, but dispatches through the real /v1/interact path (§4).
+	mux.Handle("GET /v1/agents/{id}/evals/estimate", authn.Middleware(http.HandlerFunc(srv.handleAgentEvalEstimate)))
+	mux.Handle("GET /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvals)))
+	mux.Handle("PUT /v1/agents/{id}/evals", authn.Middleware(http.HandlerFunc(srv.handlePutAgentEvals)))
 	mux.Handle("POST /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleSubmitAgentEvalRun)))
 	mux.Handle("GET /v1/agents/{id}/evals/runs", authn.Middleware(http.HandlerFunc(srv.handleListAgentEvalRuns)))
 	mux.Handle("GET /v1/agents/{id}/evals/runs/{run_id}", authn.Middleware(http.HandlerFunc(srv.handleGetAgentEvalRun)))
@@ -845,7 +849,8 @@ type server struct {
 	routingCandidateSweepToken string
 	// Agent behavioural evals (ADR-0177, #501).
 	agentEvals        agentEvalStore         // agent_evals/agent_eval_cases persistence
-	agentEvalFixtures agentEvalFixtureLoader // resolves <name>.evals.json fixtures
+	agentEvalFixtures agentEvalFixtureLoader // the suites shipped as starting points
+	agentEditors      agentEditorResolver    // who may use an agent's evals
 	agentEvalJobs     agentEvalJobEnqueuer   // River enqueue seam for agent-eval runs
 	// interactHandler is the fully-wrapped POST /v1/interact chain
 	// (authn.Middleware(handleInteract)), captured once at boot so the
@@ -1065,7 +1070,15 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	ar, err := s.registry.ResolveAccess(ctx, collectiveSlug, req.AgentID, callerID)
+	// A test of the agent (ADR-0177 §4) is admitted by the right to edit it, not
+	// by the access rules, and waits for no approval. The mark is set in this
+	// process only.
+	test := isTestRun(ctx)
+	resolve := s.registry.ResolveAccess
+	if test {
+		resolve = s.agentEditors.ResolveEditor
+	}
+	ar, err := resolve(ctx, collectiveSlug, req.AgentID, callerID)
 	if err != nil {
 		if errors.Is(err, errAgentNotFound) {
 			httpx.RespondJSON(w, http.StatusNotFound, apitypes.InteractResponse{Status: "denied", Reason: "agent not found"})
@@ -1076,13 +1089,18 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !ar.Access.Allowed {
+	if test && !ar.Manages {
+		httpx.RespondJSON(w, http.StatusForbidden, apitypes.InteractResponse{Status: "denied", Reason: reasonNotAgentEditor, AgentName: ar.Agent.Name})
+		return
+	}
+
+	if !test && !ar.Access.Allowed {
 		_, _ = s.emitOutbox(ctx, collectiveID, "interaction.denied", ar.Agent, callerID, req, nil, "denied:"+ar.Access.Reason, nil, nil)
 		httpx.RespondJSON(w, http.StatusForbidden, apitypes.InteractResponse{Status: "denied", Reason: ar.Access.Reason, AgentName: ar.Agent.Name})
 		return
 	}
 
-	if !levelAllows(ar.Access.Level, req.EngagementLevel) {
+	if !test && !levelAllows(ar.Access.Level, req.EngagementLevel) {
 		_, _ = s.emitOutbox(ctx, collectiveID, "interaction.denied", ar.Agent, callerID, req, nil, "denied:"+reasonBoundedOnly, nil, nil)
 		httpx.RespondJSON(w, http.StatusForbidden, apitypes.InteractResponse{Status: "denied", Reason: reasonBoundedOnly, AgentName: ar.Agent.Name})
 		return
@@ -1119,7 +1137,7 @@ func (s *server) handleInteract(w http.ResponseWriter, r *http.Request) {
 		s.handleConsultancyInteraction(ctx, w, collectiveID, ar, callerID, req)
 	default:
 		// The FR31 gate (ADR-0054) applies to partner-owned agents only.
-		if needsOwnerApproval(ar.Agent) {
+		if !test && needsOwnerApproval(ar.Agent) {
 			s.parkForApproval(ctx, w, collectiveID, ar, callerID, req)
 			return
 		}
@@ -1224,7 +1242,7 @@ func (s *server) emitOutbox(
 	safeguards *apitypes.Safeguards,
 	usage *LLMResponse,
 ) (string, error) {
-	e := outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate}
+	e := s.emitter(ctx)
 	var sg any
 	if safeguards != nil {
 		sg = safeguards
@@ -1237,8 +1255,13 @@ func (s *server) emitOutbox(
 // rides alongside (interaction_id links them). Best-effort: a metering miss must
 // never fail the interaction, so errors are logged, not propagated.
 func (s *server) emitLLMUsage(ctx context.Context, collectiveID, interactionID string, agent registryAgent, callerID, occurredAt string, usage *LLMResponse) {
-	e := outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate}
+	e := s.emitter(ctx)
 	e.EmitLLMUsage(ctx, collectiveID, interactionID, emitAgent(agent), callerID, occurredAt, emitUsage(usage))
+}
+
+// emitter writes the events of the request ctx belongs to.
+func (s *server) emitter(ctx context.Context) *outboxemit.Emitter {
+	return &outboxemit.Emitter{Outbox: s.outbox, Logger: s.logger, Counterfactual: s.counterfactualEstimate, TestPayer: testRunPayer(ctx), EvalRunID: testRunID(ctx), Recorded: testRunRecorded(ctx)}
 }
 
 // attributedOwner is the owner_partner stamped on the interaction / usage row.

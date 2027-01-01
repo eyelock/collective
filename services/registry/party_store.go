@@ -27,7 +27,7 @@ func (r pgxPartyResolver) Parties(ctx context.Context, collectiveID, contextKind
 	case partyKindCollaboration:
 		return r.twoParties(ctx, `
 			SELECT caller_partner::text, owner_partner::text
-			FROM interactions WHERE collective_id=$1 AND outbox_id=$2`, collectiveID, contextID)
+			FROM interactions WHERE collective_id=$1 AND outbox_id=$2 AND NOT is_test`, collectiveID, contextID)
 	case partyKindReview:
 		return r.twoParties(ctx, `
 			SELECT asker_partner::text, target_partner::text

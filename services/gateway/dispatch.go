@@ -95,13 +95,14 @@ func (s *server) runOnRuntime(ctx context.Context, run agentRun, out *agentRunRe
 		out.Result, _ = json.Marshal(map[string]any{"error": "partner runtime unavailable", "runtime_status": status})
 		return
 	}
+	testRunSawRuntime(ctx, run.Agent.SystemPrompt)
 	out.Result = runtimeResponsePayload(ir, run.Agent.ResponseField)
 	// Meter the invocation. Tokens and model come from the runtime's reported
 	// usage; key_source=partner because a partner-hosted runtime is
 	// partner-borne (ADR-0118 BYOK exclusion). The runtime's self-reported
 	// cost_usd is not authoritative spend: it rides in response_payload only.
 	out.Usage = &LLMResponse{
-		Vendor:    "partner-runtime",
+		Vendor:    vendorPartnerRuntime,
 		Model:     ir.Usage.Model,
 		KeySource: keySourcePartner,
 		Tokens: LLMTokenUsage{
@@ -135,6 +136,7 @@ func (s *server) runLocally(ctx context.Context, run agentRun, out *agentRunResu
 			augmented := agent
 			augmented.SystemPrompt = agent.SystemPrompt + onboarding.ProgressHint(level)
 			resolved := s.resolveLLM(ctx, augmented, run.CollectiveID, run.CallerID, primarySkillID)
+			testRunSaw(ctx, agent.SystemPrompt, resolved)
 			out.Result, out.Status, out.Usage = invokeAgent(ctx, s.llm, s.logger, augmented, run.Req.Payload, resolved, skillsContext)
 		} else {
 			out.Result, out.Status = onboarding.InvokeCanned(level, agent.ResponseField)
@@ -142,6 +144,7 @@ func (s *server) runLocally(ctx context.Context, run agentRun, out *agentRunResu
 		return
 	}
 	resolved := s.resolveLLM(ctx, agent, run.CollectiveID, run.CallerID, primarySkillID)
+	testRunSaw(ctx, agent.SystemPrompt, resolved)
 	out.Result, out.Status, out.Usage = invokeAgent(ctx, s.llm, s.logger, agent, run.Req.Payload, resolved, skillsContext)
 	// The result goes to the caller, so it is worded for them.
 	out.Result, out.Reason = s.explainSetupGap(ctx, agent, run.CollectiveID, run.CollectiveSlug, run.CallerID, resolved, out.Result, out.Status)

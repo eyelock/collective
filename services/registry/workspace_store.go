@@ -237,6 +237,7 @@ func (s pgxWorkspaceStore) CountRecentActivity(ctx context.Context, workspaceID 
 		JOIN agents a ON a.id = i.agent_id
 		WHERE a.workspace_id = $1
 		  AND i.recorded_at > now() - interval '30 days'
+		  AND NOT i.is_test
 	`, workspaceID).Scan(&recent)
 	return recent, err
 }
@@ -492,7 +493,8 @@ func (s pgxWorkspaceStore) DeleteAgent(ctx context.Context, collectiveID, agentI
 		`DELETE FROM agents WHERE collective_id = $1 AND id = $2`, collectiveID, agentID)
 	if err != nil {
 		// Questions, reviews and other records do not cascade from their agent,
-		// so history is not destroyed with it.
+		// so history is not destroyed with it. Its eval suite and runs do, as
+		// its prompt goes with it (ADR-0177 §3).
 		return 0, agentDeleteError(err)
 	}
 	return tag.RowsAffected(), nil

@@ -155,15 +155,15 @@ func runProvisionCollective(ctx context.Context, args []string) error {
 		fmt.Printf("• collective agent %q already existed — existing row kept unchanged\n", n)
 	}
 
-	// ADR-0177 (#531): agent evals dispatch as a genuine collective member, the
-	// agent-eval-runner Partner. c0's comes from its migration; every other
-	// collective gets one here (idempotent, so converge backfills existing ones).
+	// The agent-eval-runner Partner (ADR-0177, #531). An eval run no longer asks as
+	// it (§4 asks as whoever started the run), but it is still seeded: c0's comes
+	// from its migration, every other collective's from here (idempotent).
 	created, err := st.SeedEvalRunner(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("seed agent-eval-runner: %w", err)
 	}
 	if created {
-		fmt.Printf("• seeded the agent-eval-runner Partner (agent evals dispatch as it)\n")
+		fmt.Printf("• seeded the agent-eval-runner Partner (agent evals no longer ask as it)\n")
 	} else {
 		fmt.Printf("• agent-eval-runner Partner already existed — kept unchanged\n")
 	}

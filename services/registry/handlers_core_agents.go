@@ -246,11 +246,11 @@ func (s *server) loadAgent(ctx context.Context, cid, id string) (Agent, error) {
 	return a, err
 }
 
-func (s *server) resolveAccess(ctx context.Context, cid, agentID, caller, owner string) AccessDecision {
+// agentACLRows reads an agent's grants.
+func (s *server) agentACLRows(ctx context.Context, cid, agentID string) ([]ACLRow, error) {
 	rows, err := s.db.Query(ctx, `SELECT subject, level FROM agent_acls WHERE collective_id = $1 AND agent_id = $2 LIMIT 500`, cid, agentID)
 	if err != nil {
-		s.logger.Error("acl query failed", "err", err)
-		return AccessDecision{Allowed: false, Level: "denied", Reason: "acl query failed"}
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -258,14 +258,22 @@ func (s *server) resolveAccess(ctx context.Context, cid, agentID, caller, owner 
 	for rows.Next() {
 		var r ACLRow
 		if err := rows.Scan(&r.Subject, &r.Level); err != nil {
-			s.logger.Error("acl scan failed", "err", err)
-			return AccessDecision{Allowed: false, Level: "denied", Reason: "acl scan failed"}
+			return nil, err
 		}
 		acls = append(acls, r)
 	}
 	if len(acls) == listTruncationLimit {
 		s.logger.Warn("ACL list truncated at LIMIT cap",
 			"collective_id", cid, "agent_id", agentID, "limit", listTruncationLimit)
+	}
+	return acls, rows.Err()
+}
+
+func (s *server) resolveAccess(ctx context.Context, cid, agentID, caller, owner string) AccessDecision {
+	acls, err := s.agentACLRows(ctx, cid, agentID)
+	if err != nil {
+		s.logger.Error("acl query failed", "err", err)
+		return AccessDecision{Allowed: false, Level: "denied", Reason: "acl query failed"}
 	}
 	// ADR-0099: an Associate is admitted only by grants minted for them —
 	// narrow the rows (and forgo the owner rung) before the canonical resolve.
