@@ -5,14 +5,14 @@ Narrative companion to the machine-readable spec. Covers auth models, silent den
 
 ## Authentication
 
-The platform uses five auth mechanisms. Most `/v1/*` endpoints require the first:
+The platform uses six auth mechanisms. Most `/v1/*` endpoints require the first:
 
 1. **Partner JWT** — `Authorization: Bearer <jwt>` issued by Keycloak (`POST /realms/c0/protocol/openid-connect/token`). The platform extracts `partner_id` from the custom claim (falling back to `sub`) and `collective_id` (the collective slug). Issuer + audience must match `OIDC_ISSUER_URL` / `OIDC_AUDIENCE`. The concierge, gateway, registry, **and meter** each validate independently (ADR-0031) — defence in depth; there is no "trusted internal service" any more.
 2. **Member session tokens** — collective-signed JWTs the gateway mints on invite acceptance (`token_type: member_session`, 12-hour TTL, ADR-0069/0077). Accepted everywhere partner JWTs are: the gateway publishes its JWKS at `/v1/.well-known/jwks.json` and the registry/meter trust that issuer alongside Keycloak.
 3. **Call-tokens** — short-lived collective-signed JWTs for service-to-service hops (ADR-0071): gateway → partner runtime, internal dispatch, and the registry's internal parties read (ADR-0084). Verified **in-handler** against the collective JWKS with an audience bound to the target endpoint; these routes bypass the partner-JWT middleware.
 4. **HTTP Basic + PAT** — the registry's `/git/*` endpoints. The PAT (`cpt_…`, created via the workspace tokens API) goes in the Basic-auth password field; only its SHA-256 hash is stored.
 5. **Evals access token** — a `cpt_…` token with scope `evals:run`, as a bearer token on the eval run routes only (see [Evals token](#evals-token-adr-0198)).
-5. **Webhook signatures** — the gateway's `/v1/inbound/{adapter}/events` verifies the adapter's native scheme (Slack signing secret, GitHub `X-Hub-Signature-256`, Jira webhook secret).
+6. **Webhook signatures** — the gateway's `/v1/inbound/{adapter}/events` verifies the adapter's native scheme (Slack signing secret, GitHub `X-Hub-Signature-256`, Jira webhook secret).
 
 ### Silent denial (NFR10)
 

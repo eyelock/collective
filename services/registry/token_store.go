@@ -130,9 +130,10 @@ func (s pgxTokenStore) LookupToken(ctx context.Context, tokenHash string) (strin
 	return partnerID, nil
 }
 
-// The end date is checked again here because a token made before scopes were
-// checked could have this scope and no end date. The day over 90 allows for a
-// difference between the service's clock and the database's.
+// The end date is checked again here because a registry from before scopes were
+// checked, still serving during an upgrade, can make a token with this scope and
+// no end date. The day over 90 allows for a difference between the service's
+// clock and the database's.
 func (s pgxTokenStore) LookupEvalsToken(ctx context.Context, tokenHash string) (*evalsTokenOwner, error) {
 	var o evalsTokenOwner
 	err := s.pool.QueryRow(ctx, `
