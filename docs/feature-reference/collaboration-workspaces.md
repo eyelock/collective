@@ -130,7 +130,7 @@ collective project suggest          # the Concierge's FR23 hint
 
 # File a Task under the project. Full Task lifecycle: the Tasks chapter.
 collective project task add -title "Draft the timeline" -description "phases 1-3" \
-  -assignee-agent "$JOKE_ID" riverside   # flags before the project slug
+  -assignee-agent "$JOKE_ID" riverside
 collective project task status riverside <task_id> in_progress
 ```
 

@@ -22,12 +22,9 @@ import (
 func cmdPublish(args []string) error {
 	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
 	out := fs.String("out", "", "if set, materialise the bundle as a YNH plugin directory under this path")
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseArgs(fs, args, 1, 1, "usage: collective publish <agent_id> [-out <dir>]")
+	if err != nil {
 		return err
-	}
-	rest := fs.Args()
-	if len(rest) != 1 {
-		return fmt.Errorf("usage: collective publish <agent_id> [-out <dir>]")
 	}
 	agentID := rest[0]
 
@@ -61,8 +58,9 @@ func cmdPublish(args []string) error {
 }
 
 func cmdUnpublish(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: collective unpublish <agent_id>")
+	args, err := plainArgs("unpublish", args, 1, 1, "usage: collective unpublish <agent_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodPost, "/v1/agents/"+url.PathEscape(args[0])+"/unpublish", nil, nil)
 	if err != nil {
@@ -79,7 +77,7 @@ func cmdMarketplace(args []string) error {
 	fs := flag.NewFlagSet("marketplace", flag.ContinueOnError)
 	partner := fs.String("partner", "", "filter to one Partner's published agents")
 	urlFlag := fs.String("url", "", "tap an external collective's marketplace (base URL, e.g. https://collective.example.com)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 

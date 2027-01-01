@@ -89,7 +89,7 @@ func cmdReviewStart(args []string) error {
 	agentID := fs.String("agent", "", "agent UUID to open the review on")
 	topic := fs.String("topic", "", "short topic (≤ 200 chars)")
 	text := fs.String("text", "", "opening turn body")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *agentID == "" || *topic == "" || *text == "" {
@@ -110,7 +110,7 @@ func cmdReviewReply(args []string) error {
 	fs := flag.NewFlagSet("review reply", flag.ContinueOnError)
 	threadID := fs.String("thread", "", "review thread UUID")
 	text := fs.String("text", "", "turn body")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *threadID == "" || *text == "" {
@@ -143,8 +143,9 @@ func cmdReviewReply(args []string) error {
 }
 
 func cmdReviewShow(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("review show <thread_id>")
+	args, err := plainArgs("review show", args, 1, 1, "review show <thread_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := gwCall(http.MethodGet, "/v1/reviews/"+url.PathEscape(args[0]), nil)
 	if err != nil {
@@ -156,7 +157,7 @@ func cmdReviewShow(args []string) error {
 func cmdReviewList(args []string) error {
 	fs := flag.NewFlagSet("review list", flag.ContinueOnError)
 	status := fs.String("status", "", "filter by status: open|resolved|expired")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	path := "/v1/reviews"
@@ -171,8 +172,9 @@ func cmdReviewList(args []string) error {
 }
 
 func cmdReviewResolve(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("review resolve <thread_id>")
+	args, err := plainArgs("review resolve", args, 1, 1, "review resolve <thread_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := gwCall(http.MethodPost, "/v1/reviews/"+url.PathEscape(args[0])+"/resolve", nil)
 	if err != nil {
@@ -194,7 +196,7 @@ func cmdConsultancyIntent(args []string) error {
 	agent := fs.String("agent", "", "agent UUID (optional)")
 	useCase := fs.String("use-case", "", "what would you want consultancy for? (required)")
 	value := fs.String("value", "", "what would success look like? (optional)")
-	if err := fs.Parse(rest); err != nil {
+	if _, err := parseArgs(fs, rest, 0, 0, ""); err != nil {
 		return err
 	}
 	if *useCase == "" {

@@ -203,7 +203,7 @@ The CLI mirrors the API:
 collective forum list
 collective forum show f0000000-0000-0000-0000-000000000001
 collective discussion show <DISCUSSION_ID>
-collective discussion post <DISCUSSION_ID> "My reply here"
+collective discussion post <DISCUSSION_ID> -text "My reply here"
 ```
 
 ## Manual test plan

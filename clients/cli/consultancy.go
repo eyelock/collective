@@ -60,7 +60,7 @@ func cmdConsultancyPropose(args []string) error {
 	sla := fs.String("sla", "", "declarative SLA note (human description)")
 	slaWindow := fs.String("sla-window", "", "ENFORCED per-turn response window, e.g. 48h (ADR-0052)")
 	intent := fs.String("intent", "", "originating consultancy_intent UUID (optional)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *agentID == "" || *client == "" || *topic == "" || *scope == "" {
@@ -103,8 +103,9 @@ func cmdConsultancyPropose(args []string) error {
 // cmdConsultancyAction handles accept|decline|resolve, which are
 // POST /v1/consultancies/{id}/{verb} with no body.
 func cmdConsultancyAction(args []string, verb string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("consultancy %s <engagement_id>", verb)
+	args, err := plainArgs("consultancy "+verb, args, 1, 1, "consultancy "+verb+" <engagement_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := gwCall(http.MethodPost, "/v1/consultancies/"+url.PathEscape(args[0])+"/"+verb, nil)
 	if err != nil {
@@ -117,7 +118,7 @@ func cmdConsultancyReply(args []string) error {
 	fs := flag.NewFlagSet("consultancy reply", flag.ContinueOnError)
 	engagementID := fs.String("engagement", "", "engagement UUID")
 	text := fs.String("text", "", "turn body")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *engagementID == "" || *text == "" {
@@ -150,8 +151,9 @@ func cmdConsultancyReply(args []string) error {
 }
 
 func cmdConsultancyShow(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("consultancy show <engagement_id>")
+	args, err := plainArgs("consultancy show", args, 1, 1, "consultancy show <engagement_id>")
+	if err != nil {
+		return err
 	}
 	body, status, err := gwCall(http.MethodGet, "/v1/consultancies/"+url.PathEscape(args[0]), nil)
 	if err != nil {
@@ -163,7 +165,7 @@ func cmdConsultancyShow(args []string) error {
 func cmdConsultancyList(args []string) error {
 	fs := flag.NewFlagSet("consultancy list", flag.ContinueOnError)
 	status := fs.String("status", "", "filter: proposed|accepted|declined|resolved|expired")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	path := "/v1/consultancies"

@@ -23,6 +23,9 @@ func cmdInteractions(args []string) error {
 	sub := args[0]
 	switch sub {
 	case "pending":
+		if err := noArgs("interactions pending", args[1:]); err != nil {
+			return err
+		}
 		body, status, err := gwCall(http.MethodGet, "/v1/interactions?status=pending_approval", nil)
 		if err != nil {
 			return err
@@ -35,8 +38,9 @@ func cmdInteractions(args []string) error {
 
 // cmdInteraction handles the singular verb: `collective interaction <sub> <id>`.
 func cmdInteraction(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("interaction <approve|stop> <interaction_id>")
+	args, err := plainArgs("interaction", args, 2, 2, "interaction <approve|stop> <interaction_id>")
+	if err != nil {
+		return err
 	}
 	sub, id := args[0], args[1]
 	switch sub {

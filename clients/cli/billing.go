@@ -46,6 +46,9 @@ func cmdBillingPolicy(args []string) error {
 	if len(args) > 0 && args[0] == "set" {
 		return cmdBillingPolicySet(args[1:])
 	}
+	if err := noArgs("billing policy", args); err != nil {
+		return err
+	}
 	body, status, err := regCall(http.MethodGet, "/v1/billing/policy", nil, nil)
 	if err != nil {
 		return err
@@ -63,7 +66,7 @@ func cmdBillingPolicySet(args []string) error {
 	partnerKeyMarkup := fs.Float64("partner-key-markup", 0, "markup on partner BYOK usage (0 = not re-billed)")
 	concierge := fs.String("concierge-allocation", "even", "concierge-cost allocation: even|per_caller")
 	currency := fs.String("currency", "USD", "ISO currency code")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *method == "" {
@@ -89,7 +92,7 @@ func cmdBillingPolicySet(args []string) error {
 func cmdBillingDistribution(args []string) error {
 	fs := flag.NewFlagSet("billing distribution", flag.ContinueOnError)
 	since := fs.String("since", "", "only count usage on/after this date (YYYY-MM-DD)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
