@@ -69,10 +69,11 @@ func TestEvalSpendOwner_BronzeRun(t *testing.T) {
 	assertOwners(t, s.outbox, vCaller)
 }
 
-// A Silver run names its starter on every call, trigger calls included. Gold and
-// routing sweeps keep their own rules (ADR-0146, ADR-0159) and name nobody.
+// A Silver run names its starter on every call, trigger calls included. A
+// scheduled Gold run names the enrolling member it is made as (ADR-0146 §6).
+// A routing sweep names nobody (ADR-0159).
 func TestEvalSpendOwner_SilverWorkerByRunKind(t *testing.T) {
-	for kind, want := range map[string]string{"": vCaller, "silver": vCaller, "gold": "", "routing": ""} {
+	for kind, want := range map[string]string{"": vCaller, "silver": vCaller, "gold": vCaller, "routing": ""} {
 		t.Run("kind="+kind, func(t *testing.T) {
 			s := silverServer(&fakeSilverStore{evals: json.RawMessage(failSuite), evalsOK: true}, &fakeEvalJobs{})
 			s.llm = answeringModel(t)
