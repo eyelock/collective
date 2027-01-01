@@ -303,6 +303,9 @@ type pluginStore interface {
 	// UpdateSkill updates a skill's name, frontmatter, encrypted body, and chosen
 	// runtime mode (ADR-0138).
 	UpdateSkill(ctx context.Context, skillID, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode string) error
+	// UpdateSkillAtRevision is UpdateSkill refused with errSkillRevisionStale
+	// when the working copy is no longer at revision.
+	UpdateSkillAtRevision(ctx context.Context, skillID, revision, name string, frontmatter json.RawMessage, bodyEncrypted, bodyIV []byte, runtimeMode string) error
 
 	// DeleteSkill removes a skill. Returns rows affected.
 	DeleteSkill(ctx context.Context, skillID string) (int64, error)

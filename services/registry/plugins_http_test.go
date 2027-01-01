@@ -35,6 +35,7 @@ type fakePluginStore struct {
 	setPrimaryAgentFn            func(ctx context.Context, pluginID, agentID string) error
 	getSkillWithBodyFn           func(ctx context.Context, skillID string) (skillRow, error)
 	updateSkillFn                func(ctx context.Context, skillID, name string, fm json.RawMessage, ct, iv []byte) error
+	updateAtRevisionFn           func(ctx context.Context, skillID, revision string) error
 	updateSkillLiveFn            func(ctx context.Context, skillID, name string, fm json.RawMessage, ct, iv []byte, actorID, reason string) error
 	getLiveSkillWithBodyFn       func(ctx context.Context, skillID string) (skillRow, error)
 	createInstalledSkillFn       func(ctx context.Context, in installedSkill) (string, error)
@@ -272,6 +273,12 @@ func (f *fakePluginStore) UpdateSkill(ctx context.Context, skillID, name string,
 		return f.updateSkillFn(ctx, skillID, name, fm, ct, iv)
 	}
 	return errors.New("UpdateSkill not configured")
+}
+func (f *fakePluginStore) UpdateSkillAtRevision(ctx context.Context, skillID, revision, name string, fm json.RawMessage, ct, iv []byte, _ string) error {
+	if f.updateAtRevisionFn != nil {
+		return f.updateAtRevisionFn(ctx, skillID, revision)
+	}
+	return errors.New("UpdateSkillAtRevision not configured")
 }
 func (f *fakePluginStore) DeleteSkill(ctx context.Context, skillID string) (int64, error) {
 	if f.deleteSkillFn != nil {

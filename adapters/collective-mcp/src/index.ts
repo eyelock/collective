@@ -29,6 +29,7 @@ import {
   NotificationPrefsTokenStore,
   InviteOrAssignRoleTokenStore,
   GrantAgentAclTokenStore,
+  ProposalStore,
 } from "@collective/mcp-tools";
 import pg from "pg";
 import { createHttpHandler } from "./handler.js";
@@ -108,6 +109,9 @@ const inviteOrAssignRoleTokens = new InviteOrAssignRoleTokenStore();
 // (#571) — same process-level rationale as profileEditTokens.
 const grantAgentAclTokens = new GrantAgentAclTokenStore();
 
+// One run_evals / save_skill_draft proposal store shared by every session.
+const evalProposals = new ProposalStore();
+
 function makeSession(token: string, partnerId: string) {
   const server = new McpServer(
     { name: "collective-mcp", version: "0.0.0" },
@@ -157,6 +161,10 @@ function makeSession(token: string, partnerId: string) {
     {
       partnerId,
       store: grantAgentAclTokens,
+    },
+    {
+      partnerId,
+      store: evalProposals,
     },
   );
   registerResources(server, token, CONCIERGE_URL);

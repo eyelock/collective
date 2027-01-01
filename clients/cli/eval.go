@@ -83,7 +83,9 @@ and with no terminal it starts nothing. The maximum is compared with the
 estimate only: it is not a spending limit, and a run that costs more than its
 estimate is not stopped.
   -tier          for a skill only; silver by default
-  -timeout       how long to wait; 30m by default. The run continues after it
+  -timeout       how long to wait; 30m by default. A silver or agent run
+                 continues after it. A bronze run is cut off and cancelled when
+                 it ends before the answer
   -ignore-hints  start a skill's silver run despite hints on its description
 
 exit codes: 0 passed, 1 could not run or finish, 2 wrong usage, 3 ran and failed
@@ -398,7 +400,7 @@ func cmdEvalRun(args []string) error {
 	}
 	if maximum == nil {
 		if isAccessToken(token) {
-			return wrongUsage("-max-cost is required with an evals token: nothing was started")
+			return wrongUsage("-max-cost is required with an access token: nothing was started")
 		}
 		if !stdinIsTerminal() {
 			return wrongUsage("-max-cost is required with no terminal to ask at: nothing was started")
@@ -447,6 +449,11 @@ func cmdEvalRun(args []string) error {
 	// A bronze run answers when it is done; the others answer with an id.
 	body, status, err := evalCall(ctx, http.MethodPost, startPath, start)
 	maybeStarted := "the run may have started: look with `collective eval list` before you run it again"
+	bronze := *a.skill != "" && *tier == "bronze"
+	// A bronze run lives only as long as its start request.
+	if err != nil && bronze && ctx.Err() != nil {
+		return fmt.Errorf("stopped waiting for the bronze run, which cancels it: look with `collective eval list` before you run it again: %w", err)
+	}
 	if err != nil {
 		return fmt.Errorf("the start request got no answer, and %s: %w", maybeStarted, err)
 	}
@@ -472,7 +479,6 @@ func cmdEvalRun(args []string) error {
 	}
 
 	id := started.RunID
-	bronze := *a.skill != "" && *tier == "bronze"
 	if bronze {
 		id = started.EvalID
 		// The run is over. Without a stored record, the answer is all there is.

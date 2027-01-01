@@ -152,6 +152,22 @@ func TestEvalRunExitCodes(t *testing.T) {
 			t.Fatalf("exit %d", code)
 		}
 	})
+	t.Run("1 bronze wait ended before the answer", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				_, _ = io.Copy(io.Discard, r.Body)
+				<-r.Context().Done()
+				return
+			}
+			_, _ = io.WriteString(w, estimateBody)
+		}))
+		t.Cleanup(srv.Close)
+		code, _, errOut := runCLI(t, srv.URL, "cpt_x", append(run, "-tier", "bronze", "-timeout", "200ms")...)
+		if code != 1 {
+			t.Fatalf("exit %d: %s", code, errOut)
+		}
+		wants(t, errOut, "the bronze run, which cancels it")
+	})
 	t.Run("1 wait ended, start sent once", func(t *testing.T) {
 		f, url := newFakeEvals(t, runningRun)
 		code, out, errOut := runCLI(t, url, "cpt_x", append(run, "-timeout", "50ms")...)
@@ -350,7 +366,7 @@ func TestCollectiveTokenWinsAndEvalsTokenOpensNothingElse(t *testing.T) {
 		if code != 1 {
 			t.Errorf("%v: exit %d", args, code)
 		}
-		wants(t, errOut, "this token can only run evals")
+		wants(t, errOut, "an evals token can only run evals")
 	}
 	if len(f.requests) != 0 {
 		t.Errorf("requests = %v, want none", f.requests)

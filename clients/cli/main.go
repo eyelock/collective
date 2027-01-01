@@ -324,7 +324,7 @@ func isAccessToken(token string) bool { return strings.HasPrefix(token, "cpt_") 
 func loadToken() (string, error) {
 	token, err := bearerToken()
 	if err == nil && isAccessToken(token) {
-		return "", fmt.Errorf("this token can only run evals (`collective eval`): unset COLLECTIVE_TOKEN to use your saved sign-in")
+		return "", fmt.Errorf("an access token (cpt_…) is not a sign-in: an evals token can only run evals (`collective eval`). Unset COLLECTIVE_TOKEN to use your saved sign-in")
 	}
 	return token, err
 }

@@ -133,6 +133,15 @@ describe("concierge auth", () => {
     },
   );
 
+  // The eval MCP tools come through here, so an evals token does not work over
+  // MCP (ADR-0198).
+  it("refuses an evals token, which is not a sign-in", async () => {
+    const res = await send("/v1/members", {
+      headers: { authorization: "Bearer cpt_abc" },
+    });
+    expect(res.status).toBe(401);
+  });
+
   it("refuses the automatic HEAD route without a token", async () => {
     const res = await send("/%76%31/members", { method: "HEAD" });
     expect(res.status).toBe(401);
