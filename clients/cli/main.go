@@ -152,7 +152,7 @@ usage:
                                           fetch + quarantine + scan (ADR-0152); NOT monitored for upstream changes
   collective plugin skill reimport -skill <id> [-ref <ref>] [-workspace <slug>]
                                           re-fetch the same source, re-scan; replaces current content
-  collective workspace token create -name <n> [-scope workspace:read] [-expires <RFC3339>]
+  collective workspace token create -name <n> [-scope workspace:read|workspace:write|evals:run] [-expires <RFC3339>]
   collective workspace token list
   collective workspace token revoke -id <id>
 

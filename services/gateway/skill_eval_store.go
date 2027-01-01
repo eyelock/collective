@@ -31,14 +31,15 @@ func (s pgxSkillEvalStore) InsertSkillEval(ctx context.Context, row skillEvalRow
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO skill_evals
-		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id, payer, id)
+		  (skill_id, collective_id, kind, status, skill_loaded, prompt, output, detail, total_tokens, key_source, run_by, vendor, model, content_hash, skill_version_id, payer, id, token_id, token_name)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
 		        (SELECT v.id FROM skill_versions v WHERE v.skill_id = $1 AND v.content_hash = $14 ORDER BY v.seq DESC LIMIT 1),
-		        NULLIF($15, ''), COALESCE(NULLIF($16, '')::uuid, gen_random_uuid()))
+		        NULLIF($15, ''), COALESCE(NULLIF($16, '')::uuid, gen_random_uuid()),
+		        NULLIF($17, '')::uuid, NULLIF($18, ''))
 		RETURNING id::text`,
 		row.SkillID, row.CollectiveID, kind, row.Status, row.SkillLoaded,
 		row.Prompt, row.Output, row.Detail, row.TotalTokens, row.KeySource, runBy,
-		row.Vendor, row.Model, row.ContentHash, row.Payer, row.ID,
+		row.Vendor, row.Model, row.ContentHash, row.Payer, row.ID, row.Token.TokenID, row.Token.TokenName,
 	).Scan(&id)
 	return id, err
 }
@@ -180,10 +181,10 @@ func (s pgxSilverStore) InsertSilverRun(ctx context.Context, row silverRunRow) (
 	}
 	var id string
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO skill_evals (skill_id, collective_id, kind, status, applied_threshold, run_by, payer)
-		VALUES ($1, $2, $3, 'queued', $4, $5, NULLIF($6, ''))
+		INSERT INTO skill_evals (skill_id, collective_id, kind, status, applied_threshold, run_by, payer, token_id, token_name)
+		VALUES ($1, $2, $3, 'queued', $4, $5, NULLIF($6, ''), NULLIF($7, '')::uuid, NULLIF($8, ''))
 		RETURNING id::text`,
-		row.SkillID, row.CollectiveID, kind, row.AppliedThreshold, runBy, row.Payer,
+		row.SkillID, row.CollectiveID, kind, row.AppliedThreshold, runBy, row.Payer, row.Token.TokenID, row.Token.TokenName,
 	).Scan(&id)
 	return id, err
 }
@@ -217,7 +218,8 @@ func (s pgxSilverStore) InsertEvalCase(ctx context.Context, runID string, c eval
 
 func (s pgxSilverStore) ListRuns(ctx context.Context, skillID, collectiveID string) ([]runListItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, '')
+		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, ''),
+		       COALESCE(token_id::text, ''), COALESCE(token_name, '')
 		FROM skill_evals
 		WHERE skill_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -232,7 +234,7 @@ func (s pgxSilverStore) ListRuns(ctx context.Context, skillID, collectiveID stri
 		var it runListItem
 		var created time.Time
 		var bench []byte
-		if err := rows.Scan(&it.RunID, &it.Kind, &it.Status, &created, &it.AppliedThreshold, &bench, &it.Vendor, &it.Model, &it.Payer); err != nil {
+		if err := rows.Scan(&it.RunID, &it.Kind, &it.Status, &created, &it.AppliedThreshold, &bench, &it.Vendor, &it.Model, &it.Payer, &it.TokenID, &it.TokenName); err != nil {
 			return nil, err
 		}
 		it.CreatedAt = created.UTC().Format(time.RFC3339)
@@ -248,11 +250,12 @@ func (s pgxSilverStore) GetRun(ctx context.Context, skillID, runID, collectiveID
 	var bench []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, kind, status, created_at, applied_threshold, benchmark, vendor, model, COALESCE(payer, ''),
-		       CASE WHEN kind = 'bronze' AND status <> 'passed' THEN COALESCE(detail, '') ELSE '' END
+		       CASE WHEN kind = 'bronze' AND status <> 'passed' THEN COALESCE(detail, '') ELSE '' END,
+		       COALESCE(token_id::text, ''), COALESCE(token_name, '')
 		FROM skill_evals
 		WHERE id = $1 AND collective_id = $2 AND skill_id = $3`,
 		runID, collectiveID, skillID,
-	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model, &d.Payer, &d.Reason)
+	).Scan(&d.RunID, &d.Kind, &d.Status, &created, &d.AppliedThreshold, &bench, &d.Vendor, &d.Model, &d.Payer, &d.Reason, &d.TokenID, &d.TokenName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runDetail{}, false, nil
 	}

@@ -64,6 +64,11 @@ func (s *server) requireSkillAccess(w http.ResponseWriter, r *http.Request, skil
 func (s *server) hasSkillAccess(ctx context.Context, workspaceID, collectiveID string, access skillAccess) (bool, error) {
 	callerID := authctx.PartnerID(ctx)
 	slug := authctx.CollectiveSlug(ctx)
+	// An evals token is for running evals, so it reads a skill's runs only for a
+	// member who may run them (ADR-0198).
+	if _, byToken := authctx.EvalsToken(ctx); byToken {
+		access = skillWriteAccess
+	}
 	if access == skillReadAccess {
 		return s.perms.HasPermission(ctx, slug, callerID, "skill:read", "workspace", workspaceID)
 	}

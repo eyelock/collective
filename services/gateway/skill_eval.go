@@ -90,6 +90,8 @@ type skillEvalRow struct {
 	ContentHash string
 	// Payer is who pays for the run, as set when it started (ADR-0156 §4).
 	Payer string
+	// Token is the evals token the run was started with, if any.
+	Token runToken
 	// ID is the run's id, chosen before its model call so the usage record can
 	// name it. Empty lets the database choose.
 	ID string
@@ -200,6 +202,9 @@ func (s *server) handleSkillBronze(w http.ResponseWriter, r *http.Request) {
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
 	}
+	if !requireMaxCost(w, r, sent) {
+		return
+	}
 	// With no usable key the code is not checked: the start is refused for the
 	// key below, not as a changed estimate. A skill that fails the spec makes
 	// no call, so it needs no key.
@@ -282,7 +287,7 @@ func (s *server) recordEval(ctx context.Context, sk evalSkillData, collectiveID,
 		Status: out.Status, SkillLoaded: out.SkillLoaded, Prompt: prompt,
 		Output: out.Output, Detail: out.Detail, TotalTokens: out.TotalTokens,
 		KeySource: out.KeySource, RunBy: callerID,
-		Vendor: out.Vendor, Model: out.Model, ContentHash: hash, Payer: out.Payer,
+		Vendor: out.Vendor, Model: out.Model, ContentHash: hash, Payer: out.Payer, Token: tokenOfRun(ctx),
 	})
 	if err != nil {
 		s.logger.Error("eval: record skill_eval failed", "err", err, "skill", sk.Name)

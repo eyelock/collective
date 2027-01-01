@@ -4,7 +4,7 @@
      Source of truth is each ADR's own header; this is a derived view.
      This is the authoritative ADR ledger — README.md holds process/guardrails only. -->
 
-Derived from the ADR headers in this directory (194 records). Regenerate with
+Derived from the ADR headers in this directory (195 records). Regenerate with
 `make adr-index`; CI fails (`make adr-index-check`) on a duplicate number or a stale index.
 
 | # | Title | Status | Supersedes | Superseded by |
@@ -203,3 +203,4 @@ Derived from the ADR headers in this directory (194 records). Regenerate with
 | [0195](./0195-a-cancelled-interaction-is-recorded.md) | A cancelled interaction is recorded with the usage it had | Accepted | ADR-0064 **in part** — what the gateway records when a request is cancelled (the Cancellation section). The task tools, the task states and `tasks/cancel` aborting the upstream call stand. | — |
 | [0196](./0196-an-approval-or-mention-cut-short-is-recorded.md) | An approved run or a forum reply cut short is recorded | Accepted | — | — |
 | [0197](./0197-an-approval-is-claimed-before-its-run.md) | An approval is claimed before its run starts | Accepted | ADR-0054 **in part** — the order of an approval (section 5) and its Atomicity point: the status changes before the run, and the event is written after it. The gate, its table, its endpoints and ownership stand. | — |
+| [0198](./0198-an-access-token-that-only-runs-evals.md) | An access token that only runs evals | Accepted | — | — |

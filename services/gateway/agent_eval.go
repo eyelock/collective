@@ -56,6 +56,8 @@ type agentEvalRunRow struct {
 	PartnerRuntime bool
 	// Tested is the copy of what the run tests.
 	Tested agentEvalTested
+	// Token is the evals token the run was started with, if any.
+	Token runToken
 }
 
 // agentEvalCaseRow is one persisted agent_eval_cases row.
@@ -83,6 +85,7 @@ type agentEvalSkillVersion struct {
 
 // agentRunListItem is one row of an agent's eval-history list.
 type agentRunListItem struct {
+	runToken
 	RunID  string `json:"run_id"`
 	Status string `json:"status"`
 	// Reason says why a run ended in "error".
@@ -115,6 +118,7 @@ type agentRunListItem struct {
 
 // agentRunDetail is one polled run; cases present only at a terminal status.
 type agentRunDetail struct {
+	runToken
 	RunID  string `json:"run_id"`
 	Status string `json:"status"`
 	// Reason says why a run ended in "error".
@@ -533,6 +537,9 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&pin)
 	}
+	if !requireMaxCost(w, r, pin.runStart) {
+		return
+	}
 
 	doc, runnable, revision, ok := s.runnableStoredSuite(w, r, sc)
 	if !ok {
@@ -565,6 +572,7 @@ func (s *server) handleSubmitAgentEvalRun(w http.ResponseWriter, r *http.Request
 		AgentID: sc.AgentID, CollectiveID: sc.CollectiveID, RunBy: sc.CallerID, Payer: payer,
 		PartnerRuntime: sc.Agent.RuntimeURL != "",
 		Tested:         testedAtStart(sc, models, doc),
+		Token:          tokenOfRun(r.Context()),
 	})
 	if err != nil {
 		httpx.RespondJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start run"})

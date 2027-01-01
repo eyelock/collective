@@ -25,10 +25,10 @@ func (s pgxAgentEvalStore) InsertAgentEvalRun(ctx context.Context, row agentEval
 	}
 	var id string
 	err = s.pool.QueryRow(ctx, `
-		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer, partner_runtime, tested)
-		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''), $5, $6)
+		INSERT INTO agent_evals (agent_id, collective_id, status, run_by, payer, partner_runtime, tested, token_id, token_name)
+		VALUES ($1, $2, 'queued', $3, NULLIF($4, ''), $5, $6, NULLIF($7, '')::uuid, NULLIF($8, ''))
 		RETURNING id::text`,
-		row.AgentID, row.CollectiveID, runBy, row.Payer, row.PartnerRuntime, tested,
+		row.AgentID, row.CollectiveID, runBy, row.Payer, row.PartnerRuntime, tested, row.Token.TokenID, row.Token.TokenName,
 	).Scan(&id)
 	return id, err
 }
@@ -108,7 +108,8 @@ func (s pgxAgentEvalStore) InsertAgentEvalCase(ctx context.Context, runID string
 func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, collectiveID string) ([]agentRunListItem, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, ''),
-		       tested, partner_runtime, COALESCE(run_by::text, '')
+		       tested, partner_runtime, COALESCE(run_by::text, ''),
+		       COALESCE(token_id::text, ''), COALESCE(token_name, '')
 		FROM agent_evals
 		WHERE agent_id = $1 AND collective_id = $2
 		ORDER BY created_at DESC`,
@@ -123,7 +124,7 @@ func (s pgxAgentEvalStore) ListAgentEvalRuns(ctx context.Context, agentID, colle
 		var it agentRunListItem
 		var created time.Time
 		var bench, versions, tested []byte
-		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions, &it.Payer, &tested, &it.partnerRuntime, &it.runBy); err != nil {
+		if err := rows.Scan(&it.RunID, &it.Status, &it.Reason, &created, &bench, &it.Vendor, &it.Model, &versions, &it.Payer, &tested, &it.partnerRuntime, &it.runBy, &it.TokenID, &it.TokenName); err != nil {
 			return nil, err
 		}
 		if it.SkillVersions, err = decodeSkillVersions(versions); err != nil {
@@ -146,11 +147,12 @@ func (s pgxAgentEvalStore) GetAgentEvalRun(ctx context.Context, runID, agentID, 
 	var bench, versions, tested []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, status, reason, created_at, benchmark, vendor, model, skill_versions, COALESCE(payer, ''),
-		       tested, partner_runtime, COALESCE(run_by::text, '')
+		       tested, partner_runtime, COALESCE(run_by::text, ''),
+		       COALESCE(token_id::text, ''), COALESCE(token_name, '')
 		FROM agent_evals
 		WHERE id = $1 AND agent_id = $2 AND collective_id = $3`,
 		runID, agentID, collectiveID,
-	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions, &d.Payer, &tested, &d.partnerRuntime, &d.runBy)
+	).Scan(&d.RunID, &d.Status, &d.Reason, &created, &bench, &d.Vendor, &d.Model, &versions, &d.Payer, &tested, &d.partnerRuntime, &d.runBy, &d.TokenID, &d.TokenName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentRunDetail{}, false, nil
 	}
