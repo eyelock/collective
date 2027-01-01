@@ -30,6 +30,18 @@ const DRAFT_FIELDS = ["name", "description", "body"] as const;
 
 const RUN_STARTED = "The eval run started. Ask me for its result.";
 
+// A bronze run answers only when it is over, and an MCP client stops waiting
+// after 60 seconds (the SDK's default). An answer it never gets reads as a
+// failed start, and a second start is paid for again. So the confirm answers
+// before that, and the run goes on.
+const BRONZE_WAIT_MS = 45_000;
+
+const STILL_RUNNING =
+  "The bronze run started and is still running. Don't start it again: each run costs money. Ask for the newest run of this skill in a minute or two.";
+
+const ALREADY_RUNNING =
+  "A bronze run of this skill that you started is still running, so nothing was started. Ask for the newest run of this skill in a minute or two.";
+
 interface Estimate {
   amount_usd?: number | null;
   cases?: number;
@@ -135,6 +147,11 @@ export function registerEvalRoutes(
   const get = (req: FastifyRequest, url: string) =>
     fetch(url, { headers: auth(req) });
 
+  // The bronze runs this process is waiting on, by member and skill.
+  const bronzeRunning = new Set<string>();
+  const bronzeKey = (req: FastifyRequest, skillId: string) =>
+    `${req.partnerId}:${skillId.toLowerCase()}`;
+
   // GET /v1/concierge/evals/suites — the suites the caller may run, one page.
   fastify.get<{ Querystring: { limit?: string; after?: string } }>(
     "/v1/concierge/evals/suites",
@@ -158,6 +175,39 @@ export function registerEvalRoutes(
         suites: await res.json(),
         ...(next ? { nextCursor: decodeURIComponent(next) } : {}),
       };
+    },
+  );
+
+  // GET the newest run, for a caller that has no run id: a bronze run that
+  // outlasted the confirm gave none.
+  fastify.get<{ Params: { kind: string; id: string } }>(
+    "/v1/concierge/evals/runs/:kind/:id",
+    answersRefusal,
+    async (req, reply) => {
+      const { kind } = req.params;
+      if (kind !== "skill" && kind !== "agent") {
+        return invalidValue(reply, "kind");
+      }
+      const id = uuidSegment(req.params.id);
+      if (id === null) return invalidValue(reply, "id");
+      // A run in progress is not recorded yet; the newest on record is older.
+      if (kind === "skill" && bronzeRunning.has(bronzeKey(req, id))) {
+        return { kind: "bronze", status: "running" };
+      }
+      const runs = `${gatewayUrl}/v1/${kind}s/${id}/evals/runs`;
+      const listed = await get(req, runs);
+      const list = await json(listed);
+      if (!listed.ok) {
+        return refused(reply, listed.status, said(listed.status, list));
+      }
+      const newest = Array.isArray(list)
+        ? uuidSegment((list[0] as { run_id?: unknown } | undefined)?.run_id)
+        : null;
+      if (newest === null) return refused(reply, 404, "there is no run yet");
+      const res = await get(req, `${runs}/${newest}`);
+      const body = await json(res);
+      if (!res.ok) return refused(reply, res.status, said(res.status, body));
+      return body;
     },
   );
 
@@ -214,6 +264,12 @@ export function registerEvalRoutes(
       for (const [k, v] of Object.entries({
         run: what,
         ...describe(estimate),
+        ...(patch.ignore_hints === true
+          ? {
+              description_hints:
+                "ignored: the run starts even if the description has hints",
+            }
+          : {}),
       })) {
         diff[k] = { from: null, to: v };
       }
@@ -243,18 +299,52 @@ export function registerEvalRoutes(
       if (typeof patch.estimate_code !== "string") {
         return refused(reply, 400, "no estimate was made for this run");
       }
-      const res = await fetch(
-        `${gatewayUrl}${target.path}/runs${patch.ignore_hints === true ? "?bypass=1" : ""}`,
-        {
-          method: "POST",
-          headers: { ...auth(req), "Content-Type": "application/json" },
-          body: JSON.stringify({
-            estimate_code: patch.estimate_code,
-            ...(target.tier ? { tier: target.tier } : {}),
+      const code = patch.estimate_code;
+      const start = async () => {
+        const res = await fetch(
+          `${gatewayUrl}${target.path}/runs${patch.ignore_hints === true ? "?bypass=1" : ""}`,
+          {
+            method: "POST",
+            headers: { ...auth(req), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              estimate_code: code,
+              ...(target.tier ? { tier: target.tier } : {}),
+            }),
+          },
+        );
+        return { res, body: await json(res) };
+      };
+      let answered: Awaited<ReturnType<typeof start>>;
+      if (target.tier === "bronze") {
+        const key = bronzeKey(req, String(patch.id));
+        if (bronzeRunning.has(key)) {
+          return refused(reply, 409, ALREADY_RUNNING);
+        }
+        bronzeRunning.add(key);
+        const run = start().finally(() => bronzeRunning.delete(key));
+        let timer: NodeJS.Timeout | undefined;
+        const first = await Promise.race([
+          run,
+          new Promise<null>((resolve) => {
+            timer = setTimeout(resolve, BRONZE_WAIT_MS, null);
           }),
-        },
-      );
-      const body = await json(res);
+        ]).finally(() => clearTimeout(timer));
+        if (first === null) {
+          // Nobody waits for it now, so a failure can only be logged.
+          run.catch((err: unknown) =>
+            req.log.warn({ err }, "bronze run failed after the confirm"),
+          );
+          return {
+            status: "ok",
+            run_status: "running",
+            result: { reply: STILL_RUNNING },
+          };
+        }
+        answered = first;
+      } else {
+        answered = await start();
+      }
+      const { res, body } = answered;
       const hints = body.preflight_hints;
       if (Array.isArray(hints) && hints.length > 0) {
         return refused(
@@ -271,7 +361,7 @@ export function registerEvalRoutes(
         }
         return refused(reply, res.status, reason);
       }
-      // A bronze run answers when it is over, with its own status.
+      // A bronze run that ended in time has its own status.
       if (target.tier === "bronze") {
         return {
           status: "ok",

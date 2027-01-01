@@ -146,7 +146,7 @@ export function registerEvalTools(
     {
       title: "Run Evals",
       description:
-        'Run the saved evals of a skill or an agent. It costs money and takes two calls. Call with a patch of {kind: "skill"|"agent", id} to get the models, the estimate and who pays: this starts nothing. For a skill the patch may add tier ("silver" by default, or "bronze") and ignore_hints. Call again with confirm_token alone to start the run; it is refused, with the new estimate, if the suite, a model or who pays has changed. A skill run tests its draft; an agent run tests what is live.',
+        'Run the saved evals of a skill or an agent. It costs money and takes two calls. Call with a patch of {kind: "skill"|"agent", id} to get the models, the estimate and who pays: this starts nothing. For a skill the patch may add tier ("silver" by default, or "bronze") and ignore_hints. Call again with confirm_token alone to start the run; it is refused, with the new estimate, if the suite, a model or who pays has changed. A bronze run still going after 45 seconds answers with run_status "running" and no run_id: do not start it again, read it with get_eval_run without run_id. A skill run tests its draft; an agent run tests what is live.',
       inputSchema: {
         patch: z
           .record(z.string(), z.unknown())
@@ -164,14 +164,22 @@ export function registerEvalTools(
     {
       title: "Get Eval Run",
       description:
-        "The state of one eval run and, once it has finished, each failed case with its reason and the actual cost.",
-      inputSchema: { kind, id: z.string(), run_id: z.string() },
+        "The state of one eval run and, once it has finished, each failed case with its reason and the actual cost. Without run_id it reads the newest run of that skill or agent, and says so if a bronze run started here is still running.",
+      inputSchema: {
+        kind,
+        id: z.string(),
+        run_id: z.string().optional(),
+      },
     },
-    async (args: { kind: "skill" | "agent"; id: string; run_id: string }) =>
+    async (args: { kind: "skill" | "agent"; id: string; run_id?: string }) =>
       read(
         "get_eval_run",
         () =>
-          `${base}/v1/concierge/evals/runs/${args.kind}/${pathId("id", args.id)}/${pathId("run_id", args.run_id)}`,
+          `${base}/v1/concierge/evals/runs/${args.kind}/${pathId("id", args.id)}${
+            args.run_id === undefined
+              ? ""
+              : `/${pathId("run_id", args.run_id)}`
+          }`,
         // Only a case that failed carries a reason.
         (body) => {
           const run = body as { cases?: Array<{ reason?: string }> };
