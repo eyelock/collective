@@ -196,6 +196,9 @@ An `evals:run` token is for a script or a CI job. It acts as you, so it runs onl
 may run, and a run it starts must state a maximum cost (`max_cost_usd`). Revoke it as any other
 token.
 
+The CLI reads it from `COLLECTIVE_TOKEN`: see
+[Eval runs](../../clients/cli/README.md#eval-runs) for `collective eval run`, `list` and `show`.
+
 > **Warning:** anyone who steals an `evals:run` token can start runs until it ends or you revoke
 > it, and spend the money of whoever pays for runs. They can also read what a run stores: the
 > answers and a copy of the agent's prompt. The maximum cost does not stop this, because whoever
