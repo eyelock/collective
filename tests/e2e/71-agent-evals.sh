@@ -441,4 +441,52 @@ assert_eq "final:0.75" "$(jpython "$(gw GET "/v1/agents/$AGENT_ID/evals/runs/$LE
 assert_eq "last_run" "$(jpath "$(gw GET "/v1/agents/$AGENT_ID/evals/estimate")" "['basis']")"
 psql_exec -c "DELETE FROM llm_usage WHERE eval_run_id='$LEDGER_RUN'; DELETE FROM agent_evals WHERE id='$LEDGER_RUN';" >/dev/null
 
+# ---- An owner tests their own agent -----------------------------------------
+# The path of docs/tutorial/test-your-agent.md, through the routes its pages
+# call: Sam builds an agent open to all, writes the tutorial's case, reads the
+# cost and who pays, runs it, then changes the prompt.
+OWN_NAME=e2e-c71-own-agent
+SAM_TOKEN=$(acquire_token sam dev)
+sam() { # base-url method path [body]
+  curl -s -X "$2" "$1$3" -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" ${4:+-d "$4"}
+}
+drop_own() { psql_exec -c "DELETE FROM agents WHERE collective_id='$CID' AND name='$OWN_NAME';" >/dev/null 2>&1; }
+drop_own
+trap 'drop_own; drop_closed; drop_skill; eval_dummy_key_drop; reset_payer; revoke_edit; drop_suite' EXIT
+OWN_ID=$(jpath "$(sam "$REGISTRY_URL" POST /v1/workspaces/sam/agents \
+  "{\"name\":\"$OWN_NAME\",\"description\":\"E2E own agent\",\"classification\":\"assistant\",\"response_field\":\"answer\",\"system_prompt\":\"Answer clearly.\"}")" "['agent_id']")
+sam "$REGISTRY_URL" PUT "/v1/agents/$OWN_ID/acls" '{"acls":[{"subject":"open","level":"full"}],"reason":"T71.19"}' >/dev/null
+
+step "T71.19" "The owner's new agent has no suite and no example, and the access line says everyone"
+OWN=$(sam "$GATEWAY_URL" GET "/v1/agents/$OWN_ID/evals")
+assert_eq "everyone:0:True" "$(jpython "$OWN" "':'.join([d['access'], str(d['revision']), str(d['evals'] is None and not d.get('example'))])")"
+
+step "T71.19b" "The owner saves the tutorial's case"
+OWN_SUITE='{"revision":0,"evals":{"evals":[{"id":1,"prompt":"What is the capital of France?","expected_output":"A short answer that names Paris.","assertions":["The answer says that the capital of France is Paris"],"checks":[{"type":"contains","claim":"Paris"}]}]}}'
+assert_eq "1" "$(jpath "$(sam "$GATEWAY_URL" PUT "/v1/agents/$OWN_ID/evals" "$OWN_SUITE")" "['revision']")"
+
+step "T71.19c" "Before the run: an estimate, both parts, billed to the owner"
+EST=$(sam "$GATEWAY_URL" GET "/v1/agents/$OWN_ID/evals/estimate")
+assert_eq "member:length:1:True" "$(jpython "$EST" "':'.join([d['payer'], d['basis'], str(d['cases']), str(d['answers']['amount_usd']>0 and d['grading']['amount_usd']>0)])")"
+assert_nonempty "$(jpath "$EST" "['answers']['key_source']")"
+
+step "T71.19d" "The run finishes, and describes the agent as it is"
+OWN_RUN=$(jpath "$(sam "$GATEWAY_URL" POST "/v1/agents/$OWN_ID/evals/runs" "{\"estimate_code\":\"$(jpath "$EST" "['estimate_code']")\"}")" "['run_id']")
+for _ in $(seq 1 40); do
+  POLL=$(sam "$GATEWAY_URL" GET "/v1/agents/$OWN_ID/evals/runs/$OWN_RUN")
+  case "$(jpath "$POLL" "['status']")" in passed|failed|error) break;; esac
+  sleep 1
+done
+assert_eq "current" "$(jpath "$POLL" "['mark']['state']")"
+
+step "T71.19e" "A new system prompt marks the run out of date, and the old one clears the mark"
+own_mark() {
+  jpython "$(sam "$GATEWAY_URL" GET "/v1/agents/$OWN_ID/evals/runs/$OWN_RUN")" \
+    "d['mark']['state']+':'+','.join(d['mark'].get('changed') or [])"
+}
+sam "$REGISTRY_URL" PATCH "/v1/agents/$OWN_ID" '{"system_prompt":"Answer with one word only."}' >/dev/null
+assert_eq "out_of_date:prompt" "$(own_mark)"
+sam "$REGISTRY_URL" PATCH "/v1/agents/$OWN_ID" '{"system_prompt":"Answer clearly."}' >/dev/null
+assert_eq "current:" "$(own_mark)"
+
 print_summary
