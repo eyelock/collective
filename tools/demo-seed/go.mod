@@ -3,7 +3,7 @@ module github.com/eyelock/collective/tools/demo-seed
 go 1.26.0
 
 require (
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.1
 	gopkg.in/yaml.v3 v3.0.1
 )
 
