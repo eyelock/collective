@@ -22,7 +22,7 @@ func cmdLogin(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	user := fs.String("user", "kai", "Keycloak username")
 	password := fs.String("password", "dev", "Keycloak password (Phase 1 dev)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	form := url.Values{}
@@ -85,7 +85,7 @@ func cmdWhoami() error {
 func cmdDiscover(args []string) error {
 	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
 	q := fs.String("q", "", "search term")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -105,7 +105,7 @@ func cmdGaps(args []string) error {
 	fs := flag.NewFlagSet("gaps", flag.ContinueOnError)
 	since := fs.String("since", "", "only count signals on/after this date (YYYY-MM-DD)")
 	limit := fs.Int("limit", 20, "max gaps to return")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -132,7 +132,7 @@ func cmdSuggestions(args []string) error {
 	fs := flag.NewFlagSet("suggestions", flag.ContinueOnError)
 	min := fs.Int("min", 0, "only patterns seen at least this many times (0 = server default)")
 	limit := fs.Int("limit", 0, "max suggestions to return (0 = server default)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -156,16 +156,14 @@ func cmdSuggestions(args []string) error {
 }
 
 func cmdInteract(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: collective interact <agent_id> [-payload '{…}'] [-engagement <level>]")
-	}
-	agentID := args[0]
 	fs := flag.NewFlagSet("interact", flag.ContinueOnError)
 	payload := fs.String("payload", "{}", "JSON payload for the agent")
 	engagement := fs.String("engagement", "assistant", "engagement level: probe|assistant|question|consultancy")
-	if err := fs.Parse(args[1:]); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "usage: collective interact <agent_id> [-payload '{…}'] [-engagement <level>]")
+	if err != nil {
 		return err
 	}
+	agentID := pos[0]
 	token, err := loadToken()
 	if err != nil {
 		return err
@@ -188,7 +186,7 @@ func cmdInteract(args []string) error {
 func cmdNotifications(args []string) error {
 	fs := flag.NewFlagSet("notifications", flag.ContinueOnError)
 	includeSeen := fs.Bool("include-seen", false, "include already-seen notifications")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -207,8 +205,13 @@ func cmdNotifications(args []string) error {
 func cmdMarkSeen(args []string) error {
 	fs := flag.NewFlagSet("mark-seen", flag.ContinueOnError)
 	all := fs.Bool("all", false, "mark every unseen notification at once")
-	if err := fs.Parse(args); err != nil {
+	const usage = "usage: collective mark-seen <notification_id>  (or -all)"
+	rest, err := parseArgs(fs, args, 0, 1, usage)
+	if err != nil {
 		return err
+	}
+	if *all == (len(rest) == 1) {
+		return fmt.Errorf("%s", usage)
 	}
 	token, err := loadToken()
 	if err != nil {
@@ -220,10 +223,6 @@ func cmdMarkSeen(args []string) error {
 		u = conciergeURL() + "/v1/notifications/seen"
 		method = "PUT"
 	} else {
-		rest := fs.Args()
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: collective mark-seen <notification_id>  (or -all)")
-		}
 		u = conciergeURL() + "/v1/notifications/" + url.PathEscape(rest[0]) + "/seen"
 		method = "POST"
 	}
@@ -234,15 +233,13 @@ func cmdMarkSeen(args []string) error {
 }
 
 func cmdAsk(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: collective ask <agent_id> -text \"the question\"")
-	}
-	agentID := args[0]
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	text := fs.String("text", "", "the question text (required)")
-	if err := fs.Parse(args[1:]); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "usage: collective ask <agent_id> -text \"the question\"")
+	if err != nil {
 		return err
 	}
+	agentID := pos[0]
 	if *text == "" {
 		return fmt.Errorf("-text is required")
 	}
@@ -272,8 +269,9 @@ func cmdInbox() error {
 }
 
 func cmdReadQuestion(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: collective question <question_id>")
+	args, err := plainArgs("question", args, 1, 1, "usage: collective question <question_id>")
+	if err != nil {
+		return err
 	}
 	token, err := loadToken()
 	if err != nil {
@@ -285,15 +283,13 @@ func cmdReadQuestion(args []string) error {
 }
 
 func cmdAnswer(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: collective answer <question_id> -text \"the answer\"")
-	}
-	questionID := args[0]
 	fs := flag.NewFlagSet("answer", flag.ContinueOnError)
 	text := fs.String("text", "", "the answer text (required)")
-	if err := fs.Parse(args[1:]); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "usage: collective answer <question_id> -text \"the answer\"")
+	if err != nil {
 		return err
 	}
+	questionID := pos[0]
 	if *text == "" {
 		return fmt.Errorf("-text is required")
 	}
@@ -314,7 +310,7 @@ func cmdUsage(args []string) error {
 	agent := fs.String("agent", "", "agent UUID")
 	since := fs.String("since", "", "YYYY-MM-DD")
 	status := fs.String("status", "", "exact status filter")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -348,7 +344,7 @@ func cmdAnalytics(args []string) error {
 	fs := flag.NewFlagSet("analytics", flag.ContinueOnError)
 	since := fs.String("since", "", "YYYY-MM-DD lower bound on period_day")
 	to := fs.String("to", "", "YYYY-MM-DD upper bound on period_day")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()
@@ -374,7 +370,7 @@ func cmdAnalytics(args []string) error {
 // cmdRecognition prints the caller's recognition signals (FR52).
 func cmdRecognition(args []string) error {
 	fs := flag.NewFlagSet("recognition", flag.ContinueOnError)
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	token, err := loadToken()

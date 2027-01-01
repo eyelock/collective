@@ -11,7 +11,7 @@
 //	collective project share list <slug>                agents shared into the project (ADR-0077)
 //	collective project share add <slug> -agent <id> -member <username> [-level bounded|full]
 //	collective project share remove <slug> -agent <id> -member <username>
-//	collective project task add <slug> -title "..." [-description "..."] [-assignee-agent <uuid>] [-assignee-partner <uuid>]
+//	collective project task add <slug> -title "..." -description "..." [-assignee-agent <uuid>] [-assignee-partner <uuid>]
 //	collective project task status <slug> <task_id> <status>
 //
 // Project CRUD goes directly to the registry (the domain owner), like the
@@ -65,8 +65,9 @@ func cmdProjectShare(args []string) error {
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "list":
-		if len(rest) < 1 {
-			return fmt.Errorf("project share list <slug>")
+		rest, err := plainArgs("project share list", rest, 1, 1, "project share list <slug>")
+		if err != nil {
+			return err
 		}
 		body, status, err := regCall(http.MethodGet,
 			"/v1/projects/"+url.PathEscape(rest[0])+"/shares", nil, nil)
@@ -79,13 +80,14 @@ func cmdProjectShare(args []string) error {
 		agent := fs.String("agent", "", "agent id to share")
 		member := fs.String("member", "", "project member username")
 		level := fs.String("level", "bounded", "bounded|full (add only)")
-		if len(rest) < 1 {
-			return fmt.Errorf("project share %s <slug> -agent <id> -member <username>", sub)
-		}
-		if err := fs.Parse(rest[1:]); err != nil {
+		pos, err := parseArgs(fs, rest, 1, 1, fmt.Sprintf("project share %s <slug> -agent <id> -member <username>", sub))
+		if err != nil {
 			return err
 		}
-		path := "/v1/projects/" + url.PathEscape(rest[0]) + "/shares"
+		if sub == "remove" && flagWasSet(fs, "level") {
+			return fmt.Errorf("project share remove: -level applies to add only")
+		}
+		path := "/v1/projects/" + url.PathEscape(pos[0]) + "/shares"
 		payload := map[string]string{"agent_id": *agent, "member_username": *member}
 		method := http.MethodPost
 		if sub == "remove" {
@@ -103,7 +105,10 @@ func cmdProjectShare(args []string) error {
 	}
 }
 
-func cmdProjectList(_ []string) error {
+func cmdProjectList(args []string) error {
+	if err := noArgs("project list", args); err != nil {
+		return err
+	}
 	body, status, err := regCall(http.MethodGet, "/v1/projects", nil, nil)
 	if err != nil {
 		return err
@@ -116,7 +121,7 @@ func cmdProjectCreate(args []string) error {
 	slug := fs.String("slug", "", "URL-safe slug (lowercase, digits, hyphens)")
 	name := fs.String("name", "", "display name")
 	desc := fs.String("description", "", "optional description")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *slug == "" || *name == "" {
@@ -134,8 +139,9 @@ func cmdProjectCreate(args []string) error {
 }
 
 func cmdProjectShow(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("project show <slug>")
+	args, err := plainArgs("project show", args, 1, 1, "project show <slug>")
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodGet, "/v1/projects/"+url.PathEscape(args[0]), nil, nil)
 	if err != nil {
@@ -144,7 +150,10 @@ func cmdProjectShow(args []string) error {
 	return printOrFail(body, status)
 }
 
-func cmdProjectSuggest(_ []string) error {
+func cmdProjectSuggest(args []string) error {
+	if err := noArgs("project suggest", args); err != nil {
+		return err
+	}
 	// FR23 — read against the gateway (direct, like reviews).
 	body, status, err := gwCall(http.MethodGet, "/v1/projects/suggestions", nil)
 	if err != nil {
@@ -162,22 +171,21 @@ func cmdProjectMember(args []string) error {
 	case "add":
 		fs := flag.NewFlagSet("project member add", flag.ContinueOnError)
 		role := fs.String("role", "project.member", "role slug (project.member|project.owner)")
-		if err := fs.Parse(rest); err != nil {
+		pos, err := parseArgs(fs, rest, 2, 2, "project member add <slug> <username> [-role <slug>]")
+		if err != nil {
 			return err
 		}
-		if fs.NArg() < 2 {
-			return fmt.Errorf("project member add <slug> <username> [-role <slug>]")
-		}
 		body, status, err := regCall(http.MethodPost,
-			"/v1/projects/"+url.PathEscape(fs.Arg(0))+"/members",
-			map[string]string{"username": fs.Arg(1), "role_slug": *role}, nil)
+			"/v1/projects/"+url.PathEscape(pos[0])+"/members",
+			map[string]string{"username": pos[1], "role_slug": *role}, nil)
 		if err != nil {
 			return err
 		}
 		return printOrFail(body, status)
 	case "remove":
-		if len(rest) < 2 {
-			return fmt.Errorf("project member remove <slug> <username>")
+		rest, err := plainArgs("project member remove", rest, 2, 2, "project member remove <slug> <username>")
+		if err != nil {
+			return err
 		}
 		body, status, err := regCall(http.MethodDelete,
 			"/v1/projects/"+url.PathEscape(rest[0])+"/members/"+url.PathEscape(rest[1]), nil, nil)
@@ -197,8 +205,9 @@ func cmdProjectAgent(args []string) error {
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "add":
-		if len(rest) < 2 {
-			return fmt.Errorf("project agent add <slug> <agent_id>")
+		rest, err := plainArgs("project agent add", rest, 2, 2, "project agent add <slug> <agent_id>")
+		if err != nil {
+			return err
 		}
 		body, status, err := regCall(http.MethodPost,
 			"/v1/projects/"+url.PathEscape(rest[0])+"/agents",
@@ -208,8 +217,9 @@ func cmdProjectAgent(args []string) error {
 		}
 		return printOrFail(body, status)
 	case "remove":
-		if len(rest) < 2 {
-			return fmt.Errorf("project agent remove <slug> <agent_id>")
+		rest, err := plainArgs("project agent remove", rest, 2, 2, "project agent remove <slug> <agent_id>")
+		if err != nil {
+			return err
 		}
 		body, status, err := regCall(http.MethodDelete,
 			"/v1/projects/"+url.PathEscape(rest[0])+"/agents/"+url.PathEscape(rest[1]), nil, nil)
@@ -256,16 +266,19 @@ func cmdProjectTask(args []string) error {
 	case "add":
 		fs := flag.NewFlagSet("project task add", flag.ContinueOnError)
 		title := fs.String("title", "", "task title")
-		desc := fs.String("description", "", "optional description (becomes the ticket body)")
+		desc := fs.String("description", "", "description, becomes the ticket body (required)")
 		assignAgent := fs.String("assignee-agent", "", "assign to a member agent (UUID)")
 		assignPartner := fs.String("assignee-partner", "", "assign to a member partner (UUID)")
-		if err := fs.Parse(rest); err != nil {
+		const usage = "project task add <slug> -title \"...\" -description \"...\""
+		pos, err := parseArgs(fs, rest, 1, 1, usage)
+		if err != nil {
 			return err
 		}
-		if fs.NArg() < 1 || *title == "" {
-			return fmt.Errorf("project task add <slug> -title \"...\"")
+		// The gateway refuses a ticket without a title or a body.
+		if *title == "" || *desc == "" {
+			return fmt.Errorf("%s", usage)
 		}
-		projectID, err := resolveProjectID(fs.Arg(0))
+		projectID, err := resolveProjectID(pos[0])
 		if err != nil {
 			return err
 		}
@@ -288,8 +301,9 @@ func cmdProjectTask(args []string) error {
 		}
 		return printOrFail(body, code)
 	case "status":
-		if len(rest) < 3 {
-			return fmt.Errorf("project task status <slug> <task_id> <status>")
+		rest, err := plainArgs("project task status", rest, 3, 3, "project task status <slug> <task_id> <status>")
+		if err != nil {
+			return err
 		}
 		// The gateway addresses tickets by UUID; the slug is accepted for symmetry
 		// with `add` but not needed to PATCH a known ticket id. Status vocab is

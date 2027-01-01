@@ -26,27 +26,29 @@ func cmdForum(args []string) error {
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "list":
+		if err := noArgs("forum list", rest); err != nil {
+			return err
+		}
 		req, _ := http.NewRequest("GET", conciergeURL()+"/v1/forums", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		return doAndPrint(req)
 	case "show":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: collective forum show <forum_id>")
+		rest, err := plainArgs("forum show", rest, 1, 1, "usage: collective forum show <forum_id>")
+		if err != nil {
+			return err
 		}
 		req, _ := http.NewRequest("GET", conciergeURL()+"/v1/forums/"+url.PathEscape(rest[0]), nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		return doAndPrint(req)
 	case "start":
-		if len(rest) < 1 {
-			return fmt.Errorf("usage: collective forum start <forum_id> -topic \"...\" -text \"...\"")
-		}
-		forumID := rest[0]
 		fs := flag.NewFlagSet("forum start", flag.ContinueOnError)
 		topic := fs.String("topic", "", "discussion topic")
 		text := fs.String("text", "", "opening message")
-		if err := fs.Parse(rest[1:]); err != nil {
+		pos, err := parseArgs(fs, rest, 1, 1, "usage: collective forum start <forum_id> -topic \"...\" -text \"...\"")
+		if err != nil {
 			return err
 		}
+		forumID := pos[0]
 		body, _ := json.Marshal(map[string]string{"topic": *topic, "text": *text})
 		req, _ := http.NewRequest("POST", conciergeURL()+"/v1/forums/"+url.PathEscape(forumID)+"/discussions", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -70,23 +72,24 @@ func cmdDiscussion(args []string) error {
 		return err
 	}
 	sub, rest := args[0], args[1:]
-	if len(rest) < 1 {
-		return fmt.Errorf("usage: collective discussion %s <discussion_id> …", sub)
-	}
-	discussionID := rest[0]
 	switch sub {
 	case "show":
-		req, _ := http.NewRequest("GET", conciergeURL()+"/v1/discussions/"+url.PathEscape(discussionID), nil)
+		pos, err := plainArgs("discussion show", rest, 1, 1, "usage: collective discussion show <discussion_id>")
+		if err != nil {
+			return err
+		}
+		req, _ := http.NewRequest("GET", conciergeURL()+"/v1/discussions/"+url.PathEscape(pos[0]), nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		return doAndPrint(req)
 	case "post":
 		fs := flag.NewFlagSet("discussion post", flag.ContinueOnError)
 		text := fs.String("text", "", "message body")
-		if err := fs.Parse(rest[1:]); err != nil {
+		pos, err := parseArgs(fs, rest, 1, 1, "usage: collective discussion post <discussion_id> -text \"...\"")
+		if err != nil {
 			return err
 		}
 		body, _ := json.Marshal(map[string]string{"text": *text})
-		req, _ := http.NewRequest("POST", conciergeURL()+"/v1/discussions/"+url.PathEscape(discussionID)+"/messages", bytes.NewReader(body))
+		req, _ := http.NewRequest("POST", conciergeURL()+"/v1/discussions/"+url.PathEscape(pos[0])+"/messages", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
 		return doAndPrint(req)

@@ -41,13 +41,11 @@ func cmdWorkspaceAgentNominate(args []string) error {
 	fs := flag.NewFlagSet("workspace agent nominate", flag.ContinueOnError)
 	template := fs.Bool("template", false, "propose as a copied-per-partner template (default: shared collective singleton)")
 	rationale := fs.String("rationale", "", "why this agent should become collective-owned")
-	if len(args) < 1 {
-		return fmt.Errorf("usage: workspace agent nominate <agent-name> [-template] [-rationale \"...\"]")
-	}
-	if err := fs.Parse(args[1:]); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "usage: workspace agent nominate <agent-name> [-template] [-rationale \"...\"]")
+	if err != nil {
 		return err
 	}
-	agentID, err := resolveAgentIDByName(args[0])
+	agentID, err := resolveAgentIDByName(pos[0])
 	if err != nil {
 		return err
 	}
@@ -120,7 +118,7 @@ func resolveSkillIDByName(skillName string) (string, error) {
 func cmdWorkspaceAgentList(args []string) error {
 	fs := flag.NewFlagSet("workspace agent list", flag.ContinueOnError)
 	wsslug := fs.String("workspace", "", "workspace slug (defaults to caller's own)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	s, err := resolveWorkspaceSlug(wsslug)
@@ -143,7 +141,7 @@ func cmdWorkspaceAgentCreate(args []string) error {
 	prompt := fs.String("prompt", "", "system prompt for LLM-driven agents")
 	respField := fs.String("response-field", "answer", "JSON key the gateway wraps the model's reply under")
 	requiresApproval := fs.Bool("requires-approval", false, "gate inbound interactions behind owner approval (FR31)")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0, 0, ""); err != nil {
 		return err
 	}
 	if *name == "" {
@@ -169,15 +167,16 @@ func cmdWorkspaceAgentCreate(args []string) error {
 
 // cmdWorkspaceAgentUpdate toggles mutable agent metadata (FR31 approval gate).
 func cmdWorkspaceAgentUpdate(args []string) error {
-	if len(args) < 1 {
-		return fmt.Errorf("workspace agent update <agent_name> [-requires-approval | -no-requires-approval]")
-	}
-	agentName := args[0]
 	fs := flag.NewFlagSet("workspace agent update", flag.ContinueOnError)
 	on := fs.Bool("requires-approval", false, "require owner approval for inbound interactions")
 	off := fs.Bool("no-requires-approval", false, "remove the approval requirement")
-	if err := fs.Parse(args[1:]); err != nil {
+	pos, err := parseArgs(fs, args, 1, 1, "workspace agent update <agent_name> [-requires-approval | -no-requires-approval]")
+	if err != nil {
 		return err
+	}
+	agentName := pos[0]
+	if (flagWasSet(fs, "requires-approval") && !*on) || (flagWasSet(fs, "no-requires-approval") && !*off) {
+		return fmt.Errorf("workspace agent update: these flags take no value")
 	}
 	if *on == *off {
 		return fmt.Errorf("specify exactly one of -requires-approval or -no-requires-approval")
@@ -196,15 +195,29 @@ func cmdWorkspaceAgentUpdate(args []string) error {
 }
 
 func cmdWorkspaceAgentACL(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("workspace agent acl <agent_name> show | set <subject> <level> | preview <file> | history | effective")
+	const usage = "workspace agent acl <agent_name> show | set <subject> <level> [-reason ...] | preview <file> | history | effective"
+	fs := flag.NewFlagSet("workspace agent acl", flag.ContinueOnError)
+	reason := fs.String("reason", "", "optional audit note (set only)")
+	args, err := parseArgs(fs, args, 2, 4, usage)
+	if err != nil {
+		return err
 	}
-	agentName := args[0]
+	agentName, action := args[0], args[1]
+	// The number of words each action takes, the agent name included.
+	words, known := map[string]int{"show": 2, "set": 4, "preview": 3, "history": 2, "effective": 2}[action]
+	if !known {
+		return fmt.Errorf("workspace agent acl: unknown action %q (expected show|set|preview|history|effective)", action)
+	}
+	if len(args) != words {
+		return fmt.Errorf("%s", usage)
+	}
+	if action != "set" && flagWasSet(fs, "reason") {
+		return fmt.Errorf("workspace agent acl: -reason applies to set only")
+	}
 	agentID, err := resolveAgentIDByName(agentName)
 	if err != nil {
 		return err
 	}
-	action := args[1]
 	switch action {
 	case "show":
 		body, status, err := regCall(http.MethodGet, "/v1/agents/"+agentID+"/acls", nil, nil)
@@ -214,13 +227,7 @@ func cmdWorkspaceAgentACL(args []string) error {
 		return printOrFail(body, status)
 
 	case "set":
-		if len(args) < 4 {
-			return fmt.Errorf("workspace agent acl <agent_name> set <subject> <level> [-reason ...]")
-		}
 		subject, level := args[2], args[3]
-		fs := flag.NewFlagSet("acl set", flag.ContinueOnError)
-		reason := fs.String("reason", "", "optional audit note")
-		_ = fs.Parse(args[4:])
 
 		curBody, curStatus, err := regCall(http.MethodGet, "/v1/agents/"+agentID+"/acls", nil, nil)
 		if err != nil {
@@ -256,9 +263,6 @@ func cmdWorkspaceAgentACL(args []string) error {
 		return printOrFail(putBody, putStatus)
 
 	case "preview":
-		if len(args) < 3 {
-			return fmt.Errorf("workspace agent acl <agent_name> preview <file.json|->")
-		}
 		raw, err := readFileOrStdin(args[2])
 		if err != nil {
 			return err
@@ -294,31 +298,28 @@ func cmdWorkspaceAgentACL(args []string) error {
 		}
 		return printOrFail(body, status)
 
-	default:
-		return fmt.Errorf("workspace agent acl: unknown action %q (expected show|set|preview|history|effective)", action)
 	}
+	return nil
 }
 
 // cmdWorkspaceAgentAccess implements the decision-query verb tree.
 func cmdWorkspaceAgentAccess(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("workspace agent access test <agent_name> -caller <username>")
-	}
-	if args[0] != "test" {
-		return fmt.Errorf("workspace agent access: unknown action %q (expected 'test')", args[0])
-	}
-	agentName := args[1]
-	agentID, err := resolveAgentIDByName(agentName)
+	const usage = "workspace agent access test <agent_name> -caller <username>"
+	fs := flag.NewFlagSet("access test", flag.ContinueOnError)
+	caller := fs.String("caller", "", "username of the partner to test")
+	pos, err := parseArgs(fs, args, 2, 2, usage)
 	if err != nil {
 		return err
 	}
-	fs := flag.NewFlagSet("access test", flag.ContinueOnError)
-	caller := fs.String("caller", "", "username of the partner to test")
-	if err := fs.Parse(args[2:]); err != nil {
-		return err
+	if pos[0] != "test" {
+		return fmt.Errorf("workspace agent access: unknown action %q (expected 'test')", pos[0])
 	}
 	if *caller == "" {
 		return fmt.Errorf("workspace agent access test: -caller <username> required")
+	}
+	agentID, err := resolveAgentIDByName(pos[1])
+	if err != nil {
+		return err
 	}
 	body, status, err := regCall(http.MethodPost, "/v1/agents/"+agentID+"/access/test",
 		map[string]string{"caller_username": *caller}, nil)

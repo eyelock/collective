@@ -115,7 +115,7 @@ func TestCmdMemberDeactivate_RefusedBeforeAnyRequest(t *testing.T) {
 		"note but no reason": {"sam", "-note", "gone"},
 		"unknown reason":     {"sam", "-reason", "bored"},
 		"reason no value":    {"sam", "-reason"},
-		"flags first":        {"-reason", "other", "sam"},
+		"two usernames":      {"sam", "kai", "-reason", "other"},
 		"unquoted note":      {"sam", "-reason", "other", "-note", "moved", "on"},
 	}
 	for name, args := range cases {
@@ -125,7 +125,7 @@ func TestCmdMemberDeactivate_RefusedBeforeAnyRequest(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected an error")
 			}
-			if name != "unquoted note" && !strings.Contains(err.Error(), "voluntary_departure, misconduct, inactivity, gdpr_request, other") {
+			if !strings.Contains(err.Error(), "voluntary_departure, misconduct, inactivity, gdpr_request, other") {
 				t.Errorf("error does not list the reasons: %v", err)
 			}
 			if len(*got) != 0 {

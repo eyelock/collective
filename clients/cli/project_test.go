@@ -55,7 +55,7 @@ func TestCmdProjectHappyPaths(t *testing.T) {
 		{"member remove", []string{"member", "remove", "demo", "noor"}},
 		{"agent add", []string{"agent", "add", "demo", "10000000-0000-0000-0000-000000000003"}},
 		{"agent remove", []string{"agent", "remove", "demo", "10000000-0000-0000-0000-000000000003"}},
-		{"task add", []string{"task", "add", "-title", "Draft", "-assignee-agent", "a1", "demo"}},
+		{"task add", []string{"task", "add", "demo", "-title", "Draft", "-description", "Do it", "-assignee-agent", "a1"}},
 		{"task status", []string{"task", "status", "demo", "t1", "done"}},
 	}
 	for _, tc := range cases {

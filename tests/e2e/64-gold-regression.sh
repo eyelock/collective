@@ -295,6 +295,57 @@ psql_exec -c "UPDATE skill_evals SET status='failed' WHERE skill_id='$SKILL2_ID'
 GRADE3=$(jpath "$(curl -s "$REGISTRY_URL/v1/skills/$SKILL2_ID" -H "Authorization: Bearer $KAI_TOKEN")" "['grade']")
 assert_eq "gold" "$GRADE3"
 
+# =============================================================================
+# Part C — the spend is the enrolling member's to raise (ADR-0146 §6).
+# =============================================================================
+
+SAM_TOKEN=$(acquire_token sam dev)
+as_sam() { # method path [body] -> HTTP status
+  curl -s -o /dev/null -w "%{http_code}" -X "$1" "$GATEWAY_URL$2" \
+    -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" ${3:+-d "$3"}
+}
+SAM_ID=$(psql_exec -c "SELECT id FROM partners WHERE username='sam' AND collective_id='$COLLECTIVE_ID';" | tr -d '[:space:]')
+
+step "T64.13b" "Sam, given write access to Kai's skills, cannot raise Kai's spend"
+curl -s -o /dev/null -X POST "$REGISTRY_URL/v1/workspaces/kai/members" \
+  -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
+  -d '{"username":"sam","role_slug":"workspace.co_admin"}'
+assert_eq "403" "$(as_sam POST "/v1/skills/$SKILL2_ID/gold/targets" '{"vendor":"openai","model":"gpt-5.4"}')"
+assert_eq "403" "$(as_sam PATCH "/v1/skills/$SKILL2_ID/gold/enroll" '{"spend_cap_cents":900}')"
+assert_eq "403" "$(as_sam PATCH "/v1/skills/$SKILL2_ID/gold/enroll" '{"cadence_days":1}')"
+assert_eq "403" "$(as_sam POST "/v1/skills/$SKILL2_ID/gold/enroll" \
+  '{"targets":[{"vendor":"openai","model":"gpt-5.4"}],"cadence_days":1,"spend_cap_cents":900}')"
+UNCHANGED=$(gw GET "/v1/skills/$SKILL2_ID/gold")
+assert_eq "7/500/1" "$(jpython "$UNCHANGED" "'%s/%s/%s' % (d['enrollment']['cadence_days'], d['enrollment']['spend_cap_cents'], len(d['targets']))")"
+
+step "T64.13c" "Sam may pause and lower, but not resume"
+assert_eq "200" "$(as_sam PATCH "/v1/skills/$SKILL2_ID/gold/enroll" '{"paused":true,"spend_cap_cents":400}')"
+assert_eq "403" "$(as_sam PATCH "/v1/skills/$SKILL2_ID/gold/enroll" '{"paused":false}')"
+assert_eq "200" "$(curl -s -o /dev/null -w "%{http_code}" -X PATCH "$GATEWAY_URL/v1/skills/$SKILL2_ID/gold/enroll" \
+  -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" -d '{"paused":false,"spend_cap_cents":500}')"
+psql_exec -c "DELETE FROM role_assignments WHERE partner_id='$SAM_ID' AND scope_type='workspace' AND scope_id='$KAI_WS_ID';" >/dev/null
+
+step "T64.13d" "An enrolling member who loses write access: the sweep pauses and notifies them"
+# Kai owns the workspace, so the loss is staged on the enrollment: it is moved
+# to Sam, who now has no access to it.
+psql_exec -c "UPDATE skill_gold_enrollment SET enrolled_by='$SAM_ID' WHERE skill_id='$SKILL2_ID';" >/dev/null
+psql_exec -c "UPDATE skill_gold_targets SET next_check_at = now() - interval '1 minute', last_content_hash='stale' WHERE skill_id='$SKILL2_ID';" >/dev/null
+BEFORE_LOST=$(psql_count "skill_evals WHERE skill_id='$SKILL2_ID' AND kind='gold'")
+assert_eq "200" "$(sweep_now)"
+sleep 2
+assert_eq "$BEFORE_LOST" "$(psql_count "skill_evals WHERE skill_id='$SKILL2_ID' AND kind='gold'")"
+assert_eq "t" "$(psql_exec -c "SELECT paused FROM skill_gold_enrollment WHERE skill_id='$SKILL2_ID';" | tr -d ' ')"
+assert_eq "1" "$(psql_count "notifications WHERE recipient_id='$SAM_ID' AND notification_type='skill.gold.access_lost' AND created_at > now() - interval '1 minute'")"
+# Without access they can still stop the checks, but cannot read the enrollment.
+assert_eq '{"status":"updated"}' "$(curl -s -X PATCH "$GATEWAY_URL/v1/skills/$SKILL2_ID/gold/enroll" \
+  -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" -d '{}' | tr -d '[:space:]')"
+assert_eq "200" "$(as_sam DELETE "/v1/skills/$SKILL2_ID/gold/enroll")"
+
+# Back to Kai's own enrollment, one target, for the cap check.
+gw POST "/v1/skills/$SKILL2_ID/gold/enroll" \
+  '{"targets":[{"vendor":"anthropic","model":"claude-sonnet-4-6"}],"cadence_days":7,"spend_cap_cents":500}' >/dev/null
+STATUS2=$(gw GET "/v1/skills/$SKILL2_ID/gold")
+
 step "T64.14" "Spend cap: an exhausted cap skips the run and notifies, rather than overspending"
 gw PATCH "/v1/skills/$SKILL2_ID/gold/enroll" '{"spend_cap_cents":0}' >/dev/null
 REMAINING_TARGET=$(jpython "$STATUS2" "next(t['id'] for t in d['targets'] if t['vendor']=='anthropic')")

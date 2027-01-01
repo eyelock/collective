@@ -31,6 +31,9 @@ func usage() {
 	fmt.Fprint(os.Stderr, `collective — Phase 1 CLI
 
 usage:
+  Flags may come before or after the other arguments; after "--" nothing is
+  read as a flag. An argument a command cannot use is refused.
+
   collective login [-user <name>] [-password <pw>]
   collective whoami
   collective discover [-q <term>]
@@ -81,9 +84,8 @@ usage:
   collective project member remove <slug> <username>
   collective project agent add <slug> <agent_id>
   collective project agent remove <slug> <agent_id>
-  collective project task add <slug> -title "..." [-assignee-agent <uuid>] [-status <s>]
+  collective project task add <slug> -title "..." -description "..." [-assignee-agent <uuid>] [-assignee-partner <uuid>]
   collective project task status <slug> <task_id> <status>
-  collective project deliverable add <slug> -title "..." [-content "..."] [-task <uuid>]
   collective review start -agent <id> -topic "..." -text "..."
   collective review reply -thread <id> -text "..."
   collective review show <thread_id>
@@ -183,7 +185,9 @@ func main() {
 	case "login":
 		err = cmdLogin(args)
 	case "whoami":
-		err = cmdWhoami()
+		if err = noArgs("whoami", args); err == nil {
+			err = cmdWhoami()
+		}
 	case "discover":
 		err = cmdDiscover(args)
 	case "gaps":
@@ -205,7 +209,9 @@ func main() {
 	case "ask":
 		err = cmdAsk(args)
 	case "inbox":
-		err = cmdInbox()
+		if err = noArgs("inbox", args); err == nil {
+			err = cmdInbox()
+		}
 	case "question":
 		err = cmdReadQuestion(args)
 	case "answer":

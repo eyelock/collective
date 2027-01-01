@@ -93,7 +93,12 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// One answer per skill: its targets share the enrollment.
+	stopped := map[string]bool{}
 	for _, t := range due {
+		if stopped[t.SkillID] {
+			continue
+		}
 		hash, found, err := s.gold.SkillContentHash(ctx, t.SkillID, t.CollectiveID)
 		if err != nil {
 			s.logger.Error("gold sweep: content hash failed", "skill", t.SkillID, "err", err)
@@ -102,6 +107,17 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 		if !found {
 			// The skill is gone — leave the target as-is; RemoveTarget/Unenroll
 			// is the explicit cleanup path, the sweep doesn't guess at intent.
+			continue
+		}
+		allowed, err := s.memberCanWriteSkill(ctx, t.SkillID, t.CollectiveID, t.EnrolledBy)
+		if err != nil {
+			// Unknown is not permission to spend; the next sweep asks again.
+			s.logger.Error("gold sweep: access check failed", "skill", t.SkillID, "err", err)
+			continue
+		}
+		if !allowed {
+			stopped[t.SkillID] = true
+			s.stopGoldChecks(ctx, t)
 			continue
 		}
 		if hash == t.LastHash {
@@ -134,6 +150,21 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 	return nil
 }
 
+// stopGoldChecks pauses an enrollment whose enrolling member can no longer
+// write to the skill, and tells them. A paused enrollment is not swept again, so
+// they are told once; resuming it is theirs to do.
+func (s *server) stopGoldChecks(ctx context.Context, t dueTarget) {
+	paused := true
+	if err := s.gold.PatchEnrollment(ctx, t.SkillID, t.CollectiveID, goldPatchRequest{Paused: &paused}, ""); err != nil {
+		s.logger.Error("gold sweep: pause failed", "skill", t.SkillID, "err", err)
+		return
+	}
+	preview := fmt.Sprintf("Gold checks on %q are paused — you can no longer edit this skill.", t.SkillName)
+	if err := s.gold.NotifyPartner(ctx, t.CollectiveID, t.EnrolledBy, "skill.gold.access_lost", preview); err != nil {
+		s.logger.Error("gold sweep: access-lost notify failed", "skill", t.SkillID, "err", err)
+	}
+}
+
 // finishGoldRun runs after a gold-kind run completes (called from runSilver,
 // skill_silver_worker.go) — updates the target's schedule/hash and fires a
 // regression alert if warranted (ADR-0146 §5/§8). Errors are logged, not
@@ -144,6 +175,11 @@ func (s *server) runGoldSweep(ctx context.Context) error {
 // not stamp the content hash, so the target is checked again.
 func (s *server) finishGoldRun(ctx context.Context, args SilverEvalArgs, currentPassRate float64, currentStatus string) {
 	if currentStatus == evals.StatusError {
+		// A retry is a new check on the enrolling member's key, so a run another
+		// member started does not bring one forward.
+		if args.EnrolledBy != "" && args.CallerID != args.EnrolledBy {
+			return
+		}
 		if err := s.gold.RetryTargetLater(ctx, args.GoldTargetID, goldUnansweredRetry); err != nil {
 			s.logger.Error("gold: retry scheduling failed", "target", args.GoldTargetID, "err", err)
 		}

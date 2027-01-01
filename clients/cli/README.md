@@ -34,6 +34,10 @@ go run . discover -q joke
 | `collective notifications [-include-seen]` | List the caller's notifications (unseen by default) |
 | `collective mark-seen <notification_id>` (or `-all`) | Mark one notification seen, or all unseen at once |
 
+Flags may come before or after the other arguments of a command; after `--`
+nothing is read as a flag. The CLI refuses an argument it cannot use: an extra
+word, a flag the command does not have, or a flag given twice.
+
 ## Examples
 
 ```bash

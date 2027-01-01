@@ -89,14 +89,18 @@ func (s pgxGoldStore) Enroll(ctx context.Context, skillID, collectiveID, enrolle
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	_, err = tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO skill_gold_enrollment (skill_id, collective_id, enrolled_by, cadence_days, spend_cap_cents)
 		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (skill_id) DO UPDATE SET cadence_days = $4, spend_cap_cents = $5, paused = false`,
+		ON CONFLICT (skill_id) DO UPDATE SET cadence_days = $4, spend_cap_cents = $5, paused = false
+		WHERE skill_gold_enrollment.enrolled_by = $3`,
 		skillID, collectiveID, enrolledBy, cadenceDays, spendCapCents,
 	)
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errGoldNotEnroller
 	}
 	for _, t := range targets {
 		_, err = tx.Exec(ctx, `
@@ -112,16 +116,28 @@ func (s pgxGoldStore) Enroll(ctx context.Context, skillID, collectiveID, enrolle
 	return tx.Commit(ctx)
 }
 
-func (s pgxGoldStore) PatchEnrollment(ctx context.Context, skillID, collectiveID string, patch goldPatchRequest) error {
-	_, err := s.pool.Exec(ctx, `
+func (s pgxGoldStore) PatchEnrollment(ctx context.Context, skillID, collectiveID string, patch goldPatchRequest, raiser string) error {
+	// The condition is part of the update, so a reduction is judged against the
+	// values it replaces, not against values read earlier.
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE skill_gold_enrollment SET
 		  paused = COALESCE($3, paused),
 		  cadence_days = COALESCE($4, cadence_days),
 		  spend_cap_cents = COALESCE($5, spend_cap_cents)
-		WHERE skill_id = $1 AND collective_id = $2`,
-		skillID, collectiveID, patch.Paused, patch.CadenceDays, patch.SpendCapCents,
+		WHERE skill_id = $1 AND collective_id = $2
+		  AND (enrolled_by::text = $6 OR (
+		        ($3::boolean IS NOT FALSE OR NOT paused)
+		    AND ($4::int IS NULL OR $4::int >= cadence_days)
+		    AND ($5::int IS NULL OR $5::int <= spend_cap_cents)))`,
+		skillID, collectiveID, patch.Paused, patch.CadenceDays, patch.SpendCapCents, raiser,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errGoldNotEnroller
+	}
+	return nil
 }
 
 func (s pgxGoldStore) Unenroll(ctx context.Context, skillID, collectiveID string) error {
@@ -129,14 +145,14 @@ func (s pgxGoldStore) Unenroll(ctx context.Context, skillID, collectiveID string
 	return err
 }
 
-func (s pgxGoldStore) AddTarget(ctx context.Context, skillID, collectiveID, vendor, model string) (string, error) {
+func (s pgxGoldStore) AddTarget(ctx context.Context, skillID, collectiveID, vendor, model, enroller string) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO skill_gold_targets (skill_id, vendor, model)
-		SELECT skill_id, $2, $3 FROM skill_gold_enrollment WHERE skill_id = $1 AND collective_id = $4
+		SELECT skill_id, $2, $3 FROM skill_gold_enrollment WHERE skill_id = $1 AND collective_id = $4 AND enrolled_by::text = $5
 		ON CONFLICT (skill_id, vendor, model) DO UPDATE SET vendor = EXCLUDED.vendor
 		RETURNING id::text`,
-		skillID, vendor, model, collectiveID,
+		skillID, vendor, model, collectiveID, enroller,
 	).Scan(&id)
 	return id, err
 }
@@ -356,4 +372,21 @@ func (s pgxGoldStore) NotifyPartner(ctx context.Context, collectiveID, partnerID
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (s pgxGoldStore) HasPermission(ctx context.Context, collectiveID, partnerID, permission, scopeType, scopeID string) (bool, error) {
+	var allowed bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+		  SELECT 1
+		  FROM role_assignments ra
+		  JOIN partners         m  ON m.id       = ra.partner_id AND m.deactivated_at IS NULL
+		  JOIN role_permissions rp ON rp.role_id = ra.role_id
+		  JOIN permissions      p  ON p.id       = rp.permission_id
+		  WHERE ra.partner_id = $1 AND ra.collective_id = $2
+		    AND ra.scope_type = $3 AND ra.scope_id = $4 AND p.slug = $5
+		)`,
+		partnerID, collectiveID, scopeType, scopeID, permission,
+	).Scan(&allowed)
+	return allowed, err
 }

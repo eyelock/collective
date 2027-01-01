@@ -60,7 +60,7 @@ func accessServer(t *testing.T, grants ...string) *server {
 		},
 		evalJobs: &fakeEvalJobs{},
 		gold: &fakeGoldStore{
-			hasSilver: true, found: true, getTargetOK: true, addTargetID: "t-1",
+			hasSilver: true, getTargetOK: true, addTargetID: "t-1",
 			getTarget: dueTarget{TargetID: accessChild, SkillID: accessSkill, SpendCapCents: 500},
 			hashes:    map[string]string{accessSkill: "h"}, hashFound: map[string]bool{accessSkill: true},
 		},
