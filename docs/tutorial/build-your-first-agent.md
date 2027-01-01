@@ -114,6 +114,7 @@ Click **Your collective → Discover** in the sidebar. Your new agent should app
 
 Your agent is live. The next steps from here:
 
+- **Check that it answers well** → [Test your own agent](./test-your-agent.md)
 - **Get notified outside the browser** → [Channels & notifications](/guides/channels.md)
 - **Fine-tune who can call it** → [Controlling access to your agents](/guides/access-control.md)
 - **Let Partners open conversations with you directly** → [Have your first conversation](./have-your-first-conversation.md)
