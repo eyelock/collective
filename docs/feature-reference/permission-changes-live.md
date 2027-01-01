@@ -21,20 +21,27 @@ Collective admin audit of recent ACL changes.
 ```bash
 KAI_ID="00000000-0000-0000-0000-000000000001"
 SAM_ID="00000000-0000-0000-0000-000000000003"
-JOKE_ID="10000000-0000-0000-0000-000000000001"
-
 SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=password&client_id=collective-platform&username=sam&password=dev" \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=password&client_id=collective-platform&username=kai&password=dev" \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+
+# Kai's own copy of tell-me-a-joke (the collective owns the seeded template)
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
 ```
 
 If you've been experimenting with `tell-me-a-joke` ACLs already, restore the baseline so the tutorial starts from `open=full`:
 
 ```bash
-curl -s -X PUT -H 'Content-Type: application/json' \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" -X PUT -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"full"}]}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/acls?collective_id=c0&caller=$KAI_ID" > /dev/null
+  "http://localhost:7101/v1/agents/$JOKE_ID/acls?collective_id=c0" > /dev/null
 ```
 
 ## T12.1: Baseline — Sam calls tell-me-a-joke → 200
@@ -52,7 +59,7 @@ Expected: `200`.
 The new `acls/effective` endpoint projects the current ACL state across every Partner in the collective.
 
 ```bash
-curl -s "http://localhost:7101/v1/agents/$JOKE_ID/acls/effective?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+curl -s -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents/$JOKE_ID/acls/effective?collective_id=c0" | python3 -m json.tool
 ```
 
 Expected — every Partner gets `allowed: true`. Kai is `level: owner` via the owner override; Noor and Sam are `level: full` via `open full`. The `reason` field on each row tells you which resolution rule won.
@@ -62,9 +69,9 @@ Expected — every Partner gets `allowed: true`. Kai is `level: owner` via the o
 Before saving, use `acls/preview` to render exactly who'd be affected.
 
 ```bash
-curl -s -X POST -H 'Content-Type: application/json' \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" -X POST -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"denied"}]}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/acls/preview?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+  "http://localhost:7101/v1/agents/$JOKE_ID/acls/preview?collective_id=c0" | python3 -m json.tool
 ```
 
 Expected: a `diff` array. Kai stays at `level: owner` (unchanged — owner override survives). Noor and Sam flip from `full → denied` with `changed: true` and `after_reason: "open deny"`. **No data has been changed yet** — this is a what-if query.
@@ -74,9 +81,9 @@ Expected: a `diff` array. Kai stays at `level: owner` (unchanged — owner overr
 Reasons are optional but recommended; they're stored in `acl_changes` for audit.
 
 ```bash
-curl -s -X PUT -H 'Content-Type: application/json' \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" -X PUT -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"denied"}],"reason":"T12 lockdown"}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/acls?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+  "http://localhost:7101/v1/agents/$JOKE_ID/acls?collective_id=c0" | python3 -m json.tool
 ```
 
 Expected: `{ "status": "ok", "agent_id": "...", "count": 1 }`.
@@ -84,7 +91,7 @@ Expected: `{ "status": "ok", "agent_id": "...", "count": 1 }`.
 ## T12.5: Audit history shows the change with before/after snapshots
 
 ```bash
-curl -s "http://localhost:7101/v1/agents/$JOKE_ID/acls/history?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+curl -s -H "Authorization: Bearer $KAI_TOKEN" "http://localhost:7101/v1/agents/$JOKE_ID/acls/history?collective_id=c0" | python3 -m json.tool
 ```
 
 Expected: the most recent entry carries `reason: "T12 lockdown"`, `changed_by_username: "kai"`, a `before_snapshot` showing `{open: full}`, and an `after_snapshot` showing `{open: denied}`.
@@ -108,9 +115,9 @@ Expected: `403`. The gateway reads ACLs live from the registry on every interact
 The decision-query variant of the gateway's hot path. Takes a username, returns the explained decision-path.
 
 ```bash
-curl -s -X POST -H 'Content-Type: application/json' \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" -X POST -H 'Content-Type: application/json' \
   -d '{"caller_username":"sam"}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/access/test?collective_id=c0&caller=$KAI_ID" | python3 -m json.tool
+  "http://localhost:7101/v1/agents/$JOKE_ID/access/test?collective_id=c0" | python3 -m json.tool
 ```
 
 Expected: `allowed: false`, `reason: "open deny"`, and a `path` array showing the resolution walk:
@@ -126,9 +133,9 @@ This is the **same evaluation** the gateway uses for real interactions — diffe
 ## T12.8: Restore open=full — Sam's calls succeed again
 
 ```bash
-curl -s -X PUT -H 'Content-Type: application/json' \
+curl -s -H "Authorization: Bearer $KAI_TOKEN" -X PUT -H 'Content-Type: application/json' \
   -d '{"acls":[{"subject":"open","level":"full"}],"reason":"T12 restore"}' \
-  "http://localhost:7101/v1/agents/$JOKE_ID/acls?collective_id=c0&caller=$KAI_ID" > /dev/null
+  "http://localhost:7101/v1/agents/$JOKE_ID/acls?collective_id=c0" > /dev/null
 
 curl -s -o /dev/null -w "%{http_code}\n" -X POST \
   -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" \

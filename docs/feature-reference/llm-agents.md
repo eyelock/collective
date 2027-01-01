@@ -75,8 +75,16 @@ The agent's LLM behaviour comes from two columns on the `agents` table:
 The registry exposes both in `/v1/agents/{id}/access`. Verify:
 
 ```bash
-curl -s "http://localhost:7101/v1/agents/10000000-0000-0000-0000-000000000001/access?caller=00000000-0000-0000-0000-000000000001&collective_id=c0" \
-  | python3 -m json.tool
+KAI_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=password&client_id=collective-platform&username=kai&password=dev" \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+# Kai's own copy of tell-me-a-joke. The collective owns the seeded template.
+JOKE_ID=$(curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/workspaces/kai/agents?collective_id=c0" \
+  | python3 -c "import json,sys; print(next(a['agent_id'] for a in json.load(sys.stdin)['agents'] if a['name']=='tell-me-a-joke'))")
+curl -s -H "Authorization: Bearer $KAI_TOKEN" \
+  "http://localhost:7101/v1/agents/$JOKE_ID/access" | python3 -m json.tool
 ```
 
 Expected — the `agent` block includes `system_prompt` and `response_field`. `system_prompt` is there because Kai can edit this agent; a member who can only ask it does not get it.

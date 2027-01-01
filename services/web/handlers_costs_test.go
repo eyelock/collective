@@ -4,8 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/eyelock/collective/libs/usagequery"
 )
 
 // Shared cost fixtures (formerly in handlers_billing_admin_test.go, which was
@@ -273,5 +276,66 @@ func TestHandleCostsData_adminOnly(t *testing.T) {
 	s.handleCostsDownload(rec, ctxReq(http.MethodGet, "/costs/download", "", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("non-admin /costs/download = %d, want 403", rec.Code)
+	}
+}
+
+// The explorer's Caller filter must reach the meter under the name the meter
+// reads (usagequery.Partner), for the table, the totals and the CSV.
+func TestCostsExplorer_callerFiltersTheMeterReads(t *testing.T) {
+	const filters = "?caller=p1&agent=a1&since=2026-01-01&to=2026-01-31"
+	want := map[string]string{
+		usagequery.Partner: "p1",
+		usagequery.Agent:   "a1",
+		usagequery.Since:   "2026-01-01",
+		usagequery.To:      "2026-01-31",
+	}
+	cases := []struct {
+		name, target string
+		handler      func(*server) http.HandlerFunc
+		calls        int
+	}{
+		{"table and totals", "/costs/data" + filters, func(s *server) http.HandlerFunc { return s.handleCostsData }, 2},
+		{"csv", "/costs/download" + filters, func(s *server) http.HandlerFunc { return s.handleCostsDownload }, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			meter := newFake()
+			s := newTestServer(t, nil, nil, meter)
+			c.handler(s)(httptest.NewRecorder(), adminCtxReq(http.MethodGet, c.target, "", nil))
+
+			calls := 0
+			for _, req := range meter.seen {
+				u, err := url.Parse(req.path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if u.Path != "/v1/usage" {
+					continue
+				}
+				calls++
+				for k, v := range want {
+					if got := u.Query().Get(k); got != v {
+						t.Errorf("%s: %s = %q, want %q", req.path, k, got, v)
+					}
+				}
+			}
+			if calls != c.calls {
+				t.Errorf("meter /v1/usage calls = %d, want %d", calls, c.calls)
+			}
+		})
+	}
+}
+
+// The htmx swap replaces only the data fragment, so the CSV link must be in it
+// to carry the filters now selected.
+func TestCostsExplorer_downloadLinkFollowsFilters(t *testing.T) {
+	s := newTestServer(t, nil, nil, newFake())
+	rec := httptest.NewRecorder()
+	s.handleCostsData(rec, adminCtxReq(http.MethodGet, "/costs/data?caller=p1&group_by=day", "", nil))
+	body := rec.Body.String()
+	for _, want := range []string{`id="download-link"`, "group_by=day", "caller=p1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("fragment missing %q:\n%s", want, body)
+		}
 	}
 }

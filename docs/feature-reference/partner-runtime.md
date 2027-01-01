@@ -46,7 +46,8 @@ The gateway connects only to a public address, unless the installation lists the
 [`OUTBOUND_ALLOWED_HOSTS`](../runbooks/lifecycle/secrets-setup.md).
 
 ```bash
-SAM_TOKEN=$(./tests/e2e/lib.sh; acquire_token sam dev)
+source tests/e2e/lib.sh   # from the repository root; defines acquire_token
+SAM_TOKEN=$(acquire_token sam dev)
 curl -s -X POST http://localhost:7101/v1/workspaces/sam/agents \
   -H "Authorization: Bearer $SAM_TOKEN" -H "Content-Type: application/json" \
   -d '{"name":"runtime-echo","description":"Partner-hosted echo agent",
@@ -67,7 +68,7 @@ curl -s -X PUT http://localhost:7101/v1/agents/$AGENT_ID/acls \
 Nothing in the call surface changes. The dispatch decision is the gateway's.
 
 ```bash
-KAI_TOKEN=$(./tests/e2e/lib.sh; acquire_token kai dev)
+KAI_TOKEN=$(acquire_token kai dev)
 curl -s -X POST http://localhost:7100/v1/interactions \
   -H "Authorization: Bearer $KAI_TOKEN" -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$AGENT_ID\",\"engagement_level\":\"assistant\",

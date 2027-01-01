@@ -65,6 +65,10 @@ The gateway's `GET /v1/me/recognition` is caller-scoped from the JWT — you can
 ## Setup
 
 ```bash
+GATEWAY_URL=http://localhost:7100
+REGISTRY_URL=http://localhost:7101
+CONCIERGE_URL=http://localhost:7200
+METER_URL=http://localhost:7300
 SAM_TOKEN=$(curl -s -X POST http://localhost:8080/realms/c0/protocol/openid-connect/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=password&client_id=collective-platform&username=sam&password=dev" \
@@ -112,7 +116,7 @@ curl -s "$METER_URL/v1/analytics/agents" -H "Authorization: Bearer $KAI_TOKEN" |
       "agent_id": "<the id in JOKE_ID>",
       "agent_name": "tell-me-a-joke",
       "total": 2,
-      "by_status": { "ok": 2 },
+      "by_status": { "ok": 1, "opened": 1 },
       "by_engagement": { "assistant": 1, "review": 1 },
       "escalations": 1,
       "escalation_rate": 0.5
@@ -140,12 +144,14 @@ curl -s "$CONCIERGE_URL/v1/me/recognition" -H "Authorization: Bearer $KAI_TOKEN"
 
 ```jsonc
 {
-  "onboarding_level": 3,
+  "onboarding_level": 2,
   "answered_questions": 0,
   "reviews_participated": 1,
   "reviews_resolved": 0
 }
 ```
+
+On a new stack, `onboarding_level` is 2: Kai has a workspace and an agent. It is 3 after Kai publishes an agent.
 
 ## T28.10–T28.11: The tenant boundary
 
