@@ -176,6 +176,10 @@ func (s *server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		page.Usage = listFromMap(parsed, "results")
 	}
 
+	if page.Agent["withdrawn_at"] == nil {
+		page.CanEval = s.canEditAgentEvals(r, sess, agentID)
+	}
+
 	s.render(w, "agent_detail.html", page)
 }
 

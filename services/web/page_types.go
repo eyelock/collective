@@ -60,8 +60,10 @@ type AgentsListPage struct {
 
 type AgentDetailPage struct {
 	basePage
-	Slug       string
-	AgentID    string
+	Slug    string
+	AgentID string
+	// CanEval shows the Evals tab: the caller can edit the agent (ADR-0177).
+	CanEval    bool
 	Agent      map[string]any
 	ACLs       []map[string]any
 	Effective  []map[string]any

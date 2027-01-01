@@ -87,6 +87,12 @@
   </section>
   </div>
 
+  {{if .CanEval}}
+  <h2 id="evals">Evals</h2>
+  <div hx-get="/workspace/agents/{{.AgentID}}/evals" hx-trigger="load" hx-swap="innerHTML"></div>
+  <script defer src="/static/js/agent-evals.js?v={{assetVer}}"></script>
+  {{end}}
+
   {{/* The shared ACL editor — same defines the workspace agent page uses. */}}
   <div id="acl-panels">
     {{template "fragment_acl_panels" (dict "AgentID" .AgentID "ACLs" .ACLs "Effective" .Effective "History" .History)}}
